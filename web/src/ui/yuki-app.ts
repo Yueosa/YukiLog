@@ -1253,7 +1253,7 @@ export class YukiApp extends LitElement {
               </time>
             </div>
           </header>
-          <div class="moment-text">${unsafeHTML(item.contentHtml)}</div>
+          <div class="prose moment-text">${unsafeHTML(item.contentHtml)}</div>
           ${images.length === 1
             ? html`<yuki-cover
                 class="m-media zoomable"
