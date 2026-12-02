@@ -3,7 +3,7 @@
 use crate::escape::escape_html;
 use crate::{Parser, plain_text};
 
-/// 列表项: (TAB 层级, 是否有序, 任务勾选状态, 内容)
+/// 列表项: (缩进层级, 是否有序, 任务勾选状态, 内容)
 /// (TAB 层数, 有序?, 任务态, 文本, 星号标记?)
 type ListEntry = (usize, bool, Option<bool>, String, bool);
 
@@ -28,7 +28,7 @@ impl Parser {
                 i = self.parse_verbatim(&lines, i, &mut out);
             } else if let Some(end) = self.parse_cards(&lines, i, &mut out) {
                 i = end;
-            } else if line.trim() == "|||" {
+            } else if columns_fence(line).is_some() {
                 i = self.parse_cols(&lines, i, &mut out);
             } else if line.trim() == "$$" {
                 i = self.parse_math_block(&lines, i, &mut out);
@@ -102,12 +102,13 @@ impl Parser {
         i
     }
 
-    /// 原样块: 内部零解析。起始行可带后缀 (如 `~~~text`), 结束行必须是单独的 `~~~`
+    /// 原样块: 开启行可带后缀，闭合行须使用相同数量的波浪号。
     fn parse_verbatim(&mut self, lines: &[&str], start: usize, out: &mut String) -> usize {
+        let fence = verbatim_fence(lines[start]).expect("verbatim opener");
         let mut body: Vec<&str> = Vec::new();
         let mut i = start + 1;
         while i < lines.len() {
-            if lines[i].trim() == "~~~" {
+            if lines[i].trim() == fence {
                 i += 1;
                 break;
             }
@@ -115,7 +116,12 @@ impl Parser {
             i += 1;
         }
         out.push_str("<pre class=\"lm-verbatim\">");
-        out.push_str(&escape_html(&body.join("\n")));
+        let text = body.join("\n");
+        // HTML strips one line feed immediately after the opening pre tag.
+        if text.starts_with('\n') {
+            out.push('\n');
+        }
+        out.push_str(&escape_html(&text));
         out.push_str("</pre>\n");
         i
     }
@@ -127,7 +133,10 @@ impl Parser {
         out: &mut String,
     ) -> Option<usize> {
         let (autoplay, title) = cards_header(lines[start])?;
-        let mut ends = Vec::new();
+        if self.container_depth == u8::MAX {
+            return None;
+        }
+        let mut ends: Vec<&str> = Vec::new();
         let mut boundaries = vec![start + 1];
         let mut end = None;
         for (index, &line) in lines.iter().enumerate().skip(start + 1) {
@@ -135,12 +144,13 @@ impl Parser {
             if let Some(&closer) = ends.last() {
                 if token == closer
                     || (closer == "```" && line.starts_with(closer))
-                    || (matches!(closer, "~~~" | "|||" | "$$") && line.trim() == closer)
+                    || ((closer.starts_with('~') || closer.starts_with('|') || closer == "$$")
+                        && line.trim() == closer)
                 {
                     ends.pop();
                     continue;
                 }
-                if closer != ":::" {
+                if closer != ":::" && !closer.starts_with('|') {
                     continue;
                 }
             } else if token == ":::" {
@@ -153,10 +163,14 @@ impl Parser {
 
             if line.starts_with("```") {
                 ends.push("```");
-            } else if line.starts_with("~~~") {
-                ends.push("~~~");
-            } else if matches!(line.trim(), "|||" | "$$") {
-                ends.push(if line.trim() == "|||" { "|||" } else { "$$" });
+            } else if let Some(fence) = verbatim_fence(line) {
+                ends.push(fence);
+            } else if let Some((fence, _)) = columns_fence(line) {
+                if ends.last().is_none_or(|closer| !closer.starts_with('|') || fence.len() < closer.len()) {
+                    ends.push(fence);
+                }
+            } else if line.trim() == "$$" {
+                ends.push("$$");
             } else if cards_header(line).is_some() {
                 ends.push(":::");
             }
@@ -200,32 +214,82 @@ impl Parser {
 
     /// 分栏块: `|||` 围栏, `===` 分栏, 栏数 = 段数, 布局归 CSS
     fn parse_cols(&mut self, lines: &[&str], start: usize, out: &mut String) -> usize {
-        let mut segments: Vec<Vec<&str>> = vec![Vec::new()];
+        let (fence, first_title) = columns_fence(lines[start]).expect("column opener");
+        let mut fences = vec![fence];
+        let mut rows = vec![vec![(first_title, Vec::new())]];
+        let mut literal_end = None;
         let mut i = start + 1;
         while i < lines.len() {
             let line = lines[i];
-            if line.trim() == "|||" {
-                i += 1;
-                break;
+            if let Some(end) = literal_end {
+                if line.trim() == end {
+                    literal_end = None;
+                }
+            } else if Some(line.trim()) == fences.last().copied() {
+                fences.pop();
+                if fences.is_empty() {
+                    i += 1;
+                    break;
+                }
+            } else if let Some((inner, _)) = columns_fence(line)
+                && inner.len() < fences.last().unwrap().len()
+            {
+                fences.push(inner);
+            } else if line.starts_with("```") {
+                literal_end = Some("```");
+            } else if let Some(fence) = verbatim_fence(line) {
+                literal_end = Some(fence);
+            } else if line.trim() == "$$" {
+                literal_end = Some("$$");
+            } else if fences.len() == 1 {
+                if let Some(title) = column_label(line, "+++") {
+                    rows.push(vec![(title, Vec::new())]);
+                    i += 1;
+                    continue;
+                }
+                if let Some(title) = column_label(line, "===") {
+                    rows.last_mut().unwrap().push((title, Vec::new()));
+                    i += 1;
+                    continue;
+                }
             }
-            if line.trim() == "===" {
-                segments.push(Vec::new());
-                i += 1;
-                continue;
-            }
-            segments
+            rows.last_mut().unwrap()
                 .last_mut()
                 .expect("segments always non-empty")
+                .1
                 .push(line);
             i += 1;
         }
-        out.push_str("<div class=\"lm-cols\">");
-        for segment in &segments {
-            out.push_str("<div class=\"lm-col\">");
-            self.container_depth += 1;
-            out.push_str(&self.parse_blocks(&segment.join("\n")));
-            self.container_depth -= 1;
-            out.push_str("</div>");
+        let multi_row = rows.len() > 1;
+        let columns = rows.iter().map(Vec::len).max().unwrap_or(1);
+        if multi_row {
+            out.push_str("<div class=\"lm-cols lm-cols-grid\">");
+        } else {
+            out.push_str("<div class=\"lm-cols\">");
+        }
+        for row in rows {
+            if multi_row {
+                out.push_str("<div class=\"lm-cols-row\">");
+            }
+            let empty = columns - row.len();
+            for (title, segment) in row {
+                out.push_str("<div class=\"lm-col\">");
+                if !title.is_empty() {
+                    out.push_str("<div class=\"lm-col-title\">");
+                    out.push_str(&self.parse_inline(title));
+                    out.push_str("</div>");
+                }
+                self.container_depth += 1;
+                out.push_str(&self.parse_blocks(&segment.join("\n")));
+                self.container_depth -= 1;
+                out.push_str("</div>");
+            }
+            for _ in 0..empty {
+                out.push_str("<div class=\"lm-col\"></div>");
+            }
+            if multi_row {
+                out.push_str("</div>");
+            }
         }
         out.push_str("</div>\n");
         i
@@ -410,7 +474,7 @@ impl Parser {
         i
     }
 
-    /// 渲染同一 TAB 层级的一段列表, 连续同类项归在同一个 <ul>/<ol> 里
+    /// 渲染同一缩进层级的一段列表, 连续同类项归在同一个 <ul>/<ol> 里
     fn render_list_level(
         &mut self,
         items: &[ListEntry],
@@ -514,6 +578,30 @@ impl Parser {
     }
 }
 
+fn verbatim_fence(line: &str) -> Option<&str> {
+    let len = line.bytes().take_while(|&byte| byte == b'~').count();
+    (len >= 3).then(|| &line[..len])
+}
+
+fn columns_fence(line: &str) -> Option<(&str, &str)> {
+    let line = line.trim();
+    let length = line.bytes().take_while(|&byte| byte == b'|').count();
+    if length < 3 {
+        return None;
+    }
+    let fence = &line[..length];
+    Some((fence, column_label(line, fence)?))
+}
+
+fn column_label<'a>(line: &'a str, marker: &str) -> Option<&'a str> {
+    let rest = line.trim().strip_prefix(marker)?;
+    if rest.is_empty() {
+        Some("")
+    } else {
+        rest.strip_prefix(' ').map(str::trim_start)
+    }
+}
+
 fn cards_header(line: &str) -> Option<(bool, &str)> {
     let line = line.trim_end();
     if line == "::: cards" {
@@ -595,24 +683,28 @@ fn split_custom_id(text: &str) -> (&str, Option<String>) {
     (t, None)
 }
 
-/// 列表项: `-` / `1.` / `- [ ]` / `- [x]`, TAB 嵌套
+/// 列表项: `-` / `1.` / `- [ ]` / `- [x]`, 每级一个 Tab 或四个空格
 fn list_item(line: &str) -> Option<ListEntry> {
-    let tabs = line.bytes().take_while(|&b| b == b'\t').count();
-    let rest = &line[tabs..];
+    let mut level = 0;
+    let mut rest = line;
+    while let Some(unindented) = rest.strip_prefix('\t').or_else(|| rest.strip_prefix("    ")) {
+        level += 1;
+        rest = unindented;
+    }
     for (prefix, star) in [("- ", false), ("* ", true)] {
         if let Some(r) = rest.strip_prefix(prefix) {
             if let Some(t) = r.strip_prefix("[ ] ") {
-                return Some((tabs, false, Some(false), t.to_string(), star));
+                return Some((level, false, Some(false), t.to_string(), star));
             }
             if let Some(t) = r.strip_prefix("[x] ").or_else(|| r.strip_prefix("[X] ")) {
-                return Some((tabs, false, Some(true), t.to_string(), star));
+                return Some((level, false, Some(true), t.to_string(), star));
             }
-            return Some((tabs, false, None, r.to_string(), star));
+            return Some((level, false, None, r.to_string(), star));
         }
     }
     let digits = rest.bytes().take_while(|b| b.is_ascii_digit()).count();
     if digits > 0 && rest[digits..].starts_with(". ") {
-        return Some((tabs, true, None, rest[digits + 2..].to_string(), false));
+        return Some((level, true, None, rest[digits + 2..].to_string(), false));
     }
     None
 }
@@ -653,7 +745,7 @@ fn split_row(line: &str) -> Vec<String> {
     let mut chars = t.chars().peekable();
     while let Some(c) = chars.next() {
         match c {
-            '\\' => {
+            '\\' if !in_code => {
                 // 转义序列原样保留（交行内解析）；紧随的 | 不当分隔符
                 current.push('\\');
                 if let Some(&next) = chars.peek() {
@@ -681,7 +773,7 @@ fn is_block_start(lines: &[&str], i: usize) -> bool {
     let line = lines[i];
     line.starts_with("```")
         || line.starts_with("~~~")
-        || line.trim() == "|||"
+        || columns_fence(line).is_some()
         || line.trim() == "$$"
         || cards_header(line).is_some()
         || fold_header(line).is_some()

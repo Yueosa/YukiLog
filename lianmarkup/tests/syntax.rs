@@ -554,10 +554,28 @@ fn heavy_break_inside_paragraph_splits() {
 }
 
 #[test]
-fn nested_note_is_not_collected() {
-    // 规范: 旁注不能嵌套 —— 内层 [^...] 应当只是外层内容的文本
-    let doc = parse("外层[^旁注里有 [^嵌套] 内容]收尾\n");
-    assert_eq!(doc.notes.len(), 1, "嵌套旁注不应产生第二条: {:?}", doc.notes);
+fn nested_notes_have_path_numbers_and_keep_root_numbering() {
+    let doc = parse("起点[^父[^子甲[^孙]]和[^子乙]]随后[^第二条]");
+    for (anchor, content) in [
+        ("note-1", "noteref-1.1"),
+        ("note-1.1", "noteref-1.1.1"),
+        ("note-1.2", "子乙"),
+        ("note-1.1.1", "孙"),
+        ("note-2", "第二条"),
+    ] {
+        assert!(doc.notes.iter().any(|note| note.anchor == anchor && note.html.contains(content)));
+    }
+    assert!(doc.html.contains("noteref-2"));
+    assert!(!doc.html.contains("noteref-1.1"));
+}
+
+#[test]
+fn notes_allow_deep_nesting_and_ignore_brackets_in_inline_code() {
+    let source = format!("{}`] [^`{}", "[^".repeat(300), "]".repeat(300));
+    let doc = parse(&source);
+    assert_eq!(doc.notes.len(), 300);
+    assert!(doc.notes.last().unwrap().anchor.ends_with(&".1".repeat(299)));
+    assert_eq!(doc.notes.last().unwrap().html, "<code>] [^</code>");
 }
 
 #[test]
@@ -655,4 +673,108 @@ fn heading_span_combines_classes_and_retains_plain_toc_text() {
         "<span class=\"lm-shake lm-gradient\" style=\"--from:#ff6b6b;--to:#4ecdc4\">标题</span>"
     ));
     assert_eq!(doc.toc[0].text, "标题");
+}
+
+#[test]
+fn removed_alignment_markers_are_text() {
+    let out = html("::: align center\n内容\n:::");
+    assert!(out.contains("::: align center"));
+    assert!(!out.contains("class=\"lm-align"));
+}
+
+#[test]
+fn fences_preserve_blank_lines_and_spaces_at_the_edges() {
+    let out = html("```ly\n\n  示例  \n\n```\n\n~~~\n\n  原样  \n\n~~~");
+    assert!(out.contains("<code class=\"language-ly\">\n  示例  \n</code>"));
+    assert!(out.contains("<pre class=\"lm-verbatim\">\n\n  原样  \n</pre>"));
+}
+
+#[test]
+fn column_titles_are_optional_inline_labels() {
+    let doc = parse("## 正文\n||| **LY** 源码\n~~~\n=== 不分栏\n|||\n~~~\n=== 渲染效果\n内容\n===\n无标题\n|||");
+    assert_eq!(doc.html.matches("class=\"lm-col\"").count(), 3);
+    assert_eq!(doc.html.matches("class=\"lm-col-title\"").count(), 2);
+    assert!(doc.html.contains("<div class=\"lm-col-title\"><strong>LY</strong> 源码</div>"));
+    assert!(doc.html.contains("<pre class=\"lm-verbatim\">=== 不分栏\n|||</pre>"));
+    assert_eq!(doc.toc.len(), 1);
+}
+
+#[test]
+fn long_verbatim_fences_keep_short_fences_and_outer_separators_literal() {
+    let source = "||| 源码\n~~~~text\n~~~\n=== 字面\n:::\n~~~\n~~~~\n=== 结果\n正文\n|||";
+    let out = html(source);
+    assert_eq!(out.matches("class=\"lm-col\"").count(), 2);
+    assert!(out.contains("<pre class=\"lm-verbatim\">~~~\n=== 字面\n:::\n~~~</pre>"));
+
+    let source = "::: cards\n~~~~\n~~~\n===\n:::\n~~~\n~~~~\n===\n第二张\n:::";
+    let out = html(source);
+    assert_eq!(out.matches("class=\"lm-card\"").count(), 2);
+    assert!(out.contains("<pre class=\"lm-verbatim\">~~~\n===\n:::\n~~~</pre>"));
+}
+
+#[test]
+fn toc_depth_starts_at_the_shallowest_top_level_heading() {
+    let doc = parse("@toc depth=2\n\n### 开头\n\n## 章节\n\n### 子节\n\n#### 太深");
+    assert_eq!(doc.toc.len(), 2);
+    assert_eq!(doc.toc[1].children[0].text, "子节");
+    assert!(doc.toc[1].children[0].children.is_empty());
+
+    let doc = parse("@toc depth=2\n\n> # 容器内\n\n### 章节\n\n#### 子节\n\n##### 太深");
+    assert_eq!(doc.toc[0].level, 3);
+    assert_eq!(doc.toc[0].children[0].level, 4);
+    assert!(doc.toc[0].children[0].children.is_empty());
+}
+
+#[test]
+fn multiline_columns_share_rows_and_pad_missing_cells() {
+    let out = html("||| 写法\n~~~~\n+++\n~~~~\n=== 效果\n第一行\n+++\n第二行\n|||");
+    assert!(out.contains("class=\"lm-cols lm-cols-grid\""));
+    assert_eq!(out.matches("class=\"lm-cols-row\"").count(), 2);
+    assert_eq!(out.matches("class=\"lm-col\"").count(), 4);
+    assert_eq!(out.matches("class=\"lm-col-title\"").count(), 2);
+    assert!(out.contains("<pre class=\"lm-verbatim\">+++</pre>"));
+    assert!(out.contains("<div class=\"lm-col\"></div>"));
+}
+
+#[test]
+fn inline_code_preserves_backslash_before_closing_backtick() {
+    assert!(html(r"用 `\` 或 `C:\`").contains(r"用 <code>\</code> 或 <code>C:\</code>"));
+    assert!(html("| a | b |\n|-|-|\n| `\\` | 右栏 |").contains(r"<td><code>\</code></td><td>右栏</td>"));
+}
+
+#[test]
+fn four_spaces_and_tabs_are_equivalent_for_nested_lists() {
+    let spaced = html("* 跳转\n    - 文内跳转\n        1. 小节\n* 嵌入");
+    let tabbed = html("* 跳转\n\t- 文内跳转\n\t\t1. 小节\n* 嵌入");
+    assert_eq!(spaced, tabbed);
+    assert!(spaced.contains("<ul><li>文内跳转<ol>"));
+}
+
+#[test]
+fn multiline_columns_accept_a_title_on_the_first_cell_of_a_new_row() {
+    let out = html("||| 源码\n首行\n=== 效果\n内容\n+++ **源码**\n第二行\n=== 说明\n内容\n|||");
+    assert_eq!(out.matches("class=\"lm-cols-row\"").count(), 2);
+    assert!(out.contains("<div class=\"lm-cols-row\"><div class=\"lm-col\"><div class=\"lm-col-title\"><strong>源码</strong></div>"));
+}
+
+#[test]
+fn column_fences_can_nest_three_levels() {
+    let out = html("||||| 外\n|||| 中\n||| 内\n左\n===\n右\n|||\n||||\n|||||");
+    assert_eq!(out.matches("class=\"lm-cols\"").count(), 3);
+    assert_eq!(out.matches("class=\"lm-col\"").count(), 4);
+}
+
+#[test]
+fn typed_media_has_native_controls_and_keeps_descriptions() {
+    let out = html("![画面](x.mp4){type=video width=80% group=demo}\n![声音](x.ogg){type=audio group=demo}");
+    assert!(out.contains("<video src=\"x.mp4\" controls preload=\"metadata\" aria-label=\"画面\""));
+    assert!(out.contains("<audio src=\"x.ogg\" controls preload=\"metadata\" aria-label=\"声音\""));
+    assert!(out.contains("data-width=\"80%\""));
+    assert_eq!(out.matches("data-group=\"demo\"").count(), 2);
+}
+
+#[test]
+fn conflicting_color_classes_render_the_entire_span_literally() {
+    let source = "[**文字**]{.shake .color .gradient color=red from=red to=blue}";
+    assert_eq!(html(source), format!("<p>{source}</p>\n"));
 }

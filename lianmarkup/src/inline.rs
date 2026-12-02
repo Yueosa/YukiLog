@@ -71,7 +71,7 @@ impl Parser {
                         i += 1;
                     }
                 }
-                '[' if !self.in_note && chars.get(i + 1) == Some(&'^') => {
+                '[' if chars.get(i + 1) == Some(&'^') => {
                     if let Some(end) = self.note(&chars, i, &mut out) {
                         i = end;
                     } else {
@@ -133,13 +133,11 @@ impl Parser {
 
     /// 行内代码: 内部不解析任何语法
     fn inline_code(&mut self, chars: &[char], i: usize, out: &mut String) -> Option<usize> {
-        let close = find_close(chars, i + 1, &['`'])?;
-        (close > i + 1).then(|| {
-            out.push_str("<code>");
-            out.push_str(&escape_html(&slice(chars, i + 1, close)));
-            out.push_str("</code>");
-            close + 1
-        })
+        let close = inline_code_end(chars, i)?;
+        out.push_str("<code>");
+        out.push_str(&escape_html(&slice(chars, i + 1, close)));
+        out.push_str("</code>");
+        Some(close + 1)
     }
 
     /// 成对定界符的通用处理: 内容非空才生效, 内部递归解析行内语法
@@ -196,6 +194,7 @@ impl Parser {
         let src = slice(chars, alt_close + 2, src_close);
         let mut next = src_close + 1;
         let mut attrs = String::new();
+        let mut media_type = "img";
         if chars.get(next) == Some(&'{')
             && let Some(attr_close) = find_close(chars, next + 1, &['}'])
         {
@@ -203,16 +202,32 @@ impl Parser {
             // 内容里没有 `=` 就不是属性 (可能是 `{#id}` 或注音), 不消费
             if attr_text.contains('=') {
                 attrs = parse_img_attrs(&attr_text);
+                media_type = attr_text.split_whitespace().find_map(|attribute| match attribute {
+                    "type=video" => Some("video"),
+                    "type=audio" => Some("audio"),
+                    _ => None,
+                }).unwrap_or("img");
                 next = attr_close + 1;
             }
         }
-        out.push_str("<img src=\"");
+        out.push('<');
+        out.push_str(media_type);
+        out.push_str(" src=\"");
         out.push_str(&escape_html(&src));
-        out.push_str("\" alt=\"");
+        if media_type == "img" {
+            out.push_str("\" alt=\"");
+        } else {
+            out.push_str("\" controls preload=\"metadata\" aria-label=\"");
+        }
         out.push_str(&escape_html(&alt));
         out.push('"');
         out.push_str(&attrs);
         out.push('>');
+        if media_type != "img" {
+            out.push_str("</");
+            out.push_str(media_type);
+            out.push('>');
+        }
         Some(next)
     }
 
@@ -223,24 +238,23 @@ impl Parser {
         if close == i + 2 {
             return None;
         }
-        self.note_count += 1;
-        let n = self.note_count;
-        let content = slice(chars, i + 2, close);
-        self.in_note = true;
-        let html = self.parse_inline(&content);
-        self.in_note = false;
-        self.notes.push(Note {
-            index: n,
-            html,
-            anchor: format!("note-{n}"),
-        });
-        out.push_str("<sup class=\"lm-noteref\"><a href=\"#note-");
-        out.push_str(&n.to_string());
+        let (index, anchor) = if let Some((parent, count)) = self.note_context.as_mut() {
+            *count += 1;
+            (*count, format!("{}.{count}", self.notes[*parent].anchor))
+        } else {
+            self.note_count += 1;
+            (self.note_count, format!("note-{}", self.note_count))
+        };
+        let number = &anchor["note-".len()..];
+        out.push_str("<sup class=\"lm-noteref\"><a href=\"#");
+        out.push_str(&anchor);
         out.push_str("\" id=\"noteref-");
-        out.push_str(&n.to_string());
+        out.push_str(number);
         out.push_str("\">");
-        out.push_str(&n.to_string());
+        out.push_str(number);
         out.push_str("</a></sup>");
+        self.pending_notes.push_back((self.notes.len(), slice(chars, i + 2, close)));
+        self.notes.push(Note { index, html: String::new(), anchor });
         Some(close + 1)
     }
 
@@ -268,6 +282,12 @@ impl Parser {
         }
         let attr_close = find_close(chars, text_close + 2, &['}'])?;
         let (classes, style) = parse_span_spec(&slice(chars, text_close + 2, attr_close))?;
+        if classes.split_whitespace().any(|class| class == "lm-color")
+            && classes.split_whitespace().any(|class| class == "lm-gradient")
+        {
+            out.push_str(&escape_html(&slice(chars, i, attr_close + 1)));
+            return Some(attr_close + 1);
+        }
         let inner = self.parse_inline(&slice(chars, i + 1, text_close));
         out.push_str("<span class=\"");
         out.push_str(&classes);
@@ -346,6 +366,12 @@ fn find_close_bracket(chars: &[char], from: usize) -> Option<usize> {
             i += 2;
             continue;
         }
+        if chars[i] == '`'
+            && let Some(end) = inline_code_end(chars, i)
+        {
+            i = end + 1;
+            continue;
+        }
         match chars[i] {
             '[' => depth += 1,
             ']' => {
@@ -359,6 +385,11 @@ fn find_close_bracket(chars: &[char], from: usize) -> Option<usize> {
         i += 1;
     }
     None
+}
+
+fn inline_code_end(chars: &[char], start: usize) -> Option<usize> {
+    let offset = chars[start + 1..].iter().position(|&character| character == '`')?;
+    (offset > 0).then_some(start + 1 + offset)
 }
 
 fn slice(chars: &[char], a: usize, b: usize) -> String {

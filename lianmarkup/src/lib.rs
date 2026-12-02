@@ -3,6 +3,7 @@
 //! 语法定义以 `docs/语法规范.md` 为准。
 
 use serde::Serialize;
+use std::collections::VecDeque;
 
 mod block;
 mod escape;
@@ -30,7 +31,7 @@ pub struct TocItem {
 pub struct Note {
     pub index: u32,
     pub html: String,
-    /// 形如 `note-1`
+    /// 顶层为 `note-1`，子旁注为 `note-1.1` 等
     pub anchor: String,
 }
 
@@ -40,6 +41,7 @@ pub fn parse(input: &str) -> Document {
     let body = strip_front_matter(&normalized);
     let mut parser = Parser::default();
     let html = parser.parse_blocks(body);
+    parser.render_pending_notes();
     Document {
         html,
         toc: parser.build_toc(),
@@ -71,22 +73,33 @@ pub(crate) struct Parser {
     pub notes: Vec<Note>,
     /// (级别, 纯文本, 锚点)
     pub headings: Vec<(u8, String, String)>,
-    /// `@toc depth=N` 指令, 默认收集全部六级
+    /// 从最浅的顶层标题算起，默认收录全部层级。
     pub toc_depth: Option<u8>,
     /// 容器块嵌套深度 (折叠块/callout/引用/分栏块): 只有顶层的标题进目录、
     /// 顶层 @toc 生效, 容器内的标题只是嵌入内容
     pub container_depth: u8,
-    /// 旁注内容解析中: 内部 [^ 不再产生旁注 (规范: 不能嵌套)
-    pub in_note: bool,
+    /// 当前旁注的位置和已有的子旁注数。
+    pub note_context: Option<(usize, u32)>,
+    pub pending_notes: VecDeque<(usize, String)>,
 }
 
 impl Parser {
+    fn render_pending_notes(&mut self) {
+        // Defer note bodies so nesting notes does not grow the Rust call stack.
+        while let Some((position, source)) = self.pending_notes.pop_front() {
+            self.note_context = Some((position, 0));
+            self.notes[position].html = self.parse_inline(&source);
+        }
+        self.note_context = None;
+    }
+
     /// 把扁平标题列表组装成树, 并按 `@toc depth=N` 限制收集层级
     fn build_toc(&self) -> Vec<TocItem> {
+        let first_level = self.headings.iter().map(|(level, _, _)| *level).min().unwrap_or(1);
         let entries: Vec<&(u8, String, String)> = self
             .headings
             .iter()
-            .filter(|(level, _, _)| self.toc_depth.is_none_or(|d| *level <= d))
+            .filter(|(level, _, _)| self.toc_depth.is_none_or(|depth| *level - first_level < depth))
             .collect();
         fn rec(entries: &[&(u8, String, String)], i: &mut usize, parent: u8) -> Vec<TocItem> {
             let mut out = Vec::new();
