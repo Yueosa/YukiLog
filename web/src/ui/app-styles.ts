@@ -1836,6 +1836,20 @@ export const appStyles = css`
       }
     }
 
+    .article-page .lm-color, .note-pop .lm-color { color:var(--color, inherit); }
+    .prose .lm-cards { margin:1.8em 0; }
+    .prose .lm-cards-head { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.6rem; margin-bottom:.75rem; }
+    .prose .lm-cards-title { font-weight:700; }
+    .prose .lm-card { margin:0 0 .6rem; padding:.75rem 1rem; border:1px solid var(--line); border-radius:10px; background:var(--surface); overflow:hidden; }
+    .prose .lm-cards-track { overflow:hidden; }
+    .prose .lm-card[hidden] { display:none; }
+    .prose .lm-card > :first-child { margin-top:0; }
+    .prose .lm-card > :last-child { margin-bottom:0; }
+    .prose .lm-cards-controls { display:flex; align-items:center; gap:.4rem; margin-inline-start:auto; color:var(--muted); font:11px var(--mono); }
+    .prose .lm-cards-controls button { display:inline-grid; place-items:center; width:2rem; height:2rem; padding:0; border:1px solid var(--line); border-radius:50%; background:var(--surface); color:inherit; cursor:pointer; }
+    .prose .lm-cards-controls button:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
+    .prose .lm-cards-controls button:disabled { opacity:.45; cursor:default; }
+
     .prose .lm-gradient {
       background: linear-gradient(100deg, var(--from, #ff6b6b), var(--to, #4ecdc4));
       -webkit-background-clip: text;

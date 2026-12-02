@@ -160,7 +160,7 @@ fn sanitize(html: &str) -> String {
         .add_tag_attributes("details", ["open"])
         .add_tag_attributes("pre", ["style", "data-lang"])
         .add_tag_attributes("span", ["style"])
-        .add_tag_attributes("div", ["data-kind"])
+        .add_tag_attributes("div", ["data-kind", "data-autoplay"])
         .add_generic_attributes(["id", "class"])
         .clean(html)
         .to_string()
@@ -169,6 +169,15 @@ fn sanitize(html: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn renders_cards_and_keeps_autoplay_and_color() {
+        let rendered = render("::: cards autoplay 标题\n[正文]{.color color=#b33030}\n===\n另一个卡片\n:::");
+        assert!(rendered.html.contains("data-autoplay=\"true\""));
+        assert!(rendered.html.contains("class=\"lm-cards-title\""));
+        assert_eq!(rendered.html.matches("class=\"lm-card\"").count(), 2);
+        assert!(rendered.html.contains("class=\"lm-color\" style=\"--color:#b33030\""));
+    }
 
     #[test]
     fn renders_headings_with_ids_and_toc() {

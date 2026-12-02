@@ -26,7 +26,7 @@ export function enhanceArticlePage(root: ParentNode): ArticleFx | null {
     numberHeadings(prose);
     wrapCodeBlocks(prose);
     addCopyChips(prose);
-    stripLayouts = buildImageStrips(prose);
+    stripLayouts = [prose, ...prose.querySelectorAll<HTMLElement>('.lm-card')].flatMap(buildImageStrips);
     bindSpoilers(prose);
     bindSidenoteHighlight(root);
   }
@@ -57,7 +57,7 @@ export function enhanceArticlePage(root: ParentNode): ArticleFx | null {
 function numberHeadings(prose: HTMLElement) {
   let index = 0;
   prose.querySelectorAll<HTMLHeadingElement>('h2, h3, h4, h5, h6').forEach((heading) => {
-    if (heading.closest('.lm-cols, .lm-fold, .lm-callout, blockquote')) return;
+    if (heading.closest('.lm-cols, .lm-fold, .lm-callout, .lm-card, blockquote')) return;
     if (heading.tagName !== 'H2') {
       if (heading.id) {
         const anchor = document.createElement('a');
@@ -159,6 +159,8 @@ function buildImageStrips(prose: HTMLElement): Array<() => void> {
   const layouts: Array<() => void> = [];
   const groups = new Map<string, HTMLImageElement[]>();
   prose.querySelectorAll<HTMLImageElement>('img[data-group]').forEach((img) => {
+    const card = img.closest('.lm-card');
+    if (card && card !== prose) return;
     const key = img.dataset.group ?? '';
     if (!key) return;
     const list = groups.get(key) ?? [];
@@ -196,7 +198,7 @@ function buildImageStrips(prose: HTMLElement): Array<() => void> {
     for (const img of images) {
       const shell = img.closest('p, figure');
       track.append(img);
-      if (shell && shell !== strip && shell.textContent?.trim() === '') shells.add(shell);
+      if (shell && shell.textContent?.trim() === '' && !shell.querySelector('img, input, a')) shells.add(shell);
     }
     shells.forEach((shell) => shell.remove());
     layouts.push(initStrip(strip, images, prev, next, counter));

@@ -1082,7 +1082,9 @@ export class YukiApp extends LitElement {
     const path = window.location.pathname;
     if (
       (path.startsWith('/articles/') || path === '/dynamics') &&
-      this.renderRoot.querySelector('.lm-math:not([data-lm-done]), pre.lm-mermaid:not([data-lm-done])')
+      this.renderRoot.querySelector(
+        '.lm-math:not([data-lm-done]), pre.lm-mermaid:not([data-lm-done]), .lm-cards:not([data-lm-done])',
+      )
     ) {
       void import('./enhance.js').then((module) => module.enhanceProse(this.renderRoot));
     }

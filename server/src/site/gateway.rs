@@ -349,9 +349,12 @@ fn enhance_url() -> Option<&'static str> {
         .as_deref()
 }
 
-/// 正文含 KaTeX/mermaid 标记时在页面尾部注入增强加载器（SSR 文章/动态页用）。
+/// 正文含公式、Mermaid 或卡片组时，为 SSR 文章或动态页加载增强脚本。
 pub(crate) fn inject_enhance(content: &mut String) {
-    if !content.contains("lm-math") && !content.contains("lm-mermaid") {
+    if !["lm-math", "lm-mermaid", "lm-cards"]
+        .iter()
+        .any(|marker| content.contains(marker))
+    {
         return;
     }
     if let Some(url) = enhance_url() {
