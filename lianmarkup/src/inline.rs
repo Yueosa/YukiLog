@@ -267,10 +267,10 @@ impl Parser {
             return None;
         }
         let attr_close = find_close(chars, text_close + 2, &['}'])?;
-        let (class, style) = parse_span_spec(&slice(chars, text_close + 2, attr_close))?;
+        let (classes, style) = parse_span_spec(&slice(chars, text_close + 2, attr_close))?;
         let inner = self.parse_inline(&slice(chars, i + 1, text_close));
-        out.push_str("<span class=\"lm-");
-        out.push_str(&class);
+        out.push_str("<span class=\"");
+        out.push_str(&classes);
         out.push('"');
         out.push_str(&style);
         out.push('>');
@@ -401,9 +401,20 @@ fn parse_span_spec(spec: &str) -> Option<(String, String)> {
             && k.chars()
                 .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
     };
-    let mut tokens = spec.split_whitespace();
-    let class = tokens.next()?.strip_prefix('.')?;
-    if !is_key(class) {
+    let mut tokens = spec.split_whitespace().peekable();
+    let mut classes = String::new();
+    while let Some(class) = tokens.peek().and_then(|token| token.strip_prefix('.')) {
+        if !is_key(class) {
+            return None;
+        }
+        if !classes.is_empty() {
+            classes.push(' ');
+        }
+        classes.push_str("lm-");
+        classes.push_str(class);
+        tokens.next();
+    }
+    if classes.is_empty() {
         return None;
     }
     let mut props = String::new();
@@ -423,5 +434,5 @@ fn parse_span_spec(spec: &str) -> Option<(String, String)> {
     } else {
         format!(" style=\"{}\"", props.trim_end_matches(';'))
     };
-    Some((class.to_string(), style))
+    Some((classes, style))
 }

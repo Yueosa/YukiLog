@@ -616,3 +616,43 @@ fn escaped_backslash_renders_single_backslash() {
     let out = html("A \\\\ B\n");
     assert!(out.contains("A \\ B"), "{}", out);
 }
+
+#[test]
+fn cards_keep_blocks_and_ignore_separators_inside_fences() {
+    let doc = parse("::: cards autoplay\n## 内部\n\n```text\n===\n:::\n```\n===\n- 第二张\n:::\n\n## 外部");
+    assert_eq!(doc.html.matches("class=\"lm-card\"").count(), 2);
+    assert!(doc.html.contains("data-autoplay=\"true\""));
+    assert!(doc.html.contains("===\n:::"));
+    assert_eq!(doc.toc.len(), 1);
+    assert_eq!(doc.toc[0].text, "外部");
+}
+
+#[test]
+fn cards_support_optional_inline_titles_in_both_modes() {
+    let out = html("::: cards **发布步骤**\n正文\n:::\n\n::: cards autoplay 人物\n正文\n:::");
+    assert!(out.contains("<div class=\"lm-cards-title\"><strong>发布步骤</strong></div>"));
+    assert!(out.contains("data-autoplay=\"true\"><div class=\"lm-cards-title\">人物</div>"));
+}
+
+#[test]
+fn named_blocks_fall_back_when_incomplete_or_invalid() {
+    for source in [
+        "::: cards\n未闭合",
+        "::: cards\n第一张\n===\n:::",
+        "::: figure 图\n普通正文\n:::",
+        "::: unknown\n内容\n:::",
+    ] {
+        let out = html(source);
+        assert!(!out.contains("class=\"lm-cards\"") && !out.contains("<figure"));
+        assert!(out.contains(":::"));
+    }
+}
+
+#[test]
+fn heading_span_combines_classes_and_retains_plain_toc_text() {
+    let doc = parse("## [标题]{.shake .gradient from=#ff6b6b to=#4ecdc4}");
+    assert!(doc.html.contains(
+        "<span class=\"lm-shake lm-gradient\" style=\"--from:#ff6b6b;--to:#4ecdc4\">标题</span>"
+    ));
+    assert_eq!(doc.toc[0].text, "标题");
+}

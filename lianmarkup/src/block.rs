@@ -26,6 +26,8 @@ impl Parser {
                 i = self.parse_code_fence(&lines, i, &mut out);
             } else if line.starts_with("~~~") {
                 i = self.parse_verbatim(&lines, i, &mut out);
+            } else if let Some(end) = self.parse_cards(&lines, i, &mut out) {
+                i = end;
             } else if line.trim() == "|||" {
                 i = self.parse_cols(&lines, i, &mut out);
             } else if line.trim() == "$$" {
@@ -55,7 +57,9 @@ impl Parser {
             } else if list_item(line).is_some() {
                 i = self.parse_list(&lines, i, &mut out);
             } else if line.starts_with('|')
-                && lines.get(i + 1).is_some_and(|n| table_separator(n).is_some())
+                && lines
+                    .get(i + 1)
+                    .is_some_and(|n| table_separator(n).is_some())
             {
                 i = self.parse_table(&lines, i, &mut out);
             } else {
@@ -114,6 +118,84 @@ impl Parser {
         out.push_str(&escape_html(&body.join("\n")));
         out.push_str("</pre>\n");
         i
+    }
+
+    fn parse_cards(
+        &mut self,
+        lines: &[&str],
+        start: usize,
+        out: &mut String,
+    ) -> Option<usize> {
+        let (autoplay, title) = cards_header(lines[start])?;
+        let mut ends = Vec::new();
+        let mut boundaries = vec![start + 1];
+        let mut end = None;
+        for (index, &line) in lines.iter().enumerate().skip(start + 1) {
+            let token = line.trim_end();
+            if let Some(&closer) = ends.last() {
+                if token == closer
+                    || (closer == "```" && line.starts_with(closer))
+                    || (matches!(closer, "~~~" | "|||" | "$$") && line.trim() == closer)
+                {
+                    ends.pop();
+                    continue;
+                }
+                if closer != ":::" {
+                    continue;
+                }
+            } else if token == ":::" {
+                end = Some(index);
+                break;
+            } else if token == "===" {
+                boundaries.push(index + 1);
+                continue;
+            }
+
+            if line.starts_with("```") {
+                ends.push("```");
+            } else if line.starts_with("~~~") {
+                ends.push("~~~");
+            } else if matches!(line.trim(), "|||" | "$$") {
+                ends.push(if line.trim() == "|||" { "|||" } else { "$$" });
+            } else if cards_header(line).is_some() {
+                ends.push(":::");
+            }
+        }
+        let end = end?;
+        let sections: Vec<_> = boundaries
+            .iter()
+            .enumerate()
+            .map(|(index, &from)| {
+                let to = boundaries.get(index + 1).map_or(end, |next| next - 1);
+                &lines[from..to]
+            })
+            .collect();
+        if sections.iter().any(|section| {
+            section
+                .iter()
+                .all(|line| line.trim().is_empty() || is_comment(line))
+        }) {
+            return None;
+        }
+        out.push_str("<div class=\"lm-cards\"");
+        if autoplay {
+            out.push_str(" data-autoplay=\"true\"");
+        }
+        out.push('>');
+        if !title.is_empty() {
+            out.push_str("<div class=\"lm-cards-title\">");
+            out.push_str(&self.parse_inline(title));
+            out.push_str("</div>");
+        }
+        self.container_depth += 1;
+        for section in sections {
+            out.push_str("<div class=\"lm-card\">");
+            out.push_str(&self.parse_blocks(&section.join("\n")));
+            out.push_str("</div>");
+        }
+        self.container_depth -= 1;
+        out.push_str("</div>\n");
+        Some(end + 1)
     }
 
     /// 分栏块: `|||` 围栏, `===` 分栏, 栏数 = 段数, 布局归 CSS
@@ -176,9 +258,7 @@ impl Parser {
         summary: &str,
         out: &mut String,
     ) -> usize {
-        let indent_mode = lines
-            .get(start + 1)
-            .is_some_and(|l| l.starts_with('\t'));
+        let indent_mode = lines.get(start + 1).is_some_and(|l| l.starts_with('\t'));
         let mut content: Vec<&str> = Vec::new();
         let mut i = start + 1;
         if indent_mode {
@@ -434,6 +514,21 @@ impl Parser {
     }
 }
 
+fn cards_header(line: &str) -> Option<(bool, &str)> {
+    let line = line.trim_end();
+    if line == "::: cards" {
+        return Some((false, ""));
+    }
+    let options = line.strip_prefix("::: cards ")?.trim_start();
+    match options {
+        "autoplay" => Some((true, "")),
+        _ => match options.strip_prefix("autoplay ") {
+            Some(title) => Some((true, title.trim_start())),
+            None => Some((false, options)),
+        },
+    }
+}
+
 /// 注释行: 行首 `//` + 空格 (或整行只有 `//`), 不渲染
 fn is_comment(line: &str) -> bool {
     line == "//" || line.starts_with("// ")
@@ -588,6 +683,7 @@ fn is_block_start(lines: &[&str], i: usize) -> bool {
         || line.starts_with("~~~")
         || line.trim() == "|||"
         || line.trim() == "$$"
+        || cards_header(line).is_some()
         || fold_header(line).is_some()
         || callout_header(line).is_some()
         || line == ">"

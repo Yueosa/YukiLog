@@ -10,11 +10,13 @@ tags: [lianmarkup, 博客, 标记语言]
 
 这个博客的文章使用 **LianMarkup**[^一门我自研的标记语言, 文件后缀 .ly, 语法规范和解析器都在 [GitHub](https://github.com/Yueosa/LianMarkup)] 书写。本页是全部语法的实际渲染演示 —— 每个格子都是分栏块: 左边是写法, 右边是效果。
 
-## 标题
+## 标题 {#headings}
 
 |||
 ~~~
-## 二级标题 {#custom-id}
+# 一级标题
+
+## 二级标题
 
 ### 三级标题
 
@@ -26,7 +28,9 @@ tags: [lianmarkup, 博客, 标记语言]
 ~~~
 
 ===
-## 二级标题 {#custom-id}
+# 一级标题
+
+## 二级标题
 
 ### 三级标题
 
@@ -38,7 +42,7 @@ tags: [lianmarkup, 博客, 标记语言]
 |||
 
 - `#` 后**必须有空格**, 否则视为正文
-- 标题自动获得 `h-N` 锚点[^中间插入标题会让后面的锚点全部移位, 重要章节记得用 `{#custom-id}` 钉死], 用 `{#custom-id}` 可覆盖
+- [跳到本节](#headings) 演示了自定义锚点。标题自动获得 `h-N` 锚点[^中间插入标题会让后面的锚点全部移位, 重要章节记得用 `{#custom-id}` 钉死], 用 `{#custom-id}` 可覆盖
 - 二级标题在夜航主题里会带 01/02 序号角标[^目录里的编号和正文是同一套, 容器块里的标题不参与编号], 上面这几级演示标题在分栏块里, 所以你看不到角标
 
 ## 目录指令
@@ -73,18 +77,53 @@ tags: [lianmarkup, 博客, 标记语言]
 
 ## 链接与图片
 
+文内跳转分两步。先把 `{#headings}` 写在目标标题的末尾，前面留一个空格。本页「标题」小节的源码就是下面第一行。然后在任意位置写链接，链接目标填 `#headings`。
+
+~~~text
+## 标题 {#headings}
+
+[文内跳转：回到标题小节](#headings)
+~~~
+
 |||
 ~~~
 [链接文字](https://github.com/Yueosa/LianMarkup)
-![竖图示例](https://picsum.photos/400/600){width=40% group=demo}
+
+[文内跳转：回到标题小节](#headings)
+
+![竖图示例](https://picsum.photos/id/1015/400/600){width=40%}
 ~~~
 
 ===
 [链接文字](https://github.com/Yueosa/LianMarkup)
-![竖图示例](https://picsum.photos/400/600){width=40% group=demo}
+
+[文内跳转：回到标题小节](#headings)
+
+![竖图示例](https://picsum.photos/id/1015/400/600){width=40%}
 |||
 
-图片支持可选属性: `width` 控制宽度 (竖图友好), `group` 相同的图片在灯箱里归为一组。
+图片的 `width` 属性控制显示宽度。
+
+### 图片组
+
+|||
+~~~
+![照片 1](https://picsum.photos/id/1015/600/400){group=demo}
+![照片 2](https://picsum.photos/id/1016/600/400){group=demo}
+![照片 3](https://picsum.photos/id/1018/600/400){group=demo}
+![照片 4](https://picsum.photos/id/1039/600/400){group=demo}
+![照片 5](https://picsum.photos/id/1043/600/400){group=demo}
+~~~
+
+===
+![照片 1](https://picsum.photos/id/1015/600/400){group=demo}
+![照片 2](https://picsum.photos/id/1016/600/400){group=demo}
+![照片 3](https://picsum.photos/id/1018/600/400){group=demo}
+![照片 4](https://picsum.photos/id/1039/600/400){group=demo}
+![照片 5](https://picsum.photos/id/1043/600/400){group=demo}
+|||
+
+五张图片共用 `group=demo`。点击图带两侧的按钮切换照片，点击中间的照片打开灯箱。
 
 ## 列表
 
@@ -269,6 +308,76 @@ ___
 右栏
 |||
 
+## 卡片组
+
+手动卡片组一次看一张。用 `===` 划分卡片，卡片内仍可写列表和代码。
+
+~~~text
+::: cards 逐卡浏览
+### 读取源码
+
+打开 `article.ly`。
+
+===
+### 生成正文
+
+```rust
+let document = lianmarkup::parse(source);
+```
+:::
+~~~
+
+::: cards 逐卡浏览
+### 读取源码
+
+打开 `article.ly`。
+
+===
+### 生成正文
+
+```rust
+let document = lianmarkup::parse(source);
+```
+:::
+
+### 自动播放
+
+开头加上 `autoplay` 即可自动翻页，后面可以继续写组标题。读者可以随时暂停。
+
+~~~
+::: cards autoplay 人物卡片栏
+## 小恋
+
+负责可爱!
+
+===
+### 莉娅
+
+负责吃饭!
+
+===
+### Yueosa
+
+负责睡觉!
+:::
+~~~
+
+::: cards autoplay 人物卡片栏
+### 小恋
+
+负责可爱!
+
+===
+### 莉娅
+
+负责吃饭!
+
+===
+### Yueosa
+
+负责睡觉!
+:::
+
 ## 旁注
 
 |||
@@ -350,7 +459,7 @@ flowchart LR
 ~~~
 |||
 
-## 行内容器
+## [行内容器]{.shake .gradient from=#ff6b6b to=#4ecdc4}
 
 `[文字]{.类名}` 给文字挂上 CSS 类[^旁注里也能用 —— 比如这条 [渐变备注]{.gradient from=#7eb6d9 to=#e8a4b4}], 抖动、渐变、变色等效果全由 CSS 定义, 文章只声明参数:
 
@@ -359,12 +468,20 @@ flowchart LR
 [这段文字会抖动]{.shake}
 
 [渐变色的文字]{.gradient from=#ff6b6b to=#4ecdc4}
+
+[纯色文字]{.color color=#b33030}
+
+[叠加抖动与渐变]{.shake .gradient from=#ff6b6b to=#4ecdc4}
 ~~~
 
 ===
 [这段文字会抖动]{.shake}
 
 [渐变色的文字]{.gradient from=#ff6b6b to=#4ecdc4}
+
+[纯色文字]{.color color=#b33030}
+
+[叠加抖动与渐变]{.shake .gradient from=#ff6b6b to=#4ecdc4}
 |||
 
 ## 小玩具
@@ -431,5 +548,3 @@ $$
 |||
 
 ---
-
-完整定义见 [语法规范](https://github.com/Yueosa/LianMarkup/blob/main/docs/语法规范.md), 一页速查见 [语法速查](https://github.com/Yueosa/LianMarkup/blob/main/docs/语法速查.md)。
