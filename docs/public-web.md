@@ -116,15 +116,13 @@ JSON-LD（`headline/datePublished/dateModified/author/mainEntityOfPage`，
 十六进制 Token；Hero 背景只能引用已验证的图片媒体 ID，由服务端解析为同源
 `/media/` 地址。数据库内容不会成为任意脚本或自由 CSS。
 
-正文使用自研标记语言 LianMarkup（.ly）解析为 HTML——解析器作为 `lianmarkup`
-crate 内置于本仓库 workspace（`lianmarkup/`，语法规范与产物契约见
-`lianmarkup/docs/`），代码块经 syntect 服务端高亮后由 `ammonia` 清理。Askama 默认转义标题、
+正文使用自研标记语言 LianMarkup（.ly）解析为 HTML——解析器通过内嵌 Rust crate `lianmarkup/` 引用，示例来自上游 LianMarkup，代码块经 syntect 服务端高亮后由 `ammonia` 清理。Askama 默认转义标题、
 摘要、评论、站点资料和搜索词；只有清理后的正文及由服务端组件模板生成的
 HTML 会进入安全输出位置。
 
 LianMarkup 是 Markdown 子集加博客向扩展（`@toc` 目录、`[^旁注]`、callout、
 折叠块、剧透、注音、LaTeX 透传），禁止内嵌 HTML；产物契约为
-`{ html, toc, notes }`（见 `lianmarkup/docs/产物契约.md`）。旁注当前渲染为
+`{ html, toc, notes }`（工作区的解析器负责输出契约）。旁注当前渲染为
 文末 `.lm-notes` 列表，三栏文章页重构时挪入右侧栏；mermaid 与数学块透传
 `lm-mermaid` / `lm-math` 类，等客户端增强（KaTeX/mermaid.js 尚未接入）。
 
@@ -170,7 +168,7 @@ RSS 使用配置中的公开 Origin 生成绝对链接和稳定 GUID，最多返
 ——内的标题不分配锚点也不进目录，D18）。目录多于一项时：宽屏（≥1340px）显示正文
 左侧 sticky 的 `nav.post-toc`（h2 带 01/02… 编号，轨道即阅读进度条，底部显示已读
 百分比，滚动监听为当前小节加 `is-active`），窄屏显示正文前可折叠的
-`details.post-toc-mobile`；正文首个 h1 隐藏（页头已有标题）。
+`details.post-toc-mobile`；正文中的一级标题按作者写法显示。页头标题继续来自文章资料。
 
 LianMarkup 构造的三端呈现：callout 按语义名 `data-kind`（info/question/tip/
 important/error）渲染官方五色与图标；折叠块 chevron 旋转，`>>>+` 经 ammonia 放行
@@ -184,7 +182,10 @@ base16-ocean.dark 深色主题高亮并注入 `data-lang`（Lit 端包窗口卡�
 （≥2，清洗层保留图片的 `data-group` 与 `data-width`）收编为 niri 式平铺带（中间放大、两侧半掩、宽高比自适应、`<`/`>` 滑动），
 灯箱支持滚轮缩放/拖拽平移/双击复位/组切换，旁注 ≥1340px 按上标位置 Tufte 对齐、
 窄屏落文末、移动端点按浮层。SSR 书简版使用自己的正文样式，并按需加载浏览器增强。
-围栏 mermaid 透传前端渲染，未知语言保持原样输出为普通代码块。
+目录保留解析器返回的所有标题级别，`@toc depth` 从最浅的顶层标题算起。
+正文内部链接平滑跳转，跨文章和网页链接使用普通浏览器导航。围栏 Mermaid 透传浏览器渲染，未知代码语言保留为文本。
+
+`presentation.ts` 在夜航和书简增强多行及嵌套行列块、媒体和旁注。多行块空格可以向上合并，内容较宽的区块接收横向滚轮，滚到边缘后继续滚动页面。嵌套旁注按点分路径编号，窄屏按父子顺序列出，夜航宽屏整组对齐正文。子注打开为父卡下方的独立卡片，Esc 逐层关闭。视频、音频原生播放，媒体的宽度、分组和描述由浏览器增强；同组切换时保留舞台高度。
 
 行内容器可组合多个类名，`.color` 通过 `color` 参数设置文字颜色。卡片组由
 `enhanceProse` 在夜航和书简两端接入逐卡切换、计数和可暂停的自动播放。浏览器

@@ -408,29 +408,6 @@ export class YukiApp extends LitElement {
   // 正文图片点击进灯箱：以全文所有图片为一组，支持左右切换。
   private readonly handleProseClick = (event: Event) => {
     const path = event.composedPath();
-    // 旁注上标：点按弹出浮层（窄屏文末区块太远，浮层就地展开）
-    const noteLink = path.find(
-      (node): node is HTMLAnchorElement =>
-        node instanceof HTMLAnchorElement && node.closest('.lm-noteref') !== null,
-    );
-    if (noteLink) {
-      const anchor = noteLink.getAttribute('href')?.slice(1) ?? '';
-      const note = anchor
-        ? this.renderRoot.querySelector<HTMLElement>(`#${CSS.escape(anchor)}`)
-        : null;
-      if (note) {
-        event.preventDefault();
-        event.stopPropagation();
-        const rect = noteLink.getBoundingClientRect();
-        this.notePopover = {
-          html: note.innerHTML,
-          x: Math.max(12, Math.min(rect.left, window.innerWidth - 340)),
-          y: rect.bottom + 8,
-        };
-        this.requestUpdate();
-        return;
-      }
-    }
     // mermaid 图表点击进灯箱：复制节点并按 viewBox 钉死尺寸再序列化
     // （渲染态 width=100% 无内在尺寸，img 会按 300×150 默认值缩成小点）
     const svgNode = path.find(
@@ -459,6 +436,9 @@ export class YukiApp extends LitElement {
     const prose = this.renderRoot.querySelector('.prose');
     const images = prose
       ? [...prose.querySelectorAll('img')]
+          .filter(item => !item.closest('[hidden], [inert]') &&
+            (!image.dataset.group || item.dataset.group === image.dataset.group &&
+              (item.closest('.lm-col, .lm-card') === image.closest('.lm-col, .lm-card'))))
           .map((item) => item.currentSrc || item.src)
           .filter((url) => url !== '')
       : [];
@@ -467,29 +447,9 @@ export class YukiApp extends LitElement {
     this.openLightbox(images.length > 0 ? images : [current], index);
   };
 
-  /** 旁注浮层（点按上标展开）；滚动/点别处即关。 */
-  private notePopover: { html: string; x: number; y: number } | null = null;
-
   /** 文章页结构增强（标题编号/代码卡/多图带/旁注对齐），随 slug 重建。 */
   private articleFx: ArticleFx | null = null;
   private articleFxKey = '';
-
-  private renderNotePopover() {
-    if (!this.notePopover) return nothing;
-    return html`
-      <div class="note-pop-backdrop" @click=${() => {
-        this.notePopover = null;
-        this.requestUpdate();
-      }}></div>
-      <div
-        class="note-pop"
-        role="note"
-        style=${styleMap({ left: `${this.notePopover.x}px`, top: `${this.notePopover.y}px` })}
-      >
-        ${unsafeHTML(this.notePopover.html)}
-      </div>
-    `;
-  }
 
   private renderLightbox() {
     if (this.lightboxImages.length === 0) return nothing;
@@ -740,10 +700,6 @@ export class YukiApp extends LitElement {
 
   private readonly handleViewportScroll = () => {
     this.updateScrollRing();
-    if (this.notePopover) {
-      this.notePopover = null;
-      this.requestUpdate();
-    }
     this.updateArticleProgress();
     const home = window.location.pathname === '/';
     if (!home) {
@@ -1120,6 +1076,29 @@ export class YukiApp extends LitElement {
   }
 
   // 目录：使用详情接口下发的 headings（服务端渲染正文时已注入相同 id），IO 做滚动高亮。
+  private renderArticleNotes(notes: NonNullable<api.ArticleDetail['notes']>) {
+    const ordered = [...notes].sort((first, second) =>
+      first.anchor.localeCompare(second.anchor, undefined, { numeric: true }));
+    const groups = new Map<string, typeof ordered>();
+    for (const note of ordered) {
+      const key = note.anchor.split('.')[0];
+      const group = groups.get(key) ?? [];
+      group.push(note);
+      groups.set(key, group);
+    }
+    return [...groups].map(([root, notes]) => html`
+      <div class="lm-note-group" data-anchor=${root}>
+        ${notes.map(note => {
+          const label = note.anchor.replace(/^note-/, '');
+          const depth = Math.min(3, label.split('.').length - 1);
+          return html`<div class="post-note" id=${note.anchor} data-note-depth=${depth}>
+            <span class="sn-no">${depth ? label : label.padStart(2, '0')}</span>
+            <span class="sn-body">${unsafeHTML(note.html)}</span>
+          </div>`;
+        })}
+      </div>`);
+  }
+
   private scanToc() {
     const path = window.location.pathname;
     const slug = path.startsWith('/articles/')
@@ -1132,8 +1111,6 @@ export class YukiApp extends LitElement {
     this.tocObserver?.disconnect();
     this.tocObserver = null;
     const items = (detail?.headings ?? [])
-      // 目录只收 h2/h3：h1 是文章标题（页头已有），进目录是重复
-      .filter((heading) => heading.level >= 2 && heading.level <= 3)
       .map((heading) => ({ id: heading.id, text: heading.text, level: heading.level }));
     this.tocItems = items;
     this.tocActive = items[0]?.id ?? '';
@@ -2985,14 +2962,7 @@ export class YukiApp extends LitElement {
             ${detail.notes && detail.notes.length > 0
               ? html`<aside class="post-notes" aria-label="旁注">
                   <p class="rail-kicker">Notes · 旁注</p>
-                  ${detail.notes.map(
-                    (note) => html`
-                      <div class="post-note" id=${note.anchor}>
-                        <span class="sn-no">${String(note.index).padStart(2, '0')}</span>
-                        <span class="sn-body">${unsafeHTML(note.html)}</span>
-                      </div>
-                    `,
-                  )}
+                  ${this.renderArticleNotes(detail.notes)}
                 </aside>`
               : nothing}
             <p class="post-end" data-reveal>FIN</p>
@@ -3803,7 +3773,6 @@ export class YukiApp extends LitElement {
       ${this.renderSite()}
       ${this.renderSplash()}
       ${this.renderLightbox()}
-      ${this.renderNotePopover()}
       ${this.renderEpisodeModal()}
     `;
   }

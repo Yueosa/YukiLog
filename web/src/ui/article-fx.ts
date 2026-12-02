@@ -2,6 +2,8 @@
  * 写法角标复制、同族多图 niri 平铺带、旁注 Tufte 对齐、剧透点按。
  * 对每份新正文幂等（按 prose 元素打标），KaTeX/mermaid 归 enhance.ts。 */
 
+import { bindArticleNavigation, enhancePresentation, frameStandaloneMedia } from './presentation.js';
+
 export interface ArticleFx {
   /** 旁注重新对齐（窗口缩放、图片加载后调用）。 */
   relayout: () => void;
@@ -20,13 +22,23 @@ const RAIL_QUERY = '(min-width: 1340px)';
 export function enhanceArticlePage(root: ParentNode): ArticleFx | null {
   const prose = root.querySelector<HTMLElement>('.prose');
   if (!prose) return null;
+  const controller = new AbortController();
+  const page = prose.closest<HTMLElement>('.article-page');
+  if (page) bindArticleNavigation(page, controller.signal);
   let stripLayouts: Array<() => void> = [];
   if (!prose.dataset.fxDone) {
     prose.dataset.fxDone = '1';
     numberHeadings(prose);
     wrapCodeBlocks(prose);
     addCopyChips(prose);
-    stripLayouts = [prose, ...prose.querySelectorAll<HTMLElement>('.lm-card')].flatMap(buildImageStrips);
+    enhancePresentation(prose);
+    stripLayouts = [prose, ...prose.querySelectorAll<HTMLElement>('.lm-card, .lm-col')].flatMap(buildImageStrips);
+    frameStandaloneMedia(prose);
+    const notes = root.querySelector('.post-notes');
+    if (notes) {
+      enhancePresentation(notes, true);
+      frameStandaloneMedia(notes);
+    }
     bindSpoilers(prose);
     bindSidenoteHighlight(root);
   }
@@ -42,10 +54,15 @@ export function enhanceArticlePage(root: ParentNode): ArticleFx | null {
   prose.querySelectorAll('img').forEach((img) => {
     if (!img.complete) img.addEventListener('load', relayout, { once: true });
   });
+  const observer = new ResizeObserver(relayout);
+  observer.observe(prose);
+  root.querySelectorAll('.lm-note-group').forEach(group => observer.observe(group));
   relayout();
   return {
     relayout,
     destroy: () => {
+      controller.abort();
+      observer.disconnect();
       window.removeEventListener('resize', onResize);
       media.removeEventListener('change', onResize);
     },
@@ -159,7 +176,8 @@ function buildImageStrips(prose: HTMLElement): Array<() => void> {
   const layouts: Array<() => void> = [];
   const groups = new Map<string, HTMLImageElement[]>();
   prose.querySelectorAll<HTMLImageElement>('img[data-group]').forEach((img) => {
-    const card = img.closest('.lm-card');
+    if (img.closest('.lm-player-group')) return;
+    const card = img.closest('.lm-card, .lm-col');
     if (card && card !== prose) return;
     const key = img.dataset.group ?? '';
     if (!key) return;
@@ -191,8 +209,13 @@ function buildImageStrips(prose: HTMLElement): Array<() => void> {
     next.innerHTML = CHEVRON_SVG;
     const counter = document.createElement('p');
     counter.className = 'imgstrip-count';
+    const caption = document.createElement('p');
+    caption.className = 'lm-media-caption';
+    const frame = document.createElement('div');
+    frame.className = 'lm-image-group';
     strip.append(viewport, prev, next, counter);
-    anchorBlock.parentNode?.insertBefore(strip, anchorBlock);
+    frame.append(strip, caption);
+    anchorBlock.after(frame);
     // 把组内图片挪进轨道，并清掉变空的段落壳
     const shells = new Set<Element>();
     for (const img of images) {
@@ -201,7 +224,7 @@ function buildImageStrips(prose: HTMLElement): Array<() => void> {
       if (shell && shell.textContent?.trim() === '' && !shell.querySelector('img, input, a')) shells.add(shell);
     }
     shells.forEach((shell) => shell.remove());
-    layouts.push(initStrip(strip, images, prev, next, counter));
+    layouts.push(initStrip(strip, images, prev, next, counter, caption));
   }
   return layouts;
 }
@@ -212,6 +235,7 @@ function initStrip(
   prev: HTMLButtonElement,
   next: HTMLButtonElement,
   counter: HTMLElement,
+  caption: HTMLElement,
 ): () => void {
   const count = images.length;
   let active = 0;
@@ -223,11 +247,16 @@ function initStrip(
     return { s: 0.6, o: 0, z: 0, sat: 0.5 };
   };
   const layout = () => {
-    const height = images[0].offsetHeight || 305;
+    const height = Math.min(305, Math.max(1, (strip.clientHeight - 16) / scaleOf(0)));
+    const maxWidth = Math.max(1, (strip.clientWidth - 16) / scaleOf(0));
     const widths = images.map((img) => {
       const naturalW = img.naturalWidth || 4;
       const naturalH = img.naturalHeight || 3;
-      return Math.min(height * 1.9, Math.max(height * 0.45, (height * naturalW) / naturalH));
+      const natural = Math.min(height * 1.9, Math.max(height * .45, height * naturalW / naturalH));
+      const width = img.dataset.width ?? '';
+      if (!/^\d+(?:\.\d+)?(?:%|px|rem|em|vw)$/.test(width)) return Math.min(maxWidth, natural);
+      img.style.width = width;
+      return Math.min(maxWidth, img.offsetWidth || natural);
     });
     const offsets = new Array<number>(count).fill(0);
     const dists = new Array<number>(count).fill(0);
@@ -248,6 +277,7 @@ function initStrip(
       const dist = dists[index];
       const state = stateOf(Math.abs(dist));
       img.style.width = `${widths[index]}px`;
+      img.style.height = `${height}px`;
       img.style.setProperty('--off', `${offsets[index]}px`);
       img.style.setProperty('--s', String(state.s));
       img.style.setProperty('--o', String(state.o));
@@ -262,6 +292,8 @@ function initStrip(
       };
     });
     counter.textContent = `${active + 1} / ${count}`;
+    caption.textContent = images[active].alt;
+    caption.hidden = !images[active].alt.trim();
   };
   prev.addEventListener('click', (event) => {
     event.stopPropagation();
@@ -322,24 +354,27 @@ function bindSpoilers(prose: HTMLElement) {
 function layoutSidenotes(root: ParentNode) {
   const aside = root.querySelector<HTMLElement>('.post-notes');
   if (!aside) return;
-  const notes = [...aside.querySelectorAll<HTMLElement>('.post-note')];
+  const notes = [...aside.querySelectorAll<HTMLElement>('.lm-note-group')];
+  const prose = root.querySelector<HTMLElement>('.prose');
   const wide = window.matchMedia(RAIL_QUERY).matches;
   aside.classList.toggle('is-railed', wide);
   if (!wide) {
-    notes.forEach((note) => {
-      note.style.top = '';
-    });
+    notes.forEach(note => { note.style.top = ''; });
+    if (prose) prose.style.minHeight = '';
     return;
   }
   const asideTop = aside.getBoundingClientRect().top;
   let previousBottom = -Infinity;
   for (const note of notes) {
-    const anchor = note.id.replace(/^note-/, 'noteref-');
+    const anchor = (note.dataset.anchor ?? '').replace(/^note-/, 'noteref-');
     const ref = root.querySelector(`#${CSS.escape(anchor)}`);
     if (!ref) continue;
     let top = ref.getBoundingClientRect().top - asideTop - 4;
     top = Math.max(top, previousBottom + 10);
     note.style.top = `${top}px`;
     previousBottom = top + note.offsetHeight;
+  }
+  if (prose && Number.isFinite(previousBottom)) {
+    prose.style.minHeight = `${Math.max(0, Math.ceil(asideTop + previousBottom - prose.getBoundingClientRect().top))}px`;
   }
 }

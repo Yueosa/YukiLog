@@ -1,3 +1,5 @@
+export const cardWheel = new WeakMap<HTMLElement, (direction: number) => boolean>();
+
 /** Enhance the ordered HTML emitted by LianMarkup in both article views. */
 export function enhanceCards(root: ParentNode): void {
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -49,12 +51,19 @@ export function enhanceCards(root: ParentNode): void {
       update();
     }
 
-    const previous = button('‹', '上一张', () => move(-1));
-    const next = button('›', '下一张', () => move(1));
+    let lastWheel = -Infinity;
+    cardWheel.set(group, direction => {
+      const now = performance.now();
+      if (now - lastWheel < 280) return true;
+      if (index + direction < 0 || index + direction >= cards.length) return false;
+      lastWheel = now;
+      move(direction);
+      return true;
+    });
+    button('‹', '上一张', () => move(-1));
+    button('›', '下一张', () => move(1));
     function update(): void {
       count.textContent = `${index + 1} / ${cards.length}`;
-      previous.disabled = !autoplay && index === 0;
-      next.disabled = !autoplay && index === cards.length - 1;
     }
     cards.slice(1).forEach(card => { card.hidden = true; });
     update();

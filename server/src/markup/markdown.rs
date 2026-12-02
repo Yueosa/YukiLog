@@ -24,7 +24,7 @@ static CODE_THEME: LazyLock<Theme> =
     LazyLock::new(|| ThemeSet::load_defaults().themes["base16-ocean.dark"].clone());
 
 /// 正文渲染入口：LianMarkup(.ly) 解析 → 代码块服务端高亮 → 消毒。
-/// 产物契约见 lianmarkup/docs/产物契约.md；调用方只依赖此接口。
+/// 调用方统一通过本接口获取正文、目录与旁注。
 pub fn render(source: &str) -> Rendered {
     let document = lianmarkup::parse(source);
     let html = highlight_code_blocks(&document.html);
@@ -109,7 +109,7 @@ fn highlight_code_blocks(html: &str) -> String {
 /// `+` 新增(绿) / `-` 删除(红) / `@@` 块头 / 其余上下文，逐行包 span
 fn render_diff_block(code: &str) -> String {
     let mut out = String::from("<pre class=\"lm-diff\" data-lang=\"diff\">");
-    for line in code.lines() {
+    for line in code.split('\n') {
         let class = if line.starts_with("@@") {
             "dl-h"
         } else if line.starts_with('+') {
@@ -123,6 +123,9 @@ fn render_diff_block(code: &str) -> String {
         out.push_str(class);
         out.push_str("\">");
         out.push_str(&escape_html(line));
+        if line.is_empty() {
+            out.push_str("<br>");
+        }
         out.push_str("</span>");
     }
     out.push_str("</pre>");
@@ -138,7 +141,19 @@ fn escape_html(text: &str) -> String {
 }
 
 fn highlight_code_block(code: &str, language: &str) -> Option<String> {
-    let syntax = SYNTAX_SET.find_syntax_by_token(language)?;
+    let alias = match language.to_ascii_lowercase().as_str() {
+        "shell" | "bash" | "zsh" | "sh-session" | "shellsession" | "console" => "sh",
+        "node" | "nodejs" | "javascriptreact" | "jsx" => "js",
+        "typescriptreact" | "tsx" => "ts",
+        "py3" | "python3" => "py",
+        "golang" => "go",
+        "csharp" => "cs",
+        "cplusplus" | "cxx" => "cpp",
+        "yml" => "yaml",
+        _ => language,
+    };
+    let syntax = SYNTAX_SET.find_syntax_by_token(language)
+        .or_else(|| SYNTAX_SET.find_syntax_by_token(alias))?;
     syntect::html::highlighted_html_for_string(code, &SYNTAX_SET, syntax, &CODE_THEME).ok()
 }
 
@@ -155,12 +170,14 @@ fn unescape_html(text: &str) -> String {
 fn sanitize(html: &str) -> String {
     Builder::default()
         .link_rel(Some("noopener noreferrer"))
-        .add_tags(["input", "section", "span", "details", "summary", "ruby", "rp", "rt"])
+        .add_tags(["input", "section", "span", "details", "summary", "ruby", "rp", "rt", "video", "audio"])
         .add_tag_attributes("input", ["type", "checked", "disabled"])
         .add_tag_attributes("details", ["open"])
         .add_tag_attributes("pre", ["style", "data-lang"])
         .add_tag_attributes("span", ["style"])
         .add_tag_attributes("img", ["data-width", "data-group"])
+        .add_tag_attributes("video", ["src", "controls", "preload", "aria-label", "data-width", "data-group"])
+        .add_tag_attributes("audio", ["src", "controls", "preload", "aria-label", "data-width", "data-group"])
         .add_tag_attributes("div", ["data-kind", "data-autoplay"])
         .add_generic_attributes(["id", "class"])
         .clean(html)
@@ -170,6 +187,19 @@ fn sanitize(html: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn latest_markup_preserves_native_media_nested_notes_and_relative_toc() {
+        let rendered = render(
+            "@toc depth=2\n\n## 章节\n\n### 小节\n\n#### 深层\n\n正文[^父[^子]]\n\n![声音](https://example.com/a.mp3){type=audio group=demo width=60%}",
+        );
+        assert_eq!(rendered.headings.iter().map(|heading| heading.level).collect::<Vec<_>>(), vec![2, 3]);
+        assert!(rendered.notes.iter().any(|note| note.anchor == "note-1.1"));
+        assert!(rendered.html.contains("<audio"));
+        for expected in ["controls", "data-group=\"demo\"", "data-width=\"60%\"", "aria-label=\"声音\""] {
+            assert!(rendered.html.contains(expected), "{}", rendered.html);
+        }
+    }
 
     #[test]
     fn keeps_image_group_and_width_for_article_enhancements() {

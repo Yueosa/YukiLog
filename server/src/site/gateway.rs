@@ -349,9 +349,9 @@ fn enhance_url() -> Option<&'static str> {
         .as_deref()
 }
 
-/// 正文含公式、Mermaid 或卡片组时，为 SSR 文章或动态页加载增强脚本。
+/// 为 SSR 文章及需要公式、媒体等交互的动态加载增强脚本。
 pub(crate) fn inject_enhance(content: &mut String) {
-    if !["lm-math", "lm-mermaid", "lm-cards"]
+    if !["article-page", "lm-math", "lm-mermaid", "lm-cards", "lm-cols", "<video", "<audio", "<img"]
         .iter()
         .any(|marker| content.contains(marker))
     {

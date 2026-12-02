@@ -8,7 +8,7 @@ PostgreSQL 存储，自研标记语言 LianMarkup 渲染正文。
 - **上游 `../LianMarkup`**：语法与解析器的**唯一修改点**（src/ tests/ examples/ docs/）
 - **本仓库 `lianmarkup/`**：内嵌 crate，**只同步不修改**
 - 同步方式：上游提交后，把上游 `src/*.rs`、`tests/*.rs`、`examples/first-post.ly`、`docs/*.md`
-  复制进 `lianmarkup/` 对应目录，保持 `diff -rq` 干净，然后在本仓库单独提交"同步上游"的 commit
+  复制进 `lianmarkup/` 对应目录，上游已移除的镜像文档也随版本移除，保持同步内容一致，然后在本仓库单独提交"同步上游"的 commit
 
 ## 结构
 
@@ -37,7 +37,7 @@ PostgreSQL 存储，自研标记语言 LianMarkup 渲染正文。
 - 双前端：Lit 沉浸版给人类访客，SSR 书简版给爬虫/无 JS（`?ssr=1` 调试）。装饰性视觉
   （刊头背景、动画特效）只属 Lit，SSR 保持纸面静态
 - 文章正文是 LianMarkup（`.ly`），不是 Markdown；写作/重构前加载 `lianmarkup` skill
-  （用户级 `~/.kimi-code/skills/lianmarkup/SKILL.md`）或读 `lianmarkup/docs/语法速查.md`
+  （可用的 LianMarkup 写作技能）或对照内嵌的 `lianmarkup/examples/first-post.ly`
 - git：commit 由 agent 做，**push 一律由用户本人执行**
 - 数据库是生产库，改数据前想清楚；临时文件放 `.build-tmp/`（不进 git）
 - 文档同步：改行为就改 `docs/` 对应页（database/content-api/public-web/admin-web 等）
