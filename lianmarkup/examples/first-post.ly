@@ -1,6 +1,8 @@
 ---
 title: LianMarkup 语法一览
 slug: hello-lianmarkup
+category: 夜航手记
+summary: 博客的母语 LianMarkup：一篇用 .ly 写成的语法漫游
 tags: [lianmarkup, 博客, 标记语言]
 ---
 
