@@ -160,6 +160,7 @@ fn sanitize(html: &str) -> String {
         .add_tag_attributes("details", ["open"])
         .add_tag_attributes("pre", ["style", "data-lang"])
         .add_tag_attributes("span", ["style"])
+        .add_tag_attributes("img", ["data-width", "data-group"])
         .add_tag_attributes("div", ["data-kind", "data-autoplay"])
         .add_generic_attributes(["id", "class"])
         .clean(html)
@@ -169,6 +170,20 @@ fn sanitize(html: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keeps_image_group_and_width_for_article_enhancements() {
+        let rendered = render("![甲](a.jpg){group=trip width=40%}\n![乙](b.jpg){group=trip}");
+        assert_eq!(rendered.html.matches("data-group=\"trip\"").count(), 2);
+        assert!(rendered.html.contains("data-width=\"40%\""));
+    }
+
+    #[test]
+    fn directory_uses_plain_text_for_combined_span_classes() {
+        let rendered = render("## [行内容器]{.shake .gradient from=#ff6b6b to=#4ecdc4}");
+        assert_eq!(rendered.headings[0].text, "行内容器");
+        assert!(rendered.html.contains("class=\"lm-shake lm-gradient\""));
+    }
 
     #[test]
     fn renders_cards_and_keeps_autoplay_and_color() {
