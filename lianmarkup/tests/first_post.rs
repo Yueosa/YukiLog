@@ -23,7 +23,7 @@ fn first_post_covers_core_constructs() {
     // front matter 被剥离
     assert!(!doc.html.contains("slug: hello-lianmarkup"));
     // 标题锚点 h-N 顺序分配
-    assert!(doc.html.contains("<h1 id=\"h-1\">LianMarkup 语法一览</h1>"));
+    assert!(doc.html.contains("<h2 id=\"h-1\">目录</h2>"));
     // 旁注引用点与收集
     assert!(doc.html.contains("href=\"#note-1\""));
     assert_eq!(doc.notes[0].anchor, "note-1");
