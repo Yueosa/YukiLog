@@ -42,14 +42,14 @@
   color: var(--yk-color-ink-muted);
 }
 
-/* 与刊头严格对齐的圆角画廊窗口：20px 大圆角承接全站圆润语言，消除直角硬切割裂 */
+/* 精确 20px 圆角画廊窗口：clip-path 保证 GPU 合成层卡片在四角严格贴合圆角，零雾化 */
 .reel-stage {
   position: relative;
   flex: 1 1 0;
   min-height: 0;
   margin-top: 18px;
   border-radius: 20px;
-  overflow: hidden;
+  clip-path: inset(0 round 20px);
   display: flex;
   flex-direction: column;
 }
@@ -63,17 +63,9 @@
   gap: 24px;
   overflow-x: auto;
   overflow-y: hidden;
-  padding: 6px 2px 10px;
-  border-radius: 20px;
+  padding: 0;
   scrollbar-width: none;
   cursor: grab;
-  -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 3%, #000 97%, transparent 100%);
-  mask-image: linear-gradient(to right, transparent 0%, #000 3%, #000 97%, transparent 100%);
-}
-
-.series-reel.is-all-visible {
-  -webkit-mask-image: none;
-  mask-image: none;
 }
 
 .series-reel::-webkit-scrollbar {
