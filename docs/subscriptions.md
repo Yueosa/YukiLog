@@ -1,9 +1,18 @@
 # 邮件订阅
 
-公开页面和 `POST /api/subscriptions` 都可以提交邮箱以及文章/动态偏好。响应始终只
+公开页面和 `POST /api/subscriptions` 都可以提交邮箱以及文章/系列/动态三项独立偏好
+（`subscribe_articles`、`subscribe_series`、`subscribe_dynamics`，至少勾选一项）。响应始终只
 表示“请求已接受”，不会暴露邮箱是否已经订阅。相同 IP 与邮箱组合一分钟只能提交
 一次。写入事务先按规范化邮箱获取 PostgreSQL transaction advisory lock，避免多个
 Web 实例同时首次创建同一地址时竞争。
+
+## 独立系列订阅与防风暴合并
+
+- 同时勾选「文章更新」与「系列更新」的订阅者，在系列文章发布时依靠 `email_deliveries`
+  的 `(subscriber_id, article_id)` 唯一约束天然去重，绝不会收到两封重复邮件。
+- 为防止批量发布文章或动态时刷屏打扰读者，内容发布入队时会进入静默合并窗口（默认由
+  `YUKILOG_MAIL_DIGEST_DELAY_SECS=600` 控制，支持环境变量调整），同一订阅者短时间内的多条
+  到期通知会在发信时自动整合为一封更新合集邮件。
 
 ## 令牌
 

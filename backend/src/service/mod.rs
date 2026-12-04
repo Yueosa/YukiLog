@@ -6,6 +6,7 @@ pub mod categories;
 pub mod comments;
 pub mod dynamics;
 pub mod feed;
+pub mod friend_health;
 pub mod friend_links;
 pub mod interactions;
 pub mod markup;

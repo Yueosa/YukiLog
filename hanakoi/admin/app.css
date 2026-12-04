@@ -171,3 +171,17 @@
   .login-wrap { grid-template-columns: 1fr; }
   .login-art { display: none; }
 }
+.checking-box {
+  padding: var(--yk-space-12);
+  max-width: 420px;
+  margin: auto;
+}
+.login-heading h1 {
+  margin: 0 0 6px;
+  font-size: var(--yk-text-2xl);
+}
+.login-heading p {
+  margin: 0;
+  font-size: var(--yk-text-sm);
+  color: var(--yk-color-ink-muted);
+}

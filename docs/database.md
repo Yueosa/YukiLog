@@ -244,6 +244,12 @@ Slug 历史表。部分索引 `articles_featured_idx` 只覆盖已发布且带�
 | `application_email` | 友链申请者留下的联系邮箱；管理端添加时为 NULL。 |
 | `is_visible` | 是否在公开友链页显示。 |
 | `sort_order` | 展示顺序。 |
+| `next_check_at` | 下次自动健康巡检时间（每次探测后顺延 24 小时）。 |
+| `last_checked_at` | 最近一次健康巡检时间。 |
+| `last_check_status` | 最近一次探测到的 HTTP 状态码（连接失败或超时为 NULL）。 |
+| `last_check_error` | 最近一次失败原因摘要（最多 200 字）。 |
+| `consecutive_failures` | 连续探测失败次数；达到 3 次时自动隐藏，探测恢复时清零。 |
+| `auto_hidden` | 是否因连续探测失败由系统自动隐藏（恢复后自动重新上架，不干扰站长手动隐藏）。 |
 | `created_at` | 创建时间。 |
 | `updated_at` | 修改时间；触发器维护。 |
 
@@ -279,6 +285,7 @@ Slug 历史表。部分索引 `articles_featured_idx` 只覆盖已发布且带�
 | `email` | 不区分大小写的唯一邮箱；仅订阅系统和管理员可见。 |
 | `subscribe_articles` | 是否接收新文章。 |
 | `subscribe_dynamics` | 是否接收新动态。 |
+| `subscribe_series` | 是否接收连载系列更新（新系列文章与已有系列新篇，与文章订阅共享唯一键防重复投递）。 |
 | `status` | `pending`、`active` 或 `unsubscribed`。 |
 | `token_nonce` | 16 字节随机 nonce；重新订阅时轮换，使旧签名链接失效。 |
 | `confirmation_sent_at` | 最近确认邮件发送时间。 |
@@ -287,7 +294,7 @@ Slug 历史表。部分索引 `articles_featured_idx` 只覆盖已发布且带�
 | `created_at` | 首次提交时间。 |
 | `updated_at` | 偏好或状态变化时间；触发器维护。 |
 
-至少订阅文章或动态中的一种。确认与退订令牌由订阅者 UUID、用途和 nonce 经
+至少订阅文章、系列或动态中的一种。确认与退订令牌由订阅者 UUID、用途和 nonce 经
 HMAC-SHA-256 签名生成；数据库不保存令牌明文或可直接使用的链接。
 
 ### `email_deliveries`
@@ -352,7 +359,8 @@ URL 协议与 SSRF、JSON 组件 schema、限流及把约束错误转换为可�
 - `001_add_series_chapters.sql`：系列章/节表 `series_chapters` 与 `articles.chapter_id` / `articles.section_number` 复合外键、延迟唯一约束及触发器；
 - `002_cleanup_legacy_appearance.sql`：将 `hero_title` / `hero_title_accent` 提升为一等字段（兼容从旧 `theme.parts` 无损迁移），移除废弃的 `theme` 与 `shell_layout` 列；
 - `003_drop_owner_bio.sql`：移除不再使用的 `site_settings.owner_bio` 列；
-- 后续所有改动一律追加 `003_xxx.sql`……禁止修改已发布版本 SQL。
+- `004_friend_health_and_series_sub.sql`：为 `friend_links` 新增 24 小时健康巡检与自动下架/复活字段，为 `subscribers` 新增独立系列订阅开关 `subscribe_series` 并扩展选择约束；
+- 后续所有改动一律追加 `005_xxx.sql`……禁止修改已发布版本 SQL。
 
 版本元数据自标注于 `yukilog_schema_migrations (version, name, checksum, applied_at)`。
 迁移执行器（`yukilog-migration up|status|verify` 与纯 `psql` 入口 `database/scripts/migrate.sh`）

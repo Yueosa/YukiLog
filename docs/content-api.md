@@ -37,7 +37,8 @@
   `pending` / `visible` / `hidden`，非法值返回 `400`；列表响应含
   `parent_id`（楼中楼父评论）、`email`、`website`、`user_agent`（评论表不存
   IP，无从返回）；
-- `/api/admin/friend-links`、`/api/admin/friend-links/{id}`：友链 CRUD；
+- `/api/admin/friend-links`、`/api/admin/friend-links/{id}`：友链 CRUD（响应包含健康巡检状态字段 `next_check_at`、`last_checked_at`、`last_check_status`、`last_check_error`、`consecutive_failures`、`auto_hidden`）；
+- `POST /api/admin/friend-links/{id}/check`：立即执行一次单条友链可达性探测（复用公网 IP 防 SSRF 校验，并按连续失败 3 次自动隐藏 / 恢复自动上架规则更新状态与站内通知）；
 - `GET /api/admin/media`：媒体选择列表（含 `origin`（`upload`/`fetched`）与
   `source_url` 字段；图片另带 `card_url`/`thumb_url` 变体地址，无变体为 `null`）；
 - `POST /api/admin/media/fetch-url`：从外链 URL 拉取图片入库（body: `{url}`）。

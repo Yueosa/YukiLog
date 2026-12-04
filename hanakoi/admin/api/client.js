@@ -86,6 +86,7 @@ export const adminApi = Object.freeze({
   createFriend: (body) => apiRequest('/api/admin/friend-links', { method: 'POST', body }),
   updateFriend: (id, body) => apiRequest(`/api/admin/friend-links/${id}`, { method: 'PUT', body }),
   deleteFriend: (id) => apiRequest(`/api/admin/friend-links/${id}`, { method: 'DELETE' }),
+  checkFriend: (id) => apiRequest(`/api/admin/friend-links/${id}/check`, { method: 'POST' }),
 
   /* 通知 */
   listNotifications: (unreadOnly = false) =>

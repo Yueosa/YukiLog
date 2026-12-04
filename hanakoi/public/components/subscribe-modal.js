@@ -1,7 +1,7 @@
 /**
- * <yukilog-subscribe-modal>：全站统一订阅中心弹窗（RSS 全源一键复制 + 防风暴邮件订阅）。
- * - 单系列专属 RSS 采用限高独立滚动 + 系列多时支持搜索过滤，永不挤爆弹窗；
- * - 绝不向访客暴露内部环境变量名，邮件表单始终完整美观展示。
+ * <yukilog-subscribe-modal>：全站统一订阅中心弹窗（RSS 全源一键复制 + 独立分项邮件订阅）。
+ * - 所有 UI 文案收敛于 PUBLIC_COPY.subscribe，零散落硬编码；
+ * - 文章、系列、动态三项独立可选；右栏卡片与左栏严丝合缝等高对齐。
  */
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
@@ -28,6 +28,7 @@ export class YukilogSubscribeModal extends YukilogElement {
   #seriesQuery = '';
   #email = '';
   #subArticles = true;
+  #subSeries = true;
   #subDynamics = true;
   #busy = false;
 
@@ -68,26 +69,28 @@ export class YukilogSubscribeModal extends YukilogElement {
   }
 
   async #copyUrl(path) {
+    const copy = PUBLIC_COPY.subscribe;
     const full = `${window.location.origin}${path}`;
     try {
       await navigator.clipboard.writeText(full);
-      toast.success(`已复制订阅地址：${path}`);
+      toast.success(copy.copiedUrl(path));
     } catch {
-      toast.error('复制失败，请手动复制地址');
+      toast.error(copy.copyFailed);
     }
   }
 
   async #submitMail(event) {
     event.preventDefault();
     if (this.#busy) return;
-    if (!this.#subArticles && !this.#subDynamics) {
-      return toast.error(PUBLIC_COPY.subscribe.selectOne);
+    const copy = PUBLIC_COPY.subscribe;
+    if (!this.#subArticles && !this.#subSeries && !this.#subDynamics) {
+      return toast.error(copy.selectOne);
     }
     if (!this.#email.trim()) {
-      return toast.error('请输入邮箱地址');
+      return toast.error(copy.enterEmail);
     }
     if (!this.#site?.mailEnabled) {
-      return toast.info('邮件推送暂未开放，欢迎先使用左侧 RSS 订阅');
+      return toast.info(copy.mailUnavailable);
     }
     this.#busy = true;
     this.requestRender();
@@ -95,10 +98,11 @@ export class YukilogSubscribeModal extends YukilogElement {
       await publicApi.subscribe({
         email: this.#email.trim(),
         subscribe_articles: this.#subArticles,
+        subscribe_series: this.#subSeries,
         subscribe_dynamics: this.#subDynamics,
       });
       this.#email = '';
-      toast.success(PUBLIC_COPY.subscribe.submitted);
+      toast.success(copy.submitted);
       this.#open = false;
     } catch (err) {
       toast.error(err?.message || COMMON_COPY.status.unknownError);
@@ -124,6 +128,7 @@ export class YukilogSubscribeModal extends YukilogElement {
   #renderSeriesRows() {
     const host = this.$('#series-rss-list');
     if (!host) return;
+    const copy = PUBLIC_COPY.subscribe;
     const origin = window.location.origin;
     const list = this.#filteredSeries();
     renderInto(
@@ -140,14 +145,14 @@ export class YukilogSubscribeModal extends YukilogElement {
                 </div>
                 <div class="rss-actions">
                   <button type="button" class="mini-btn" data-copy="${path}">
-                    <yukilog-icon name="copy" size="12"></yukilog-icon>复制
+                    <yukilog-icon name="copy" size="12"></yukilog-icon>${copy.copyBtn}
                   </button>
-                  <a class="mini-btn" href="${path}" target="_blank" rel="noopener">打开</a>
+                  <a class="mini-btn" href="${path}" target="_blank" rel="noopener">${copy.openBtn}</a>
                 </div>
               </div>
             `;
           })}`
-        : html`<p class="mail-note">没有找到匹配的系列。</p>`,
+        : html`<p class="mail-note">${copy.rssSeriesEmpty}</p>`,
     );
     for (const btn of host.querySelectorAll('[data-copy]')) {
       btn.addEventListener('click', () => void this.#copyUrl(btn.dataset.copy), { signal: this.signal });
@@ -157,31 +162,32 @@ export class YukilogSubscribeModal extends YukilogElement {
   template() {
     if (!this.#open) return '';
 
+    const copy = PUBLIC_COPY.subscribe;
     const origin = window.location.origin;
     const coreFeeds = [
-      { label: '全站更新（文章 + 系列 + 动态）', path: '/feed.xml' },
-      { label: '全部文章', path: '/feeds/articles.xml' },
-      { label: '全部系列', path: '/feeds/series.xml' },
-      { label: '全部动态', path: '/feeds/dynamics.xml' },
+      { label: copy.rssAll, path: '/feed.xml' },
+      { label: copy.rssArticles, path: '/feeds/articles.xml' },
+      { label: copy.rssSeries, path: '/feeds/series.xml' },
+      { label: copy.rssDynamics, path: '/feeds/dynamics.xml' },
     ];
 
     return html`
-      <div class="mask" data-act="close" role="dialog" aria-modal="true" aria-label="订阅中心">
+      <div class="mask" data-act="close" role="dialog" aria-modal="true" aria-label="${copy.title}">
         <div class="dialog" data-stop>
           <header class="head">
             <div class="head-title">
               <yukilog-icon name="bell" size="20"></yukilog-icon>
-              <h2>订阅中心</h2>
-              <span class="head-badge">RSS · MAIL</span>
+              <h2>${copy.title}</h2>
+              <span class="head-badge">${copy.badge}</span>
             </div>
-            <button type="button" class="close-btn" data-act="close" aria-label="关闭">
+            <button type="button" class="close-btn" data-act="close" aria-label="${copy.closeAria}">
               <yukilog-icon name="close" size="18"></yukilog-icon>
             </button>
           </header>
 
           <div class="body">
-            <section>
-              <h3 class="col-title"><yukilog-icon name="rss" size="15"></yukilog-icon>RSS 订阅源</h3>
+            <section class="col col-rss">
+              <h3 class="col-title"><yukilog-icon name="rss" size="15"></yukilog-icon>${copy.rssHeading}</h3>
               <div class="rss-group">
                 ${coreFeeds.map(
                   (f) => html`
@@ -192,9 +198,9 @@ export class YukilogSubscribeModal extends YukilogElement {
                       </div>
                       <div class="rss-actions">
                         <button type="button" class="mini-btn" data-copy="${f.path}">
-                          <yukilog-icon name="copy" size="12"></yukilog-icon>复制
+                          <yukilog-icon name="copy" size="12"></yukilog-icon>${copy.copyBtn}
                         </button>
-                        <a class="mini-btn" href="${f.path}" target="_blank" rel="noopener">打开</a>
+                        <a class="mini-btn" href="${f.path}" target="_blank" rel="noopener">${copy.openBtn}</a>
                       </div>
                     </div>
                   `,
@@ -204,9 +210,9 @@ export class YukilogSubscribeModal extends YukilogElement {
               ${this.#seriesList.length
                 ? html`
                     <div class="rss-sub-head">
-                      <p class="rss-subhead">单系列专属 RSS（${this.#seriesList.length}）</p>
+                      <p class="rss-subhead">${copy.rssSeriesSubhead(this.#seriesList.length)}</p>
                       ${this.#seriesList.length > 4
-                        ? html`<input class="series-filter" type="search" id="series-filter" placeholder="筛选系列…" value="${this.#seriesQuery}">`
+                        ? html`<input class="series-filter" type="search" id="series-filter" placeholder="${copy.rssSeriesFilterPlaceholder}" value="${this.#seriesQuery}">`
                         : ''}
                     </div>
                     <div class="rss-series-scroll" id="series-rss-list"></div>
@@ -214,21 +220,26 @@ export class YukilogSubscribeModal extends YukilogElement {
                 : ''}
             </section>
 
-            <section>
-              <h3 class="col-title"><yukilog-icon name="mail" size="15"></yukilog-icon>邮件提醒</h3>
+            <section class="col col-mail">
+              <h3 class="col-title"><yukilog-icon name="mail" size="15"></yukilog-icon>${copy.mailHeading}</h3>
               <div class="mail-card">
-                <p class="mail-lead">
-                  新内容发布后自动进入 <strong>10 分钟静默合并窗口</strong>：批量更新会自动整合为同一封合集邮件，不刷屏打扰；每封邮件末尾均支持一键退订。
-                </p>
+                <p class="mail-lead">${copy.lead}</p>
 
                 <form class="mail-form" id="sub-modal-form">
-                  <input type="email" placeholder="you@example.com" value="${this.#email}" required>
+                  <input type="email" placeholder="${copy.emailPlaceholder}" value="${this.#email}" required>
                   <div class="mail-checks">
-                    <yukilog-checkbox label="文章更新（含连载系列新篇）" data-sc="articles" ${this.#subArticles ? 'checked' : ''}></yukilog-checkbox>
-                    <yukilog-checkbox label="动态更新" data-sc="dynamics" ${this.#subDynamics ? 'checked' : ''}></yukilog-checkbox>
+                    <yukilog-checkbox label="${copy.articles}" data-sc="articles" ${this.#subArticles ? 'checked' : ''}></yukilog-checkbox>
+                    <yukilog-checkbox label="${copy.series}" data-sc="series" ${this.#subSeries ? 'checked' : ''}></yukilog-checkbox>
+                    <yukilog-checkbox label="${copy.dynamics}" data-sc="dynamics" ${this.#subDynamics ? 'checked' : ''}></yukilog-checkbox>
                   </div>
-                  <button type="submit" class="submit-btn" ${this.#busy ? 'disabled' : ''}>发送确认邮件</button>
+                  <button type="submit" class="submit-btn" ${this.#busy ? 'disabled' : ''}>
+                    ${this.#busy ? copy.submitting : copy.submit}
+                  </button>
                 </form>
+
+                <ul class="mail-perks">
+                  ${copy.perks.map((item) => html`<li>${item}</li>`)}
+                </ul>
               </div>
             </section>
           </div>
@@ -260,6 +271,7 @@ export class YukilogSubscribeModal extends YukilogElement {
     if (form) {
       form.querySelector('input[type="email"]')?.addEventListener('input', (e) => { this.#email = e.target.value; }, { signal: this.signal });
       form.querySelector('[data-sc="articles"]')?.addEventListener('change', (e) => { this.#subArticles = e.detail.checked; }, { signal: this.signal });
+      form.querySelector('[data-sc="series"]')?.addEventListener('change', (e) => { this.#subSeries = e.detail.checked; }, { signal: this.signal });
       form.querySelector('[data-sc="dynamics"]')?.addEventListener('change', (e) => { this.#subDynamics = e.detail.checked; }, { signal: this.signal });
       form.addEventListener('submit', (e) => void this.#submitMail(e), { signal: this.signal });
     }

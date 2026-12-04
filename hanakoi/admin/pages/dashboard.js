@@ -113,7 +113,7 @@ export class YukilogAdminDashboard extends YukilogElement {
                 ${ov.recent_comments.map(
                   (item) => html`
                     <div class="rank-row">
-                      <div style="min-width:0">
+                      <div class="rank-main">
                         <div class="rank-title"><strong>${item.display_name}</strong>：${item.excerpt}</div>
                         <div class="item-meta">《${item.target_title}》 · ${formatDate(item.created_at)}</div>
                       </div>
@@ -133,7 +133,7 @@ export class YukilogAdminDashboard extends YukilogElement {
                 ${ov.recent_notifications.map(
                   (item) => html`
                     <div class="rank-row">
-                      <div style="min-width:0">
+                      <div class="rank-main">
                         <div class="rank-title">${item.title}</div>
                         <div class="item-meta">${item.message} · ${formatDate(item.updated_at)}</div>
                       </div>

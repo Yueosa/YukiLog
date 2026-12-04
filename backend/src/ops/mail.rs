@@ -236,11 +236,15 @@ SELECT *
                                 .one(&transaction)
                                 .await?
                             {
-                                let link = format!("{}/articles/{}", self.public_origin, article.slug);
-                                let summary = article
-                                    .summary
-                                    .unwrap_or_else(|| excerpt(&article.body_markdown, 140));
-                                digest_articles.push((article.title, link, summary));
+                                if subscriber.subscribe_articles
+                                    || (subscriber.subscribe_series && article.series_id.is_some())
+                                {
+                                    let link = format!("{}/articles/{}", self.public_origin, article.slug);
+                                    let summary = article
+                                        .summary
+                                        .unwrap_or_else(|| excerpt(&article.body_markdown, 140));
+                                    digest_articles.push((article.title, link, summary));
+                                }
                             }
                         }
                     }
@@ -293,6 +297,11 @@ SELECT *
                     let Some(article) = article else {
                         return finalize_delivery(transaction, current, "cancelled", None).await;
                     };
+                    if !subscriber.subscribe_articles
+                        && !(subscriber.subscribe_series && article.series_id.is_some())
+                    {
+                        return finalize_delivery(transaction, current, "cancelled", None).await;
+                    }
                     let cover_url = match article.cover_media_id {
                         Some(media_id) => media_assets::Entity::find_by_id(media_id)
                             .one(&transaction)
@@ -1079,7 +1088,10 @@ fn delivery_is_allowed(
 ) -> bool {
     match delivery.kind.as_str() {
         "confirm_subscription" => subscriber.status == "pending",
-        "article_published" => subscriber.status == "active" && subscriber.subscribe_articles,
+        "article_published" => {
+            subscriber.status == "active"
+                && (subscriber.subscribe_articles || subscriber.subscribe_series)
+        }
         "dynamic_published" => subscriber.status == "active" && subscriber.subscribe_dynamics,
         _ => false,
     }

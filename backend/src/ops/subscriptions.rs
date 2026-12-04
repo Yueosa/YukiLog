@@ -30,8 +30,12 @@ const SUBSCRIBE_IP_COOLDOWN: Duration = Duration::from_secs(10);
 #[derive(Debug, Deserialize)]
 pub struct SubscribeRequest {
     email: String,
+    #[serde(default)]
     subscribe_articles: bool,
+    #[serde(default)]
     subscribe_dynamics: bool,
+    #[serde(default)]
+    subscribe_series: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -44,6 +48,7 @@ pub struct SubscribeForm {
     email: String,
     articles: Option<String>,
     dynamics: Option<String>,
+    series: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -75,6 +80,7 @@ pub async fn subscribe_form(
             email: input.email,
             subscribe_articles: input.articles.is_some(),
             subscribe_dynamics: input.dynamics.is_some(),
+            subscribe_series: input.series.is_some(),
         },
     )
     .await?;
@@ -103,8 +109,8 @@ async fn subscribe_inner(
     }
     let email = input.email.trim().to_lowercase();
     sub_service::validate_email(&email)?;
-    if !input.subscribe_articles && !input.subscribe_dynamics {
-        return Err(AppError::InvalidRequest("请至少选择订阅文章或动态"));
+    if !input.subscribe_articles && !input.subscribe_dynamics && !input.subscribe_series {
+        return Err(AppError::InvalidRequest("请至少选择一项要订阅的内容"));
     }
     let target = sub_service::email_rate_key(&email);
     if !state
@@ -119,6 +125,7 @@ async fn subscribe_inner(
         email,
         input.subscribe_articles,
         input.subscribe_dynamics,
+        input.subscribe_series,
     )
     .await
 }

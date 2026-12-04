@@ -38,6 +38,7 @@ export class YukilogAdminSubscriptions extends YukilogElement {
                             ${COMMON_COPY.status[sub.status] || sub.status}
                           </yukilog-badge>
                           ${sub.subscribe_articles ? html`<yukilog-badge tone="primary">文章</yukilog-badge>` : ''}
+                          ${sub.subscribe_series ? html`<yukilog-badge tone="primary">系列</yukilog-badge>` : ''}
                           ${sub.subscribe_dynamics ? html`<yukilog-badge tone="secondary">动态</yukilog-badge>` : ''}
                         </div>
                         <div class="meta">加入于 ${formatDate(sub.created_at, { withTime: true })}</div>

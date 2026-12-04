@@ -322,7 +322,7 @@ export class YukilogPageArticle extends YukilogElement {
                       <yukilog-icon name="chevron-down" size="15"></yukilog-icon>
                     </button>
                   `
-              : html`<p class="comment-note" style="margin-top:20px">${cm.closed}</p>`}
+              : html`<p class="comment-note is-spaced">${cm.closed}</p>`}
 
             ${roots.length
               ? html`
@@ -372,7 +372,7 @@ export class YukilogPageArticle extends YukilogElement {
                     )}
                   </ol>
                 `
-              : html`<p class="comment-note" style="margin-top:24px">${cm.empty}</p>`}
+              : html`<p class="comment-note is-spaced">${cm.empty}</p>`}
           </section>
 
           ${art.notes?.length

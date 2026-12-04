@@ -2,6 +2,7 @@
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html } from '../../shared/core/html.js';
+import { formatDate } from '../../shared/core/format.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
 import { toast } from '../../shared/components/toast.js';
@@ -14,6 +15,7 @@ export class YukilogAdminFriends extends YukilogElement {
   static styles = [sheet];
 
   #editing = null;
+  #checkingId = null;
 
   onConnect() {
     adminStore.addEventListener('change', () => this.requestRender(), { signal: this.signal });
@@ -55,6 +57,41 @@ export class YukilogAdminFriends extends YukilogElement {
     }, COMMON_COPY.status.saved);
   }
 
+  async #checkNow(item) {
+    if (!item || this.#checkingId) return;
+    const c = ADMIN_COPY.friends;
+    this.#checkingId = item.id;
+    this.requestRender();
+    try {
+      const updated = await adminApi.checkFriend(item.id);
+      await adminStore.refreshAll();
+      if (updated.consecutive_failures === 0) {
+        toast.success(c.checkedOk(updated.name, updated.last_check_status));
+      } else {
+        toast.error(c.checkedFail(updated.name, updated.last_check_error));
+      }
+    } catch (err) {
+      toast.error(err?.message || COMMON_COPY.status.unknownError);
+    } finally {
+      this.#checkingId = null;
+      this.requestRender();
+    }
+  }
+
+  #healthBadge(item) {
+    const c = ADMIN_COPY.friends;
+    if (item.auto_hidden) {
+      return html`<yukilog-badge tone="danger">${c.statusAutoHidden}</yukilog-badge>`;
+    }
+    if (!item.last_checked_at) {
+      return html`<yukilog-badge>${c.healthPending}</yukilog-badge>`;
+    }
+    if (item.consecutive_failures > 0) {
+      return html`<yukilog-badge tone="warn">${c.healthFail(item.consecutive_failures, item.last_check_error)}</yukilog-badge>`;
+    }
+    return html`<yukilog-badge tone="success">${c.healthOk(item.last_check_status)}</yukilog-badge>`;
+  }
+
   template() {
     const c = ADMIN_COPY.friends;
     return html`
@@ -75,14 +112,26 @@ export class YukilogAdminFriends extends YukilogElement {
                       <div class="title-line">
                         <strong>${item.name}</strong>
                         <yukilog-badge tone="${item.is_visible ? 'success' : 'warn'}">
-                          ${item.is_visible ? '公开' : '待审核/隐藏'}
+                          ${item.is_visible ? c.statusVisible : c.statusHidden}
                         </yukilog-badge>
+                        ${this.#healthBadge(item)}
                         <yukilog-badge>权重 ${item.sort_order}</yukilog-badge>
                       </div>
-                      <div class="url">${item.url}</div>
+                      <div class="url">
+                        ${item.url}
+                        ${item.last_checked_at
+                          ? ` · 上次巡检 ${formatDate(item.last_checked_at, { withTime: true })}`
+                          : ''}
+                      </div>
                       ${item.description ? html`<p class="desc">${item.description}</p>` : ''}
                     </div>
                     <div class="ops">
+                      <yukilog-button
+                        size="sm"
+                        tone="secondary"
+                        data-check="${item.id}"
+                        ${this.#checkingId === item.id ? 'disabled' : ''}
+                      >${this.#checkingId === item.id ? c.checking : c.checkNow}</yukilog-button>
                       <yukilog-button size="sm" data-edit="${item.id}">${COMMON_COPY.actions.edit}</yukilog-button>
                       <yukilog-button size="sm" tone="danger" data-del="${item.id}" data-name="${item.name}">${COMMON_COPY.actions.delete}</yukilog-button>
                     </div>
@@ -114,6 +163,9 @@ export class YukilogAdminFriends extends YukilogElement {
 
   onRendered() {
     this.$('[data-act="new"]')?.addEventListener('click', () => this.#openEdit(null), { signal: this.signal });
+    for (const btn of this.$$('[data-check]')) {
+      btn.addEventListener('click', () => void this.#checkNow(adminStore.friends.find((f) => f.id === btn.dataset.check)), { signal: this.signal });
+    }
     for (const btn of this.$$('[data-edit]')) {
       btn.addEventListener('click', () => this.#openEdit(adminStore.friends.find((f) => f.id === btn.dataset.edit)), { signal: this.signal });
     }

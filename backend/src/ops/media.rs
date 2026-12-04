@@ -699,6 +699,13 @@ pub struct FetchUrlInput {
 /// 管理端输入外链 URL，服务端下载并按上传同一管线入库（origin='fetched'）。
 /// SSRF 防护：仅 http(s)、禁止凭据、域名解析后逐 IP 拒绝内网/保留地址、
 /// 手动跟随重定向（每跳重新校验）、15MB 上限、魔数与上传同一探测。
+pub async fn list_all_responses(
+    db: &sea_orm::DatabaseConnection,
+) -> Result<Vec<MediaResponse>, AppError> {
+    let models = repo::media::list_all(db).await?;
+    Ok(models.into_iter().map(MediaResponse::from).collect())
+}
+
 pub async fn fetch_url(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -797,7 +804,7 @@ async fn download_remote(input: &str) -> Result<(Vec<u8>, String), AppError> {
     Err(AppError::InvalidRequest("重定向次数过多"))
 }
 
-fn validate_fetch_url(input: &str) -> Result<reqwest::Url, AppError> {
+pub(crate) fn validate_fetch_url(input: &str) -> Result<reqwest::Url, AppError> {
     if input.len() > 2048 {
         return Err(AppError::InvalidRequest("URL 过长"));
     }
@@ -815,7 +822,7 @@ fn validate_fetch_url(input: &str) -> Result<reqwest::Url, AppError> {
 }
 
 /// 域名解析后逐 IP 检查：任何一条落在内网/保留地址都拒绝（防 DNS 分拆应答）。
-async fn assert_public_url(url: &reqwest::Url) -> Result<(), AppError> {
+pub(crate) async fn assert_public_url(url: &reqwest::Url) -> Result<(), AppError> {
     let host = url
         .host_str()
         .ok_or(AppError::InvalidRequest("URL 缺少主机"))?;

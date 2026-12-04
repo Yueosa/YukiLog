@@ -101,7 +101,7 @@ export class YukilogAdminSettings extends YukilogElement {
       <yukilog-panel title="${c.sectionIdentity}">
         <div class="avatar-row">
           <div class="avatar-box">${avatarUrl ? html`<img src="${avatarUrl}" alt="头像">` : '无'}</div>
-          <div class="stack" style="flex:1">
+          <div class="stack is-grow">
             <div class="ops">
               <yukilog-button size="sm" data-pick="avatar">${c.pickFromLibrary}</yukilog-button>
               ${d.avatarMediaId ? html`<yukilog-button size="sm" tone="ghost" data-clear="avatar">${c.clearSelection}</yukilog-button>` : ''}
@@ -120,8 +120,8 @@ export class YukilogAdminSettings extends YukilogElement {
           <yukilog-input label="${c.fieldHeroQuote}" maxlength="120" data-f="heroQuote" value="${d.heroQuote || ''}"></yukilog-input>
 
           <div>
-            <div class="ops" style="margin-bottom:10px">
-              <strong style="font-size:var(--yk-text-sm)">${c.fieldHeroBgs}（${heroBgs.length}/12）</strong>
+            <div class="ops section-head">
+              <strong class="section-label">${c.fieldHeroBgs}（${heroBgs.length}/12）</strong>
               <yukilog-button size="sm" data-pick="hero" ${heroBgs.length >= 12 ? 'disabled' : ''}>${c.addHeroBg}</yukilog-button>
             </div>
             ${heroBgs.length
@@ -149,8 +149,8 @@ export class YukilogAdminSettings extends YukilogElement {
           </div>
 
           <div>
-            <div class="ops" style="margin-bottom:8px">
-              <strong style="font-size:var(--yk-text-sm)">${c.fieldMasthead}</strong>
+            <div class="ops section-head">
+              <strong class="section-label">${c.fieldMasthead}</strong>
               <yukilog-button size="sm" data-pick="masthead">${c.pickFromLibrary}</yukilog-button>
               ${d.mastheadMediaId ? html`<yukilog-button size="sm" tone="ghost" data-clear="masthead">${c.clearSelection}</yukilog-button>` : ''}
             </div>

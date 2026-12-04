@@ -19,3 +19,4 @@
 }
 .chapter-list { display: flex; flex-direction: column; gap: var(--yk-space-2); }
 .chapter-idx { font-family: var(--yk-font-mono); font-size: var(--yk-text-xs); color: var(--yk-color-ink-faint); min-width: 28px; }
+.add-select { flex: 1; }

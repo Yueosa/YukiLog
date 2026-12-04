@@ -40,6 +40,7 @@ pub struct AdminSubscriberDto {
     pub email: String,
     pub subscribe_articles: bool,
     pub subscribe_dynamics: bool,
+    pub subscribe_series: bool,
     pub status: String,
     pub confirmation_sent_at: Option<DateTime<FixedOffset>>,
     pub confirmed_at: Option<DateTime<FixedOffset>>,
@@ -70,6 +71,7 @@ impl From<subscribers::Model> for AdminSubscriberDto {
             email: model.email,
             subscribe_articles: model.subscribe_articles,
             subscribe_dynamics: model.subscribe_dynamics,
+            subscribe_series: model.subscribe_series,
             status: model.status,
             confirmation_sent_at: model.confirmation_sent_at,
             confirmed_at: model.confirmed_at,
@@ -190,6 +192,7 @@ pub async fn upsert_pending_subscription(
     email: String,
     subscribe_articles: bool,
     subscribe_dynamics: bool,
+    subscribe_series: bool,
 ) -> Result<(), AppError> {
     let tx = db.begin().await?;
     repo::subscriptions::lock_email_key(&tx, &email).await?;
@@ -213,6 +216,7 @@ pub async fn upsert_pending_subscription(
             model,
             subscribe_articles,
             subscribe_dynamics,
+            subscribe_series,
             random_nonce().to_vec(),
         )
         .await?
@@ -222,6 +226,7 @@ pub async fn upsert_pending_subscription(
             email,
             subscribe_articles,
             subscribe_dynamics,
+            subscribe_series,
             random_nonce().to_vec(),
         )
         .await?

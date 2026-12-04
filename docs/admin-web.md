@@ -23,9 +23,9 @@
   - `taxonomy.js`（`#/taxonomy`）：分类与标签 CRUD；
   - `comments.js`（`#/comments`）：评论状态筛选、通过/隐藏/垃圾标记与删除；
   - `media.js`（`#/media`）：拖拽上传、外链 URL 抓取入库、站外引用扫描、一键复制链接与删除；
-  - `friends.js`（`#/friends`）：友链列表、审核与 CRUD；
+  - `friends.js`（`#/friends`）：友链列表、审核、CRUD、24 小时自动巡检健康状态徽标（正常 / 异常重试 / 失联自动隐藏）与单条「立即检测」；
   - `notifications.js`（`#/notifications`）：站内通知中心、全部已读、邮件通知重发/取消与频率设置；
-  - `subscriptions.js`（`#/subscriptions`）：订阅者列表与邮件投递日志（支持重试/取消）；
+  - `subscriptions.js`（`#/subscriptions`）：订阅者列表（含文章/系列/动态三类订阅徽标）与邮件投递日志（支持重试/取消）；
   - `settings.js`（`#/settings`）：**精简站点设置页**，管理站点基础信息、站点头像（本地优先 + 外链回退）、社交链接、沉浸式首屏（标题/高亮字/语录 + 多张轮换背景图及 `<yukilog-focal-picker>` 焦点缩放框选）、内页刊头背景图（仅选图）以及管理员改密。过时的 `#/appearance` 书签会自动平滑回落至本页。
 
 ## 已移除的历史功能

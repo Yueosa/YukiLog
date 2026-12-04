@@ -12,13 +12,14 @@ use sea_orm::prelude::Uuid;
 use crate::{
     AppState, auth,
     error::AppError,
-    ops::media::MediaResponse,
-    repo::{self, series::ChapterGroup},
+    ops::media::{self, MediaResponse},
+    repo::series::ChapterGroup,
     service::{
         articles::{self, ArticleDto, ArticleWrite, FeaturedWrite, PublishWrite},
         categories::{self, CategoryDto, CategoryWrite},
         comments::{self, CommentDto, CommentStatusWrite},
         dynamics::{self, DynamicDto, DynamicWrite},
+        friend_health,
         friend_links::{self, FriendLinkDto, FriendLinkWrite},
         markup::{self, PreviewRequest, PreviewResponse},
         series::{self, SeriesChaptersWrite, SeriesDto, SeriesWrite},
@@ -402,6 +403,16 @@ pub async fn delete_friend_link(
     friend_links::delete(&state.database, id).await
 }
 
+pub async fn check_friend_link(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    headers: HeaderMap,
+    jar: CookieJar,
+) -> Result<Json<FriendLinkDto>, AppError> {
+    auth::authorize_write(&state, &headers, &jar).await?;
+    Ok(Json(friend_health::probe_one(&state.database, id).await?))
+}
+
 // ===== 媒体列表与正文预览 =====
 
 pub async fn list_media(
@@ -409,8 +420,7 @@ pub async fn list_media(
     jar: CookieJar,
 ) -> Result<Json<Vec<MediaResponse>>, AppError> {
     auth::authorize_read(&state, &jar).await?;
-    let models = repo::media::list_all(&state.database).await?;
-    Ok(Json(models.into_iter().map(MediaResponse::from).collect()))
+    Ok(Json(media::list_all_responses(&state.database).await?))
 }
 
 pub async fn markup_preview(

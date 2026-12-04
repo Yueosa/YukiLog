@@ -62,6 +62,11 @@ pub const MIGRATIONS: &[MigrationSpec] = &[
         name: "003_drop_owner_bio",
         sql: include_str!("../migrations/003_drop_owner_bio.sql"),
     },
+    MigrationSpec {
+        version: "004",
+        name: "004_friend_health_and_series_sub",
+        sql: include_str!("../migrations/004_friend_health_and_series_sub.sql"),
+    },
 ];
 
 #[derive(Clone, Debug)]
@@ -408,6 +413,18 @@ mod tests {
     fn drop_owner_bio_migration_removes_column_idempotently() {
         let sql = MIGRATIONS[3].sql;
         assert!(sql.contains("ALTER TABLE site_settings DROP COLUMN IF EXISTS owner_bio;"));
+        assert!(!sql.contains("BEGIN;"));
+        assert!(!sql.contains("COMMIT;"));
+    }
+
+    #[test]
+    fn friend_health_and_series_sub_migration_adds_expected_columns() {
+        let sql = MIGRATIONS[4].sql;
+        assert!(sql.contains("ADD COLUMN IF NOT EXISTS next_check_at"));
+        assert!(sql.contains("ADD COLUMN IF NOT EXISTS consecutive_failures"));
+        assert!(sql.contains("ADD COLUMN IF NOT EXISTS auto_hidden"));
+        assert!(sql.contains("ADD COLUMN IF NOT EXISTS subscribe_series"));
+        assert!(sql.contains("CHECK (subscribe_articles OR subscribe_dynamics OR subscribe_series)"));
         assert!(!sql.contains("BEGIN;"));
         assert!(!sql.contains("COMMIT;"));
     }

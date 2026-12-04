@@ -129,7 +129,7 @@ export class YukilogAdmin extends YukilogElement {
   template() {
     if (this.#checking) {
       return html`
-        <div style="padding:var(--yk-space-12);max-width:420px;margin:auto">
+        <div class="checking-box">
           <yukilog-empty text="${ADMIN_COPY.auth.checking}"></yukilog-empty>
         </div>
       `;
@@ -151,9 +151,9 @@ export class YukilogAdmin extends YukilogElement {
             </div>
           </div>
           <div class="login-form-box">
-            <div>
-              <h1 style="margin:0 0 6px;font-size:var(--yk-text-2xl)">${ADMIN_COPY.auth.title}</h1>
-              <p style="margin:0;font-size:var(--yk-text-sm);color:var(--yk-color-ink-muted)">${ADMIN_COPY.auth.subtitle}</p>
+            <div class="login-heading">
+              <h1>${ADMIN_COPY.auth.title}</h1>
+              <p>${ADMIN_COPY.auth.subtitle}</p>
             </div>
             <form class="login-form" id="login-form">
               <yukilog-input label="${ADMIN_COPY.auth.username}" name="username" autocomplete="username" required value="${this.#loginUser}"></yukilog-input>

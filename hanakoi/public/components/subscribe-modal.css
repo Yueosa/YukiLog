@@ -21,8 +21,8 @@
 }
 
 .dialog {
-  width: min(860px, 100%);
-  max-height: min(86dvh, 680px);
+  width: min(880px, 100%);
+  max-height: min(86dvh, 700px);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -92,9 +92,16 @@
   min-height: 0;
   overflow-y: auto;
   display: grid;
-  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  align-items: stretch;
   gap: 24px;
   padding: 22px 24px 24px;
+}
+
+.col {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
 }
 
 .col-title {
@@ -106,6 +113,7 @@
   font-weight: 700;
   letter-spacing: 0.1em;
   color: var(--yk-color-ink);
+  flex: none;
 }
 
 .rss-group {
@@ -226,9 +234,10 @@
   color: var(--yk-color-primary-strong);
 }
 
-/* 右栏邮件订阅 */
+/* 右栏邮件订阅：flex: 1 严丝合缝贴齐左栏底边 */
 .mail-card {
-  padding: 18px;
+  flex: 1;
+  padding: 20px;
   border: 1px solid var(--yk-color-border);
   border-radius: 16px;
   background: linear-gradient(
@@ -238,29 +247,30 @@
   );
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
 }
 
 .mail-lead {
   margin: 0;
-  font-size: 12.5px;
-  line-height: 1.75;
+  font-size: 13px;
+  line-height: 1.78;
   color: var(--yk-color-ink-muted);
 }
 
 .mail-form {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
 }
 
 .mail-form input[type='email'] {
   width: 100%;
-  padding: 10px 14px;
+  padding: 11px 14px;
   border: 1px solid var(--yk-color-border);
   border-radius: 11px;
   background: var(--yk-color-surface);
   font-size: 13.5px;
+  color: var(--yk-color-ink);
 }
 
 .mail-form input[type='email']:focus {
@@ -272,12 +282,12 @@
 .mail-checks {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 9px;
 }
 
 .submit-btn {
   width: 100%;
-  padding: 10px 20px;
+  padding: 11px 20px;
   border: 0;
   border-radius: 999px;
   background: var(--yk-color-ink);
@@ -299,6 +309,35 @@
 .submit-btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
+}
+
+.mail-perks {
+  margin: auto 0 0;
+  padding: 14px 0 0;
+  list-style: none;
+  border-top: 1px dashed var(--yk-color-border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mail-perks li {
+  position: relative;
+  padding-left: 14px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--yk-color-ink-faint);
+}
+
+.mail-perks li::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0.58em;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--yk-color-primary);
 }
 
 .mail-note {

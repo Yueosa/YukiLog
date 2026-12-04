@@ -203,6 +203,10 @@ pub fn router(state: AppState) -> Router {
             put(admin::update_friend_link).delete(admin::delete_friend_link),
         )
         .route(
+            "/api/admin/friend-links/{id}/check",
+            post(admin::check_friend_link),
+        )
+        .route(
             "/api/admin/media",
             get(admin::list_media)
                 .post(crate::ops::media::upload)

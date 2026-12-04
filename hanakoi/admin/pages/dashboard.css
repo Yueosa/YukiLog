@@ -37,6 +37,7 @@
   margin-right: 6px;
 }
 .rank-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rank-main { min-width: 0; }
 .rank-val { font-family: var(--yk-font-mono); font-size: var(--yk-text-xs); color: var(--yk-color-ink-muted); flex: none; }
 .item-meta { font-size: var(--yk-text-xs); color: var(--yk-color-ink-faint); margin-top: 2px; }
 @media (max-width: 1080px) {

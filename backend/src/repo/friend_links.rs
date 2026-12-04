@@ -1,6 +1,7 @@
+use chrono::{DateTime, FixedOffset};
 use sea_orm::{
-    ActiveModelTrait, ActiveValue::NotSet, ColumnTrait, ConnectionTrait, EntityTrait,
-    IntoActiveModel, PaginatorTrait, QueryFilter, QueryOrder, Set, prelude::Uuid,
+    ActiveModelTrait, ActiveValue::NotSet, ColumnTrait, Condition, ConnectionTrait, EntityTrait,
+    IntoActiveModel, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, Set, prelude::Uuid,
 };
 
 use crate::{entities::friend_links, error::AppError};
@@ -26,9 +27,38 @@ pub struct UpdateFriendLink {
     pub sort_order: i32,
 }
 
+pub struct HealthCheckOutcome {
+    pub checked_at: DateTime<FixedOffset>,
+    pub next_check_at: DateTime<FixedOffset>,
+    pub status_code: Option<i32>,
+    pub error: Option<String>,
+    pub consecutive_failures: i32,
+    pub is_visible: bool,
+    pub auto_hidden: bool,
+}
+
 pub async fn list_all(db: &impl ConnectionTrait) -> Result<Vec<friend_links::Model>, AppError> {
     Ok(friend_links::Entity::find()
         .order_by_asc(friend_links::Column::SortOrder)
+        .all(db)
+        .await?)
+}
+
+/// 查找已到期的可见友链或系统自动下架（待恢复探测）的友链。
+pub async fn list_due_for_health_check(
+    db: &impl ConnectionTrait,
+    now: DateTime<FixedOffset>,
+    limit: u64,
+) -> Result<Vec<friend_links::Model>, AppError> {
+    Ok(friend_links::Entity::find()
+        .filter(
+            Condition::any()
+                .add(friend_links::Column::IsVisible.eq(true))
+                .add(friend_links::Column::AutoHidden.eq(true)),
+        )
+        .filter(friend_links::Column::NextCheckAt.lte(now))
+        .order_by_asc(friend_links::Column::NextCheckAt)
+        .limit(limit)
         .all(db)
         .await?)
 }
@@ -61,6 +91,12 @@ pub async fn create(
         application_email: Set(input.application_email),
         is_visible: Set(input.is_visible),
         sort_order: Set(input.sort_order),
+        next_check_at: NotSet,
+        last_checked_at: Set(None),
+        last_check_status: Set(None),
+        last_check_error: Set(None),
+        consecutive_failures: Set(0),
+        auto_hidden: Set(false),
         created_at: NotSet,
         updated_at: NotSet,
     }
@@ -73,6 +109,8 @@ pub async fn update(
     model: friend_links::Model,
     input: UpdateFriendLink,
 ) -> Result<friend_links::Model, AppError> {
+    let url_changed = model.url != input.url;
+    let manual_show = input.is_visible && model.auto_hidden;
     let mut active = model.into_active_model();
     active.avatar_media_id = Set(input.avatar_media_id);
     active.avatar_url = Set(input.avatar_url);
@@ -81,6 +119,28 @@ pub async fn update(
     active.description = Set(input.description);
     active.is_visible = Set(input.is_visible);
     active.sort_order = Set(input.sort_order);
+    // 管理员手动修改 URL 或手动上架时，清除自动下架标记与失败计数
+    if url_changed || manual_show {
+        active.auto_hidden = Set(false);
+        active.consecutive_failures = Set(0);
+        active.last_check_error = Set(None);
+    }
+    Ok(active.update(db).await?)
+}
+
+pub async fn record_health_check(
+    db: &impl ConnectionTrait,
+    model: friend_links::Model,
+    outcome: HealthCheckOutcome,
+) -> Result<friend_links::Model, AppError> {
+    let mut active = model.into_active_model();
+    active.last_checked_at = Set(Some(outcome.checked_at));
+    active.next_check_at = Set(outcome.next_check_at);
+    active.last_check_status = Set(outcome.status_code);
+    active.last_check_error = Set(outcome.error);
+    active.consecutive_failures = Set(outcome.consecutive_failures);
+    active.is_visible = Set(outcome.is_visible);
+    active.auto_hidden = Set(outcome.auto_hidden);
     Ok(active.update(db).await?)
 }
 

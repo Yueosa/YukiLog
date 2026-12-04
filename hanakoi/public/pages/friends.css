@@ -501,3 +501,13 @@
     grid-template-columns: 1fr;
   }
 }
+
+.side-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.side-head.is-flush {
+  margin-bottom: 0;
+}

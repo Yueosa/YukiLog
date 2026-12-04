@@ -154,7 +154,7 @@ export class YukilogAdminSeries extends YukilogElement {
         ${this.#managing
           ? html`<div class="form-stack">
               <div class="ops">
-                <yukilog-select placeholder="选择要加入系列的文章" style="flex:1" data-role="add-article"></yukilog-select>
+                <yukilog-select placeholder="选择要加入系列的文章" class="add-select" data-role="add-article"></yukilog-select>
                 <yukilog-button tone="primary" data-act="add-article">${c.addArticle}</yukilog-button>
               </div>
               ${this.#chapters.length

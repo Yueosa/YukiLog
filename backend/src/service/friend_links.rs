@@ -1,3 +1,4 @@
+use chrono::{DateTime, FixedOffset};
 use sea_orm::{DatabaseConnection, prelude::Uuid};
 use serde::{Deserialize, Serialize};
 
@@ -31,6 +32,12 @@ pub struct FriendLinkDto {
     pub application_email: Option<String>,
     pub is_visible: bool,
     pub sort_order: i32,
+    pub next_check_at: DateTime<FixedOffset>,
+    pub last_checked_at: Option<DateTime<FixedOffset>>,
+    pub last_check_status: Option<i32>,
+    pub last_check_error: Option<String>,
+    pub consecutive_failures: i32,
+    pub auto_hidden: bool,
 }
 
 impl From<friend_links::Model> for FriendLinkDto {
@@ -45,6 +52,12 @@ impl From<friend_links::Model> for FriendLinkDto {
             application_email: model.application_email,
             is_visible: model.is_visible,
             sort_order: model.sort_order,
+            next_check_at: model.next_check_at,
+            last_checked_at: model.last_checked_at,
+            last_check_status: model.last_check_status,
+            last_check_error: model.last_check_error,
+            consecutive_failures: model.consecutive_failures,
+            auto_hidden: model.auto_hidden,
         }
     }
 }

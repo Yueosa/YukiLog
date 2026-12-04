@@ -191,7 +191,7 @@ export class YukilogPageFriends extends YukilogElement {
             <section class="side-card">
               <div class="side-head">
                 <h2>本站名片</h2>
-                <div style="display:flex;gap:6px;align-items:center">
+                <div class="side-head-actions">
                   <button type="button" class="copy-site-btn" data-act="copy-site">
                     <yukilog-icon name="copy" size="12"></yukilog-icon>复制信息
                   </button>
@@ -214,7 +214,7 @@ export class YukilogPageFriends extends YukilogElement {
             </section>
 
             <section class="side-card apply-card">
-              <div class="side-head" style="margin-bottom:0">
+              <div class="side-head is-flush">
                 <h2>${c.applyTitle}</h2>
               </div>
 

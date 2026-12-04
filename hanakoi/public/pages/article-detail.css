@@ -640,3 +640,7 @@
   .series-box-item + .series-box-item { border-left: 0; border-top: 1px dashed var(--yk-color-border); }
   .series-box-item.next, .post-nav-item.older { align-items: flex-start; text-align: left; }
 }
+
+.comment-note.is-spaced {
+  margin-top: 22px;
+}

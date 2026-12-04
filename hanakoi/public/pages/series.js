@@ -550,7 +550,7 @@ export class YukilogPageSeriesDetail extends YukilogElement {
           </button>
         </yukilog-page-head>
 
-        <div style="margin-top:24px">
+        <div class="series-toc-wrap">
           ${chapters.length
             ? html`
                 <ol class="series-toc">

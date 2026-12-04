@@ -59,6 +59,7 @@ pub async fn create_pending_subscriber(
     email: String,
     subscribe_articles: bool,
     subscribe_dynamics: bool,
+    subscribe_series: bool,
     nonce: Vec<u8>,
 ) -> Result<subscribers::Model, AppError> {
     Ok(subscribers::ActiveModel {
@@ -66,6 +67,7 @@ pub async fn create_pending_subscriber(
         email: Set(email),
         subscribe_articles: Set(subscribe_articles),
         subscribe_dynamics: Set(subscribe_dynamics),
+        subscribe_series: Set(subscribe_series),
         status: Set(SubscriberStatus::Pending.as_str().to_owned()),
         token_nonce: Set(nonce),
         confirmation_sent_at: Set(None),
@@ -83,11 +85,13 @@ pub async fn reset_subscriber_pending(
     model: subscribers::Model,
     subscribe_articles: bool,
     subscribe_dynamics: bool,
+    subscribe_series: bool,
     nonce: Vec<u8>,
 ) -> Result<subscribers::Model, AppError> {
     let mut active = model.into_active_model();
     active.subscribe_articles = Set(subscribe_articles);
     active.subscribe_dynamics = Set(subscribe_dynamics);
+    active.subscribe_series = Set(subscribe_series);
     active.status = Set(SubscriberStatus::Pending.as_str().to_owned());
     active.token_nonce = Set(nonce);
     active.confirmation_sent_at = Set(None);

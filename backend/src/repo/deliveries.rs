@@ -28,13 +28,17 @@ pub async fn queue_article_published(
     publish_at: DateTime<FixedOffset>,
 ) -> Result<(), AppError> {
     let attempt_at = scheduled_attempt_at(publish_at);
+    // 若文章属于某个系列，则同时覆盖「订阅文章」和「订阅系列」的活跃订阅者；
+    // UNIQUE (subscriber_id, article_id) 天然去重，同时勾选两者绝不双发！
     tx.execute(Statement::from_sql_and_values(
         DatabaseBackend::Postgres,
         r#"
 INSERT INTO email_deliveries (subscriber_id, kind, article_id, next_attempt_at)
-SELECT id, $1, $2, $3
-FROM subscribers
-WHERE status = $4 AND subscribe_articles
+SELECT s.id, $1, $2, $3
+FROM subscribers s
+JOIN articles a ON a.id = $2
+WHERE s.status = $4
+  AND (s.subscribe_articles OR (a.series_id IS NOT NULL AND s.subscribe_series))
 ON CONFLICT (subscriber_id, article_id) WHERE article_id IS NOT NULL
 DO UPDATE SET status = $5,
               attempt_count = 0,
@@ -64,7 +68,11 @@ UPDATE email_deliveries
  WHERE status = $2
    AND kind IN ($3, $4)
    AND subscriber_id IN (
-       SELECT id FROM subscribers WHERE status = $5 AND subscribe_articles
+       SELECT s.id
+       FROM subscribers s
+       JOIN articles a ON a.id = $6
+       WHERE s.status = $5
+         AND (s.subscribe_articles OR (a.series_id IS NOT NULL AND s.subscribe_series))
    )
 "#,
             [
@@ -73,6 +81,7 @@ UPDATE email_deliveries
                 DeliveryKind::ArticlePublished.as_str().into(),
                 DeliveryKind::DynamicPublished.as_str().into(),
                 SubscriberStatus::Active.as_str().into(),
+                article_id.into(),
             ],
         ))
         .await?;
