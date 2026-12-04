@@ -304,20 +304,11 @@
 }
 
 .pane-title {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 9px;
   margin: 0;
   font-family: var(--yk-font-serif);
   font-size: 16px;
   font-weight: 700;
-}
-
-.pane-no {
-  font-family: var(--yk-font-mono);
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--yk-color-primary-strong);
+  color: var(--yk-color-ink);
 }
 
 .pane-count {
@@ -338,35 +329,6 @@
   border-radius: 50%;
   background: var(--yk-color-surface-subtle);
   color: var(--yk-color-ink-muted);
-}
-
-.pane-context {
-  margin-top: 10px;
-  padding: 9px 12px;
-  border-radius: 12px;
-  background: var(--yk-color-surface-subtle);
-  font-size: 12px;
-  color: var(--yk-color-ink-muted);
-  line-height: 1.55;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.pane-context time {
-  flex: none;
-  font-family: var(--yk-font-mono);
-  font-size: 11px;
-  color: var(--yk-color-primary-strong);
-  font-weight: 600;
-}
-
-.pane-context-text {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* 评论树滚动区 */
@@ -626,20 +588,6 @@ a.cm-name:hover {
   margin: 7px 2px 0;
   color: var(--yk-color-ink-faint);
   font-size: 11px;
-  display: flex;
-  justify-content: space-between;
-}
-
-.collapse-btn {
-  border: 0;
-  background: none;
-  color: var(--yk-color-ink-muted);
-  font-size: 11px;
-  padding: 0;
-}
-
-.collapse-btn:hover {
-  color: var(--yk-color-ink);
 }
 
 .drawer-backdrop {

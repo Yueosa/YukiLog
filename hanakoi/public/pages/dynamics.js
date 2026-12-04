@@ -7,7 +7,7 @@
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html, rawHtml, renderInto } from '../../shared/core/html.js';
 import { animateStagger, scrollToHashTarget } from '../../shared/core/motion.js';
-import { formatDate, formatMonthDay, relTime, textFromHtml, truncate } from '../../shared/core/format.js';
+import { formatDate, relTime } from '../../shared/core/format.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
 import { paletteFor } from '../../shared/components/cover.js';
@@ -340,7 +340,7 @@ export class YukilogPageDynamics extends YukilogElement {
     }, { signal: this.signal });
   }
 
-  /** 局部更新右栏头部上下文、评论树与输入框。 */
+  /** 局部更新右栏评论数、楼中楼评论树与输入框。 */
   #renderCommentPane(animate = false) {
     const selected = this.#items.find((d) => d.id === this.#selectedId) || null;
     const comments = selected ? (this.#commentsCache.get(selected.id) || []) : [];
@@ -349,21 +349,6 @@ export class YukilogPageDynamics extends YukilogElement {
     const countEl = this.$('#cm-pane-count');
     if (countEl) {
       countEl.textContent = selected ? `${comments.length || selected.commentCount} 条` : '0 条';
-    }
-
-    const ctxEl = this.$('#cm-pane-context');
-    if (ctxEl) {
-      renderInto(
-        ctxEl,
-        selected
-          ? html`
-              <div class="pane-context">
-                <time>${formatMonthDay(selected.createdAt)}</time>
-                <span class="pane-context-text">${truncate(textFromHtml(selected.contentHtml), 42)}</span>
-              </div>
-            `
-          : '',
-      );
     }
 
     const scrollHost = this.$('#cm-scroll-host');
@@ -390,10 +375,22 @@ export class YukilogPageDynamics extends YukilogElement {
       }
       for (const btn of scrollHost.querySelectorAll('[data-reply]')) {
         btn.addEventListener('click', () => {
-          this.#replyTo = { id: btn.dataset.reply, name: btn.dataset.rname };
+          const rootId = btn.dataset.reply;
+          const targetName = btn.dataset.rname;
+          const isChild = btn.dataset.child === '1';
+          this.#replyTo = { id: rootId, name: targetName };
+          if (isChild && !this.#draft.content.trim()) {
+            this.#draft.content = `@${targetName} `;
+          }
           this.#composerExpanded = true;
           this.#renderComposer();
-          requestAnimationFrame(() => this.$('#cm-textarea')?.focus());
+          requestAnimationFrame(() => {
+            const ta = this.$('#cm-textarea');
+            if (ta) {
+              ta.focus();
+              ta.selectionStart = ta.selectionEnd = ta.value.length;
+            }
+          });
         }, { signal: this.signal });
       }
       if (animate && !this.#commentsLoading && comments.length) {
@@ -414,7 +411,8 @@ export class YukilogPageDynamics extends YukilogElement {
       childrenByParent.set(cm.parentId, list);
     }
 
-    const renderRow = (cm, allowReply) => {
+    // 后端约束两层结构：回复一级评论挂其 id；回复楼中楼子评论同样归入该楼一级 id 并自动 @对方
+    const renderRow = (cm, rootId, isChild) => {
       const isOwner = ownerName && cm.displayName === ownerName;
       return html`
         <div class="cm-row">
@@ -429,9 +427,13 @@ export class YukilogPageDynamics extends YukilogElement {
                 : html`<span class="cm-name">${cm.displayName}</span>`}
               ${isOwner ? html`<span class="owner-badge">博主</span>` : ''}
               <time data-tip="${formatDate(cm.createdAt, { withTime: true })}">${relTime(cm.createdAt)}</time>
-              ${allowReply
-                ? html`<button type="button" class="cm-reply-btn" data-reply="${cm.id}" data-rname="${cm.displayName}">回复</button>`
-                : ''}
+              <button
+                type="button"
+                class="cm-reply-btn"
+                data-reply="${rootId}"
+                data-rname="${cm.displayName}"
+                data-child="${isChild ? '1' : '0'}"
+              >回复</button>
             </div>
             <p class="cm-text">${rawHtml(cm.contentHtml)}</p>
           </div>
@@ -445,11 +447,11 @@ export class YukilogPageDynamics extends YukilogElement {
           const replies = childrenByParent.get(root.id) || [];
           return html`
             <li class="cm-item">
-              ${renderRow(root, true)}
+              ${renderRow(root, root.id, false)}
               ${replies.length
                 ? html`
                     <ol class="cm-children">
-                      ${replies.map((child) => html`<li>${renderRow(child, false)}</li>`)}
+                      ${replies.map((child) => html`<li>${renderRow(child, root.id, true)}</li>`)}
                     </ol>
                   `
                 : ''}
@@ -458,6 +460,15 @@ export class YukilogPageDynamics extends YukilogElement {
         })}
       </ol>
     `;
+  }
+
+  #isDraftEmpty() {
+    return (
+      !this.#draft.content.trim() &&
+      !this.#draft.display_name.trim() &&
+      !this.#draft.email.trim() &&
+      !this.#draft.website.trim()
+    );
   }
 
   #renderComposer() {
@@ -501,12 +512,7 @@ export class YukilogPageDynamics extends YukilogElement {
             <button type="submit" class="send-btn" ${this.#submitting ? 'disabled' : ''}>寄出</button>
           </div>
           ${this.#composerExpanded || this.#replyTo
-            ? html`
-                <div class="composer-hint">
-                  <span>评论审核后公开展示 · Ctrl+Enter 发送</span>
-                  <button type="button" class="collapse-btn" data-act="collapse-composer">收起</button>
-                </div>
-              `
+            ? html`<p class="composer-hint">评论审核后公开展示 · Ctrl+Enter 发送</p>`
             : ''}
         </form>
       `,
@@ -516,14 +522,26 @@ export class YukilogPageDynamics extends YukilogElement {
     if (!form) return;
 
     form.querySelector('[data-act="cancel-reply"]')?.addEventListener('click', () => {
+      if (this.#replyTo && this.#draft.content.trim() === `@${this.#replyTo.name}`) {
+        this.#draft.content = '';
+      }
       this.#replyTo = null;
+      if (this.#isDraftEmpty()) this.#composerExpanded = false;
       this.#renderComposer();
     }, { signal: this.signal });
 
-    form.querySelector('[data-act="collapse-composer"]')?.addEventListener('click', () => {
-      this.#composerExpanded = false;
-      this.#replyTo = null;
-      this.#renderComposer();
+    // 全部输入框失去焦点 + 内容均为空时自动收起，无需手动点收起按钮
+    form.addEventListener('focusout', (e) => {
+      if (form.contains(e.relatedTarget)) return;
+      setTimeout(() => {
+        if (!this.isConnected) return;
+        const active = this.root.activeElement;
+        if (active && form.contains(active)) return;
+        if (!this.#replyTo && this.#isDraftEmpty() && this.#composerExpanded) {
+          this.#composerExpanded = false;
+          this.#renderComposer();
+        }
+      }, 120);
     }, { signal: this.signal });
 
     const textarea = form.querySelector('#cm-textarea');
@@ -572,13 +590,12 @@ export class YukilogPageDynamics extends YukilogElement {
           <aside class="comment-pane" aria-label="动态评论区">
             <header class="comment-pane-head">
               <div class="pane-head-row">
-                <h2 class="pane-title"><span class="pane-no">02</span><span>${cmCopy.title}</span></h2>
+                <h2 class="pane-title">${cmCopy.title}</h2>
                 <span class="pane-count" id="cm-pane-count">0 条</span>
                 <button type="button" class="drawer-close" data-act="close-drawer" aria-label="关闭评论抽屉">
                   <yukilog-icon name="close" size="16"></yukilog-icon>
                 </button>
               </div>
-              <div id="cm-pane-context"></div>
             </header>
 
             <div class="comment-scroll" id="cm-scroll-host"></div>
