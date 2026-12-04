@@ -480,11 +480,12 @@ export class YukilogPageDynamics extends YukilogElement {
       return;
     }
     const cmCopy = PUBLIC_COPY.comments;
+    const expanded = this.#composerExpanded || Boolean(this.#replyTo);
 
     renderInto(
       host,
       html`
-        <form class="composer" id="dyn-comment-form">
+        <form class="composer ${expanded ? 'is-expanded' : ''}" id="dyn-comment-form">
           ${this.#replyTo
             ? html`
                 <div class="reply-bar">
@@ -493,15 +494,15 @@ export class YukilogPageDynamics extends YukilogElement {
                 </div>
               `
             : ''}
-          ${this.#composerExpanded || this.#replyTo
-            ? html`
-                <div class="composer-meta">
-                  <input data-cf="display_name" placeholder="昵称 *" required value="${this.#draft.display_name}">
-                  <input type="email" data-cf="email" placeholder="邮箱（头像）" value="${this.#draft.email}">
-                  <input type="url" data-cf="website" placeholder="网站 https://" value="${this.#draft.website}">
-                </div>
-              `
-            : ''}
+          <div class="composer-drawer composer-drawer-top">
+            <div class="composer-drawer-inner">
+              <div class="composer-meta">
+                <input data-cf="display_name" placeholder="昵称 *" required value="${this.#draft.display_name}">
+                <input type="email" data-cf="email" placeholder="邮箱（头像）" value="${this.#draft.email}">
+                <input type="url" data-cf="website" placeholder="网站 https://" value="${this.#draft.website}">
+              </div>
+            </div>
+          </div>
           <div class="composer-row">
             <textarea
               id="cm-textarea"
@@ -511,15 +512,22 @@ export class YukilogPageDynamics extends YukilogElement {
             >${this.#draft.content}</textarea>
             <button type="submit" class="send-btn" ${this.#submitting ? 'disabled' : ''}>寄出</button>
           </div>
-          ${this.#composerExpanded || this.#replyTo
-            ? html`<p class="composer-hint">评论审核后公开展示 · Ctrl+Enter 发送</p>`
-            : ''}
+          <div class="composer-drawer composer-drawer-bottom">
+            <div class="composer-drawer-inner">
+              <p class="composer-hint">评论审核后公开展示 · Ctrl+Enter 发送</p>
+            </div>
+          </div>
         </form>
       `,
     );
 
     const form = host.querySelector('#dyn-comment-form');
     if (!form) return;
+
+    const setExpanded = (next) => {
+      this.#composerExpanded = next;
+      form.classList.toggle('is-expanded', next || Boolean(this.#replyTo));
+    };
 
     form.querySelector('[data-act="cancel-reply"]')?.addEventListener('click', () => {
       if (this.#replyTo && this.#draft.content.trim() === `@${this.#replyTo.name}`) {
@@ -530,29 +538,25 @@ export class YukilogPageDynamics extends YukilogElement {
       this.#renderComposer();
     }, { signal: this.signal });
 
-    // 全部输入框失去焦点 + 内容均为空时自动收起，无需手动点收起按钮
+    // 聚焦任意输入框丝滑展开（只切 class，绝不销毁 DOM 导致丢焦点！）
+    form.addEventListener('focusin', () => {
+      setExpanded(true);
+    }, { signal: this.signal });
+
+    // 焦点真正离开整个表单且全空时平滑收起
     form.addEventListener('focusout', (e) => {
-      if (form.contains(e.relatedTarget)) return;
-      setTimeout(() => {
-        if (!this.isConnected) return;
+      if (e.relatedTarget && form.contains(e.relatedTarget)) return;
+      requestAnimationFrame(() => {
+        if (!form.isConnected) return;
         const active = this.root.activeElement;
         if (active && form.contains(active)) return;
-        if (!this.#replyTo && this.#isDraftEmpty() && this.#composerExpanded) {
-          this.#composerExpanded = false;
-          this.#renderComposer();
+        if (!this.#replyTo && this.#isDraftEmpty()) {
+          setExpanded(false);
         }
-      }, 120);
+      });
     }, { signal: this.signal });
 
     const textarea = form.querySelector('#cm-textarea');
-    textarea?.addEventListener('focus', () => {
-      if (!this.#composerExpanded) {
-        this.#composerExpanded = true;
-        this.#renderComposer();
-        requestAnimationFrame(() => this.$('#cm-textarea')?.focus());
-      }
-    }, { signal: this.signal });
-
     textarea?.addEventListener('keydown', (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
         e.preventDefault();
