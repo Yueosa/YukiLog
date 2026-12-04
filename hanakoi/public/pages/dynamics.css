@@ -43,6 +43,28 @@
   color: var(--yk-color-ink-muted);
 }
 
+.head-sub-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 16px;
+  border-radius: 999px;
+  border: 1px solid rgb(255 255 255 / 32%);
+  background: rgb(255 255 255 / 92%);
+  color: var(--yk-color-ink);
+  font-size: 12.5px;
+  font-weight: 700;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 22%);
+  transition: background 200ms ease, color 200ms ease, transform 160ms ease;
+}
+
+.head-sub-btn:hover {
+  background: var(--yk-color-primary);
+  border-color: var(--yk-color-primary);
+  color: #ffffff;
+  transform: translateY(-1px);
+}
+
 /* 双栏主舞台 */
 .dyn-stage {
   flex: 1 1 0;

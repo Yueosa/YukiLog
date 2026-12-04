@@ -13,6 +13,7 @@ import { navigatePath } from '../../shared/core/router.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
 import { toast } from '../../shared/components/toast.js';
+import { openSubscribeModal } from '../components/subscribe-modal.js';
 import { publicApi } from '../api/client.js';
 
 const sheet = await loadStyleSheet(new URL('./series.css', import.meta.url));
@@ -288,6 +289,10 @@ export class YukilogPageSeries extends YukilogElement {
       <main class="inner-page is-reel-mode ${bg ? '' : 'no-head-bg'}">
         <yukilog-page-head kicker="YukiLog — Series" title="${c.title}" lead="${c.lead}" bg="${bg}" compact>
           <span slot="top-right" class="head-stat">共 ${this.#items.length} 个系列</span>
+          <button slot="bottom-right" type="button" class="head-sub-btn" data-act="open-subscribe">
+            <yukilog-icon name="rss" size="14"></yukilog-icon>
+            <span>订阅系列</span>
+          </button>
         </yukilog-page-head>
 
         <div class="reel-stage">
@@ -448,6 +453,8 @@ export class YukilogPageSeries extends YukilogElement {
       requestAnimationFrame(() => ensureLoopStart());
     }
 
+    this.$('[data-act="open-subscribe"]')?.addEventListener('click', () => openSubscribeModal(), { signal: this.signal });
+
     for (const btn of this.$$('[data-step]')) {
       btn.addEventListener('click', () => this.#impulse(Number(btn.dataset.step) * 44), { signal: this.signal });
     }
@@ -537,6 +544,10 @@ export class YukilogPageSeriesDetail extends YukilogElement {
         <a class="post-back" href="/series" data-spa>← 返回系列</a>
         <yukilog-page-head kicker="YukiLog — Series" title="${s.name}" lead="${s.description || ''}" compact>
           <span slot="top-right" class="head-stat">${capText}</span>
+          <button slot="bottom-right" type="button" class="head-sub-btn" data-act="sub-series">
+            <yukilog-icon name="rss" size="14"></yukilog-icon>
+            <span>订阅本系列</span>
+          </button>
         </yukilog-page-head>
 
         <div style="margin-top:24px">
@@ -578,6 +589,9 @@ export class YukilogPageSeriesDetail extends YukilogElement {
     if (!this.#loading) {
       animateStagger(this.$$('.series-toc-row'), { direction: 0, stagger: 26, distance: 14 });
     }
+    this.$('[data-act="sub-series"]')?.addEventListener('click', () => {
+      openSubscribeModal({ focusSeriesSlug: this.#series?.slug || '' });
+    }, { signal: this.signal });
     for (const a of this.$$('a[data-spa]')) {
       a.addEventListener('click', (e) => {
         if (e.metaKey || e.ctrlKey || e.shiftKey) return;

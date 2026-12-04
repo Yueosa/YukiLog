@@ -8,6 +8,7 @@ import '../shared/components/index.js';
 import './components/prelude.js';
 import './components/page-head.js';
 import './components/pager.js';
+import './components/subscribe-modal.js';
 import './components/hero.js';
 import './components/series-spot.js';
 import './components/article-card.js';
@@ -23,6 +24,7 @@ import { YukilogElement, defineElement, loadStyleSheet } from '../shared/core/el
 import { html, renderInto } from '../shared/core/html.js';
 import { animatePageEnter, syncPillThumb } from '../shared/core/motion.js';
 import { navigatePath } from '../shared/core/router.js';
+import { openSubscribeModal } from './components/subscribe-modal.js';
 import { PUBLIC_COPY } from '../shared/copy/public.js';
 import { COMMON_COPY } from '../shared/copy/common.js';
 import { publicApi } from './api/client.js';
@@ -179,6 +181,8 @@ export class YukilogApp extends YukilogElement {
     if (page && this.#site && 'site' in page) {
       page.site = this.#site;
     }
+    const subModal = this.$('yukilog-subscribe-modal');
+    if (subModal && this.#site) subModal.site = this.#site;
   }
 
   #syncRouteView(direction = 0, animate = true) {
@@ -337,6 +341,15 @@ export class YukilogApp extends YukilogElement {
             data-tip-pos="bottom"
             aria-label="切换书简版"
           ><yukilog-icon name="book" size="18"></yukilog-icon></a>
+
+          <button
+            type="button"
+            class="nav-pill nav-pill-sub"
+            data-act="open-subscribe"
+            data-tip="订阅更新"
+            data-tip-pos="bottom"
+            aria-label="订阅更新"
+          ><yukilog-icon name="bell" size="18"></yukilog-icon></button>
         </div>
 
         <nav class="nav-pill nav-pill-center" aria-label="主导航">
@@ -369,6 +382,7 @@ export class YukilogApp extends YukilogElement {
         <yukilog-icon name="arrow-up" size="18"></yukilog-icon>
       </button>
 
+      <yukilog-subscribe-modal></yukilog-subscribe-modal>
       <yukilog-image-viewer></yukilog-image-viewer>
       <yukilog-toast-host></yukilog-toast-host>
     `;
@@ -386,6 +400,9 @@ export class YukilogApp extends YukilogElement {
     }
     this.$('[data-act="top"]')?.addEventListener('click', () => {
       window.scrollTo({ top: 0, behavior: 'smooth' });
+    }, { signal: this.signal });
+    this.$('[data-act="open-subscribe"]')?.addEventListener('click', () => {
+      openSubscribeModal();
     }, { signal: this.signal });
 
     for (const a of this.$$('a[data-spa]')) {

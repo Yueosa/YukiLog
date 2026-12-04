@@ -190,8 +190,9 @@
   white-space: nowrap;
 }
 
-/* 左二正圆等高 46px 图标按钮：切换书简版 */
-.nav-pill-ssr {
+/* 左二/左三正圆等高 46px 图标按钮：切换书简版 & 订阅中心 */
+.nav-pill-ssr,
+.nav-pill-sub {
   width: 46px;
   height: 46px;
   justify-content: center;
@@ -204,11 +205,18 @@
     transform 220ms ease;
 }
 
-.nav-pill-ssr:hover {
+.nav-pill-ssr:hover,
+.nav-pill-sub:hover {
   border-color: var(--yk-color-primary);
   color: var(--yk-color-primary-strong);
   box-shadow: 0 10px 26px -6px rgb(74 147 194 / 26%);
   transform: translateY(-1px);
+}
+
+.nav-pill-sub:hover {
+  border-color: var(--yk-color-secondary);
+  color: var(--yk-color-secondary-strong);
+  box-shadow: 0 10px 26px -6px rgb(213 127 149 / 28%);
 }
 
 /* 中胶囊：主导航（含弹簧滑动黑胶囊指示器） */

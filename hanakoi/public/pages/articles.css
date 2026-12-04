@@ -44,123 +44,49 @@
   color: var(--yk-color-ink-muted);
 }
 
-.head-controls {
+.head-sub-btn {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-}
-
-/* 3x2 / 2x3 布局切换胶囊 & 排序胶囊（含弹簧滑块） */
-.view-switch,
-.sort-tabs {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 3px;
+  gap: 7px;
+  padding: 7px 16px;
   border-radius: 999px;
-  border: 1px solid rgb(255 255 255 / 26%);
-  background: rgb(16 24 34 / 48%);
-  backdrop-filter: blur(10px);
-}
-
-.view-switch > .yk-pill-thumb,
-.sort-tabs > .yk-pill-thumb {
-  position: absolute;
-  top: 0;
-  left: 0;
-  z-index: 0;
-  border-radius: 999px;
-  background: #ffffff;
-  pointer-events: none;
-  opacity: 0;
-  will-change: transform, width;
-}
-
-.inner-page.no-head-bg .view-switch,
-.inner-page.no-head-bg .sort-tabs {
-  border-color: var(--yk-color-border);
-  background: var(--yk-color-surface);
-}
-
-.inner-page.no-head-bg .view-switch > .yk-pill-thumb,
-.inner-page.no-head-bg .sort-tabs > .yk-pill-thumb {
-  background: var(--yk-color-ink);
-}
-
-.view-switch button {
-  position: relative;
-  z-index: 1;
-  display: grid;
-  width: 30px;
-  height: 28px;
-  place-items: center;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: rgb(255 255 255 / 76%);
-  transition: color 200ms ease, transform 140ms ease;
-}
-
-.view-switch button:active,
-.sort-tabs button:active {
-  transform: scale(0.93);
-}
-
-.view-switch button:hover {
-  color: #ffffff;
-}
-
-.view-switch button[aria-pressed='true'] {
+  border: 1px solid rgb(255 255 255 / 32%);
+  background: rgb(255 255 255 / 92%);
   color: var(--yk-color-ink);
-}
-
-.inner-page.no-head-bg .view-switch button {
-  color: var(--yk-color-ink-muted);
-}
-
-.inner-page.no-head-bg .view-switch button[aria-pressed='true'] {
-  color: #ffffff;
-}
-
-.sort-tabs button {
-  position: relative;
-  z-index: 1;
-  padding: 5px 14px;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: rgb(255 255 255 / 80%);
-  font-size: 12px;
-  font-weight: 500;
-  transition: color 200ms ease, transform 140ms ease;
-}
-
-.sort-tabs button:hover {
-  color: #ffffff;
-}
-
-.sort-tabs button[aria-pressed='true'] {
-  color: var(--yk-color-ink);
+  font-size: 12.5px;
   font-weight: 700;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 22%);
+  transition: background 200ms ease, color 200ms ease, transform 160ms ease;
 }
 
-.inner-page.no-head-bg .sort-tabs button {
-  color: var(--yk-color-ink-muted);
-}
-
-.inner-page.no-head-bg .sort-tabs button[aria-pressed='true'] {
+.head-sub-btn:hover {
+  background: var(--yk-color-primary);
+  border-color: var(--yk-color-primary);
   color: #ffffff;
+  transform: translateY(-1px);
 }
 
-/* 分类快捷筛选细条（含弹簧黑色滑块） */
-.cat-bar {
-  position: relative;
+.head-sub-btn:active {
+  transform: scale(0.96);
+}
+
+/* 分类筛选 + 视图切换 + 排序同一行工具带 */
+.toolbar-row {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 8px;
+  justify-content: space-between;
+  gap: 14px;
   margin: 12px 0 14px;
+}
+
+.cat-bar {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   overflow-x: auto;
   scrollbar-width: none;
   padding: 2px 0;
@@ -192,7 +118,7 @@
   padding: 5px 13px;
   border: 1px solid var(--yk-color-border);
   border-radius: 999px;
-  background: rgb(255 255 255 / 84%);
+  background: rgb(255 255 255 / 88%);
   color: var(--yk-color-ink-muted);
   font-size: 12.5px;
   transition: border-color 200ms ease, color 220ms ease, background 200ms ease, transform 140ms ease;
@@ -211,6 +137,85 @@
   border-color: transparent;
   background: transparent;
   color: #ffffff;
+  font-weight: 600;
+}
+
+.toolbar-right {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 3x2 / 2x3 布局切换胶囊 & 排序胶囊（移入分类行右侧，纸面白底 + 墨黑弹簧滑块） */
+.view-switch,
+.sort-tabs {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 999px;
+  border: 1px solid var(--yk-color-border);
+  background: var(--yk-color-surface);
+}
+
+.view-switch > .yk-pill-thumb,
+.sort-tabs > .yk-pill-thumb {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  border-radius: 999px;
+  background: var(--yk-color-ink);
+  pointer-events: none;
+  opacity: 0;
+  will-change: transform, width;
+}
+
+.view-switch button {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  width: 30px;
+  height: 28px;
+  place-items: center;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--yk-color-ink-muted);
+  transition: color 200ms ease, transform 140ms ease;
+}
+
+.view-switch button:active,
+.sort-tabs button:active {
+  transform: scale(0.93);
+}
+
+.view-switch button:hover,
+.sort-tabs button:hover {
+  color: var(--yk-color-ink);
+}
+
+.view-switch button[aria-pressed='true'],
+.sort-tabs button[aria-pressed='true'] {
+  color: #ffffff;
+}
+
+.sort-tabs button {
+  position: relative;
+  z-index: 1;
+  padding: 5px 13px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--yk-color-ink-muted);
+  font-size: 12px;
+  font-weight: 500;
+  transition: color 200ms ease, transform 140ms ease;
+}
+
+.sort-tabs button[aria-pressed='true'] {
   font-weight: 600;
 }
 

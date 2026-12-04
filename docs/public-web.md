@@ -29,7 +29,8 @@
 - `pages/article-detail.js`：三栏阅读页（顶部阅读进度条 + 左侧联动目录 + 中间共享 `<yukilog-prose>` 正文渲染 + 右侧旁注栏高亮定位 + 点赞 + 系列上下章与全站上下篇导航 + 两级评论树与回复表单）；
 - `pages/series.{js,css}`：桌面端采用 `100dvh` **横向卷轴画廊书架**（横屏海报与竖屏书封按自然宽高比舒展并肩，支持鼠标滚轮阻尼横翻、拖拽、键盘 `←/→` 与底部可点击毛玻璃蓝粉渐变进度轨）；系列详情页支持 `chapterLabel` / `sectionNumber` 章/篇分组展示；
 - `pages/dynamics.{js,css}`：桌面端锁定一屏 `100dvh` 双栏互动工作台（固定紧凑刊头含右上总条数；左栏持久化独立滚动动态卡片，支持九宫格灯箱、双向心跳点赞、选中态蓝粉竖条，切换与点赞零重绘零抖动；右栏天然常驻楼中楼评论互动面板，完整支持两级嵌套回复、站长徽标、头像兜底与底部展开式回复输入）；移动端评论区自动变身为底部圆角抽屉；
-- `pages/friends.js`：友链卡片墙 + 申请友链表单；
+- `pages/friends.{js,css}`：桌面端 `100dvh` 固定刊头（右上同行者总数、右下「随机串门 ↗」按钮）+ 左栏 2 列同行名片墙 + 右栏常驻「本站名片一键复制」与「实时名片预览交换申请表」；移动端申请表转为底部抽屉；
+- `components/subscribe-modal.{js,css}`（`<yukilog-subscribe-modal>`）：全站统一订阅中心弹窗（可由顶部左胶囊第 3 枚正圆铃铛图标，或文章/系列/动态页刊头右下角显眼订阅按钮打开），汇集 `/feed.xml`、`/feeds/articles.xml`、`/feeds/dynamics.xml`、`/feeds/series.xml` 及单系列专属 `/feeds/series/{slug}.xml` 一键复制，并集成带 10 分钟静默合并防风暴机制的邮件订阅；
 - `pages/search.js`：站内文章与动态聚合搜索。
 
 ## 共享正文渲染与增强
@@ -40,6 +41,7 @@
 
 ## SEO 与 Feed
 
-- `/feed.xml`、`/feeds/articles.xml`、`/feeds/dynamics.xml`：最近 50 项已发布内容的 RSS 2.0；
+- `/feed.xml`、`/feeds/articles.xml`、`/feeds/dynamics.xml`、`/feeds/series.xml`、`/feeds/series/{slug}.xml`：全站/文章/动态/全系列/单系列 RSS 2.0；
+- `/favicon.ico`：自动 `302` 重定向至站点头像（本地优先 + 外链回退）；
 - `/sitemap.xml` 与 `/robots.txt`：覆盖首页、列表页、全部已发布系列与文章详情，禁止收录 `/admin` 与 `/api`；
 - SSR 页面统一输出 canonical、Open Graph、Twitter Card，文章详情页输出转义后的 `Article` JSON-LD。

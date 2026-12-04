@@ -13,6 +13,7 @@ import { COMMON_COPY } from '../../shared/copy/common.js';
 import { paletteFor } from '../../shared/components/cover.js';
 import { openImageViewer } from '../../shared/components/image-viewer.js';
 import { toast } from '../../shared/components/toast.js';
+import { openSubscribeModal } from '../components/subscribe-modal.js';
 import { publicApi } from '../api/client.js';
 
 const sheet = await loadStyleSheet(new URL('./dynamics.css', import.meta.url));
@@ -584,6 +585,10 @@ export class YukilogPageDynamics extends YukilogElement {
       <main class="inner-page ${bg ? '' : 'no-head-bg'}">
         <yukilog-page-head kicker="YukiLog — Dynamics" title="${c.title}" lead="${c.lead}" bg="${bg}" compact>
           <span slot="top-right" class="head-stat" id="dyn-total-stat">共 ${this.#total} 条动态</span>
+          <button slot="bottom-right" type="button" class="head-sub-btn" data-act="open-subscribe">
+            <yukilog-icon name="bell" size="14"></yukilog-icon>
+            <span>订阅动态</span>
+          </button>
         </yukilog-page-head>
 
         <div class="dyn-stage">
@@ -611,6 +616,7 @@ export class YukilogPageDynamics extends YukilogElement {
   }
 
   onRendered() {
+    this.$('[data-act="open-subscribe"]')?.addEventListener('click', () => openSubscribeModal(), { signal: this.signal });
     for (const el of this.$$('[data-act="close-drawer"]')) {
       el.addEventListener('click', () => {
         this.#mobileDrawerOpen = false;

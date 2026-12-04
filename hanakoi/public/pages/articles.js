@@ -13,6 +13,7 @@ import { PUBLIC_COPY } from '../../shared/copy/public.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
 import { paletteFor } from '../../shared/components/cover.js';
 import { toast } from '../../shared/components/toast.js';
+import { openSubscribeModal } from '../components/subscribe-modal.js';
 import { publicApi } from '../api/client.js';
 
 const PAGE_SIZE = 6;
@@ -132,7 +133,35 @@ export class YukilogPageArticles extends YukilogElement {
       <main class="inner-page ${bg ? '' : 'no-head-bg'}">
         <yukilog-page-head kicker="YukiLog — Archive" title="${c.title}" lead="${c.lead}" bg="${bg}" compact>
           <span slot="top-right" class="head-stat">共 ${this.#total} 篇</span>
-          <div slot="bottom-right" class="head-controls">
+          <button slot="bottom-right" type="button" class="head-sub-btn" data-act="open-subscribe">
+            <yukilog-icon name="bell" size="14"></yukilog-icon>
+            <span>订阅更新</span>
+          </button>
+        </yukilog-page-head>
+
+        <div class="toolbar-row">
+          <div class="cat-bar" role="navigation" aria-label="分类筛选">
+            <span class="yk-pill-thumb" aria-hidden="true"></span>
+            ${this.#categories.length
+              ? html`
+                  <button type="button" class="cat-chip ${!this.#category ? 'is-active' : ''}" data-cat="">
+                    <span>全部</span><span class="cnt">${this.#totalAll}</span>
+                  </button>
+                  ${this.#categories.map(
+                    (cat) => html`
+                      <button type="button" class="cat-chip ${this.#category === cat.slug ? 'is-active' : ''}" data-cat="${cat.slug}">
+                        <span>${cat.name}</span><span class="cnt">${cat.count}</span>
+                      </button>
+                    `,
+                  )}
+                `
+              : ''}
+            ${this.#tag
+              ? html`<button type="button" class="tag-chip" data-act="clear-tag">#${this.#tag} ×</button>`
+              : ''}
+          </div>
+
+          <div class="toolbar-right">
             <div class="view-switch" role="group" aria-label="卡片排布">
               <span class="yk-pill-thumb" aria-hidden="true"></span>
               <button
@@ -163,28 +192,7 @@ export class YukilogPageArticles extends YukilogElement {
               )}
             </div>
           </div>
-        </yukilog-page-head>
-
-        ${this.#categories.length || this.#tag
-          ? html`
-              <div class="cat-bar" role="navigation" aria-label="分类筛选">
-                <span class="yk-pill-thumb" aria-hidden="true"></span>
-                <button type="button" class="cat-chip ${!this.#category ? 'is-active' : ''}" data-cat="">
-                  <span>全部</span><span class="cnt">${this.#totalAll}</span>
-                </button>
-                ${this.#categories.map(
-                  (cat) => html`
-                    <button type="button" class="cat-chip ${this.#category === cat.slug ? 'is-active' : ''}" data-cat="${cat.slug}">
-                      <span>${cat.name}</span><span class="cnt">${cat.count}</span>
-                    </button>
-                  `,
-                )}
-                ${this.#tag
-                  ? html`<button type="button" class="tag-chip" data-act="clear-tag">#${this.#tag} ×</button>`
-                  : ''}
-              </div>
-            `
-          : ''}
+        </div>
 
         <div class="shelf-wrap">
           ${this.#loading
@@ -262,6 +270,7 @@ export class YukilogPageArticles extends YukilogElement {
         this.#go({ category: nextCat === this.#category ? '' : nextCat, page: 1 });
       }, { signal: this.signal });
     }
+    this.$('[data-act="open-subscribe"]')?.addEventListener('click', () => openSubscribeModal(), { signal: this.signal });
     this.$('[data-act="clear-tag"]')?.addEventListener('click', () => this.#go({ tag: '', page: 1 }), { signal: this.signal });
     this.$('yukilog-pager')?.addEventListener('page-change', (e) => {
       this.#go({ page: e.detail.page });
