@@ -1,54 +1,12 @@
 /** <yukilog-tabs value="...">：规范的下划线标签栏切换器。 */
 
-import { YukilogElement, defineElement } from '../core/element.js';
+import { YukilogElement, defineElement, loadStyleSheet } from '../core/element.js';
 import { html } from '../core/html.js';
 
-const STYLES = `
-:host { display: block; }
-.tabs {
-  display: flex;
-  align-items: center;
-  gap: var(--yk-space-1);
-  border-bottom: 1px solid var(--yk-color-border);
-  overflow-x: auto;
-}
-.tab {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: var(--yk-space-2) var(--yk-space-4);
-  border: 0;
-  background: transparent;
-  color: var(--yk-color-ink-muted);
-  font: inherit;
-  font-size: var(--yk-text-sm);
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: color var(--yk-dur-fast) var(--yk-ease-out);
-}
-.tab:hover { color: var(--yk-color-ink); }
-.tab[aria-selected='true'] { color: var(--yk-color-primary-strong); }
-.tab[aria-selected='true']::after {
-  content: '';
-  position: absolute;
-  left: var(--yk-space-3);
-  right: var(--yk-space-3);
-  bottom: 0;
-  height: 2px;
-  border-radius: 2px;
-  background: var(--yk-color-primary-strong);
-}
-.count {
-  font-family: var(--yk-font-mono);
-  font-size: 11px;
-  opacity: 0.72;
-}
-`;
+const sheet = await loadStyleSheet(new URL('./tabs.css', import.meta.url));
 
 export class YukilogTabs extends YukilogElement {
-  static styles = [STYLES];
+  static styles = [sheet];
   static observedAttributes = ['value'];
 
   #items = [];

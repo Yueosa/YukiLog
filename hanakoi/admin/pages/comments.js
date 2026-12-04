@@ -1,6 +1,6 @@
 /** 管理端评论审核页：<yukilog-admin-comments> */
 
-import { YukilogElement, defineElement } from '../../shared/core/element.js';
+import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html } from '../../shared/core/html.js';
 import { formatDate } from '../../shared/core/format.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
@@ -8,18 +8,10 @@ import { COMMON_COPY } from '../../shared/copy/common.js';
 import { adminApi } from '../api/client.js';
 import { adminStore } from '../state/store.js';
 
-const STYLES = `
-:host { display: flex; flex-direction: column; gap: var(--yk-space-4); }
-.list { display: flex; flex-direction: column; gap: var(--yk-space-3); }
-.head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--yk-space-2); margin-bottom: var(--yk-space-2); }
-.who { display: flex; flex-wrap: wrap; align-items: center; gap: var(--yk-space-2); font-size: var(--yk-text-sm); }
-.meta { font-size: var(--yk-text-xs); color: var(--yk-color-ink-faint); }
-.content { margin: 0 0 var(--yk-space-3); font-size: var(--yk-text-sm); white-space: pre-wrap; }
-.ops { display: flex; flex-wrap: wrap; gap: var(--yk-space-2); }
-`;
+const sheet = await loadStyleSheet(new URL('./comments.css', import.meta.url));
 
 export class YukilogAdminComments extends YukilogElement {
-  static styles = [STYLES];
+  static styles = [sheet];
 
   #filter = 'all';
 

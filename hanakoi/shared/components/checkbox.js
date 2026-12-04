@@ -1,48 +1,13 @@
 /** <yukilog-checkbox label="..." checked disabled> */
 
-import { YukilogElement, defineElement } from '../core/element.js';
+import { YukilogElement, defineElement, loadStyleSheet } from '../core/element.js';
 import { html } from '../core/html.js';
 import './icon.js';
 
-const STYLES = `
-:host {
-  display: inline-flex;
-}
-.wrap {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--yk-space-2);
-  cursor: pointer;
-  user-select: none;
-  font-size: var(--yk-text-sm);
-  color: var(--yk-color-ink);
-}
-.wrap.is-disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-.box {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 18px;
-  padding: 0;
-  border: 1.5px solid var(--yk-color-border-strong);
-  border-radius: 5px;
-  background: var(--yk-color-surface);
-  color: #ffffff;
-  cursor: inherit;
-  transition: background var(--yk-dur-fast) var(--yk-ease-out), border-color var(--yk-dur-fast) var(--yk-ease-out);
-}
-.box[aria-checked='true'] {
-  border-color: var(--yk-color-primary-strong);
-  background: var(--yk-color-primary-strong);
-}
-`;
+const sheet = await loadStyleSheet(new URL('./checkbox.css', import.meta.url));
 
 export class YukilogCheckbox extends YukilogElement {
-  static styles = [STYLES];
+  static styles = [sheet];
   static observedAttributes = ['label', 'checked', 'disabled'];
 
   get checked() {

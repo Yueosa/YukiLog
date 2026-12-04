@@ -1,125 +1,14 @@
 /** <yukilog-select>：完全自定义样式下拉选择器，彻底取代浏览器原生 <select> 外观。
  * 支持通过 `.options = [{ value, label, meta? }]` 或子 `<option>` 声明选项，支持键盘上下/Enter/ESC。 */
 
-import { YukilogElement, defineElement } from '../core/element.js';
+import { YukilogElement, defineElement, loadStyleSheet } from '../core/element.js';
 import { html } from '../core/html.js';
 import './icon.js';
 
-const STYLES = `
-:host {
-  display: block;
-  position: relative;
-}
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.label {
-  font-size: var(--yk-text-sm);
-  font-weight: 600;
-  color: var(--yk-color-ink);
-}
-.wrap {
-  position: relative;
-}
-.trigger {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--yk-space-2);
-  width: 100%;
-  min-height: 38px;
-  padding: 0 var(--yk-space-3);
-  border: 1px solid var(--yk-color-border);
-  border-radius: var(--yk-radius-sm);
-  background: var(--yk-color-surface);
-  color: var(--yk-color-ink);
-  font: inherit;
-  font-size: var(--yk-text-md);
-  text-align: left;
-  cursor: pointer;
-  transition: border-color var(--yk-dur-fast) var(--yk-ease-out), box-shadow var(--yk-dur-fast) var(--yk-ease-out);
-}
-.trigger:hover:not(:disabled) {
-  border-color: var(--yk-color-border-strong);
-}
-.trigger[aria-expanded='true'] {
-  border-color: var(--yk-color-primary-strong);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--yk-color-primary) 24%, transparent);
-}
-.trigger:disabled {
-  background: var(--yk-color-surface-muted);
-  color: var(--yk-color-ink-muted);
-  cursor: not-allowed;
-}
-.text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.text.is-placeholder {
-  color: var(--yk-color-ink-faint);
-}
-.chevron {
-  color: var(--yk-color-ink-muted);
-  transition: transform var(--yk-dur-fast) var(--yk-ease-out);
-}
-.trigger[aria-expanded='true'] .chevron {
-  transform: rotate(180deg);
-}
-.menu {
-  position: absolute;
-  top: calc(100% + 6px);
-  left: 0;
-  right: 0;
-  z-index: var(--yk-z-dropdown);
-  max-height: 260px;
-  overflow: auto;
-  padding: 4px;
-  border: 1px solid var(--yk-color-border);
-  border-radius: var(--yk-radius-md);
-  background: var(--yk-color-surface);
-  box-shadow: var(--yk-shadow-md);
-}
-.menu[hidden] {
-  display: none;
-}
-.opt {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--yk-space-2);
-  width: 100%;
-  padding: 8px 10px;
-  border: 0;
-  border-radius: var(--yk-radius-xs);
-  background: transparent;
-  color: var(--yk-color-ink);
-  font: inherit;
-  font-size: var(--yk-text-sm);
-  text-align: left;
-  cursor: pointer;
-  transition: background var(--yk-dur-fast) var(--yk-ease-out);
-}
-.opt:hover,
-.opt.is-focused {
-  background: var(--yk-color-surface-muted);
-}
-.opt.is-selected {
-  background: var(--yk-color-primary-soft);
-  color: var(--yk-color-primary-strong);
-  font-weight: 600;
-}
-.meta {
-  font-family: var(--yk-font-mono);
-  font-size: var(--yk-text-xs);
-  color: var(--yk-color-ink-faint);
-}
-`;
+const sheet = await loadStyleSheet(new URL('./select.css', import.meta.url));
 
 export class YukilogSelect extends YukilogElement {
-  static styles = [STYLES];
+  static styles = [sheet];
   static observedAttributes = ['label', 'placeholder', 'value', 'disabled'];
 
   #options = [];

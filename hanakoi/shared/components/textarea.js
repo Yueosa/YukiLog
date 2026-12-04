@@ -1,65 +1,12 @@
 /** <yukilog-textarea label placeholder value rows maxlength hint> */
 
-import { YukilogElement, defineElement } from '../core/element.js';
+import { YukilogElement, defineElement, loadStyleSheet } from '../core/element.js';
 import { html } from '../core/html.js';
 
-const STYLES = `
-:host {
-  display: block;
-}
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--yk-space-2);
-}
-.label {
-  font-size: var(--yk-text-sm);
-  font-weight: 600;
-  color: var(--yk-color-ink);
-}
-.counter {
-  font-family: var(--yk-font-mono);
-  font-size: var(--yk-text-xs);
-  color: var(--yk-color-ink-faint);
-}
-.control {
-  width: 100%;
-  padding: var(--yk-space-2) var(--yk-space-3);
-  border: 1px solid var(--yk-color-border);
-  border-radius: var(--yk-radius-sm);
-  background: var(--yk-color-surface);
-  color: var(--yk-color-ink);
-  font: inherit;
-  font-size: var(--yk-text-md);
-  line-height: var(--yk-leading-normal);
-  resize: vertical;
-  outline: none;
-  transition: border-color var(--yk-dur-fast) var(--yk-ease-out), box-shadow var(--yk-dur-fast) var(--yk-ease-out);
-}
-.control::placeholder {
-  color: var(--yk-color-ink-faint);
-}
-.control:hover:not(:disabled) {
-  border-color: var(--yk-color-border-strong);
-}
-.control:focus {
-  border-color: var(--yk-color-primary-strong);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--yk-color-primary) 24%, transparent);
-}
-.hint {
-  font-size: var(--yk-text-xs);
-  color: var(--yk-color-ink-muted);
-}
-`;
+const sheet = await loadStyleSheet(new URL('./textarea.css', import.meta.url));
 
 export class YukilogTextarea extends YukilogElement {
-  static styles = [STYLES];
+  static styles = [sheet];
   static observedAttributes = ['label', 'placeholder', 'value', 'rows', 'maxlength', 'hint', 'disabled', 'required'];
 
   #value = '';

@@ -1,7 +1,6 @@
-/** 公开站动态时间线页：<yukilog-page-dynamics>
- * 还原原版左竖线蓝/粉圆点时间线 + 朋友圈形态卡片 + 九宫格灯箱 + 内联评论胶囊输入框。 */
+/** 公开站动态时间线页：<yukilog-page-dynamics>（复用 <yukilog-page-head>，样式独立在 dynamics.css）。 */
 
-import { YukilogElement, defineElement } from '../../shared/core/element.js';
+import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html, rawHtml } from '../../shared/core/html.js';
 import { formatDate, relTime } from '../../shared/core/format.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
@@ -10,229 +9,10 @@ import { openImageViewer } from '../../shared/components/image-viewer.js';
 import { toast } from '../../shared/components/toast.js';
 import { publicApi } from '../api/client.js';
 
-const STYLES = `
-:host {
-  display: block;
-}
-.inner-page {
-  width: min(1180px, calc(100% - 64px));
-  min-height: 100dvh;
-  margin: 0 auto;
-  padding: 120px 0 96px;
-}
-.page-head {
-  margin-bottom: 52px;
-  padding-bottom: 36px;
-  border-bottom: 1px solid var(--yk-color-border);
-}
-.page-head.has-bg {
-  position: relative;
-  overflow: hidden;
-  padding: 40px 36px 36px;
-  border-bottom: 0;
-  border-radius: 20px;
-  background-position: center;
-  background-size: cover;
-}
-.page-head.has-bg::after {
-  position: absolute;
-  inset: 0;
-  content: '';
-  background: linear-gradient(180deg, rgb(10 14 20 / 12%) 0%, rgb(10 14 20 / 56%) 100%);
-}
-.page-head.has-bg > * { position: relative; z-index: 1; }
-.page-head .kicker {
-  margin: 0 0 14px;
-  color: var(--yk-color-secondary-strong);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.26em;
-  text-transform: uppercase;
-}
-.page-head h1 {
-  margin: 0;
-  font-family: var(--yk-font-serif);
-  font-size: clamp(38px, 5vw, 54px);
-  font-weight: 700;
-  line-height: 1.15;
-}
-.page-head .inner-lede {
-  max-width: 560px;
-  margin: 12px 0 0;
-  color: var(--yk-color-ink-muted);
-  font-size: 15px;
-  line-height: 1.8;
-}
-.page-head.has-bg h1,
-.page-head.has-bg .kicker,
-.page-head.has-bg .inner-lede {
-  color: #ffffff;
-  text-shadow: 0 2px 0 rgb(9 13 20 / 55%), 0 6px 20px rgb(9 13 20 / 35%);
-}
-
-/* 左竖线时间线 + 朋友圈卡片 */
-.timeline {
-  position: relative;
-  max-width: 720px;
-  margin: 0 auto;
-}
-.timeline::before {
-  position: absolute;
-  top: 8px;
-  bottom: 0;
-  left: 6px;
-  width: 1px;
-  content: '';
-  background: var(--yk-color-border);
-}
-.moment {
-  position: relative;
-  padding: 0 0 42px 34px;
-}
-.moment::before {
-  position: absolute;
-  top: 22px;
-  left: 2px;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  content: '';
-  background: var(--yk-color-primary);
-  transition: background 300ms ease, scale 300ms ease;
-}
-.moment:hover::before {
-  background: var(--yk-color-secondary);
-  scale: 1.4;
-}
-.moment-card {
-  padding: 20px 22px 16px;
-  border: 1px solid var(--yk-color-border);
-  border-radius: 18px;
-  background: var(--yk-color-surface);
-  transition: border-color 300ms ease, box-shadow 300ms ease;
-}
-.moment:hover .moment-card {
-  border-color: color-mix(in srgb, var(--yk-color-primary) 42%, var(--yk-color-border));
-  box-shadow: 0 14px 34px -18px rgb(74 147 194 / 30%);
-}
-.moment-head {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 12px;
-}
-.moment-avatar {
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  object-fit: cover;
-  background: linear-gradient(145deg, var(--yk-color-secondary), var(--yk-color-primary));
-  color: #ffffff;
-  display: grid;
-  place-items: center;
-  font-family: var(--yk-font-serif);
-  font-size: 16px;
-  flex: none;
-}
-.moment-who { display: flex; flex-direction: column; gap: 2px; }
-.moment-author { font-size: 15px; font-weight: 700; color: var(--yk-color-ink); }
-.moment-who time { color: var(--yk-color-ink-faint); font-family: var(--yk-font-mono); font-size: 11px; letter-spacing: 0.12em; }
-.mood-pill {
-  margin-left: auto;
-  padding: 3px 10px;
-  border-radius: 999px;
-  background: var(--yk-color-secondary-soft);
-  color: var(--yk-color-secondary-strong);
-  font-size: 11.5px;
-}
-.m-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
-  margin-top: 12px;
-  max-width: 420px;
-}
-.m-grid.count-1 { grid-template-columns: minmax(0, 360px); }
-.m-grid.count-2,
-.m-grid.count-4 { grid-template-columns: repeat(2, 1fr); max-width: 320px; }
-.m-grid img {
-  width: 100%;
-  aspect-ratio: 1;
-  object-fit: cover;
-  border-radius: 8px;
-  cursor: zoom-in;
-  display: block;
-  transition: scale 350ms ease;
-}
-.m-grid.count-1 img { aspect-ratio: auto; max-height: 360px; }
-.m-grid img:hover { scale: 1.03; }
-.mfoot {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  margin-top: 14px;
-  color: var(--yk-color-ink-faint);
-  font-size: 12px;
-}
-.m-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 0;
-  border: 0;
-  background: none;
-  color: var(--yk-color-ink-faint);
-  font-size: 12.5px;
-  transition: color 200ms ease;
-}
-.m-btn:hover { color: var(--yk-color-secondary-strong); }
-.m-comments {
-  margin-top: 14px;
-  padding: 12px 14px;
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--yk-color-ink) 4%, var(--yk-color-page));
-}
-.m-comment { padding: 6px 0; font-size: 13.5px; line-height: 1.7; border-bottom: 1px dashed var(--yk-color-border); }
-.m-comment:last-of-type { border-bottom: 0; }
-.m-reply { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-.m-reply input {
-  flex: 1;
-  min-width: 120px;
-  padding: 8px 13px;
-  border: 1px solid var(--yk-color-border);
-  border-radius: 999px;
-  background: var(--yk-color-surface);
-  font-size: 13px;
-}
-.m-reply input:focus { outline: none; border-color: var(--yk-color-primary); }
-.m-reply button {
-  padding: 0 18px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--yk-color-ink);
-  color: #ffffff;
-  font-size: 12.5px;
-}
-.m-reply button:hover { background: var(--yk-color-primary-strong); }
-
-.pager { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 40px; }
-.pager button {
-  padding: 7px 16px;
-  border: 1px solid var(--yk-color-border);
-  border-radius: 999px;
-  background: var(--yk-color-surface);
-  color: var(--yk-color-ink-muted);
-  font-size: 12.5px;
-}
-.pager button:disabled { opacity: 0.4; cursor: default; }
-
-@media (max-width: 760px) {
-  .inner-page { width: min(100% - 40px, 1180px); padding-top: 104px; }
-}
-`;
+const sheet = await loadStyleSheet(new URL('./dynamics.css', import.meta.url));
 
 export class YukilogPageDynamics extends YukilogElement {
-  static styles = [STYLES];
+  static styles = [sheet];
 
   #site = null;
   #items = [];
@@ -321,11 +101,7 @@ export class YukilogPageDynamics extends YukilogElement {
 
     return html`
       <main class="inner-page">
-        <header class="page-head ${bg ? 'has-bg' : ''}" style="${bg ? `background-image:url('${bg}')` : ''}">
-          <p class="kicker">YukiLog — Dynamics</p>
-          <h1>${c.title}</h1>
-          <p class="inner-lede">${c.lead}</p>
-        </header>
+        <yukilog-page-head kicker="YukiLog — Dynamics" title="${c.title}" lead="${c.lead}" bg="${bg}"></yukilog-page-head>
 
         ${this.#loading
           ? html`<div class="timeline"><yukilog-skeleton lines="6" height="32"></yukilog-skeleton></div>`

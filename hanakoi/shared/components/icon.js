@@ -1,6 +1,6 @@
 /** <yukilog-icon name="github" size="18">：加载并缓存静态 SVG 资源，完整继承 currentColor。 */
 
-import { YukilogElement, defineElement } from '../core/element.js';
+import { YukilogElement, defineElement, loadStyleSheet } from '../core/element.js';
 
 const ICON_BASE = '/static/shared/assets/icons';
 const svgCache = new Map();
@@ -37,26 +37,10 @@ async function loadSvg(name) {
   return svgCache.get(safe);
 }
 
-const STYLES = `
-:host {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: var(--yk-icon-size, 18px);
-  height: var(--yk-icon-size, 18px);
-  line-height: 0;
-  flex: none;
-  vertical-align: middle;
-}
-svg {
-  width: 100%;
-  height: 100%;
-  display: block;
-}
-`;
+const sheet = await loadStyleSheet(new URL('./icon.css', import.meta.url));
 
 export class YukilogIcon extends YukilogElement {
-  static styles = [STYLES];
+  static styles = [sheet];
   static observedAttributes = ['name', 'size'];
 
   #reqId = 0;

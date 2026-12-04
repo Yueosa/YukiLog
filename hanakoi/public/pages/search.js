@@ -1,7 +1,6 @@
-/** 公开站搜索页：<yukilog-page-search>
- * 还原原版居中白色大胶囊搜索框 + 优雅结果列表。 */
+/** 公开站搜索页：<yukilog-page-search>（复用 <yukilog-page-head>，样式独立在 search.css）。 */
 
-import { YukilogElement, defineElement } from '../../shared/core/element.js';
+import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html } from '../../shared/core/html.js';
 import { formatDotDate } from '../../shared/core/format.js';
 import { navigatePath, parseQuery } from '../../shared/core/router.js';
@@ -10,106 +9,10 @@ import { COMMON_COPY } from '../../shared/copy/common.js';
 import { toast } from '../../shared/components/toast.js';
 import { publicApi } from '../api/client.js';
 
-const STYLES = `
-:host { display: block; }
-.inner-page {
-  width: min(1180px, calc(100% - 64px));
-  min-height: 100dvh;
-  margin: 0 auto;
-  padding: 120px 0 96px;
-}
-.page-head {
-  text-align: center;
-  margin-bottom: 44px;
-}
-.page-head .kicker {
-  margin: 0 0 14px;
-  color: var(--yk-color-secondary-strong);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.26em;
-  text-transform: uppercase;
-}
-.page-head h1 { margin: 0; font-family: var(--yk-font-serif); font-size: clamp(36px, 5vw, 52px); font-weight: 700; }
-
-.search-box {
-  display: flex;
-  width: min(680px, 100%);
-  align-items: center;
-  gap: 12px;
-  margin: 0 auto;
-  padding: 6px 8px 6px 26px;
-  border: 1px solid var(--yk-color-border);
-  border-radius: 999px;
-  background: var(--yk-color-surface);
-  transition: border-color 300ms ease, box-shadow 300ms ease;
-}
-.search-box:focus-within {
-  border-color: var(--yk-color-primary);
-  box-shadow: 0 12px 32px -12px rgb(74 147 194 / 40%);
-}
-.search-box input {
-  min-width: 0;
-  flex: 1;
-  padding: 12px 0;
-  border: 0;
-  outline: 0;
-  background: none;
-  color: var(--yk-color-ink);
-  font-family: var(--yk-font-serif);
-  font-size: 17px;
-}
-.search-box input::placeholder { color: var(--yk-color-ink-faint); }
-.search-box button {
-  padding: 11px 22px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--yk-color-ink);
-  color: #ffffff;
-  font-size: 13px;
-  letter-spacing: 0.1em;
-  transition: background 250ms ease;
-}
-.search-box button:hover { background: var(--yk-color-primary-strong); }
-.search-hint {
-  margin: 16px 0 0;
-  color: var(--yk-color-ink-faint);
-  font-family: var(--yk-font-mono);
-  font-size: 11.5px;
-  letter-spacing: 0.14em;
-  text-align: center;
-}
-
-.results {
-  max-width: 760px;
-  margin: 52px auto 0;
-}
-.results .cap {
-  margin: 28px 0 8px;
-  color: var(--yk-color-ink-faint);
-  font-family: var(--yk-font-mono);
-  font-size: 12px;
-  letter-spacing: 0.18em;
-}
-.result {
-  display: block;
-  padding: 22px 4px;
-  border-bottom: 1px solid var(--yk-color-border);
-  transition: translate 300ms cubic-bezier(0.22, 0.61, 0.36, 1);
-}
-.result:hover { translate: 6px 0; }
-.result .meta { display: flex; gap: 12px; margin-bottom: 6px; color: var(--yk-color-ink-faint); font-size: 12px; }
-.result .meta .cat { color: var(--yk-color-primary-strong); font-weight: 600; }
-.result h3 { margin: 0; font-family: var(--yk-font-serif); font-size: 20px; font-weight: 700; }
-.result p { margin: 6px 0 0; color: var(--yk-color-ink-muted); font-size: 14px; line-height: 1.85; }
-
-@media (max-width: 760px) {
-  .inner-page { width: min(100% - 40px, 1180px); padding-top: 104px; }
-}
-`;
+const sheet = await loadStyleSheet(new URL('./search.css', import.meta.url));
 
 export class YukilogPageSearch extends YukilogElement {
-  static styles = [STYLES];
+  static styles = [sheet];
 
   #q = '';
   #result = null;
@@ -143,10 +46,7 @@ export class YukilogPageSearch extends YukilogElement {
     const c = PUBLIC_COPY.search;
     return html`
       <main class="inner-page">
-        <header class="page-head">
-          <p class="kicker">YukiLog — Search</p>
-          <h1>${c.title}</h1>
-        </header>
+        <yukilog-page-head kicker="YukiLog — Search" title="${c.title}" center></yukilog-page-head>
 
         <form class="search-box" id="search-form">
           <input type="search" placeholder="${c.placeholder}" value="${this.#q}">

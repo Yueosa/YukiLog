@@ -1,6 +1,6 @@
 /** 管理端友链管理页：<yukilog-admin-friends> */
 
-import { YukilogElement, defineElement } from '../../shared/core/element.js';
+import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html } from '../../shared/core/html.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
@@ -8,20 +8,10 @@ import { toast } from '../../shared/components/toast.js';
 import { adminApi } from '../api/client.js';
 import { adminStore } from '../state/store.js';
 
-const STYLES = `
-:host { display: flex; flex-direction: column; gap: var(--yk-space-4); }
-.bar { display: flex; align-items: center; justify-content: space-between; }
-.list { display: flex; flex-direction: column; gap: var(--yk-space-3); }
-.row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--yk-space-3); }
-.title-line { display: flex; align-items: center; gap: var(--yk-space-2); }
-.url { font-family: var(--yk-font-mono); font-size: var(--yk-text-xs); color: var(--yk-color-primary-strong); }
-.desc { margin: 4px 0 0; font-size: var(--yk-text-xs); color: var(--yk-color-ink-muted); }
-.ops { display: flex; gap: var(--yk-space-2); }
-.form-stack { display: flex; flex-direction: column; gap: var(--yk-space-3); }
-`;
+const sheet = await loadStyleSheet(new URL('./friends.css', import.meta.url));
 
 export class YukilogAdminFriends extends YukilogElement {
-  static styles = [STYLES];
+  static styles = [sheet];
 
   #editing = null;
 

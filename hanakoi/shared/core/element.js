@@ -1,65 +1,34 @@
 /**
- * 原生 Web Components 微型基类（零第三方框架）。
+ * 原生 Web Components 微型基类（零第三方框架、100% JS/CSS 分离）。
  *
- * 约定：
- * - 子类通过 `static styles = [cssText, ...]` 声明组件样式，基类缓存 `CSSStyleSheet`
- *   并通过 Shadow DOM `adoptedStyleSheets` 零开销复用。
- * - 所有 Shadow DOM 自动前置注入共享的基础重置表（消除浏览器默认蓝色带下划线链接与盒模型差异）。
- * - 支持声明 `static useLightDom = true`。
+ * 所有组件与页面通过 `await loadStyleSheet(new URL('./foo.css', import.meta.url))`
+ * 加载独立 `.css` 文件并全局缓存为 `CSSStyleSheet`，零闪烁挂载至 Shadow DOM。
  */
 
 import { renderInto } from './html.js';
 
-const sheetCache = new Map();
+const urlSheetCache = new Map();
 
-export function createStyleSheet(cssText) {
-  if (sheetCache.has(cssText)) return sheetCache.get(cssText);
-  const sheet = new CSSStyleSheet();
-  sheet.replaceSync(cssText);
-  sheetCache.set(cssText, sheet);
-  return sheet;
-}
-
-const SHADOW_RESET_SHEET = createStyleSheet(`
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
-}
-a {
-  color: inherit;
-  text-decoration: none;
-}
-button,
-input,
-textarea,
-select {
-  font: inherit;
-  color: inherit;
-}
-button {
-  cursor: pointer;
-}
-img,
-video,
-svg {
-  max-width: 100%;
-}
-:focus-visible {
-  outline: 2px solid var(--yk-color-primary-strong);
-  outline-offset: 2px;
-}
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    scroll-behavior: auto !important;
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+/** 加载并缓存外部独立 .css 文件为 CSSStyleSheet（同 URL 全站仅请求和解析一次）。 */
+export function loadStyleSheet(url) {
+  const href = url instanceof URL ? url.href : String(url);
+  if (!urlSheetCache.has(href)) {
+    const promise = fetch(href)
+      .then((res) => (res.ok ? res.text() : ''))
+      .then((cssText) => {
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync(cssText);
+        return sheet;
+      })
+      .catch(() => new CSSStyleSheet());
+    urlSheetCache.set(href, promise);
   }
+  return urlSheetCache.get(href);
 }
-`);
+
+const SHADOW_RESET_SHEET = await loadStyleSheet(
+  new URL('../tokens/shadow-reset.css', import.meta.url),
+);
 
 export class YukilogElement extends HTMLElement {
   static styles = [];
@@ -74,13 +43,10 @@ export class YukilogElement extends HTMLElement {
     if (!ctor.useLightDom) {
       const root = this.attachShadow({ mode: 'open' });
       const rawStyles = Array.isArray(ctor.styles) ? ctor.styles : [ctor.styles];
-      const sheets = [
+      root.adoptedStyleSheets = [
         SHADOW_RESET_SHEET,
-        ...rawStyles
-          .filter(Boolean)
-          .map((item) => (item instanceof CSSStyleSheet ? item : createStyleSheet(String(item)))),
+        ...rawStyles.filter((item) => item instanceof CSSStyleSheet),
       ];
-      root.adoptedStyleSheets = sheets;
     }
   }
 

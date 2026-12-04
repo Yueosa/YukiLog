@@ -289,7 +289,12 @@ pub fn router(state: AppState) -> Router {
         .nest_service("/media", media_files);
 
     let router = if state.shell.has_native_static() {
-        let static_files = ServeDir::new(state.shell.web_dir());
+        let static_files = ServiceBuilder::new()
+            .layer(SetResponseHeaderLayer::overriding(
+                HeaderName::from_static("cache-control"),
+                HeaderValue::from_static("no-cache"),
+            ))
+            .service(ServeDir::new(state.shell.web_dir()));
         router
             .route("/admin", get(crate::site::gateway::admin_page))
             .route("/admin/", get(crate::site::gateway::admin_page))

@@ -1,55 +1,12 @@
 /** <yukilog-segmented value="...">：分段胶囊选择器，用于排序/视图/筛选切换。 */
 
-import { YukilogElement, defineElement } from '../core/element.js';
+import { YukilogElement, defineElement, loadStyleSheet } from '../core/element.js';
 import { html } from '../core/html.js';
 
-const STYLES = `
-:host {
-  display: inline-flex;
-}
-.group {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 3px;
-  border: 1px solid var(--yk-color-border);
-  border-radius: var(--yk-radius-pill);
-  background: var(--yk-color-surface-muted);
-}
-.item {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 28px;
-  padding: 0 var(--yk-space-3);
-  border: 0;
-  border-radius: var(--yk-radius-pill);
-  background: transparent;
-  color: var(--yk-color-ink-muted);
-  font: inherit;
-  font-size: var(--yk-text-xs);
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background var(--yk-dur-fast) var(--yk-ease-out), color var(--yk-dur-fast) var(--yk-ease-out);
-}
-.item:hover {
-  color: var(--yk-color-ink);
-}
-.item[aria-pressed='true'] {
-  background: var(--yk-color-surface);
-  color: var(--yk-color-primary-strong);
-  box-shadow: var(--yk-shadow-xs);
-}
-.count {
-  font-family: var(--yk-font-mono);
-  font-size: 11px;
-  opacity: 0.72;
-}
-`;
+const sheet = await loadStyleSheet(new URL('./segmented.css', import.meta.url));
 
 export class YukilogSegmented extends YukilogElement {
-  static styles = [STYLES];
+  static styles = [sheet];
   static observedAttributes = ['value'];
 
   #options = [];

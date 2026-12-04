@@ -2,7 +2,7 @@
  * 彻底移除了过时的 admin#/appearance（色板/字体/圆角/导航布局/部件旋钮/一言源），
  * 仅保留站点基础信息、站点头像、沉浸式首屏（大标题/高亮字/语录/轮换背景+焦点缩放）、内页刊头与社交链接。 */
 
-import { YukilogElement, defineElement } from '../../shared/core/element.js';
+import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html } from '../../shared/core/html.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
@@ -11,79 +11,10 @@ import { toast } from '../../shared/components/toast.js';
 import { adminApi } from '../api/client.js';
 import { adminStore } from '../state/store.js';
 
-const STYLES = `
-:host { display: flex; flex-direction: column; gap: var(--yk-space-5); max-width: 920px; }
-.grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--yk-space-4); }
-.stack { display: flex; flex-direction: column; gap: var(--yk-space-4); }
-.avatar-row { display: flex; align-items: center; gap: var(--yk-space-4); }
-.avatar-box {
-  width: 72px;
-  height: 72px;
-  border-radius: 50%;
-  overflow: hidden;
-  border: 2px solid var(--yk-color-border);
-  background: var(--yk-color-surface-muted);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-}
-.avatar-box img { width: 100%; height: 100%; object-fit: cover; }
-.masthead-preview {
-  width: 220px;
-  aspect-ratio: 16 / 9;
-  border-radius: var(--yk-radius-sm);
-  overflow: hidden;
-  border: 1px solid var(--yk-color-border);
-  background: var(--yk-color-surface-muted);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--yk-color-ink-faint);
-  font-size: var(--yk-text-xs);
-}
-.masthead-preview img { width: 100%; height: 100%; object-fit: cover; }
-.ops { display: flex; flex-wrap: wrap; align-items: center; gap: var(--yk-space-2); }
-.hero-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: var(--yk-space-3); }
-.hero-tile {
-  border: 1px solid var(--yk-color-border);
-  border-radius: var(--yk-radius-sm);
-  overflow: hidden;
-  background: var(--yk-color-surface-subtle);
-}
-.hero-tile img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; display: block; }
-.hero-tile-bar { display: flex; align-items: center; justify-content: space-between; padding: 6px; gap: 4px; }
-.social-row { display: grid; grid-template-columns: 32px 160px minmax(0, 1fr) auto; align-items: center; gap: var(--yk-space-2); }
-.social-icon-preview {
-  width: 32px;
-  height: 32px;
-  border-radius: var(--yk-radius-sm);
-  background: var(--yk-color-surface-muted);
-  color: var(--yk-color-primary-strong);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.save-bar {
-  position: sticky;
-  bottom: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: var(--yk-space-4) var(--yk-space-5);
-  border: 1px solid var(--yk-color-border);
-  border-radius: var(--yk-radius-card);
-  background: var(--yk-color-surface-glass);
-  backdrop-filter: blur(10px);
-}
-@media (max-width: 720px) {
-  .grid-2 { grid-template-columns: 1fr; }
-  .social-row { grid-template-columns: 1fr; }
-}
-`;
+const sheet = await loadStyleSheet(new URL('./settings.css', import.meta.url));
 
 export class YukilogAdminSettings extends YukilogElement {
-  static styles = [STYLES];
+  static styles = [sheet];
 
   #draft = null;
   #pickerTarget = null; // avatar | masthead | hero

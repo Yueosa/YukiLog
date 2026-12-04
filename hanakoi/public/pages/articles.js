@@ -1,7 +1,6 @@
-/** 公开站文章归档页：<yukilog-page-articles>
- * 还原原版夜航按年份分组极简归档行 + 刊头背景图 + 筛选药丸 + 分页器。 */
+/** 公开站文章归档页：<yukilog-page-articles>（复用 <yukilog-page-head>，样式独立在 articles.css）。 */
 
-import { YukilogElement, defineElement } from '../../shared/core/element.js';
+import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html } from '../../shared/core/html.js';
 import { formatMonthDay } from '../../shared/core/format.js';
 import { navigatePath, parseQuery } from '../../shared/core/router.js';
@@ -10,244 +9,10 @@ import { COMMON_COPY } from '../../shared/copy/common.js';
 import { toast } from '../../shared/components/toast.js';
 import { publicApi } from '../api/client.js';
 
-const STYLES = `
-:host {
-  display: block;
-}
-.inner-page {
-  width: min(1180px, calc(100% - 64px));
-  min-height: 100dvh;
-  margin: 0 auto;
-  padding: 120px 0 96px;
-}
-.page-head {
-  margin-bottom: 52px;
-  padding-bottom: 36px;
-  border-bottom: 1px solid var(--yk-color-border);
-}
-.page-head.has-bg {
-  position: relative;
-  overflow: hidden;
-  padding: 40px 36px 36px;
-  border-bottom: 0;
-  border-radius: 20px;
-  background-position: center;
-  background-size: cover;
-}
-.page-head.has-bg::after {
-  position: absolute;
-  inset: 0;
-  content: '';
-  background: linear-gradient(180deg, rgb(10 14 20 / 12%) 0%, rgb(10 14 20 / 56%) 100%);
-}
-.page-head.has-bg > * {
-  position: relative;
-  z-index: 1;
-}
-.page-head .kicker {
-  margin: 0 0 14px;
-  color: var(--yk-color-secondary-strong);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.26em;
-  text-transform: uppercase;
-}
-.page-head h1 {
-  margin: 0;
-  font-family: var(--yk-font-serif);
-  font-size: clamp(38px, 5vw, 54px);
-  font-weight: 700;
-  line-height: 1.15;
-}
-.page-head .inner-lede {
-  max-width: 560px;
-  margin: 12px 0 0;
-  color: var(--yk-color-ink-muted);
-  font-size: 15px;
-  line-height: 1.8;
-}
-.page-head.has-bg h1,
-.page-head.has-bg .kicker,
-.page-head.has-bg .inner-lede {
-  color: #ffffff;
-  text-shadow: 0 2px 0 rgb(9 13 20 / 55%), 0 6px 20px rgb(9 13 20 / 35%);
-}
-.head-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  margin-bottom: 36px;
-}
-.filters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-}
-.filter-chip {
-  padding: 6px 15px;
-  border: 1px solid var(--yk-color-border);
-  border-radius: 999px;
-  color: var(--yk-color-ink-muted);
-  font-size: 12.5px;
-  background: var(--yk-color-surface);
-  transition: color 200ms ease, border-color 200ms ease;
-}
-.filter-chip.on {
-  border-color: var(--yk-color-ink);
-  background: var(--yk-color-ink);
-  color: #ffffff;
-}
-.filter-clear {
-  border: 0;
-  background: none;
-  color: var(--yk-color-primary-strong);
-  font-size: 12.5px;
-  padding: 6px 8px;
-}
-.sort-tabs {
-  display: flex;
-  gap: 6px;
-  padding: 4px;
-  border: 1px solid var(--yk-color-border);
-  border-radius: 999px;
-  margin-left: auto;
-}
-.sort-tabs button {
-  padding: 6px 16px;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--yk-color-ink-muted);
-  font-size: 12.5px;
-  transition: color 250ms ease, background 250ms ease;
-}
-.sort-tabs button[aria-pressed='true'] {
-  background: var(--yk-color-ink);
-  color: #ffffff;
-}
-
-/* 按年份分组归档行 */
-.archive-year {
-  margin-bottom: 44px;
-}
-.archive-year > h2 {
-  display: flex;
-  align-items: baseline;
-  gap: 14px;
-  margin: 0 0 6px;
-  color: var(--yk-color-ink-faint);
-  font-family: var(--yk-font-serif);
-  font-size: 26px;
-}
-.archive-year > h2 span {
-  font-family: var(--yk-font-mono);
-  font-size: 11px;
-  letter-spacing: 0.2em;
-}
-.archive-row {
-  display: grid;
-  grid-template-columns: 88px minmax(0, 1fr) auto;
-  gap: 22px;
-  align-items: baseline;
-  padding: 19px 4px;
-  border-bottom: 1px solid var(--yk-color-border);
-  transition: translate 300ms cubic-bezier(0.22, 0.61, 0.36, 1);
-}
-.archive-row:hover {
-  translate: 8px 0;
-}
-.archive-row time {
-  color: var(--yk-color-ink-faint);
-  font-family: var(--yk-font-mono);
-  font-size: 12px;
-}
-.archive-row h3 {
-  margin: 0;
-  font-family: var(--yk-font-serif);
-  font-size: 19.5px;
-  font-weight: 700;
-  line-height: 1.5;
-}
-.archive-row h3 span {
-  background-image: linear-gradient(currentColor, currentColor);
-  background-repeat: no-repeat;
-  background-size: 0 1.5px;
-  background-position: 0 97%;
-  transition: background-size 400ms cubic-bezier(0.22, 0.61, 0.36, 1);
-}
-.archive-row:hover h3 span {
-  background-size: 100% 1.5px;
-}
-.archive-row .summary {
-  margin: 4px 0 0;
-  color: var(--yk-color-ink-muted);
-  font-size: 13.5px;
-  line-height: 1.7;
-}
-.archive-row .meta {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  color: var(--yk-color-ink-faint);
-  font-size: 12px;
-  white-space: nowrap;
-}
-.archive-row .cat {
-  font-weight: 600;
-}
-.archive-row:nth-child(odd) .cat { color: var(--yk-color-primary-strong); }
-.archive-row:nth-child(even) .cat { color: var(--yk-color-secondary-strong); }
-
-.pager {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  margin-top: 52px;
-}
-.pager button {
-  padding: 7px 14px;
-  border: 1px solid var(--yk-color-border);
-  border-radius: 999px;
-  background: var(--yk-color-surface);
-  color: var(--yk-color-ink-muted);
-  font-size: 12.5px;
-  transition: border-color 200ms ease, color 200ms ease;
-}
-.pager button:hover:not(:disabled) {
-  border-color: var(--yk-color-primary);
-  color: var(--yk-color-primary-strong);
-}
-.pager button.cur {
-  border-color: var(--yk-color-ink);
-  background: var(--yk-color-ink);
-  color: #ffffff;
-}
-.pager button:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
-@media (max-width: 760px) {
-  .inner-page {
-    width: min(100% - 40px, 1180px);
-    padding-top: 104px;
-  }
-  .archive-row {
-    grid-template-columns: 60px minmax(0, 1fr);
-    gap: 12px;
-  }
-  .archive-row .meta {
-    display: none;
-  }
-}
-`;
+const sheet = await loadStyleSheet(new URL('./articles.css', import.meta.url));
 
 export class YukilogPageArticles extends YukilogElement {
-  static styles = [STYLES];
+  static styles = [sheet];
 
   #site = null;
   #items = [];
@@ -333,18 +98,14 @@ export class YukilogPageArticles extends YukilogElement {
 
     return html`
       <main class="inner-page">
-        <header class="page-head ${bg ? 'has-bg' : ''}" style="${bg ? `background-image:url('${bg}')` : ''}">
-          <p class="kicker">YukiLog — Archive</p>
-          <h1>${c.title}</h1>
-          <p class="inner-lede">${c.lead}</p>
-        </header>
+        <yukilog-page-head kicker="YukiLog — Archive" title="${c.title}" lead="${c.lead}" bg="${bg}"></yukilog-page-head>
 
         <div class="head-bar">
           ${this.#category || this.#tag
             ? html`
                 <div class="filters">
-                  ${this.#category ? html`<span class="filter-chip on">${c.filterCategory(this.#category)}</span>` : ''}
-                  ${this.#tag ? html`<span class="filter-chip on">${c.filterTag(this.#tag)}</span>` : ''}
+                  ${this.#category ? html`<span class="filter-chip">${c.filterCategory(this.#category)}</span>` : ''}
+                  ${this.#tag ? html`<span class="filter-chip">${c.filterTag(this.#tag)}</span>` : ''}
                   <button class="filter-clear" type="button" data-act="clear">${c.clearFilter}</button>
                 </div>
               `

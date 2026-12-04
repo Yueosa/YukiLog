@@ -1,98 +1,13 @@
 /** <yukilog-tag-input>：可搜索多选标签控件 + 显式创建新标签入口。 */
 
-import { YukilogElement, defineElement } from '../core/element.js';
+import { YukilogElement, defineElement, loadStyleSheet } from '../core/element.js';
 import { html } from '../core/html.js';
 import './icon.js';
 
-const STYLES = `
-:host {
-  display: block;
-}
-.wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.label {
-  font-size: var(--yk-text-sm);
-  font-weight: 600;
-  color: var(--yk-color-ink);
-}
-.box {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  min-height: 40px;
-  padding: 5px 8px;
-  border: 1px solid var(--yk-color-border);
-  border-radius: var(--yk-radius-sm);
-  background: var(--yk-color-surface);
-}
-.box:focus-within {
-  border-color: var(--yk-color-primary-strong);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--yk-color-primary) 24%, transparent);
-}
-.chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 8px;
-  border-radius: var(--yk-radius-pill);
-  background: var(--yk-color-primary-soft);
-  color: var(--yk-color-primary-strong);
-  font-size: var(--yk-text-xs);
-  font-weight: 600;
-}
-.chip button {
-  display: inline-flex;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-}
-.search {
-  flex: 1;
-  min-width: 110px;
-  border: 0;
-  outline: none;
-  background: transparent;
-  color: var(--yk-color-ink);
-  font: inherit;
-  font-size: var(--yk-text-sm);
-}
-.suggestions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 6px;
-  border: 1px solid var(--yk-color-border);
-  border-radius: var(--yk-radius-sm);
-  background: var(--yk-color-surface-subtle);
-}
-.sug {
-  padding: 3px 10px;
-  border: 1px solid var(--yk-color-border);
-  border-radius: var(--yk-radius-pill);
-  background: var(--yk-color-surface);
-  color: var(--yk-color-ink);
-  font: inherit;
-  font-size: var(--yk-text-xs);
-  cursor: pointer;
-}
-.sug:hover {
-  border-color: var(--yk-color-primary-strong);
-  color: var(--yk-color-primary-strong);
-}
-.sug.is-create {
-  border-style: dashed;
-  color: var(--yk-color-primary-strong);
-}
-`;
+const sheet = await loadStyleSheet(new URL('./tag-input.css', import.meta.url));
 
 export class YukilogTagInput extends YukilogElement {
-  static styles = [STYLES];
+  static styles = [sheet];
   static observedAttributes = ['label', 'placeholder'];
 
   #allTags = [];

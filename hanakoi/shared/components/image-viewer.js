@@ -1,6 +1,6 @@
 /** <yukilog-image-viewer> 与全局 openImageViewer(items, index)：全屏灯箱（滚轮缩放、拖拽、切换、ESC）。 */
 
-import { YukilogElement, defineElement } from '../core/element.js';
+import { YukilogElement, defineElement, loadStyleSheet } from '../core/element.js';
 import { html } from '../core/html.js';
 import { COMMON_COPY } from '../copy/common.js';
 import './icon.js';
@@ -14,114 +14,10 @@ export function openImageViewer(items, index = 0) {
   window.dispatchEvent(new CustomEvent(VIEWER_EVENT, { detail: { items: list, index } }));
 }
 
-const STYLES = `
-:host { display: contents; }
-dialog {
-  position: fixed;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  max-width: none;
-  max-height: none;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  z-index: var(--yk-z-lightbox);
-  background: var(--yk-color-backdrop-strong);
-  backdrop-filter: blur(10px);
-}
-dialog::backdrop { background: transparent; }
-.stage {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  cursor: grab;
-  touch-action: none;
-}
-.stage.panning { cursor: grabbing; }
-.stage img {
-  position: absolute;
-  top: 0;
-  left: 0;
-  transform-origin: 0 0;
-  border-radius: var(--yk-radius-sm);
-  background: #ffffff;
-  box-shadow: var(--yk-shadow-lg);
-  user-select: none;
-}
-.tools {
-  position: fixed;
-  top: 18px;
-  right: 18px;
-  z-index: 2;
-  display: flex;
-  gap: 8px;
-}
-.tool-btn, .nav-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 0;
-  background: rgb(255 255 255 / 12%);
-  color: var(--yk-color-ink-inverse);
-  cursor: pointer;
-  transition: background var(--yk-dur-fast) var(--yk-ease-out);
-}
-.tool-btn:hover, .nav-btn:hover { background: rgb(255 255 255 / 24%); }
-.tool-btn { width: 38px; height: 38px; border-radius: 10px; }
-.nav-btn {
-  position: fixed;
-  top: 50%;
-  z-index: 2;
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  translate: 0 -50%;
-}
-.nav-btn.prev { left: 20px; }
-.nav-btn.next { right: 20px; }
-.nav-btn[hidden], .counter[hidden] { display: none; }
-.zoom {
-  position: fixed;
-  top: 18px;
-  left: 50%;
-  z-index: 2;
-  padding: 6px 14px;
-  border-radius: var(--yk-radius-pill);
-  background: rgb(255 255 255 / 12%);
-  color: var(--yk-color-ink-inverse);
-  font: var(--yk-text-xs) var(--yk-font-mono);
-  translate: -50%;
-  opacity: 0;
-  transition: opacity 280ms ease;
-  pointer-events: none;
-}
-.zoom.show { opacity: 1; }
-.counter {
-  position: fixed;
-  bottom: 20px;
-  left: 50%;
-  z-index: 2;
-  padding: 6px 16px;
-  border-radius: var(--yk-radius-pill);
-  background: rgb(255 255 255 / 12%);
-  color: var(--yk-color-ink-inverse);
-  font: var(--yk-text-xs) var(--yk-font-mono);
-  translate: -50%;
-}
-.hint {
-  position: fixed;
-  right: 20px;
-  bottom: 20px;
-  z-index: 2;
-  color: rgb(255 255 255 / 45%);
-  font: 11px var(--yk-font-mono);
-}
-@media (max-width: 640px) { .hint { display: none; } }
-`;
+const sheet = await loadStyleSheet(new URL('./image-viewer.css', import.meta.url));
 
 export class YukilogImageViewer extends YukilogElement {
-  static styles = [STYLES];
+  static styles = [sheet];
 
   #items = [];
   #index = 0;

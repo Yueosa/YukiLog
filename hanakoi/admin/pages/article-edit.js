@@ -4,7 +4,7 @@
  * 左侧 70%：全高 <yukilog-editor> 与原位 <yukilog-prose> 实时预览切换
  * 右侧 30%：文章实时预览卡片 + 紧凑元数据表单（支持 Front Matter 一键同步与显式创建标签） */
 
-import { YukilogElement, defineElement } from '../../shared/core/element.js';
+import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html } from '../../shared/core/html.js';
 import { formatDate, slugify } from '../../shared/core/format.js';
 import { navigateHash } from '../../shared/core/router.js';
@@ -14,126 +14,10 @@ import { toast } from '../../shared/components/toast.js';
 import { adminApi } from '../api/client.js';
 import { adminStore } from '../state/store.js';
 
-const STYLES = `
-:host {
-  display: flex;
-  flex-direction: column;
-  gap: var(--yk-space-4);
-  height: calc(100dvh - 108px);
-  min-height: 520px;
-}
-.topbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--yk-space-3);
-  flex: none;
-}
-.topbar-right {
-  display: flex;
-  align-items: center;
-  gap: var(--yk-space-2);
-}
-.workspace {
-  flex: 1;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 7fr) minmax(0, 3fr);
-  gap: var(--yk-space-4);
-}
-.editor-col {
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-.editor-col yukilog-editor {
-  flex: 1;
-  min-height: 0;
-}
-.preview-box {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: var(--yk-space-6);
-  border: 1px solid var(--yk-color-border);
-  border-radius: var(--yk-radius-card);
-  background: var(--yk-color-surface);
-  scrollbar-width: none;
-}
-.preview-box::-webkit-scrollbar { display: none; }
-.meta-col {
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--yk-space-3);
-  overflow-y: auto;
-  scrollbar-width: none;
-}
-.meta-col::-webkit-scrollbar { display: none; }
-.preview-card-cover {
-  width: 100%;
-  aspect-ratio: 16 / 9;
-  object-fit: cover;
-  border-radius: var(--yk-radius-sm);
-  background: var(--yk-color-surface-muted);
-  display: block;
-  margin-bottom: var(--yk-space-3);
-}
-.preview-card-title {
-  margin: 0 0 6px;
-  font-family: var(--yk-font-serif);
-  font-size: var(--yk-text-base);
-  font-weight: 700;
-}
-.preview-card-summary {
-  margin: 0 0 8px;
-  font-size: var(--yk-text-xs);
-  color: var(--yk-color-ink-muted);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.preview-card-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: var(--yk-text-xs);
-  color: var(--yk-color-ink-faint);
-}
-.meta-stack {
-  display: flex;
-  flex-direction: column;
-  gap: var(--yk-space-3);
-}
-.cover-row {
-  display: flex;
-  align-items: center;
-  gap: var(--yk-space-2);
-}
-.matter-banner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--yk-space-2);
-  padding: 8px 12px;
-  border-radius: var(--yk-radius-sm);
-  background: var(--yk-color-primary-soft);
-  color: var(--yk-color-primary-strong);
-  font-size: var(--yk-text-xs);
-  font-weight: 600;
-}
-@media (max-width: 1080px) {
-  :host { height: auto; }
-  .workspace { grid-template-columns: 1fr; }
-  .editor-col yukilog-editor { min-height: 440px; }
-}
-`;
+const sheet = await loadStyleSheet(new URL('./article-edit.css', import.meta.url));
 
 export class YukilogAdminArticleEdit extends YukilogElement {
-  static styles = [STYLES];
+  static styles = [sheet];
   static observedAttributes = ['article-id'];
 
   #mode = 'write'; // write | preview

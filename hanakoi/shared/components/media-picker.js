@@ -1,6 +1,6 @@
 /** <yukilog-media-picker>：管理端共享媒体选择弹窗（支持单选/多选 + 搜索 + 仅图片过滤）。 */
 
-import { YukilogElement, defineElement } from '../core/element.js';
+import { YukilogElement, defineElement, loadStyleSheet } from '../core/element.js';
 import { html } from '../core/html.js';
 import { COMMON_COPY } from '../copy/common.js';
 import { formatBytes } from '../core/format.js';
@@ -9,71 +9,10 @@ import './button.js';
 import './input.js';
 import './empty.js';
 
-const STYLES = `
-:host { display: contents; }
-.toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--yk-space-3);
-  margin-bottom: var(--yk-space-4);
-}
-.toolbar yukilog-input { flex: 1; }
-.grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(146px, 1fr));
-  gap: var(--yk-space-3);
-}
-.item {
-  display: flex;
-  flex-direction: column;
-  border: 2px solid var(--yk-color-border);
-  border-radius: var(--yk-radius-md);
-  background: var(--yk-color-surface);
-  overflow: hidden;
-  padding: 0;
-  text-align: left;
-  cursor: pointer;
-  transition: border-color var(--yk-dur-fast) var(--yk-ease-out), transform var(--yk-dur-fast) var(--yk-ease-out);
-}
-.item:hover {
-  border-color: var(--yk-color-primary);
-  transform: translateY(-1px);
-}
-.item.is-selected {
-  border-color: var(--yk-color-primary-strong);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--yk-color-primary) 30%, transparent);
-}
-.thumb {
-  width: 100%;
-  aspect-ratio: 4 / 3;
-  object-fit: cover;
-  background: var(--yk-color-surface-muted);
-  display: block;
-}
-.meta {
-  padding: 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.name {
-  font-size: var(--yk-text-xs);
-  font-weight: 600;
-  color: var(--yk-color-ink);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.size {
-  font-family: var(--yk-font-mono);
-  font-size: 11px;
-  color: var(--yk-color-ink-faint);
-}
-`;
+const sheet = await loadStyleSheet(new URL('./media-picker.css', import.meta.url));
 
 export class YukilogMediaPicker extends YukilogElement {
-  static styles = [STYLES];
+  static styles = [sheet];
   static observedAttributes = ['open', 'multiple', 'images-only', 'title'];
 
   #media = [];

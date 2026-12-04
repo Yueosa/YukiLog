@@ -1,40 +1,15 @@
-/** <yukilog-editor>：包装上游零依赖 LianMarkup 原生源码编辑器。 */
+/** <yukilog-editor>：包装上游零依赖 LianMarkup 原生源码编辑器（样式独立在 editor.css + lianmarkup/editor.css）。 */
 
-import { YukilogElement, defineElement } from '../core/element.js';
+import { YukilogElement, defineElement, loadStyleSheet } from '../core/element.js';
 import { mountLianMarkupEditor } from '../lianmarkup/editor.js';
 
-let editorCssLoaded = null;
-
-function ensureEditorStyleSheet() {
-  editorCssLoaded ??= fetch('/static/shared/lianmarkup/editor.css')
-    .then((res) => (res.ok ? res.text() : ''))
-    .then((css) => {
-      const sheet = new CSSStyleSheet();
-      sheet.replaceSync(css);
-      return sheet;
-    });
-  return editorCssLoaded;
-}
-
-const HOST_STYLE = `
-:host {
-  display: block;
-  width: 100%;
-  height: 100%;
-  min-height: 280px;
-  border: 1px solid var(--yk-color-border);
-  border-radius: var(--yk-radius-md);
-  overflow: hidden;
-  background: var(--yk-color-surface);
-}
-.mount {
-  width: 100%;
-  height: 100%;
-}
-`;
+const [hostSheet, editorSheet] = await Promise.all([
+  loadStyleSheet(new URL('./editor.css', import.meta.url)),
+  loadStyleSheet(new URL('../lianmarkup/editor.css', import.meta.url)),
+]);
 
 export class YukilogEditor extends YukilogElement {
-  static styles = [HOST_STYLE];
+  static styles = [hostSheet, editorSheet];
   static observedAttributes = ['placeholder'];
 
   #instance = null;
@@ -57,12 +32,6 @@ export class YukilogEditor extends YukilogElement {
   }
 
   onConnect() {
-    void ensureEditorStyleSheet().then((sheet) => {
-      if (!this.isConnected) return;
-      if (!this.root.adoptedStyleSheets.includes(sheet)) {
-        this.root.adoptedStyleSheets = [...this.root.adoptedStyleSheets, sheet];
-      }
-    });
     const host = document.createElement('div');
     host.className = 'mount';
     this.root.replaceChildren(host);

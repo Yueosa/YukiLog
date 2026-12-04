@@ -1,6 +1,6 @@
 /** 管理端订阅与投递页：<yukilog-admin-subscriptions> */
 
-import { YukilogElement, defineElement } from '../../shared/core/element.js';
+import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html } from '../../shared/core/html.js';
 import { formatDate } from '../../shared/core/format.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
@@ -8,17 +8,10 @@ import { COMMON_COPY } from '../../shared/copy/common.js';
 import { adminApi } from '../api/client.js';
 import { adminStore } from '../state/store.js';
 
-const STYLES = `
-:host { display: flex; flex-direction: column; gap: var(--yk-space-4); }
-.list { display: flex; flex-direction: column; gap: var(--yk-space-3); }
-.row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--yk-space-3); }
-.line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--yk-space-2); }
-.meta { font-size: var(--yk-text-xs); color: var(--yk-color-ink-muted); margin-top: 4px; font-family: var(--yk-font-mono); }
-.ops { display: flex; gap: var(--yk-space-2); }
-`;
+const sheet = await loadStyleSheet(new URL('./subscriptions.css', import.meta.url));
 
 export class YukilogAdminSubscriptions extends YukilogElement {
-  static styles = [STYLES];
+  static styles = [sheet];
 
   #tab = 'subscribers';
 

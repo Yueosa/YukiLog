@@ -1,0 +1,12 @@
+:host { display: flex; flex-direction: column; gap: var(--yk-space-4); }
+.bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--yk-space-3); }
+.ops { display: flex; flex-wrap: wrap; gap: var(--yk-space-2); }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: var(--yk-space-4); }
+.thumb { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; display: block; background: var(--yk-color-surface-muted); cursor: zoom-in; }
+.meta { padding: var(--yk-space-3); display: flex; flex-direction: column; gap: 6px; }
+.name { font-size: var(--yk-text-xs); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sub { font-family: var(--yk-font-mono); font-size: 11px; color: var(--yk-color-ink-faint); }
+.ext-list { display: flex; flex-direction: column; gap: var(--yk-space-3); }
+.ext-url { font-family: var(--yk-font-mono); font-size: var(--yk-text-xs); word-break: break-all; color: var(--yk-color-primary-strong); }
+.ext-usages { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+input[type='file'] { display: none; }

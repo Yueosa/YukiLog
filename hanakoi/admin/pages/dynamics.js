@@ -1,6 +1,6 @@
 /** 管理端动态管理页：<yukilog-admin-dynamics> */
 
-import { YukilogElement, defineElement } from '../../shared/core/element.js';
+import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html } from '../../shared/core/html.js';
 import { formatDate, truncate } from '../../shared/core/format.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
@@ -9,26 +9,10 @@ import { toast } from '../../shared/components/toast.js';
 import { adminApi } from '../api/client.js';
 import { adminStore } from '../state/store.js';
 
-const STYLES = `
-:host { display: flex; flex-direction: column; gap: var(--yk-space-4); }
-.bar { display: flex; align-items: center; justify-content: space-between; }
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: var(--yk-space-4); }
-.card-body { display: flex; flex-direction: column; gap: var(--yk-space-3); height: 100%; }
-.top { display: flex; align-items: center; justify-content: space-between; gap: var(--yk-space-2); }
-.time { font-size: var(--yk-text-xs); color: var(--yk-color-ink-faint); font-family: var(--yk-font-mono); }
-.content { margin: 0; font-size: var(--yk-text-sm); white-space: pre-wrap; flex: 1; }
-.thumbs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
-.thumbs img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: var(--yk-radius-xs); }
-.ops { display: flex; flex-wrap: wrap; gap: var(--yk-space-2); margin-top: auto; padding-top: var(--yk-space-2); border-top: 1px solid var(--yk-color-border); }
-.form-stack { display: flex; flex-direction: column; gap: var(--yk-space-3); }
-.media-strip { display: flex; flex-wrap: wrap; gap: 8px; }
-.media-chip { position: relative; width: 72px; height: 72px; border-radius: var(--yk-radius-xs); overflow: hidden; border: 1px solid var(--yk-color-border); }
-.media-chip img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.media-chip button { position: absolute; top: 2px; right: 2px; width: 20px; height: 20px; border: 0; border-radius: 50%; background: rgb(0 0 0 / 65%); color: #fff; cursor: pointer; }
-`;
+const sheet = await loadStyleSheet(new URL('./dynamics.css', import.meta.url));
 
 export class YukilogAdminDynamics extends YukilogElement {
-  static styles = [STYLES];
+  static styles = [sheet];
 
   #editing = null;
 

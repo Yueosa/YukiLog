@@ -1,6 +1,6 @@
 /** 管理端分类与标签页：<yukilog-admin-taxonomy> */
 
-import { YukilogElement, defineElement } from '../../shared/core/element.js';
+import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html } from '../../shared/core/html.js';
 import { slugify } from '../../shared/core/format.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
@@ -9,28 +9,10 @@ import { toast } from '../../shared/components/toast.js';
 import { adminApi } from '../api/client.js';
 import { adminStore } from '../state/store.js';
 
-const STYLES = `
-:host { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--yk-space-5); }
-.list { display: flex; flex-direction: column; gap: var(--yk-space-2); }
-.row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--yk-space-3);
-  padding: var(--yk-space-3);
-  border: 1px solid var(--yk-color-border);
-  border-radius: var(--yk-radius-sm);
-  background: var(--yk-color-surface-subtle);
-}
-.title { font-size: var(--yk-text-sm); font-weight: 700; }
-.meta { font-size: var(--yk-text-xs); color: var(--yk-color-ink-muted); font-family: var(--yk-font-mono); margin-top: 2px; }
-.ops { display: flex; gap: var(--yk-space-2); flex: none; }
-.form-stack { display: flex; flex-direction: column; gap: var(--yk-space-3); }
-@media (max-width: 900px) { :host { grid-template-columns: 1fr; } }
-`;
+const sheet = await loadStyleSheet(new URL('./taxonomy.css', import.meta.url));
 
 export class YukilogAdminTaxonomy extends YukilogElement {
-  static styles = [STYLES];
+  static styles = [sheet];
 
   #catModal = null;
   #tagModal = null;

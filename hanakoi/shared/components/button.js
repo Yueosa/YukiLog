@@ -1,122 +1,13 @@
 /** <yukilog-button tone="primary|secondary|danger|ghost" size="sm|md|lg" loading disabled href> */
 
-import { YukilogElement, defineElement } from '../core/element.js';
+import { YukilogElement, defineElement, loadStyleSheet } from '../core/element.js';
 import { html } from '../core/html.js';
 import { navigatePath } from '../core/router.js';
 
-const STYLES = `
-:host {
-  display: inline-flex;
-}
-.btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--yk-space-2);
-  min-height: 36px;
-  padding: 0 var(--yk-space-4);
-  border: 1px solid var(--yk-color-border);
-  border-radius: var(--yk-radius-sm);
-  background: var(--yk-color-surface);
-  color: var(--yk-color-ink);
-  font: inherit;
-  font-size: var(--yk-text-sm);
-  font-weight: 600;
-  line-height: 1;
-  text-decoration: none;
-  white-space: nowrap;
-  cursor: pointer;
-  user-select: none;
-  transition:
-    background var(--yk-dur-fast) var(--yk-ease-out),
-    border-color var(--yk-dur-fast) var(--yk-ease-out),
-    color var(--yk-dur-fast) var(--yk-ease-out),
-    transform var(--yk-dur-fast) var(--yk-ease-out),
-    box-shadow var(--yk-dur-fast) var(--yk-ease-out);
-}
-.btn:hover:not(:disabled) {
-  border-color: var(--yk-color-primary-strong);
-  background: var(--yk-color-surface-subtle);
-}
-.btn:active:not(:disabled) {
-  transform: translateY(1px);
-}
-.btn:disabled,
-.btn[aria-disabled='true'] {
-  opacity: 0.5;
-  cursor: not-allowed;
-  pointer-events: none;
-}
-
-.btn.tone-primary {
-  border-color: var(--yk-color-primary-strong);
-  background: var(--yk-color-primary-strong);
-  color: #ffffff;
-}
-.btn.tone-primary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--yk-color-primary-strong) 88%, #000);
-  border-color: color-mix(in srgb, var(--yk-color-primary-strong) 88%, #000);
-}
-
-.btn.tone-secondary {
-  border-color: var(--yk-color-border);
-  background: var(--yk-color-surface);
-  color: var(--yk-color-ink);
-}
-
-.btn.tone-danger {
-  border-color: color-mix(in srgb, var(--yk-color-danger) 35%, var(--yk-color-border));
-  background: var(--yk-color-danger-soft);
-  color: var(--yk-color-danger);
-}
-.btn.tone-danger:hover:not(:disabled) {
-  border-color: var(--yk-color-danger);
-  background: var(--yk-color-danger);
-  color: #ffffff;
-}
-
-.btn.tone-ghost {
-  border-color: transparent;
-  background: transparent;
-  color: var(--yk-color-ink-muted);
-}
-.btn.tone-ghost:hover:not(:disabled) {
-  background: var(--yk-color-surface-muted);
-  color: var(--yk-color-ink);
-}
-
-.btn.size-sm {
-  min-height: 30px;
-  padding: 0 var(--yk-space-3);
-  font-size: var(--yk-text-xs);
-}
-.btn.size-lg {
-  min-height: 42px;
-  padding: 0 var(--yk-space-6);
-  font-size: var(--yk-text-md);
-}
-.btn.pill {
-  border-radius: var(--yk-radius-pill);
-}
-.btn.full {
-  width: 100%;
-}
-
-.spinner {
-  width: 14px;
-  height: 14px;
-  border: 2px solid currentColor;
-  border-right-color: transparent;
-  border-radius: 50%;
-  animation: yk-spin 650ms linear infinite;
-}
-@keyframes yk-spin {
-  to { transform: rotate(360deg); }
-}
-`;
+const sheet = await loadStyleSheet(new URL('./button.css', import.meta.url));
 
 export class YukilogButton extends YukilogElement {
-  static styles = [STYLES];
+  static styles = [sheet];
   static observedAttributes = ['tone', 'size', 'type', 'disabled', 'loading', 'href', 'pill', 'full'];
 
   get disabled() {

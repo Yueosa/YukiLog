@@ -1,22 +1,15 @@
 /** <yukilog-prose>：统一正文渲染容器，消费上游同步的 LianMarkup prose.css + prose-enhance.js。 */
 
-import { YukilogElement, defineElement } from '../core/element.js';
+import { YukilogElement, defineElement, loadStyleSheet } from '../core/element.js';
 import { enhanceProse } from '../lianmarkup/prose-enhance.js';
 import { openImageViewer } from './image-viewer.js';
 
-let proseCssLoaded = null;
-let katexCssLoaded = null;
+const [hostSheet, proseSheet] = await Promise.all([
+  loadStyleSheet(new URL('./prose.css', import.meta.url)),
+  loadStyleSheet(new URL('../lianmarkup/prose.css', import.meta.url)),
+]);
 
-function ensureProseStyleSheet() {
-  proseCssLoaded ??= fetch('/static/shared/lianmarkup/prose.css')
-    .then((res) => (res.ok ? res.text() : ''))
-    .then((css) => {
-      const sheet = new CSSStyleSheet();
-      sheet.replaceSync(css);
-      return sheet;
-    });
-  return proseCssLoaded;
-}
+let katexCssLoaded = null;
 
 function ensureKatexStyleSheet() {
   katexCssLoaded ??= fetch('/static/vendor/katex/katex.min.css')
@@ -30,7 +23,7 @@ function ensureKatexStyleSheet() {
 }
 
 export class YukilogProse extends YukilogElement {
-  static styles = [`:host { display: block; }`];
+  static styles = [hostSheet, proseSheet];
 
   #html = '';
   #enhanceAbort = null;
@@ -45,12 +38,6 @@ export class YukilogProse extends YukilogElement {
   }
 
   onConnect() {
-    void ensureProseStyleSheet().then((sheet) => {
-      if (!this.isConnected) return;
-      if (!this.root.adoptedStyleSheets.includes(sheet)) {
-        this.root.adoptedStyleSheets = [...this.root.adoptedStyleSheets, sheet];
-      }
-    });
     if (this.#html) void this.#mountContent();
   }
 
@@ -69,7 +56,6 @@ export class YukilogProse extends YukilogElement {
     article.className = 'prose lm-prose';
     article.innerHTML = this.#html;
 
-    // h2 章节编号（01、02…）
     let h2Index = 0;
     for (const h2 of article.querySelectorAll('h2[id]')) {
       if (h2.querySelector('.h-no')) continue;

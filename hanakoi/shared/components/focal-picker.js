@@ -1,51 +1,15 @@
 /** <yukilog-focal-picker>：首屏背景焦点框选（点击定位 x% y%，滚轮缩放 w% h%）。 */
 
-import { YukilogElement, defineElement } from '../core/element.js';
+import { YukilogElement, defineElement, loadStyleSheet } from '../core/element.js';
 import { html } from '../core/html.js';
 import { COMMON_COPY } from '../copy/common.js';
 import './modal.js';
 import './button.js';
 
-const STYLES = `
-:host { display: contents; }
-.hint {
-  margin: 0 0 var(--yk-space-3);
-  font-size: var(--yk-text-xs);
-  color: var(--yk-color-ink-muted);
-}
-.canvas {
-  position: relative;
-  width: 100%;
-  aspect-ratio: 16 / 9;
-  border-radius: var(--yk-radius-md);
-  border: 1px solid var(--yk-color-border);
-  background-color: var(--yk-color-surface-muted);
-  background-repeat: no-repeat;
-  overflow: hidden;
-  cursor: crosshair;
-  user-select: none;
-}
-.dot {
-  position: absolute;
-  width: 20px;
-  height: 20px;
-  border: 2px solid #ffffff;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--yk-color-primary-strong) 75%, transparent);
-  box-shadow: 0 0 0 2px rgb(0 0 0 / 35%);
-  transform: translate(-50%, -50%);
-  pointer-events: none;
-}
-.readout {
-  margin-top: var(--yk-space-3);
-  font-family: var(--yk-font-mono);
-  font-size: var(--yk-text-xs);
-  color: var(--yk-color-ink-muted);
-}
-`;
+const sheet = await loadStyleSheet(new URL('./focal-picker.css', import.meta.url));
 
 export class YukilogFocalPicker extends YukilogElement {
-  static styles = [STYLES];
+  static styles = [sheet];
   static observedAttributes = ['open'];
 
   #src = '';

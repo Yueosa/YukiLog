@@ -1,8 +1,10 @@
-/** 公开站互动版入口外壳：<yukilog-app>
- * 还原原版夜航双态导航（首屏角落极简透明导航 ↔ 滚动态居中悬浮白色胶囊）
- * + 移动端抽屉 + 右下角进度环回到顶部 + 极简页脚 + 全局灯箱与 Toast。 */
+/** 公开站互动版入口外壳：<yukilog-app>（JS 与 app.css 完全分离）。 */
 
 import '../shared/components/index.js';
+import './components/page-head.js';
+import './components/hero.js';
+import './components/series-spot.js';
+import './components/article-card.js';
 import './pages/home.js';
 import './pages/articles.js';
 import './pages/article-detail.js';
@@ -11,7 +13,7 @@ import './pages/dynamics.js';
 import './pages/friends.js';
 import './pages/search.js';
 
-import { YukilogElement, defineElement } from '../shared/core/element.js';
+import { YukilogElement, defineElement, loadStyleSheet } from '../shared/core/element.js';
 import { html } from '../shared/core/html.js';
 import { navigatePath } from '../shared/core/router.js';
 import { PUBLIC_COPY } from '../shared/copy/public.js';
@@ -39,324 +41,10 @@ function matchRoute(pathname) {
   return { name: 'home' };
 }
 
-const STYLES = `
-:host {
-  display: flex;
-  flex-direction: column;
-  min-height: 100dvh;
-  background: var(--yk-color-page);
-  color: var(--yk-color-ink);
-  overflow-x: clip;
-}
-
-/* 首屏角落极简导航：左品牌 + 中轻字链接 + 右搜索，滚过首屏淡出 */
-.nav-corners {
-  position: fixed;
-  z-index: 51;
-  top: 0;
-  right: 0;
-  left: 0;
-  display: grid;
-  height: 84px;
-  align-items: center;
-  grid-template-columns: 1fr auto 1fr;
-  padding: 0 52px;
-  color: rgb(238 243 248 / 92%);
-  text-shadow: 0 2px 12px rgb(0 0 0 / 28%);
-  pointer-events: none;
-  transition:
-    opacity 380ms ease,
-    translate 380ms cubic-bezier(0.22, 0.61, 0.36, 1),
-    visibility 380ms;
-}
-.nav-corners.hidden {
-  opacity: 0;
-  visibility: hidden;
-  translate: 0 -10px;
-}
-.nav-corners > * {
-  pointer-events: auto;
-}
-.nav-corners.hidden > * {
-  pointer-events: none;
-}
-.nav-corners .brand {
-  justify-self: start;
-  font-size: 20px;
-  font-weight: 600;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-.nav-corners .nav-links {
-  justify-self: center;
-  display: flex;
-  align-items: center;
-  gap: 26px;
-}
-.nav-corners .nav-item {
-  padding: 4px 0;
-  color: rgb(238 243 248 / 80%);
-  font-size: 12px;
-  font-weight: 500;
-  letter-spacing: 0.18em;
-  transition: color 250ms ease;
-}
-.nav-corners .nav-item:hover,
-.nav-corners .nav-item.active {
-  color: #ffffff;
-}
-.nav-corners .nav-actions {
-  justify-self: end;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.nav-action {
-  display: grid;
-  width: 34px;
-  height: 34px;
-  place-items: center;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  color: inherit;
-  transition: background 200ms ease, color 200ms ease;
-}
-.nav-corners .nav-action:hover {
-  background: rgb(255 255 255 / 14%);
-  color: #ffffff;
-}
-.nav-hamburger {
-  display: none;
-}
-
-/* 居中悬浮白色毛玻璃胶囊顶栏：滚过首屏或内页时淡入 */
-.nav-topbar {
-  position: fixed;
-  z-index: 50;
-  top: 14px;
-  left: 50%;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 6px;
-  border: 1px solid var(--yk-color-border);
-  border-radius: 999px;
-  background: rgb(255 255 255 / 92%);
-  box-shadow: 0 8px 28px rgb(28 39 51 / 10%);
-  color: var(--yk-color-ink);
-  opacity: 0;
-  visibility: hidden;
-  translate: -50% -12px;
-  backdrop-filter: blur(12px);
-  transition:
-    opacity 380ms ease,
-    translate 380ms cubic-bezier(0.22, 0.61, 0.36, 1),
-    visibility 380ms;
-}
-.nav-topbar.nav-sticky {
-  opacity: 1;
-  visibility: visible;
-  translate: -50% 0;
-}
-.nav-topbar .nav-links {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-.nav-topbar .nav-item,
-.nav-topbar .nav-search-text {
-  display: inline-flex;
-  align-items: center;
-  padding: 8px 18px;
-  border-radius: 999px;
-  color: var(--yk-color-ink-muted);
-  font-size: 13.5px;
-  font-weight: 500;
-  white-space: nowrap;
-  transition: color 250ms ease, background 250ms ease;
-}
-.nav-topbar .nav-item:hover,
-.nav-topbar .nav-search-text:hover {
-  color: var(--yk-color-ink);
-}
-.nav-topbar .nav-item.active,
-.nav-topbar .nav-search-text.active {
-  background: var(--yk-color-ink);
-  color: #ffffff;
-}
-.nav-topbar .nav-hamburger {
-  color: var(--yk-color-ink-muted);
-}
-
-/* 移动端底部弹出抽屉 */
-.mobile-menu-overlay {
-  position: fixed;
-  z-index: 220;
-  inset: 0;
-  display: flex;
-  align-items: flex-end;
-  background: rgb(0 0 0 / 45%);
-  backdrop-filter: blur(6px);
-}
-.mobile-menu {
-  width: 100%;
-  padding: 24px 28px calc(40px + env(safe-area-inset-bottom));
-  border-radius: 28px 28px 0 0;
-  background: var(--yk-color-surface);
-  color: var(--yk-color-ink);
-  box-shadow: 0 -8px 32px rgb(0 0 0 / 16%);
-  animation: mobile-menu-up 260ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
-}
-@keyframes mobile-menu-up {
-  from { transform: translateY(48px); opacity: 0; }
-  to { transform: translateY(0); opacity: 1; }
-}
-.mobile-menu-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 20px;
-  padding-bottom: 14px;
-  border-bottom: 1px solid var(--yk-color-border);
-  font-family: var(--yk-font-serif);
-  font-size: 19px;
-}
-.mobile-menu-nav {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 14px;
-}
-.mobile-nav-item {
-  display: flex;
-  min-height: 78px;
-  align-items: center;
-  justify-content: center;
-  flex-direction: column;
-  gap: 8px;
-  border: 1px solid var(--yk-color-border);
-  border-radius: 18px;
-  background: var(--yk-color-page);
-  color: var(--yk-color-ink);
-  font-size: 14px;
-  font-weight: 500;
-}
-.mobile-nav-item.active {
-  border-color: var(--yk-color-secondary);
-  background: var(--yk-color-surface);
-  color: var(--yk-color-secondary-strong);
-}
-
-.content {
-  flex: 1;
-}
-
-/* 极简纸面页脚 */
-.site-footer {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 16px;
-  padding: 40px 44px;
-  border-top: 1px solid var(--yk-color-border);
-  color: var(--yk-color-ink-faint);
-  font-size: 12px;
-  letter-spacing: 0.14em;
-}
-.footer-links {
-  display: flex;
-  gap: 20px;
-}
-.footer-links a {
-  transition: color 220ms ease;
-}
-.footer-links a:hover {
-  color: var(--yk-color-primary-strong);
-}
-
-/* 回到顶部（SVG 滚动进度环） */
-.to-top {
-  position: fixed;
-  z-index: 60;
-  right: 22px;
-  bottom: 22px;
-  display: grid;
-  width: 46px;
-  height: 46px;
-  padding: 0;
-  place-items: center;
-  border: 0;
-  border-radius: 50%;
-  background: var(--yk-color-surface);
-  box-shadow: 0 8px 24px rgb(28 39 51 / 16%);
-  color: var(--yk-color-ink);
-  opacity: 0;
-  visibility: hidden;
-  translate: 0 10px;
-  transition:
-    opacity 320ms ease,
-    translate 320ms cubic-bezier(0.22, 0.61, 0.36, 1),
-    visibility 320ms,
-    color 200ms ease;
-}
-.to-top.show {
-  opacity: 1;
-  visibility: visible;
-  translate: 0 0;
-}
-.to-top:hover {
-  color: var(--yk-color-primary-strong);
-}
-.to-top svg.ring {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  transform: rotate(-90deg);
-  fill: none;
-}
-.to-top .ring-bg {
-  stroke: var(--yk-color-border);
-  stroke-width: 2.5;
-}
-.to-top .ring-fg {
-  stroke: var(--yk-color-primary-strong);
-  stroke-width: 2.5;
-  stroke-linecap: round;
-  stroke-dasharray: 125.66;
-  stroke-dashoffset: 125.66;
-}
-
-@media (max-width: 968px) {
-  .nav-corners {
-    padding: 0 24px;
-    grid-template-columns: auto 1fr;
-  }
-  .nav-corners .nav-links {
-    display: none;
-  }
-  .nav-corners .nav-hamburger {
-    display: grid;
-  }
-}
-@media (max-width: 640px) {
-  .nav-topbar .nav-links {
-    display: none;
-  }
-  .nav-topbar .nav-hamburger {
-    display: grid;
-  }
-  .site-footer {
-    flex-direction: column;
-    padding: 32px 20px;
-    text-align: center;
-  }
-}
-`;
+const sheet = await loadStyleSheet(new URL('./app.css', import.meta.url));
 
 export class YukilogApp extends YukilogElement {
-  static styles = [STYLES];
+  static styles = [sheet];
 
   #site = null;
   #route = matchRoute(window.location.pathname);
@@ -390,7 +78,6 @@ export class YukilogApp extends YukilogElement {
       this.$('.nav-corners')?.classList.toggle('hidden', past);
       this.$('.nav-topbar')?.classList.toggle('nav-sticky', past);
     }
-
     const toTop = this.$('.to-top');
     if (toTop) {
       const scrollable = document.documentElement.scrollHeight - window.innerHeight;

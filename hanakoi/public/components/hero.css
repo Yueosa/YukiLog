@@ -1,0 +1,258 @@
+:host {
+  display: block;
+}
+
+.hero {
+  position: relative;
+  display: grid;
+  min-height: 100dvh;
+  place-items: center;
+  overflow: hidden;
+  isolation: isolate;
+  background:
+    radial-gradient(circle at 70% 18%, rgb(74 147 194 / 24%), transparent 46%),
+    linear-gradient(180deg, #122539, #0e1d30);
+  color: #eef3f8;
+}
+
+.hero::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  content: '';
+  background: linear-gradient(
+    180deg,
+    rgb(6 14 26 / 30%),
+    rgb(6 14 26 / 8%) 45%,
+    rgb(9 17 30 / 42%) 100%
+  );
+}
+
+/* 三层无缝叠加流动波浪：max-width:none 防止 svg 宽度被夹断 */
+.hero-waves {
+  position: absolute;
+  z-index: 1;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 96px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.hero-waves .wave {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 200%;
+  max-width: none;
+  height: 100%;
+  animation: hero-wave-slide linear infinite;
+}
+
+.hero-waves .wave-back {
+  fill: rgb(255 255 255 / 28%);
+  animation-duration: 26s;
+  animation-direction: reverse;
+}
+
+.hero-waves .wave-mid {
+  fill: rgb(255 255 255 / 45%);
+  animation-duration: 17s;
+}
+
+.hero-waves .wave-front {
+  fill: var(--yk-color-page);
+  animation-duration: 11s;
+}
+
+@keyframes hero-wave-slide {
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+.hero-bg-stack,
+.hero-bg-static {
+  position: absolute;
+  z-index: -2;
+  inset: 0;
+}
+
+.hero-bg-layer {
+  position: absolute;
+  inset: 0;
+  background-position: center;
+  background-size: contain;
+  background-repeat: no-repeat;
+  opacity: 0;
+  transition: opacity 1400ms ease;
+}
+
+.hero-bg-layer.blur {
+  background-size: cover;
+  scale: 1.08;
+  filter: blur(42px) brightness(0.72);
+}
+
+.hero-bg-layer.active {
+  opacity: 1;
+}
+
+.hero-inner {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  width: min(680px, 88vw);
+  align-items: center;
+  flex-direction: column;
+  gap: 5.5vh;
+  text-align: center;
+}
+
+.hero h1 {
+  margin: 0;
+  font-family: var(--yk-font-serif);
+  font-size: clamp(30px, 5.2vw, 64px);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1.15;
+  text-shadow: 0 6px 40px rgb(0 0 0 / 50%);
+  white-space: nowrap;
+}
+
+.hero-char {
+  display: inline-block;
+  animation: hero-char-in 700ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
+  animation-delay: calc(var(--char-index) * 55ms);
+}
+
+.hero-char.is-accent {
+  color: var(--yk-color-secondary);
+}
+
+@keyframes hero-char-in {
+  from {
+    opacity: 0;
+    translate: 0 22px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+/* 原版通透半透明深色卡：无毛玻璃糊化，背后插画线条清晰透出 */
+.welcome-quote {
+  display: flex;
+  max-width: 100%;
+  align-items: center;
+  flex-direction: column;
+  gap: 18px;
+  padding: 24px 36px 20px;
+  border: 1px solid rgb(255 255 255 / 8%);
+  border-radius: 24px;
+  background: rgb(6 12 22 / 55%);
+}
+
+.quote-text {
+  margin: 0;
+  font-family: var(--yk-font-serif);
+  font-size: 17px;
+  line-height: 1.9;
+  color: rgb(255 255 255 / 88%);
+  text-align: center;
+}
+
+.social-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px 18px;
+}
+
+.social-icon {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border-radius: 50%;
+  transition:
+    filter 300ms cubic-bezier(0.22, 0.61, 0.36, 1),
+    transform 300ms cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+.social-icon:hover {
+  filter: brightness(1.35);
+  transform: translateY(-2px) scale(1.12);
+}
+
+.enter-button {
+  position: absolute;
+  inset: auto 0 0 0;
+  z-index: 2;
+  height: 24vh;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0 0 32px;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.enter-guide {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 6px;
+  color: rgb(238 243 248 / 92%);
+  pointer-events: none;
+  filter: drop-shadow(0 2px 12px rgb(9 17 30 / 65%));
+}
+
+.enter-guide span {
+  font-family: var(--yk-font-mono);
+  font-size: 11px;
+  letter-spacing: 0.3em;
+  text-indent: 0.3em;
+}
+
+.enter-guide yukilog-icon {
+  animation: enter-bob 2.4s ease-in-out infinite;
+}
+
+@keyframes enter-bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(7px);
+  }
+}
+
+@media (max-width: 640px) {
+  .hero-waves {
+    height: 60px;
+  }
+  .hero h1 {
+    font-size: clamp(25px, 7.4vw, 48px);
+  }
+  .welcome-quote {
+    gap: 12px;
+    padding: 14px 18px 12px;
+    border-radius: 18px;
+  }
+  .quote-text {
+    font-size: 15px;
+  }
+  .social-row {
+    gap: 6px 10px;
+  }
+  .social-icon {
+    width: 30px;
+    height: 30px;
+  }
+}

@@ -1,0 +1,15 @@
+:host {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--yk-icon-size, 18px);
+  height: var(--yk-icon-size, 18px);
+  line-height: 0;
+  flex: none;
+  vertical-align: middle;
+}
+svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}

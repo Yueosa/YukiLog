@@ -5,7 +5,7 @@
  * - fit="auto"（默认）：非 adaptive-ratio 且竖图时启用模糊背景层 + contain 完整展示；fit="cover" 始终裁满。
  */
 
-import { YukilogElement, defineElement } from '../core/element.js';
+import { YukilogElement, defineElement, loadStyleSheet } from '../core/element.js';
 import { html } from '../core/html.js';
 
 export const COVER_PALETTES = Object.freeze([
@@ -25,62 +25,10 @@ export function paletteFor(seed) {
   return COVER_PALETTES[hash % COVER_PALETTES.length];
 }
 
-const STYLES = `
-:host {
-  display: block;
-}
-.frame {
-  position: relative;
-  display: block;
-  width: 100%;
-  overflow: hidden;
-  border-radius: inherit;
-  background: var(--cover-fallback) center / cover no-repeat;
-  aspect-ratio: var(--cover-ratio, 16 / 9);
-}
-.frame.adaptive {
-  max-height: var(--cover-max-h, 72vh);
-  aspect-ratio: var(--cover-natural, var(--cover-ratio, 16 / 9));
-}
-.frame.adaptive.shrink {
-  width: min(100%, calc(var(--cover-max-h, 72vh) * var(--cover-natural)));
-  margin-inline: auto;
-}
-.frame.adaptive.shrink .bg {
-  display: none;
-}
-.bg {
-  position: absolute;
-  inset: 0;
-  display: none;
-  background-position: center;
-  background-size: cover;
-  filter: blur(30px) brightness(0.84) saturate(1.08);
-  scale: 1.32;
-}
-.frame.portrait .bg {
-  display: block;
-}
-.fg {
-  position: relative;
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  opacity: 0;
-  transition: opacity 420ms ease;
-}
-.frame.landscape .fg,
-.frame.portrait .fg {
-  opacity: 1;
-}
-.frame.portrait .fg {
-  object-fit: contain;
-}
-`;
+const sheet = await loadStyleSheet(new URL('./cover.css', import.meta.url));
 
 export class YukilogCover extends YukilogElement {
-  static styles = [STYLES];
+  static styles = [sheet];
   static observedAttributes = ['src', 'alt', 'ratio', 'fit', 'adaptive', 'adaptive-ratio', 'max-height', 'seed'];
 
   #phase = 'loading';

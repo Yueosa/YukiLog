@@ -1,6 +1,6 @@
 /** 管理端概览页面：<yukilog-admin-dashboard> */
 
-import { YukilogElement, defineElement } from '../../shared/core/element.js';
+import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html } from '../../shared/core/html.js';
 import { formatDate } from '../../shared/core/format.js';
 import { navigateHash } from '../../shared/core/router.js';
@@ -8,55 +8,10 @@ import { ADMIN_COPY } from '../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
 import { adminStore } from '../state/store.js';
 
-const STYLES = `
-:host { display: flex; flex-direction: column; gap: var(--yk-space-5); }
-.stats {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(168px, 1fr));
-  gap: var(--yk-space-4);
-}
-.stat-label { font-size: var(--yk-text-xs); color: var(--yk-color-ink-muted); font-weight: 600; }
-.stat-val { font-size: var(--yk-text-2xl); font-weight: 800; margin: 6px 0 2px; font-family: var(--yk-font-mono); }
-.stat-sub { font-size: var(--yk-text-xs); color: var(--yk-color-ink-faint); }
-.alerts { display: flex; flex-wrap: wrap; gap: var(--yk-space-2); }
-.grid-3 {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--yk-space-4);
-}
-.grid-2 {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--yk-space-4);
-}
-.rank-list { display: flex; flex-direction: column; gap: var(--yk-space-2); }
-.rank-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--yk-space-3);
-  padding: 6px 0;
-  border-bottom: 1px dashed var(--yk-color-border);
-  font-size: var(--yk-text-sm);
-}
-.rank-row:last-child { border-bottom: 0; }
-.rank-no {
-  font-family: var(--yk-font-mono);
-  font-size: var(--yk-text-xs);
-  color: var(--yk-color-secondary-strong);
-  font-weight: 700;
-  margin-right: 6px;
-}
-.rank-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rank-val { font-family: var(--yk-font-mono); font-size: var(--yk-text-xs); color: var(--yk-color-ink-muted); flex: none; }
-.item-meta { font-size: var(--yk-text-xs); color: var(--yk-color-ink-faint); margin-top: 2px; }
-@media (max-width: 1080px) {
-  .grid-3, .grid-2 { grid-template-columns: 1fr; }
-}
-`;
+const sheet = await loadStyleSheet(new URL('./dashboard.css', import.meta.url));
 
 export class YukilogAdminDashboard extends YukilogElement {
-  static styles = [STYLES];
+  static styles = [sheet];
 
   onConnect() {
     adminStore.addEventListener('change', () => this.requestRender(), { signal: this.signal });

@@ -1,0 +1,74 @@
+:host {
+  display: block;
+}
+
+.page-head {
+  margin-bottom: 52px;
+  padding-bottom: 36px;
+  border-bottom: 1px solid var(--yk-color-border);
+}
+
+.page-head.is-center {
+  text-align: center;
+  border-bottom: 0;
+  padding-bottom: 0;
+  margin-bottom: 44px;
+}
+
+.page-head.has-bg {
+  position: relative;
+  overflow: hidden;
+  padding: 40px 36px 36px;
+  border-bottom: 0;
+  border-radius: 20px;
+  background-position: center;
+  background-size: cover;
+}
+
+.page-head.has-bg::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+  background: linear-gradient(180deg, rgb(10 14 20 / 12%) 0%, rgb(10 14 20 / 56%) 100%);
+}
+
+.page-head.has-bg > * {
+  position: relative;
+  z-index: 1;
+}
+
+.kicker {
+  margin: 0 0 14px;
+  color: var(--yk-color-secondary-strong);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.26em;
+  text-transform: uppercase;
+}
+
+h1 {
+  margin: 0;
+  font-family: var(--yk-font-serif);
+  font-size: clamp(36px, 5vw, 54px);
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.lede {
+  max-width: 560px;
+  margin: 12px 0 0;
+  color: var(--yk-color-ink-muted);
+  font-size: 15px;
+  line-height: 1.8;
+}
+
+.page-head.is-center .lede {
+  margin-inline: auto;
+}
+
+.page-head.has-bg h1,
+.page-head.has-bg .kicker,
+.page-head.has-bg .lede {
+  color: #ffffff;
+  text-shadow: 0 2px 0 rgb(9 13 20 / 55%), 0 6px 20px rgb(9 13 20 / 35%);
+}

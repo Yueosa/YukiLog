@@ -1,6 +1,6 @@
 /** 管理端系列与章节编排页：<yukilog-admin-series> */
 
-import { YukilogElement, defineElement } from '../../shared/core/element.js';
+import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html } from '../../shared/core/html.js';
 import { slugify } from '../../shared/core/format.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
@@ -9,32 +9,10 @@ import { toast } from '../../shared/components/toast.js';
 import { adminApi } from '../api/client.js';
 import { adminStore } from '../state/store.js';
 
-const STYLES = `
-:host { display: flex; flex-direction: column; gap: var(--yk-space-4); }
-.bar { display: flex; align-items: center; justify-content: space-between; gap: var(--yk-space-3); }
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: var(--yk-space-4); }
-.cover { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: var(--yk-radius-sm); background: var(--yk-color-surface-muted); display: block; margin-bottom: var(--yk-space-3); }
-.head-row { display: flex; align-items: center; justify-content: space-between; gap: var(--yk-space-2); }
-.name { margin: 0; font-size: var(--yk-text-base); font-weight: 700; }
-.desc { margin: 6px 0 var(--yk-space-3); font-size: var(--yk-text-xs); color: var(--yk-color-ink-muted); min-height: 2.8em; }
-.ops { display: flex; flex-wrap: wrap; gap: var(--yk-space-2); }
-.form-stack { display: flex; flex-direction: column; gap: var(--yk-space-3); }
-.chapter-row {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--yk-space-3);
-  padding: var(--yk-space-2) var(--yk-space-3);
-  border: 1px solid var(--yk-color-border);
-  border-radius: var(--yk-radius-sm);
-  background: var(--yk-color-surface-subtle);
-}
-.chapter-list { display: flex; flex-direction: column; gap: var(--yk-space-2); }
-.chapter-idx { font-family: var(--yk-font-mono); font-size: var(--yk-text-xs); color: var(--yk-color-ink-faint); min-width: 28px; }
-`;
+const sheet = await loadStyleSheet(new URL('./series.css', import.meta.url));
 
 export class YukilogAdminSeries extends YukilogElement {
-  static styles = [STYLES];
+  static styles = [sheet];
 
   #editing = null; // null | series draft
   #managing = null; // null | series object

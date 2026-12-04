@@ -1,6 +1,6 @@
 /** 管理端文章列表页：<yukilog-admin-articles> */
 
-import { YukilogElement, defineElement } from '../../shared/core/element.js';
+import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html } from '../../shared/core/html.js';
 import { formatDate } from '../../shared/core/format.js';
 import { navigateHash } from '../../shared/core/router.js';
@@ -9,42 +9,10 @@ import { COMMON_COPY } from '../../shared/copy/common.js';
 import { adminApi } from '../api/client.js';
 import { adminStore } from '../state/store.js';
 
-const STYLES = `
-:host { display: flex; flex-direction: column; gap: var(--yk-space-4); }
-.bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--yk-space-3);
-}
-.bar-left { display: flex; flex-wrap: wrap; align-items: center; gap: var(--yk-space-3); flex: 1; }
-.bar-left yukilog-input { width: min(300px, 100%); }
-.list { display: flex; flex-direction: column; gap: var(--yk-space-3); }
-.row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--yk-space-4);
-}
-.title-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--yk-space-2); }
-.title { margin: 0; font-size: var(--yk-text-base); font-weight: 700; cursor: pointer; }
-.title:hover { color: var(--yk-color-primary-strong); }
-.meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--yk-space-3);
-  margin-top: 6px;
-  font-size: var(--yk-text-xs);
-  color: var(--yk-color-ink-muted);
-}
-.slug { font-family: var(--yk-font-mono); color: var(--yk-color-ink-faint); }
-.ops { display: flex; flex-wrap: wrap; gap: var(--yk-space-2); }
-@media (max-width: 780px) { .row { grid-template-columns: 1fr; } }
-`;
+const sheet = await loadStyleSheet(new URL('./articles.css', import.meta.url));
 
 export class YukilogAdminArticles extends YukilogElement {
-  static styles = [STYLES];
+  static styles = [sheet];
 
   #filter = 'all';
   #query = '';

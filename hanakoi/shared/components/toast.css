@@ -1,0 +1,40 @@
+:host {
+  position: fixed;
+  top: var(--yk-space-5);
+  right: var(--yk-space-5);
+  z-index: var(--yk-z-toast);
+  display: flex;
+  flex-direction: column;
+  gap: var(--yk-space-2);
+  pointer-events: none;
+  max-width: min(360px, calc(100vw - 32px));
+}
+.item {
+  pointer-events: auto;
+  padding: var(--yk-space-3) var(--yk-space-4);
+  border-radius: var(--yk-radius-md);
+  border: 1px solid var(--yk-color-border);
+  background: var(--yk-color-surface);
+  color: var(--yk-color-ink);
+  font-size: var(--yk-text-sm);
+  font-weight: 500;
+  box-shadow: var(--yk-shadow-md);
+  animation: yk-toast-in var(--yk-dur-normal) var(--yk-ease-out);
+}
+.tone-success {
+  border-color: color-mix(in srgb, var(--yk-color-success) 40%, var(--yk-color-border));
+  background: var(--yk-color-success-soft);
+  color: var(--yk-color-success);
+}
+.tone-danger {
+  border-color: color-mix(in srgb, var(--yk-color-danger) 40%, var(--yk-color-border));
+  background: var(--yk-color-danger-soft);
+  color: var(--yk-color-danger);
+}
+.tone-info {
+  border-color: color-mix(in srgb, var(--yk-color-primary) 45%, var(--yk-color-border));
+  background: var(--yk-color-surface);
+}
+@keyframes yk-toast-in {
+  from { opacity: 0; transform: translateY(-8px); }
+}
