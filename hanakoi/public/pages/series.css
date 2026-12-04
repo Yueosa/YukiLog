@@ -42,14 +42,14 @@
   color: var(--yk-color-ink-muted);
 }
 
-/* 全视口破框出血横向卷轴：彻底消除屏幕中间的硬切刀口，边缘用真透明 mask 极轻羽化 */
+/* 与刊头严格对齐的圆角画廊窗口：20px 大圆角承接全站圆润语言，消除直角硬切割裂 */
 .reel-stage {
   position: relative;
   flex: 1 1 0;
   min-height: 0;
   margin-top: 18px;
-  width: 100vw;
-  margin-left: calc(50% - 50vw);
+  border-radius: 20px;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
 }
@@ -60,14 +60,15 @@
   display: flex;
   flex-direction: row;
   align-items: center;
-  gap: 26px;
+  gap: 24px;
   overflow-x: auto;
   overflow-y: hidden;
-  padding: 12px max(24px, calc((100vw - var(--yk-container-main)) / 2)) 16px;
+  padding: 6px 2px 10px;
+  border-radius: 20px;
   scrollbar-width: none;
   cursor: grab;
-  -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 3.5%, #000 96.5%, transparent 100%);
-  mask-image: linear-gradient(to right, transparent 0%, #000 3.5%, #000 96.5%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 3%, #000 97%, transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0%, #000 3%, #000 97%, transparent 100%);
 }
 
 .series-reel.is-all-visible {
@@ -116,8 +117,8 @@
 .reel-bar {
   display: inline-flex;
   align-items: center;
-  gap: 12px;
-  padding: 6px 16px 6px 8px;
+  gap: 10px;
+  padding: 6px 8px;
   border: 1px solid var(--yk-color-border);
   border-radius: 999px;
   background: rgb(255 255 255 / 92%);
@@ -173,6 +174,7 @@
   height: 6px;
   border-radius: 999px;
   background: var(--yk-color-surface-muted);
+  overflow: hidden;
   transition: height 180ms ease;
 }
 
@@ -181,7 +183,8 @@
   height: 8px;
 }
 
-.reel-thumb {
+.reel-thumb,
+.reel-thumb-wrap {
   position: absolute;
   top: 0;
   left: 0;
@@ -193,17 +196,15 @@
   transition: box-shadow 180ms ease;
 }
 
-.reel-track:hover .reel-thumb,
-.reel-track.is-scrubbing .reel-thumb {
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--yk-color-primary) 26%, transparent);
+.reel-thumb-wrap {
+  opacity: 0;
 }
 
-.reel-meta {
-  font-family: var(--yk-font-mono);
-  font-size: 11.5px;
-  color: var(--yk-color-ink-muted);
-  letter-spacing: 0.06em;
-  white-space: nowrap;
+.reel-track:hover .reel-thumb,
+.reel-track.is-scrubbing .reel-thumb,
+.reel-track:hover .reel-thumb-wrap,
+.reel-track.is-scrubbing .reel-thumb-wrap {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--yk-color-primary) 26%, transparent);
 }
 
 /* 系列目录详情页 */
@@ -308,8 +309,5 @@
   .inner-page {
     width: calc(100% - 32px);
     padding-top: 84px;
-  }
-  .reel-meta {
-    display: none;
   }
 }

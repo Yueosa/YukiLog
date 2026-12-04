@@ -200,10 +200,10 @@ export class YukilogPageSeries extends YukilogElement {
       }
     }
 
-    // 2. 同步底部进度轨滑块
+    // 2. 同步底部进度轨滑块（无限模式双滑块首尾穿梭，绝不从一端突兀瞬移到另一端！）
     const thumb = this.$('.reel-thumb');
+    const thumbWrap = this.$('.reel-thumb-wrap');
     const rail = this.$('.reel-track-rail');
-    const meta = this.$('.reel-meta');
     const prevBtn = this.$('[data-step="-1"]');
     const nextBtn = this.$('[data-step="1"]');
     if (!thumb || !rail) return;
@@ -215,15 +215,25 @@ export class YukilogPageSeries extends YukilogElement {
       if (lw <= 0) return;
       const normalized = (((reel.scrollLeft - lw) % lw) + lw) % lw;
       const pct = normalized / lw;
-      const ratio = Math.min(1, Math.max(0.14, viewW / lw));
+      const ratio = Math.min(0.85, Math.max(0.14, viewW / lw));
       const thumbW = Math.max(38, Math.round(trackW * ratio));
-      const travel = Math.max(0, trackW - thumbW);
+      const posX = pct * trackW;
 
       thumb.style.width = `${thumbW}px`;
-      thumb.style.transform = `translate3d(${Math.round(travel * pct)}px, 0, 0)`;
+      thumb.style.transform = `translate3d(${posX.toFixed(1)}px, 0, 0)`;
+
+      if (thumbWrap) {
+        if (posX + thumbW > trackW) {
+          thumbWrap.style.width = `${thumbW}px`;
+          thumbWrap.style.transform = `translate3d(${(posX - trackW).toFixed(1)}px, 0, 0)`;
+          thumbWrap.style.opacity = '1';
+        } else {
+          thumbWrap.style.opacity = '0';
+        }
+      }
+
       if (prevBtn) prevBtn.disabled = false;
       if (nextBtn) nextBtn.disabled = false;
-      if (meta) meta.textContent = `${Math.round(pct * 100)}% · 无限卷轴`;
     } else {
       const max = Math.max(0, reel.scrollWidth - viewW);
       const pct = max > 1 ? Math.min(1, Math.max(0, reel.scrollLeft / max)) : 0;
@@ -233,13 +243,9 @@ export class YukilogPageSeries extends YukilogElement {
 
       thumb.style.width = `${thumbW}px`;
       thumb.style.transform = `translate3d(${Math.round(travel * pct)}px, 0, 0)`;
+      if (thumbWrap) thumbWrap.style.opacity = '0';
       if (prevBtn) prevBtn.disabled = reel.scrollLeft <= 4;
       if (nextBtn) nextBtn.disabled = max - reel.scrollLeft <= 4;
-      if (meta) {
-        meta.textContent = max > 4
-          ? `${Math.round(pct * 100)}% · 拖动或滚轮翻卷`
-          : `全览 · 共 ${this.#items.length} 个系列`;
-      }
     }
   };
 
@@ -316,12 +322,12 @@ export class YukilogPageSeries extends YukilogElement {
                   <div class="reel-track" role="slider" aria-label="按住拖动浏览系列卷轴" tabindex="0">
                     <div class="reel-track-rail">
                       <span class="reel-thumb"></span>
+                      <span class="reel-thumb-wrap" aria-hidden="true"></span>
                     </div>
                   </div>
                   <button type="button" class="reel-step" data-step="1" data-tip="向右翻卷" aria-label="向右翻卷">
                     <yukilog-icon name="chevron-right" size="15"></yukilog-icon>
                   </button>
-                  <span class="reel-meta">共 ${this.#items.length} 个系列</span>
                 </div>
               </div>
             `
