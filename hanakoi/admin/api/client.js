@@ -1,0 +1,113 @@
+/** 管理端 API 客户端：严格封装全部 /api/admin/* 端点。 */
+
+import { apiRequest } from '../../shared/core/http.js';
+
+export const adminApi = Object.freeze({
+  /* 认证 */
+  session: () => apiRequest('/api/admin/auth/session'),
+  login: (username, password) =>
+    apiRequest('/api/admin/auth/login', { method: 'POST', body: { username, password } }),
+  logout: () => apiRequest('/api/admin/auth/logout', { method: 'POST' }),
+  changePassword: (current_password, new_password) =>
+    apiRequest('/api/admin/auth/password', {
+      method: 'PUT',
+      body: { current_password, new_password },
+    }),
+
+  /* 概览与站点公开身份（供登录页展示） */
+  publicSite: () => apiRequest('/api/public/site'),
+  overview: () => apiRequest('/api/admin/overview'),
+
+  /* 文章与预览 */
+  listArticles: () => apiRequest('/api/admin/articles'),
+  getArticle: (id) => apiRequest(`/api/admin/articles/${id}`),
+  createArticle: (body) => apiRequest('/api/admin/articles', { method: 'POST', body }),
+  updateArticle: (id, body) => apiRequest(`/api/admin/articles/${id}`, { method: 'PUT', body }),
+  deleteArticle: (id) => apiRequest(`/api/admin/articles/${id}`, { method: 'DELETE' }),
+  publishArticle: (id, published_at = null) =>
+    apiRequest(`/api/admin/articles/${id}/publish`, {
+      method: 'POST',
+      body: published_at ? { published_at } : {},
+    }),
+  withdrawArticle: (id) => apiRequest(`/api/admin/articles/${id}/withdraw`, { method: 'POST' }),
+  setArticleFeatured: (id, featured) =>
+    apiRequest(`/api/admin/articles/${id}/featured`, { method: 'PUT', body: { featured } }),
+  previewMarkup: (source) =>
+    apiRequest('/api/admin/markup-preview', { method: 'POST', body: { source } }),
+
+  /* 系列与章节 */
+  listSeries: () => apiRequest('/api/admin/series'),
+  createSeries: (body) => apiRequest('/api/admin/series', { method: 'POST', body }),
+  updateSeries: (id, body) => apiRequest(`/api/admin/series/${id}`, { method: 'PATCH', body }),
+  deleteSeries: (id) => apiRequest(`/api/admin/series/${id}`, { method: 'DELETE' }),
+  getSeriesOutline: (id) => apiRequest(`/api/admin/series/${id}/chapters`),
+  saveSeriesChapters: (id, body) =>
+    apiRequest(`/api/admin/series/${id}/chapters`, { method: 'PUT', body }),
+
+  /* 动态 */
+  listDynamics: () => apiRequest('/api/admin/dynamics'),
+  getDynamic: (id) => apiRequest(`/api/admin/dynamics/${id}`),
+  createDynamic: (body) => apiRequest('/api/admin/dynamics', { method: 'POST', body }),
+  updateDynamic: (id, body) => apiRequest(`/api/admin/dynamics/${id}`, { method: 'PUT', body }),
+  deleteDynamic: (id) => apiRequest(`/api/admin/dynamics/${id}`, { method: 'DELETE' }),
+  publishDynamic: (id) => apiRequest(`/api/admin/dynamics/${id}/publish`, { method: 'POST', body: {} }),
+  withdrawDynamic: (id) => apiRequest(`/api/admin/dynamics/${id}/withdraw`, { method: 'POST' }),
+
+  /* 分类与标签 */
+  listCategories: () => apiRequest('/api/admin/categories'),
+  createCategory: (body) => apiRequest('/api/admin/categories', { method: 'POST', body }),
+  updateCategory: (id, body) => apiRequest(`/api/admin/categories/${id}`, { method: 'PUT', body }),
+  deleteCategory: (id) => apiRequest(`/api/admin/categories/${id}`, { method: 'DELETE' }),
+
+  listTags: () => apiRequest('/api/admin/tags'),
+  createTag: (body) => apiRequest('/api/admin/tags', { method: 'POST', body }),
+  updateTag: (id, body) => apiRequest(`/api/admin/tags/${id}`, { method: 'PUT', body }),
+  deleteTag: (id) => apiRequest(`/api/admin/tags/${id}`, { method: 'DELETE' }),
+
+  /* 评论 */
+  listComments: () => apiRequest('/api/admin/comments'),
+  updateCommentStatus: (id, status) =>
+    apiRequest(`/api/admin/comments/${id}`, { method: 'PUT', body: { status } }),
+  deleteComment: (id) => apiRequest(`/api/admin/comments/${id}`, { method: 'DELETE' }),
+
+  /* 媒体 */
+  listMedia: () => apiRequest('/api/admin/media'),
+  uploadMedia: (file) => {
+    const form = new FormData();
+    form.append('file', file);
+    return apiRequest('/api/admin/media', { method: 'POST', body: form });
+  },
+  fetchMediaUrl: (url) => apiRequest('/api/admin/media/fetch-url', { method: 'POST', body: { url } }),
+  externalMediaRefs: () => apiRequest('/api/admin/media/external-refs'),
+  deleteMedia: (id) => apiRequest(`/api/admin/media/${id}`, { method: 'DELETE' }),
+
+  /* 友链 */
+  listFriends: () => apiRequest('/api/admin/friend-links'),
+  createFriend: (body) => apiRequest('/api/admin/friend-links', { method: 'POST', body }),
+  updateFriend: (id, body) => apiRequest(`/api/admin/friend-links/${id}`, { method: 'PUT', body }),
+  deleteFriend: (id) => apiRequest(`/api/admin/friend-links/${id}`, { method: 'DELETE' }),
+
+  /* 通知 */
+  listNotifications: (unreadOnly = false) =>
+    apiRequest(`/api/admin/notifications${unreadOnly ? '?unread_only=true' : ''}`),
+  markNotificationRead: (id) => apiRequest(`/api/admin/notifications/${id}/read`, { method: 'POST' }),
+  markAllNotificationsRead: () => apiRequest('/api/admin/notifications/read-all', { method: 'POST' }),
+  retryNotificationEmail: (id) =>
+    apiRequest(`/api/admin/notifications/${id}/email-retry`, { method: 'POST' }),
+  cancelNotificationEmail: (id) =>
+    apiRequest(`/api/admin/notifications/${id}/email-cancel`, { method: 'POST' }),
+  getNotificationSettings: () => apiRequest('/api/admin/notification-settings'),
+  putNotificationSettings: (body) =>
+    apiRequest('/api/admin/notification-settings', { method: 'PUT', body }),
+
+  /* 订阅与投递 */
+  listSubscribers: () => apiRequest('/api/admin/subscribers'),
+  deleteSubscriber: (id) => apiRequest(`/api/admin/subscribers/${id}`, { method: 'DELETE' }),
+  listDeliveries: () => apiRequest('/api/admin/deliveries'),
+  retryDelivery: (id) => apiRequest(`/api/admin/deliveries/${id}/retry`, { method: 'POST' }),
+  cancelDelivery: (id) => apiRequest(`/api/admin/deliveries/${id}/cancel`, { method: 'POST' }),
+
+  /* 站点设置（精简版，已移除过时外观机制） */
+  getSettings: () => apiRequest('/api/admin/settings'),
+  putSettings: (body) => apiRequest('/api/admin/settings', { method: 'PUT', body }),
+});

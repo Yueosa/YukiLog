@@ -1,0 +1,9 @@
+/* 管理后台全局入口样式（仅引入基础 Token 重置，全部组件样式收敛在 <yukilog-*> 内部） */
+
+@import url('/static/shared/tokens/base.css');
+
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+}
