@@ -2,7 +2,7 @@
   display: block;
 }
 
-/* 流式弹性双栏舞台：顶部精确留出 80px 对齐三胶囊下方，兼顾 100% 与 80% 缩放 */
+/* 流式弹性双栏舞台：顶部精确留出 80px，底部零 padding 避免把右侧 sticky 面板顶起 */
 .grid-feed-rail {
   display: grid;
   width: min(var(--yk-container-main), calc(100% - 48px));
@@ -10,41 +10,22 @@
   grid-template-columns: minmax(0, 1fr) clamp(330px, 24vw, 390px);
   gap: clamp(28px, 3vw, 48px);
   align-items: start;
-  padding: 80px 0 64px;
+  padding: 80px 0 0;
 }
 
 .feed-col {
   min-width: 0;
+  padding-bottom: 56px;
 }
 
-/* 左侧吸顶刊头栏：top: 80px 与右侧 02 最近动态顶部严格像素平齐，仅下方文章滚动 */
-.masthead-sticky {
-  position: sticky;
-  top: 80px;
-  z-index: 20;
-  margin-bottom: 22px;
-  padding: 13px 20px;
-  border: 1px solid var(--yk-color-border);
-  border-radius: 18px;
-  background: rgb(255 255 255 / 92%);
-  backdrop-filter: blur(14px);
-  box-shadow: 0 6px 20px -12px rgb(28 39 51 / 14%);
+/* 左侧无框清爽刊头（不吸顶，随文章自然滚动，减少悬浮视觉噪声） */
+.masthead-minimal {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px 14px;
-}
-
-/* 向上延伸 16px 柔和遮罩，防止滚过背后的文章卡片从顶胶囊与 01 栏缝隙露头 */
-.masthead-sticky::before {
-  content: '';
-  position: absolute;
-  left: -4px;
-  right: -4px;
-  bottom: 100%;
-  height: 20px;
-  background: linear-gradient(to bottom, transparent, var(--yk-color-page));
-  pointer-events: none;
+  gap: 12px 16px;
+  margin-bottom: 24px;
+  padding: 4px 2px 0;
 }
 
 .sec-no {
@@ -56,10 +37,10 @@
   letter-spacing: 0.08em;
 }
 
-.masthead-sticky h2 {
+.masthead-minimal h2 {
   margin: 0;
   font-family: var(--yk-font-serif);
-  font-size: 20px;
+  font-size: 28px;
   font-weight: 700;
   line-height: 1.2;
 }
@@ -68,14 +49,14 @@
   display: flex;
   gap: 4px;
   margin: 0 0 0 auto;
-  padding: 3px;
+  padding: 4px;
   border: 1px solid var(--yk-color-border);
   border-radius: 999px;
-  background: var(--yk-color-page);
+  background: var(--yk-color-surface);
 }
 
 .sort-tabs button {
-  padding: 5px 14px;
+  padding: 6px 15px;
   border: 0;
   border-radius: 999px;
   background: transparent;
@@ -130,15 +111,16 @@
   transform: translateX(3px);
 }
 
-/* 右侧全高粘性双面板：top: 80px 与左栏 01 栏严格平齐，吃满剩余视口高度 */
+/* 右侧全高粘性双面板：top: 80px，底部留 20px 与视口下缘自然贴齐，滚到最底绝不被抬起 */
 .rail {
   position: sticky;
   top: 80px;
-  height: calc(100dvh - 102px);
+  height: calc(100dvh - 100px);
+  margin-bottom: 20px;
   display: flex;
   flex-direction: column;
   gap: 18px;
-  min-height: 500px;
+  min-height: 460px;
 }
 
 .rail-panel {
@@ -204,6 +186,7 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 8px 16px 14px;
   scrollbar-width: thin;
   scrollbar-color: var(--yk-color-border) transparent;
@@ -455,16 +438,11 @@
   .grid-feed-rail {
     grid-template-columns: 1fr;
   }
-  .masthead-sticky {
-    position: static;
-  }
-  .masthead-sticky::before {
-    display: none;
-  }
   .rail {
     position: static;
     height: auto;
     min-height: 0;
+    margin-bottom: 40px;
   }
   .rail-panel {
     flex: none;
@@ -475,6 +453,6 @@
 @media (max-width: 760px) {
   .grid-feed-rail {
     width: calc(100% - 32px);
-    padding: 72px 0 48px;
+    padding: 72px 0 0;
   }
 }

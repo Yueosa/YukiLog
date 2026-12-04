@@ -80,7 +80,7 @@ export class YukilogApp extends YukilogElement {
   }
 
   #onScroll = () => {
-    const past = this.#route.name !== 'home' || window.scrollY > window.innerHeight * 0.72;
+    const past = this.#route.name !== 'home' || window.scrollY > window.innerHeight * 0.45;
     if (past !== this.#pastHero) {
       this.#pastHero = past;
       this.$('.nav-corners')?.classList.toggle('hidden', past);
@@ -288,9 +288,10 @@ export class YukilogApp extends YukilogElement {
           <a
             class="nav-pill nav-pill-ssr"
             href="${this.#ssrHref()}"
-            data-tip="切换纯文字书简版"
+            data-tip="切换书简版"
             data-tip-pos="bottom"
-          >${PUBLIC_COPY.nav.ssrMode}</a>
+            aria-label="切换书简版"
+          ><yukilog-icon name="book" size="18"></yukilog-icon></a>
         </div>
 
         <nav class="nav-pill nav-pill-center" aria-label="主导航">

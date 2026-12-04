@@ -150,8 +150,9 @@
   pointer-events: none;
 }
 
-/* 左一胶囊：头像 + 名字，干净无圆点，点击直达 /admin */
+/* 左一胶囊：头像 + 名字，干净无圆点，点击直达 /admin（定高 46px） */
 .nav-pill-identity {
+  height: 46px;
   gap: 10px;
   padding: 5px 16px 5px 6px;
   transition:
@@ -189,20 +190,24 @@
   white-space: nowrap;
 }
 
-/* 左二小胶囊：切换书简版（替代原页脚） */
+/* 左二正圆等高 46px 图标按钮：切换书简版 */
 .nav-pill-ssr {
-  padding: 9px 15px;
+  width: 46px;
+  height: 46px;
+  justify-content: center;
+  padding: 0;
   color: var(--yk-color-ink-muted);
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  white-space: nowrap;
-  transition: color 220ms ease, border-color 220ms ease, transform 220ms ease;
+  transition:
+    color 220ms ease,
+    border-color 220ms ease,
+    box-shadow 220ms ease,
+    transform 220ms ease;
 }
 
 .nav-pill-ssr:hover {
   border-color: var(--yk-color-primary);
   color: var(--yk-color-primary-strong);
+  box-shadow: 0 10px 26px -6px rgb(74 147 194 / 26%);
   transform: translateY(-1px);
 }
 

@@ -33,6 +33,9 @@ export class YukilogPageHome extends YukilogElement {
   #pulse = [];
   #loading = true;
   #mounted = false;
+  #snapping = false;
+  #snapTimer = 0;
+  #settleTimer = 0;
   #subEmail = '';
   #subArticles = true;
   #subDynamics = false;
@@ -48,8 +51,83 @@ export class YukilogPageHome extends YukilogElement {
   onConnect() {
     const sortParam = parseQuery().get('sort');
     if (sortParam && SORT_TITLES[sortParam]) this.#sort = sortParam;
+    window.addEventListener('wheel', this.#onWheel, { passive: false, signal: this.signal });
+    window.addEventListener('scroll', this.#onScrollSettle, { passive: true, signal: this.signal });
     void this.#load();
   }
+
+  onDisconnect() {
+    clearTimeout(this.#snapTimer);
+    clearTimeout(this.#settleTimer);
+  }
+
+  #heroHeight() {
+    const hero = this.$('yukilog-hero');
+    return Math.round(hero?.getBoundingClientRect().height || window.innerHeight);
+  }
+
+  #snapTo(top) {
+    this.#snapping = true;
+    clearTimeout(this.#snapTimer);
+    window.scrollTo({
+      top,
+      behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+    });
+    this.#snapTimer = setTimeout(() => {
+      this.#snapping = false;
+    }, 560);
+  }
+
+  /**
+   * 首屏 ↔ 内容区整屏磁吸：
+   * - 在首屏向下滚 → 直接平滑滑到内容区顶部（y = heroHeight）；
+   * - 在内容区顶部附近（或半首屏过渡带内）向上滚 → 直接平滑滚回顶部（y = 0），绝不停在半截中间态；
+   * - 若光标在右侧可滚动面板内且面板还能滚，绝不劫持其内部滚轮。
+   */
+  #onWheel = (event) => {
+    if (event.ctrlKey || Math.abs(event.deltaY) < 4) return;
+    const path = event.composedPath();
+    const scrollBox = path.find((el) => el instanceof HTMLElement && el.classList?.contains('rail-scroll'));
+    if (scrollBox) {
+      const canUp = scrollBox.scrollTop > 0;
+      const canDown = scrollBox.scrollTop + scrollBox.clientHeight < scrollBox.scrollHeight - 1;
+      if ((event.deltaY < 0 && canUp) || (event.deltaY > 0 && canDown)) return;
+    }
+
+    const h = this.#heroHeight();
+    const y = window.scrollY;
+    if (this.#snapping) {
+      if (y < h + 24) event.preventDefault();
+      return;
+    }
+
+    const projectedY = y + event.deltaY;
+    if (event.deltaY > 0 && y < h - 8) {
+      event.preventDefault();
+      this.#snapTo(h);
+    } else if (event.deltaY < 0 && y > 4 && (y <= h + 24 || projectedY < h)) {
+      event.preventDefault();
+      this.#snapTo(0);
+    }
+  };
+
+  /** 兜底纠偏：拖拽滚动条或触控板惯性停在半首屏禁区时自动吸附到 0 或 heroHeight。 */
+  #onScrollSettle = () => {
+    clearTimeout(this.#settleTimer);
+    if (this.#snapping) return;
+    const h = this.#heroHeight();
+    const y = window.scrollY;
+    if (y > 8 && y < h - 8) {
+      this.#settleTimer = setTimeout(() => {
+        if (this.#snapping) return;
+        const cur = window.scrollY;
+        const hh = this.#heroHeight();
+        if (cur > 8 && cur < hh - 8) {
+          this.#snapTo(cur < hh * 0.5 ? 0 : hh);
+        }
+      }, 160);
+    }
+  };
 
   async #load() {
     this.#loading = true;
@@ -309,7 +387,7 @@ export class YukilogPageHome extends YukilogElement {
 
       <div class="grid-feed-rail" id="home-main">
         <main class="feed-col">
-          <header class="masthead-sticky">
+          <header class="masthead-minimal">
             <span class="sec-no">01</span>
             <h2 id="sort-title">${SORT_TITLES[this.#sort] || SORT_TITLES.featured}</h2>
             <div class="sort-tabs" role="group" aria-label="文章排序">
