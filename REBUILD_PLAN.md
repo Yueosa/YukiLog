@@ -124,13 +124,12 @@ YukiLog/
 - [x] 梳理 `backend/src/site/gateway.rs` 与 `http/mod.rs`：吸收 `yukilog_view` Cookie 修复与旧 `yukilog_render` 过期清理，支持零构建 `hanakoi/` 静态入口与 `/admin` 动态 favicon 壳（过渡期兼容旧 manifest）。
 - **验收标准**：全部 HTTP Handler 0 直接 SeaORM/SQL、0 `db.begin()`、0 编译警告；全工作区单测全绿；独立临时 PG + 真实线上快照（`000→001→002`）全端点 HTTP 冒烟通过；文档同步完成。
 
-### 阶段 3：统一 `LianMarkup` 零构建共享层 & 去 Node.js（下一阶段）
-- [ ] 在上游 `~/YeaSrine/LianMarkup` 抽出无构建共享目录（`prose.css`、`prose-enhance.js`、零依赖原生 `.ly` 源码编辑器 + 锁死版本的静态 `vendor/katex` 与 `vendor/mermaid` 懒加载接入）。
-- [ ] 将 `~/YeaSrine/LianMarkup/web/`（`ly.yeastar.xin`）迁移为纯原生静态站，移除 `package.json` / Vite / Node.js，更新 `LianMarkup/deploy.sh`。
-- [ ] 编写 `YukiLog/ops/sync-lianmarkup.sh`，一键将上游 Rust 解析器与共享前端层同步至 `YukiLog/lianmarkup/` 并提交同步 commit。
-- **验收标准**：`ly.yeastar.xin` 零 Node.js 本地可跑且渲染/编辑体验完整；`YukiLog` 与 `LianMarkup` 共享同一份正文排版与编辑器内核，无重复实现。
+### 阶段 3：统一 `LianMarkup` 零构建共享层 & 去 Node.js（已完成）
+- [x] 在上游 `~/YeaSrine/LianMarkup`（commit `4896f2b`）抽出零构建共享层：`shared/prose.css`（`--lm-*` Token 驱动）、`shared/prose-enhance.js`（列表编号、分栏网格、卡片组、图片带、混排播放器、代码卡/diff、按需懒加载 KaTeX 与 Mermaid + 零依赖 Front Matter 提取）、`shared/editor.js` + `shared/editor.css`（零依赖原生 `.ly` 源码编辑器）以及锁死版本的静态 `vendor/{katex,mermaid,dompurify}`。
+- [x] 将 `~/YeaSrine/LianMarkup/web/`（`ly.yeastar.xin`）彻底迁移为纯原生静态站 + `lianmarkup.wasm`，删除 `package.json`、`package-lock.json`、`vite.config.js`、`node_modules/` 与旧重复渲染代码，更新 `LianMarkup/deploy.sh` 与 `web/build-wasm.sh`（零 Node.js，`wasm32` 编译 + 纯静态组装验收通过）。
+- [x] 编写 `YukiLog/ops/sync-lianmarkup.sh` 并完成上游 `4896f2b` 单向同步（同步 Rust crate、共享正文/编辑器层至 `lianmarkup/` & `hanakoi/shared/lianmarkup/`，同步静态 `vendor/{katex,mermaid}` 至 `hanakoi/vendor/`，记录 `UPSTREAM_REV` 并验证测试全绿）。
 
-### 阶段 4：`hanakoi/` 纯原生前端设计系统与 `<yukilog-*>` 组件库基建
+### 阶段 4：`hanakoi/` 纯原生前端设计系统与 `<yukilog-*>` 组件库基建（下一阶段）
 - [ ] 建立 `hanakoi/shared/`：
   - [ ] `tokens/`：全站单套配色、字体字号、间距、圆角、阴影、层级、动效 CSS 变量。
   - [ ] `copy/`：全站共享/管理端/公开端统一 UI 文案字典。
@@ -153,8 +152,8 @@ YukiLog/
 
 ## 五、当前状态与每轮变更日志
 
-- **当前所处阶段**：阶段 0、阶段 1、阶段 2 全部验收完成！下一阶段为 **阶段 3（统一 `LianMarkup` 零构建共享层 + `ly.yeastar.xin` 去 Node.js + 一键同步脚本）**，紧接着进入阶段 4 & 5 构建纯原生零构建前端 `hanakoi/`。
-- **当前阻塞/待授权事项**：无（阶段 3 涉及修改上游 `~/YeaSrine/LianMarkup`，动手前可先简要确认或直接按已批准的 ADR-06 执行）。
+- **当前所处阶段**：阶段 0、1、2、3 全部验收完成！即将进入 **阶段 4（`hanakoi/` 纯原生零构建设计系统、Token、文案字典、静态 SVG 图标与 `<yukilog-*>` 全套组件库）**。
+- **当前阻塞/待授权事项**：无。
 
 ### 变更日志
 - **2026-12-04（第 1 轮：调研、对齐与立项）**：
@@ -185,3 +184,6 @@ YukiLog/
 - **2026-12-05（第 6 轮：排查并根治 `dev-local.sh` 启动桌面卡顿 & 修复 Vite 代理 Origin）**：
   - 诊断定位 15GB 内存主机上反复瞬时卡死的根因：230MB + 68MB 全量 debug 二进制在两次 12 核无限制 `cargo` 构建/链接时触发 Swap 抖动 + `initdb` 全盘 `fsync` + 每次重复解压 150MB `media.tar`。
   - 在根 `Cargo.toml` 启用 `[profile.dev] debug = "line-tables-only"`（二进制体积 230MB→95MB / 68MB→29MB）；优化 `ops/dev-local.sh` 为单次低优先级受控构建（`ionice -c 3 nice -n 15 --jobs 3`）、支持 `--no-build` 秒启、`initdb --no-sync` + `shared_buffers=32MB`、媒体快照首次解压缓存后 `cp -al` 零拷贝硬链接，并自动对齐 Vite 开发服 `YUKILOG_PUBLIC_ORIGIN=http://127.0.0.1:5173` 以保证本地管理端登录后写操作不触发 CSRF Origin 403。
+- **2026-12-05（第 7 轮：完成阶段 3 跨仓库统一 LianMarkup 零构建共享层 & 去 Node.js）**：
+  - 在上游 `~/YeaSrine/LianMarkup`（commit `4896f2b`）建立零构建共享层 `shared/{prose.css,prose-enhance.js,editor.css,editor.js}` 与锁版本静态 `vendor/{katex,mermaid,dompurify}`，彻底去除 `LianMarkup/web/` 的 Node.js/Vite/CodeMirror/yaml 依赖，重构 `web/build-wasm.sh` 与 `deploy.sh` 并实测 `cargo test` (110 项) + `wasm32` 编译通过。
+  - 在 `YukiLog` 编写一键单向同步脚本 `ops/sync-lianmarkup.sh` 并完成上游 `4896f2b` 同步提交，从此双仓库彻底共享同一份正文渲染与原生 `.ly` 编辑器内核。
