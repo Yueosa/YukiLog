@@ -16,6 +16,7 @@ import './empty.js';
 import './tag-input.js';
 import './tabs.js';
 import './image-viewer.js';
+import './cover.js';
 import './prose.js';
 import './editor.js';
 import './media-picker.js';

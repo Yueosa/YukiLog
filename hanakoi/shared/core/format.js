@@ -19,6 +19,21 @@ export function formatDotDate(iso) {
   return formatDate(iso).replaceAll('-', ' · ');
 }
 
+export function formatMonthDay(iso) {
+  if (!iso) return '';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${m}.${d}`;
+}
+
+export function textFromHtml(htmlText) {
+  const div = document.createElement('div');
+  div.innerHTML = String(htmlText ?? '');
+  return (div.textContent || '').replace(/\s+/g, ' ').trim();
+}
+
 export function relTime(iso) {
   if (!iso) return '';
   const date = new Date(iso);

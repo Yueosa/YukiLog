@@ -1,10 +1,11 @@
 /**
- * 原生 Web Components 微型基类（~80 行，零第三方框架）。
+ * 原生 Web Components 微型基类（零第三方框架）。
  *
  * 约定：
  * - 子类通过 `static styles = [cssText, ...]` 声明组件样式，基类缓存 `CSSStyleSheet`
- *   并通过 Shadow DOM `adoptedStyleSheets` 零开销复用，避免到处写散装 CSS。
- * - 支持声明 `static useLightDom = true`（如需要与文档全局正文/表单联动时）。
+ *   并通过 Shadow DOM `adoptedStyleSheets` 零开销复用。
+ * - 所有 Shadow DOM 自动前置注入共享的基础重置表（消除浏览器默认蓝色带下划线链接与盒模型差异）。
+ * - 支持声明 `static useLightDom = true`。
  */
 
 import { renderInto } from './html.js';
@@ -19,6 +20,47 @@ export function createStyleSheet(cssText) {
   return sheet;
 }
 
+const SHADOW_RESET_SHEET = createStyleSheet(`
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+a {
+  color: inherit;
+  text-decoration: none;
+}
+button,
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+}
+button {
+  cursor: pointer;
+}
+img,
+video,
+svg {
+  max-width: 100%;
+}
+:focus-visible {
+  outline: 2px solid var(--yk-color-primary-strong);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+`);
+
 export class YukilogElement extends HTMLElement {
   static styles = [];
   static useLightDom = false;
@@ -32,10 +74,13 @@ export class YukilogElement extends HTMLElement {
     if (!ctor.useLightDom) {
       const root = this.attachShadow({ mode: 'open' });
       const rawStyles = Array.isArray(ctor.styles) ? ctor.styles : [ctor.styles];
-      const sheets = rawStyles
-        .filter(Boolean)
-        .map((item) => (item instanceof CSSStyleSheet ? item : createStyleSheet(String(item))));
-      if (sheets.length) root.adoptedStyleSheets = sheets;
+      const sheets = [
+        SHADOW_RESET_SHEET,
+        ...rawStyles
+          .filter(Boolean)
+          .map((item) => (item instanceof CSSStyleSheet ? item : createStyleSheet(String(item)))),
+      ];
+      root.adoptedStyleSheets = sheets;
     }
   }
 

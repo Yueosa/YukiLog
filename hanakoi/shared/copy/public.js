@@ -22,6 +22,7 @@ export const PUBLIC_COPY = Object.freeze({
   }),
   identity: Object.freeze({
     traits: '灵魂 · 夜航 · 记忆',
+    sysLog: 'system.log\n这不是你亲手开启的故事吗？\n[2024-06-09 08:48:29]',
     statsKicker: '站点信息',
     statArticles: '文章',
     statDynamics: '动态',
@@ -32,7 +33,8 @@ export const PUBLIC_COPY = Object.freeze({
     pulseCommentDynamic: (author) => `${author} 评论了一条动态`,
     pulseFriend: (author) => `${author} 加入了友链`,
     recentDynamicsKicker: '最近动态',
-    allDynamics: '查看全部',
+    allDynamics: '更多 ›',
+    allArticles: '全部文章',
   }),
   articles: Object.freeze({
     title: '文章',
