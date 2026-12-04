@@ -84,9 +84,9 @@ YukiLog/
 
 重构推进到对应阶段时，需从备份分支精确吸收以下已验证成果（**不吸收**旧 `web/` 半成品）：
 - [x] `lianmarkup/` 上游同步内容（与 `~/YeaSrine/LianMarkup` `b803c6a` 一致）→ 已单独提交 `53be97b`。
-- [ ] `series_chapters` 数据库模型、约束、`repo/series.rs` 与 `service/series.rs` → SQL 迁移 `001_add_series_chapters.sql` 已落地；后端 `repo/service` 在阶段 2 吸收。
-- [ ] `site/gateway.rs` 的 SSR/SPA 偏好 Cookie (`yukilog_view`) 与旧 `yukilog_render` 过期清理修复 → 吸收进阶段 2 后端重构。
-- [ ] `POST /api/admin/markup-preview` 接口（并扩展返回 Front Matter 解析结果）→ 吸收进阶段 2 后端重构。
+- [x] `series_chapters` 数据库模型、约束、`repo/series.rs` 与 `service/series.rs` → 迁移 `001_add_series_chapters.sql` + `entities` + `repo::series` + `service::series` + 公开 API/SSR 章/节标签已全部落地。
+- [ ] `site/gateway.rs` 的 SSR/SPA 偏好 Cookie (`yukilog_view`) 与旧 `yukilog_render` 过期清理修复 → 阶段 2 收尾批次吸收。
+- [x] `POST /api/admin/markup-preview` 接口（并扩展返回纯 Rust 解析的 `frontMatter`）→ 已落地在 `domain::front_matter` + `service::markup` + `admin::markup_preview`。
 
 ---
 
@@ -108,19 +108,19 @@ YukiLog/
 ### 阶段 2：后端彻底重构（Issue #2 分层 + 清理过时外观 + 精简 SSR）（进行中）
 - [x] 新增 `database/migrations/002_cleanup_legacy_appearance.sql`（提升 `hero_title` / `hero_title_accent` 一等字段并删除过时 `theme` / `shell_layout` 列），与 `site_settings` 实体、过时外观代码清理原子同步落地，并在真实线上快照库、定制 hero-title 回归库与全新空库三场景验证升级通过。
 - [x] 彻底移除过时外观系统（`parts.rs`、`/api/admin/parts/registry`、`theme`/`shell_layout` 校验、一言 `hitokoto.rs` 及 SSR 一言卡片与全部动态外观 CSS 发射），重构 `site_settings` 为精简清晰的一等字段模型，消除全部编译警告。
-- [ ] 建立 `backend/src/domain/`（文章/动态/评论/订阅/投递/通知等强类型状态枚举与值对象）。
+- [x] 建立 `backend/src/domain/`（`status.rs` 强类型枚举、`settings.rs` 站点设置领域模型、`front_matter.rs` 零依赖 Front Matter 解析器）。
 - [ ] 逐域完成 `entities → domain → repo → service → handler` 分层拆分：
-  - [ ] `categories` & `tags`（分类与标签）
-  - [ ] `series` & `series_chapters`（系列与章节，吸收备份增量）
-  - [ ] `articles`（文章、指标、点赞、搜索）
-  - [ ] `dynamics`（动态、配图、指标、点赞）
-  - [ ] `comments`（评论树、审核、表单回退）
-  - [ ] `friend_links`（友链与申请）
+  - [x] `categories` & `tags`（分类与标签）
+  - [x] `series` & `series_chapters`（系列与章节编排，含大纲与公开节标签）
+  - [x] `articles`（管理端文章 CRUD/发布/撤回/精选 + 批量标签加载；公开查询待批次 2C 迁入）
+  - [x] `dynamics`（管理端动态 CRUD/配图/发布/撤回；公开查询待批次 2C 迁入）
+  - [x] `comments`（管理端审核与删除；公开提交与列表待批次 2C 迁入）
+  - [x] `friend_links`（管理端 CRUD；公开列表与申请待批次 2C 迁入）
   - [ ] `media`（媒体上传、外链抓取、变体与引用校验）
-  - [ ] `settings` & `overview`（精简站点设置与仪表盘）
+  - [x] `settings`（精简站点设置）；`overview`（仪表盘待批次 2C 迁入）
   - [ ] `auth`（管理员登录、会话与改密）
   - [ ] `notifications` & `subscriptions` & `mail`（通知、订阅、投递队列）
-  - [ ] `markup`（正文渲染 + 管理端预览含 Front Matter 解析）
+  - [x] `markup`（正文渲染 + `POST /api/admin/markup-preview` 含纯 Rust Front Matter 解析）
 - [ ] 梳理 `backend/src/site/`（`?ssr=1` 书简版与网关）：吸收 `yukilog_view` Cookie 修复，去除 `.vite/manifest.json` 依赖，改为直接加载 `hanakoi/` 静态入口，并保持 SSR 纸面简洁。
 - **验收标准**：Handler 层零直接 SeaORM/SQL 调用、零 `db.begin()`；所有业务单测与 HTTP 路由集成测试通过；同步更新 `docs/architecture.md`、`docs/database.md`、`docs/content-api.md`。
 

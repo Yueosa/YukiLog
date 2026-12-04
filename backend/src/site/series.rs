@@ -118,7 +118,7 @@ pub async fn series_list(State(state): State<AppState>) -> Result<Html<String>, 
             ""
         };
         content.push_str(&format!(
-            r#"<a class="archive-row" data-reveal href="/series/{}"><time>{}</time><h3><span>{}</span></h3><div class="meta">{}<span>{} 章</span></div><div class="archive-more"><div class="archive-more-in">{}<p class="archive-summary">{}</p></div></div></a>"#,
+            r#"<a class="archive-row" data-reveal href="/series/{}"><time>{}</time><h3><span>{}</span></h3><div class="meta">{}<span>{} 篇</span></div><div class="archive-more"><div class="archive-more-in">{}<p class="archive-summary">{}</p></div></div></a>"#,
             escape_html(&card.slug),
             escape_html(&card.latest),
             escape_html(&card.name),
@@ -145,7 +145,7 @@ pub async fn series_detail(
     let cover_url = series_cover(&state, &model, &chapters).await?;
     let description = model.description.clone().unwrap_or_default();
     let lede = if description.is_empty() {
-        format!("共 {} 章，按章节次序排列。", chapters.len())
+        format!("共 {} 篇，按收录次序排列。", chapters.len())
     } else {
         description.clone()
     };
@@ -159,15 +159,22 @@ pub async fn series_detail(
     if chapters.is_empty() {
         content.push_str(r#"<p class="empty">这个系列还没有公开章节。</p>"#);
     }
+    let labels = crate::service::series::section_labels(&state.database, model.id).await?;
+    let mut previous = None;
     for (index, chapter) in chapters.iter().enumerate() {
         let display_title = chapter.series_title.as_deref().unwrap_or(&chapter.title);
         let published = chapter
             .published_at
             .expect("published article has timestamp");
-        let chapter_label = match chapter.series_order {
-            Some(order) => format!("第 {order} 章"),
-            None => format!("第 {} 章", index + 1),
-        };
+        let label = labels.get(&chapter.id);
+        let group = label.map(|(name, _)| name.as_str()).unwrap_or("未分章");
+        if !labels.is_empty() && previous != Some(group) {
+            content.push_str(&format!("<h2>{}</h2>", escape_html(group)));
+            previous = Some(group);
+        }
+        let chapter_label = label
+            .map(|(_, number)| format!("第 {number} 节"))
+            .unwrap_or_else(|| format!("第 {} 篇", index + 1));
         let cover = if chapter.cover_media_id.is_some() {
             let url = cover_media_url(&state, chapter.cover_media_id).await?;
             if url.is_empty() {

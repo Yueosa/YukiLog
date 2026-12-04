@@ -143,8 +143,9 @@ pub fn router(state: AppState) -> Router {
         )
         .route(
             "/api/admin/series/{id}/chapters",
-            put(admin::update_series_chapters),
+            get(admin::series_outline).put(admin::update_series_chapters),
         )
+        .route("/api/admin/markup-preview", post(admin::markup_preview))
         .route(
             "/api/admin/articles",
             get(admin::list_articles).post(admin::create_article),

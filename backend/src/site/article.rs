@@ -294,6 +294,8 @@ mod tests {
             featured_at: None,
             series_order: None,
             series_title: None,
+            chapter_id: None,
+            section_number: None,
             created_at: now.fixed_offset(),
             updated_at: now.fixed_offset(),
         }

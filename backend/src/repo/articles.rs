@@ -1,0 +1,223 @@
+use std::collections::HashMap;
+
+use chrono::{DateTime, FixedOffset};
+use sea_orm::{
+    ActiveModelTrait, ActiveValue::NotSet, ColumnTrait, ConnectionTrait, DatabaseTransaction,
+    EntityTrait, IntoActiveModel, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, Set,
+    prelude::Uuid,
+};
+
+use crate::{
+    domain::status::ContentStatus,
+    entities::{article_metrics, article_tags, articles},
+    error::AppError,
+};
+
+pub struct CreateArticle {
+    pub category_id: Uuid,
+    pub cover_media_id: Option<Uuid>,
+    pub series_id: Option<Uuid>,
+    pub title: String,
+    pub slug: String,
+    pub summary: Option<String>,
+    pub body_markdown: String,
+    pub allow_comments: bool,
+    pub series_order: Option<i32>,
+    pub series_title: Option<String>,
+}
+
+pub struct UpdateArticle {
+    pub category_id: Uuid,
+    pub cover_media_id: Option<Uuid>,
+    pub series_id: Option<Uuid>,
+    pub title: String,
+    pub slug: String,
+    pub summary: Option<String>,
+    pub body_markdown: String,
+    pub allow_comments: bool,
+    pub series_order: Option<i32>,
+    pub series_title: Option<String>,
+}
+
+pub async fn list_all(db: &impl ConnectionTrait) -> Result<Vec<articles::Model>, AppError> {
+    Ok(articles::Entity::find()
+        .order_by_desc(articles::Column::CreatedAt)
+        .all(db)
+        .await?)
+}
+
+pub async fn find_by_id(
+    db: &impl ConnectionTrait,
+    id: Uuid,
+) -> Result<Option<articles::Model>, AppError> {
+    Ok(articles::Entity::find_by_id(id).one(db).await?)
+}
+
+pub async fn lock_by_id(
+    tx: &DatabaseTransaction,
+    id: Uuid,
+) -> Result<Option<articles::Model>, AppError> {
+    Ok(articles::Entity::find_by_id(id)
+        .lock_exclusive()
+        .one(tx)
+        .await?)
+}
+
+pub async fn create(
+    db: &impl ConnectionTrait,
+    input: CreateArticle,
+) -> Result<articles::Model, AppError> {
+    Ok(articles::ActiveModel {
+        id: NotSet,
+        category_id: Set(input.category_id),
+        cover_media_id: Set(input.cover_media_id),
+        series_id: Set(input.series_id),
+        title: Set(input.title),
+        slug: Set(input.slug),
+        summary: Set(input.summary),
+        body_markdown: Set(input.body_markdown),
+        status: Set(ContentStatus::Draft.as_str().to_owned()),
+        allow_comments: Set(input.allow_comments),
+        published_at: Set(None),
+        featured_at: Set(None),
+        series_order: Set(input.series_order),
+        series_title: Set(input.series_title),
+        chapter_id: NotSet,
+        section_number: NotSet,
+        created_at: NotSet,
+        updated_at: NotSet,
+    }
+    .insert(db)
+    .await?)
+}
+
+pub async fn update(
+    db: &impl ConnectionTrait,
+    model: articles::Model,
+    input: UpdateArticle,
+) -> Result<articles::Model, AppError> {
+    let mut active = model.into_active_model();
+    active.category_id = Set(input.category_id);
+    active.cover_media_id = Set(input.cover_media_id);
+    active.series_id = Set(input.series_id);
+    active.title = Set(input.title);
+    active.slug = Set(input.slug);
+    active.summary = Set(input.summary);
+    active.body_markdown = Set(input.body_markdown);
+    active.allow_comments = Set(input.allow_comments);
+    active.series_order = Set(input.series_order);
+    active.series_title = Set(input.series_title);
+    Ok(active.update(db).await?)
+}
+
+pub async fn set_published(
+    db: &impl ConnectionTrait,
+    model: articles::Model,
+    published_at: DateTime<FixedOffset>,
+) -> Result<articles::Model, AppError> {
+    let mut active = model.into_active_model();
+    active.status = Set(ContentStatus::Published.as_str().to_owned());
+    active.published_at = Set(Some(published_at));
+    Ok(active.update(db).await?)
+}
+
+pub async fn set_draft(
+    db: &impl ConnectionTrait,
+    model: articles::Model,
+) -> Result<articles::Model, AppError> {
+    let mut active = model.into_active_model();
+    active.status = Set(ContentStatus::Draft.as_str().to_owned());
+    active.published_at = Set(None);
+    active.featured_at = Set(None);
+    Ok(active.update(db).await?)
+}
+
+pub async fn set_featured_at(
+    db: &impl ConnectionTrait,
+    model: articles::Model,
+    featured_at: Option<DateTime<FixedOffset>>,
+) -> Result<articles::Model, AppError> {
+    let mut active = model.into_active_model();
+    active.featured_at = Set(featured_at);
+    Ok(active.update(db).await?)
+}
+
+pub async fn delete_by_id(db: &impl ConnectionTrait, id: Uuid) -> Result<u64, AppError> {
+    Ok(articles::Entity::delete_by_id(id)
+        .exec(db)
+        .await?
+        .rows_affected)
+}
+
+pub async fn replace_tags(
+    tx: &DatabaseTransaction,
+    article_id: Uuid,
+    tag_ids: &[Uuid],
+) -> Result<(), AppError> {
+    article_tags::Entity::delete_many()
+        .filter(article_tags::Column::ArticleId.eq(article_id))
+        .exec(tx)
+        .await?;
+    for &tag_id in tag_ids {
+        article_tags::ActiveModel {
+            article_id: Set(article_id),
+            tag_id: Set(tag_id),
+        }
+        .insert(tx)
+        .await?;
+    }
+    Ok(())
+}
+
+pub async fn list_tag_ids(
+    db: &impl ConnectionTrait,
+    article_id: Uuid,
+) -> Result<Vec<Uuid>, AppError> {
+    Ok(article_tags::Entity::find()
+        .filter(article_tags::Column::ArticleId.eq(article_id))
+        .order_by_asc(article_tags::Column::TagId)
+        .all(db)
+        .await?
+        .into_iter()
+        .map(|row| row.tag_id)
+        .collect())
+}
+
+pub async fn list_tag_ids_batch(
+    db: &impl ConnectionTrait,
+    article_ids: &[Uuid],
+) -> Result<HashMap<Uuid, Vec<Uuid>>, AppError> {
+    if article_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let rows = article_tags::Entity::find()
+        .filter(article_tags::Column::ArticleId.is_in(article_ids.iter().copied()))
+        .order_by_asc(article_tags::Column::TagId)
+        .all(db)
+        .await?;
+    let mut grouped: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
+    for row in rows {
+        grouped.entry(row.article_id).or_default().push(row.tag_id);
+    }
+    Ok(grouped)
+}
+
+pub async fn count_published(
+    db: &impl ConnectionTrait,
+    now: DateTime<FixedOffset>,
+) -> Result<i64, AppError> {
+    Ok(articles::Entity::find()
+        .filter(articles::Column::Status.eq(ContentStatus::Published.as_str()))
+        .filter(articles::Column::PublishedAt.lte(now))
+        .count(db)
+        .await? as i64)
+}
+
+pub async fn total_views(db: &impl ConnectionTrait) -> Result<i64, AppError> {
+    Ok(article_metrics::Entity::find()
+        .all(db)
+        .await?
+        .iter()
+        .map(|metric| metric.view_count)
+        .sum())
+}

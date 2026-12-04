@@ -144,6 +144,25 @@ pub mod series {
     impl ActiveModelBehavior for ActiveModel {}
 }
 
+pub mod series_chapters {
+    use sea_orm::entity::prelude::*;
+
+    #[derive(Clone, Debug, PartialEq, DeriveEntityModel)]
+    #[sea_orm(table_name = "series_chapters")]
+    pub struct Model {
+        #[sea_orm(primary_key, auto_increment = false)]
+        pub id: Uuid,
+        pub series_id: Uuid,
+        pub title: String,
+        pub position: i32,
+    }
+
+    #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
+    pub enum Relation {}
+
+    impl ActiveModelBehavior for ActiveModel {}
+}
+
 pub mod articles {
     use sea_orm::entity::prelude::*;
 
@@ -165,6 +184,8 @@ pub mod articles {
         pub featured_at: Option<DateTimeWithTimeZone>,
         pub series_order: Option<i32>,
         pub series_title: Option<String>,
+        pub chapter_id: Option<Uuid>,
+        pub section_number: Option<i32>,
         pub created_at: DateTimeWithTimeZone,
         pub updated_at: DateTimeWithTimeZone,
     }

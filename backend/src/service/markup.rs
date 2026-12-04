@@ -1,0 +1,38 @@
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    domain::front_matter::{self, FrontMatter},
+    error::AppError,
+    markup,
+};
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PreviewRequest {
+    pub source: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreviewResponse {
+    pub html: String,
+    pub headings: Vec<markup::Heading>,
+    pub notes: Vec<lianmarkup::Note>,
+    pub front_matter: Option<FrontMatter>,
+}
+
+/// 渲染 LianMarkup 草稿并同步解析 Front Matter 元数据（供管理端写作工作台预览与元数据差异导入）。
+pub async fn render_preview(source: String) -> Result<PreviewResponse, AppError> {
+    tokio::task::spawn_blocking(move || {
+        let front_matter = front_matter::extract(&source);
+        let rendered = markup::render(&source);
+        PreviewResponse {
+            html: rendered.html,
+            headings: rendered.headings,
+            notes: rendered.notes,
+            front_matter,
+        }
+    })
+    .await
+    .map_err(|_| AppError::Internal("正文预览失败"))
+}

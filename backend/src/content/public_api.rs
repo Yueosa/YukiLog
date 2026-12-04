@@ -148,6 +148,8 @@ pub struct SeriesListResponse {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SeriesChapterItem {
+    chapter_label: Option<String>,
+    section_number: Option<i32>,
     slug: String,
     title: String,
     series_title: Option<String>,
@@ -581,13 +583,17 @@ pub async fn series_detail(
     )?;
     let chapters = series_chapters(&state, model.id).await?;
     let cover_url = series_cover_url(&state, &model).await?;
+    let mut labels = crate::service::series::section_labels(&state.database, model.id).await?;
     let mut chapter_items = Vec::with_capacity(chapters.len());
     for chapter in chapters {
         let published_at = chapter
             .published_at
             .expect("published article has timestamp");
         let cover_url = cover_media_url(&state, chapter.cover_media_id).await?;
+        let (chapter_label, section_number) = labels.remove(&chapter.id).unzip();
         chapter_items.push(SeriesChapterItem {
+            chapter_label,
+            section_number,
             slug: chapter.slug,
             title: chapter.title,
             series_title: chapter.series_title,
@@ -1338,6 +1344,8 @@ mod tests {
             featured_at: None,
             series_order: order,
             series_title: Some(format!("第 {id} 章")),
+            chapter_id: None,
+            section_number: None,
             created_at: now,
             updated_at: now,
         }
@@ -1424,6 +1432,8 @@ mod tests {
         assert_eq!(value["chapterCount"], 3);
 
         let chapter = SeriesChapterItem {
+            chapter_label: None,
+            section_number: None,
             slug: "chapter-1".to_owned(),
             title: "标题".to_owned(),
             series_title: Some("第一章".to_owned()),
@@ -1507,6 +1517,8 @@ mod tests {
             cover_url: Some("/media/ab/cover-1.card.webp".to_owned()),
             chapters: vec![
                 SeriesChapterItem {
+                    chapter_label: None,
+                    section_number: None,
                     slug: "chapter-0".to_owned(),
                     title: "长标题：夜航之前".to_owned(),
                     series_title: Some("第零章".to_owned()),
@@ -1516,6 +1528,8 @@ mod tests {
                     published_at: latest.clone(),
                 },
                 SeriesChapterItem {
+                    chapter_label: None,
+                    section_number: None,
                     slug: "chapter-1".to_owned(),
                     title: "第一章正文标题".to_owned(),
                     series_title: None,

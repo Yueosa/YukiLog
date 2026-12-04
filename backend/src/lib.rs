@@ -2,11 +2,14 @@ pub mod auth;
 pub mod config;
 pub mod content;
 pub mod database;
+pub mod domain;
 pub mod entities;
 pub mod error;
 mod http;
 pub mod markup;
 pub mod ops;
+pub mod repo;
+pub mod service;
 pub mod site;
 
 use axum::Router;
