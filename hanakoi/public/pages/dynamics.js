@@ -1,13 +1,12 @@
 /**
  * 公开站动态页：<yukilog-page-dynamics>（方案 C：固定紧凑刊头 + 一屏 100dvh 双栏工作台）
- * - 左栏：独立滚动动态流（配图灯箱、双向心跳点赞、选中态高亮、翻页胶囊）；
- * - 右栏：天然常驻楼中楼评论互动面板（完整两级评论树、站长徽标、头像兜底、常驻底部回复输入框）；
- * - 支持从首页动态/站点脉搏带 #dynamic-xxx 锚点直达自动选中定位并展开右侧评论。
+ * - 零抖动局部更新架构：外壳/左栏动态流持久化，切换选中动态与点赞仅切 class / 局部刷新右侧评论面板，
+ *   绝不重建左侧 <yukilog-prose> 与图片 DOM，彻底消除抖动与闪屏！
  */
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
-import { html, rawHtml } from '../../shared/core/html.js';
-import { animateStagger, scrollToHashTarget, syncPillThumb } from '../../shared/core/motion.js';
+import { html, rawHtml, renderInto } from '../../shared/core/html.js';
+import { animateStagger, scrollToHashTarget } from '../../shared/core/motion.js';
 import { formatDate, formatMonthDay, relTime, textFromHtml, truncate } from '../../shared/core/format.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
@@ -26,63 +25,67 @@ export class YukilogPageDynamics extends YukilogElement {
   #total = 0;
   #page = 1;
   #totalPages = 1;
-  #mood = '';
   #loading = true;
+  #shellMounted = false;
 
   #selectedId = '';
-  #commentsCache = new Map(); // dynamicId -> CommentItem[]
+  #commentsCache = new Map();
   #commentsLoading = false;
   #likedIds = new Set();
 
   #mobileDrawerOpen = false;
   #composerExpanded = false;
-  #replyTo = null; // { id, name }
+  #replyTo = null;
   #draft = { display_name: '', email: '', website: '', content: '' };
   #submitting = false;
-  #savedFeedScroll = 0;
-  #savedCommentScroll = 0;
-
-  updateNow() {
-    const feed = this.$('.feed-pane');
-    const cm = this.$('.comment-scroll');
-    if (feed) this.#savedFeedScroll = feed.scrollTop;
-    if (cm) this.#savedCommentScroll = cm.scrollTop;
-    super.updateNow();
-  }
 
   set site(val) {
     if (val === this.#site) return;
     this.#site = val;
-    this.requestRender();
+    this.#syncHead();
+    if (!this.#loading && this.#items.length) {
+      this.#renderFeed();
+      this.#renderCommentPane();
+    }
   }
 
   onConnect() {
     void this.#load();
-    window.addEventListener('resize', () => this.#syncMoodThumb(), { passive: true, signal: this.signal });
+  }
+
+  #syncHead() {
+    const pageEl = this.$('.inner-page');
+    const head = this.$('yukilog-page-head');
+    const stat = this.$('#dyn-total-stat');
+    const bg = this.#site?.mastheadUrl || '';
+    if (pageEl) pageEl.classList.toggle('no-head-bg', !bg);
+    if (head) head.setAttribute('bg', bg);
+    if (stat) stat.textContent = `共 ${this.#total} 条动态`;
   }
 
   async #load() {
     this.#loading = true;
-    this.requestRender();
+    this.#renderFeed();
     try {
       const res = await publicApi.dynamics({ page: this.#page, pageSize: 12 });
       this.#items = res.items || [];
       this.#total = res.total ?? this.#items.length;
       this.#totalPages = Math.max(1, res.totalPages || 1);
+      this.#loading = false;
+      this.#syncHead();
 
-      // 若 URL 带 #dynamic-<id> 锚点，自动定位选中那条动态
       const hashId = window.location.hash.startsWith('#dynamic-')
         ? window.location.hash.slice('#dynamic-'.length)
         : '';
       const matched = hashId && this.#items.find((d) => d.id === hashId);
-      const visible = this.#visibleItems();
-      const targetId = matched ? matched.id : (visible[0]?.id || this.#items[0]?.id || '');
+      const targetId = matched ? matched.id : (this.#items[0]?.id || '');
 
-      this.#loading = false;
-      this.requestRender();
+      this.#selectedId = targetId;
+      this.#renderFeed();
+      this.#renderCommentPane();
 
       if (targetId) {
-        await this.#selectDynamic(targetId, { openMobile: false });
+        await this.#loadSelectedMetaAndComments(targetId);
       }
       if (matched) {
         scrollToHashTarget(this.root);
@@ -90,21 +93,31 @@ export class YukilogPageDynamics extends YukilogElement {
     } catch (err) {
       toast.error(err?.message || COMMON_COPY.status.networkError);
       this.#loading = false;
-      this.requestRender();
+      this.#renderFeed();
     }
   }
 
-  #visibleItems() {
-    if (!this.#mood) return this.#items;
-    return this.#items.filter((d) => d.mood === this.#mood);
+  #syncSelectionClasses() {
+    for (const card of this.$$('.moment-card[data-select]')) {
+      const active = card.dataset.select === this.#selectedId;
+      card.classList.toggle('is-selected', active);
+      const cmBtn = card.querySelector('[data-open-cm]');
+      if (cmBtn) cmBtn.classList.toggle('is-active', active);
+    }
   }
 
-  #allMoods() {
-    const set = new Set();
-    for (const d of this.#items) {
-      if (d.mood) set.add(d.mood);
-    }
-    return [...set];
+  #syncLikeButton(id, count, liked) {
+    const btn = this.$(`[data-like="${CSS.escape(id)}"]`);
+    if (!btn) return;
+    btn.classList.toggle('is-liked', liked);
+    btn.setAttribute('aria-pressed', liked ? 'true' : 'false');
+    const span = btn.querySelector('span');
+    if (span) span.textContent = String(count);
+  }
+
+  #syncMobileDrawerClass() {
+    this.$('.drawer-backdrop')?.classList.toggle('is-open', this.#mobileDrawerOpen);
+    this.$('.comment-pane')?.classList.toggle('is-mobile-open', this.#mobileDrawerOpen);
   }
 
   async #selectDynamic(id, { openMobile = false, focusInput = false } = {}) {
@@ -113,23 +126,36 @@ export class YukilogPageDynamics extends YukilogElement {
     this.#selectedId = id;
     if (changed) {
       this.#replyTo = null;
-      this.#savedCommentScroll = 0;
+      this.#syncSelectionClasses();
     }
-    if (openMobile) this.#mobileDrawerOpen = true;
-    this.requestRender();
+    if (openMobile) {
+      this.#mobileDrawerOpen = true;
+      this.#syncMobileDrawerClass();
+    }
 
-    // 同步当前动态的点赞状态（不阻塞评论加载）
+    if (changed || !this.#commentsCache.has(id)) {
+      await this.#loadSelectedMetaAndComments(id, changed);
+    }
+
+    if (focusInput) {
+      this.#composerExpanded = true;
+      this.#renderComposer();
+      requestAnimationFrame(() => this.$('#cm-textarea')?.focus());
+    }
+  }
+
+  async #loadSelectedMetaAndComments(id, animate = false) {
     void publicApi.getDynamicMetrics(id).then((m) => {
       if (m.liked) this.#likedIds.add(id);
       else this.#likedIds.delete(id);
       const item = this.#items.find((d) => d.id === id);
       if (item) item.likes = m.like_count;
-      this.requestRender();
+      this.#syncLikeButton(id, m.like_count, m.liked);
     }).catch(() => {});
 
     if (!this.#commentsCache.has(id)) {
       this.#commentsLoading = true;
-      this.requestRender();
+      this.#renderCommentPane();
       try {
         const res = await publicApi.dynamicComments(id);
         this.#commentsCache.set(id, res.items || []);
@@ -137,18 +163,12 @@ export class YukilogPageDynamics extends YukilogElement {
         toast.error(err?.message || COMMON_COPY.status.unknownError);
       } finally {
         this.#commentsLoading = false;
-        this.requestRender();
+        if (this.#selectedId === id) {
+          this.#renderCommentPane(true);
+        }
       }
-    } else if (changed) {
-      requestAnimationFrame(() => {
-        animateStagger(this.$$('.cm-list > .cm-item'), { direction: 0, stagger: 28, distance: 12 });
-      });
-    }
-
-    if (focusInput) {
-      this.#composerExpanded = true;
-      this.requestRender();
-      requestAnimationFrame(() => this.$('#cm-textarea')?.focus());
+    } else {
+      this.#renderCommentPane(animate);
     }
   }
 
@@ -161,7 +181,7 @@ export class YukilogPageDynamics extends YukilogElement {
       else this.#likedIds.delete(id);
       const item = this.#items.find((d) => d.id === id);
       if (item) item.likes = m.like_count;
-      this.requestRender();
+      this.#syncLikeButton(id, m.like_count, m.liked);
     } catch (err) {
       toast.error(err?.message || COMMON_COPY.status.unknownError);
     }
@@ -172,7 +192,7 @@ export class YukilogPageDynamics extends YukilogElement {
     if (!this.#selectedId || this.#submitting) return;
     if (!this.#draft.display_name.trim()) {
       this.#composerExpanded = true;
-      this.requestRender();
+      this.#renderComposer();
       requestAnimationFrame(() => this.$('[data-cf="display_name"]')?.focus());
       return toast.error('请先填写昵称');
     }
@@ -181,7 +201,7 @@ export class YukilogPageDynamics extends YukilogElement {
     }
 
     this.#submitting = true;
-    this.requestRender();
+    this.#renderComposer();
     try {
       await publicApi.createDynamicComment(this.#selectedId, {
         parent_id: this.#replyTo?.id || null,
@@ -198,27 +218,193 @@ export class YukilogPageDynamics extends YukilogElement {
       toast.error(err?.message || COMMON_COPY.status.unknownError);
     } finally {
       this.#submitting = false;
-      this.requestRender();
+      this.#renderComposer();
     }
   }
 
-  #syncMoodThumb() {
-    syncPillThumb(this.$('.mood-tabs'), this.$('.mood-tabs button[aria-pressed="true"]'), 'dynamics:mood');
+  /** 仅在首屏加载或翻页时渲染左栏动态流，切换选中或点赞绝不碰左栏 DOM。 */
+  #renderFeed() {
+    const host = this.$('#feed-pane');
+    if (!host) return;
+    const c = PUBLIC_COPY.dynamics;
+    const author = this.#site?.ownerName || '恋';
+    const avatar = this.#site?.avatarUrl || '';
+
+    renderInto(
+      host,
+      this.#loading
+        ? html`<yukilog-skeleton lines="6" height="32"></yukilog-skeleton>`
+        : this.#items.length
+          ? html`
+              <div class="moment-list">
+                ${this.#items.map((item) => {
+                  const count = item.mediaUrls?.length || 0;
+                  const gridCls = count === 1 ? 'count-1' : count === 2 ? 'count-2' : count === 4 ? 'count-4' : '';
+                  const isSelected = this.#selectedId === item.id;
+                  const isLiked = this.#likedIds.has(item.id);
+                  return html`
+                    <article class="moment-card ${isSelected ? 'is-selected' : ''}" id="dynamic-${item.id}" data-select="${item.id}">
+                      <header class="moment-head">
+                        ${avatar
+                          ? html`<img class="moment-avatar" src="${avatar}" alt="${author}">`
+                          : html`<span class="moment-avatar">${author.slice(0, 1)}</span>`}
+                        <div class="moment-who">
+                          <span class="moment-author">${author}</span>
+                          <time data-tip="${formatDate(item.createdAt, { withTime: true })}">${relTime(item.createdAt)}</time>
+                        </div>
+                        ${item.mood ? html`<span class="mood-pill">${item.mood}</span>` : ''}
+                      </header>
+
+                      <div class="moment-prose">
+                        <yukilog-prose data-dyn-prose="${item.id}"></yukilog-prose>
+                      </div>
+
+                      ${count
+                        ? html`
+                            <div class="m-grid ${gridCls}">
+                              ${item.mediaUrls.map((url, idx) => html`
+                                <img
+                                  src="${item.mediaCardUrls?.[idx] || url}"
+                                  data-dyn="${item.id}"
+                                  data-idx="${idx}"
+                                  alt=""
+                                  loading="lazy"
+                                >
+                              `)}
+                            </div>
+                          `
+                        : ''}
+
+                      <div class="m-actions">
+                        <button type="button" class="act-pill is-like ${isLiked ? 'is-liked' : ''}" data-like="${item.id}" aria-pressed="${isLiked ? 'true' : 'false'}">
+                          <yukilog-icon name="heart" size="14"></yukilog-icon>
+                          <span>${item.likes}</span>
+                        </button>
+                        <button type="button" class="act-pill ${isSelected ? 'is-active' : ''}" data-open-cm="${item.id}">
+                          <yukilog-icon name="comment" size="14"></yukilog-icon>
+                          <span>${item.commentCount > 0 ? `${item.commentCount} 条评论` : '写评论'}</span>
+                        </button>
+                      </div>
+                    </article>
+                  `;
+                })}
+              </div>
+
+              ${this.#totalPages > 1
+                ? html`
+                    <div class="pager-wrap">
+                      <yukilog-pager scope="dynamics" page="${this.#page}" total-pages="${this.#totalPages}"></yukilog-pager>
+                    </div>
+                  `
+                : ''}
+            `
+          : html`<yukilog-empty text="${c.empty}"></yukilog-empty>`,
+    );
+
+    for (const item of this.#items) {
+      const prose = host.querySelector(`yukilog-prose[data-dyn-prose="${item.id}"]`);
+      if (prose) prose.contentHtml = item.contentHtml;
+    }
+
+    for (const card of host.querySelectorAll('.moment-card[data-select]')) {
+      card.addEventListener('click', (e) => {
+        if (e.target.closest('img[data-dyn], button, a')) return;
+        void this.#selectDynamic(card.dataset.select);
+      }, { signal: this.signal });
+    }
+
+    for (const img of host.querySelectorAll('.m-grid img')) {
+      img.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const dyn = this.#items.find((d) => d.id === img.dataset.dyn);
+        if (!dyn) return;
+        openImageViewer(dyn.mediaUrls, Number(img.dataset.idx));
+      }, { signal: this.signal });
+    }
+
+    for (const btn of host.querySelectorAll('[data-like]')) {
+      btn.addEventListener('click', (e) => void this.#toggleLike(btn.dataset.like, e), { signal: this.signal });
+    }
+
+    for (const btn of host.querySelectorAll('[data-open-cm]')) {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        void this.#selectDynamic(btn.dataset.openCm, { openMobile: true, focusInput: true });
+      }, { signal: this.signal });
+    }
+
+    host.querySelector('yukilog-pager')?.addEventListener('page-change', (e) => {
+      this.#page = e.detail.page;
+      host.scrollTop = 0;
+      void this.#load();
+    }, { signal: this.signal });
   }
 
-  #renderCommentTree(comments, ownerName) {
-    if (this.#commentsLoading) {
-      return html`<yukilog-skeleton lines="4" height="22"></yukilog-skeleton>`;
-    }
-    if (!comments.length) {
-      return html`
-        <div class="cm-empty">
-          <yukilog-icon name="comment" size="26"></yukilog-icon>
-          <span>还没有回应，来写下第一句吧</span>
-        </div>
-      `;
+  /** 局部更新右栏头部上下文、评论树与输入框。 */
+  #renderCommentPane(animate = false) {
+    const selected = this.#items.find((d) => d.id === this.#selectedId) || null;
+    const comments = selected ? (this.#commentsCache.get(selected.id) || []) : [];
+    const ownerName = this.#site?.ownerName || '恋';
+
+    const countEl = this.$('#cm-pane-count');
+    if (countEl) {
+      countEl.textContent = selected ? `${comments.length || selected.commentCount} 条` : '0 条';
     }
 
+    const ctxEl = this.$('#cm-pane-context');
+    if (ctxEl) {
+      renderInto(
+        ctxEl,
+        selected
+          ? html`
+              <div class="pane-context">
+                <time>${formatMonthDay(selected.createdAt)}</time>
+                <span class="pane-context-text">${truncate(textFromHtml(selected.contentHtml), 42)}</span>
+              </div>
+            `
+          : '',
+      );
+    }
+
+    const scrollHost = this.$('#cm-scroll-host');
+    if (scrollHost) {
+      scrollHost.scrollTop = 0;
+      renderInto(
+        scrollHost,
+        !selected
+          ? html`<div class="cm-empty"><span>选择左侧一条动态查看回应</span></div>`
+          : this.#commentsLoading
+            ? html`<yukilog-skeleton lines="4" height="22"></yukilog-skeleton>`
+            : !comments.length
+              ? html`
+                  <div class="cm-empty">
+                    <yukilog-icon name="comment" size="26"></yukilog-icon>
+                    <span>还没有回应，来写下第一句吧</span>
+                  </div>
+                `
+              : this.#buildCommentTreeHtml(comments, ownerName),
+      );
+
+      for (const img of scrollHost.querySelectorAll('img[data-fallback-img]')) {
+        img.addEventListener('error', () => img.remove(), { once: true, signal: this.signal });
+      }
+      for (const btn of scrollHost.querySelectorAll('[data-reply]')) {
+        btn.addEventListener('click', () => {
+          this.#replyTo = { id: btn.dataset.reply, name: btn.dataset.rname };
+          this.#composerExpanded = true;
+          this.#renderComposer();
+          requestAnimationFrame(() => this.$('#cm-textarea')?.focus());
+        }, { signal: this.signal });
+      }
+      if (animate && !this.#commentsLoading && comments.length) {
+        animateStagger(scrollHost.querySelectorAll('.cm-list > .cm-item'), { direction: 0, stagger: 28, distance: 12 });
+      }
+    }
+
+    this.#renderComposer();
+  }
+
+  #buildCommentTreeHtml(comments, ownerName) {
     const roots = comments.filter((cm) => !cm.parentId);
     const childrenByParent = new Map();
     for (const cm of comments) {
@@ -274,170 +460,129 @@ export class YukilogPageDynamics extends YukilogElement {
     `;
   }
 
+  #renderComposer() {
+    const host = this.$('#cm-composer-host');
+    if (!host) return;
+    const selected = this.#items.find((d) => d.id === this.#selectedId) || null;
+    if (!selected) {
+      host.replaceChildren();
+      return;
+    }
+    const cmCopy = PUBLIC_COPY.comments;
+
+    renderInto(
+      host,
+      html`
+        <form class="composer" id="dyn-comment-form">
+          ${this.#replyTo
+            ? html`
+                <div class="reply-bar">
+                  <span>${cmCopy.replyingTo(this.#replyTo.name)}</span>
+                  <button type="button" data-act="cancel-reply">取消 ×</button>
+                </div>
+              `
+            : ''}
+          ${this.#composerExpanded || this.#replyTo
+            ? html`
+                <div class="composer-meta">
+                  <input data-cf="display_name" placeholder="昵称 *" required value="${this.#draft.display_name}">
+                  <input type="email" data-cf="email" placeholder="邮箱（头像）" value="${this.#draft.email}">
+                  <input type="url" data-cf="website" placeholder="网站 https://" value="${this.#draft.website}">
+                </div>
+              `
+            : ''}
+          <div class="composer-row">
+            <textarea
+              id="cm-textarea"
+              rows="1"
+              data-cf="content"
+              placeholder="${this.#replyTo ? `回复 @${this.#replyTo.name}…` : '写一句回应…'}"
+            >${this.#draft.content}</textarea>
+            <button type="submit" class="send-btn" ${this.#submitting ? 'disabled' : ''}>寄出</button>
+          </div>
+          ${this.#composerExpanded || this.#replyTo
+            ? html`
+                <div class="composer-hint">
+                  <span>评论审核后公开展示 · Ctrl+Enter 发送</span>
+                  <button type="button" class="collapse-btn" data-act="collapse-composer">收起</button>
+                </div>
+              `
+            : ''}
+        </form>
+      `,
+    );
+
+    const form = host.querySelector('#dyn-comment-form');
+    if (!form) return;
+
+    form.querySelector('[data-act="cancel-reply"]')?.addEventListener('click', () => {
+      this.#replyTo = null;
+      this.#renderComposer();
+    }, { signal: this.signal });
+
+    form.querySelector('[data-act="collapse-composer"]')?.addEventListener('click', () => {
+      this.#composerExpanded = false;
+      this.#replyTo = null;
+      this.#renderComposer();
+    }, { signal: this.signal });
+
+    const textarea = form.querySelector('#cm-textarea');
+    textarea?.addEventListener('focus', () => {
+      if (!this.#composerExpanded) {
+        this.#composerExpanded = true;
+        this.#renderComposer();
+        requestAnimationFrame(() => this.$('#cm-textarea')?.focus());
+      }
+    }, { signal: this.signal });
+
+    textarea?.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        e.preventDefault();
+        void this.#submitComment();
+      }
+    }, { signal: this.signal });
+
+    for (const key of ['display_name', 'email', 'website', 'content']) {
+      form.querySelector(`[data-cf="${key}"]`)?.addEventListener('input', (e) => {
+        this.#draft[key] = e.target.value;
+      }, { signal: this.signal });
+    }
+    form.addEventListener('submit', (e) => void this.#submitComment(e), { signal: this.signal });
+  }
+
   template() {
+    if (this.#shellMounted) return null;
+    this.#shellMounted = true;
+
     const c = PUBLIC_COPY.dynamics;
     const cmCopy = PUBLIC_COPY.comments;
     const bg = this.#site?.mastheadUrl || '';
-    const author = this.#site?.ownerName || '恋';
-    const avatar = this.#site?.avatarUrl || '';
-    const moods = this.#allMoods();
-    const visible = this.#visibleItems();
-    const selected = this.#items.find((d) => d.id === this.#selectedId) || visible[0] || null;
-    const selectedComments = selected ? (this.#commentsCache.get(selected.id) || []) : [];
 
     return html`
       <main class="inner-page ${bg ? '' : 'no-head-bg'}">
         <yukilog-page-head kicker="YukiLog — Dynamics" title="${c.title}" lead="${c.lead}" bg="${bg}" compact>
-          <span slot="top-right" class="head-stat">共 ${this.#total} 条动态</span>
-          ${moods.length
-            ? html`
-                <div slot="bottom-right" class="mood-tabs" role="group" aria-label="按心情筛选">
-                  <span class="yk-pill-thumb" aria-hidden="true"></span>
-                  <button type="button" data-mood="" aria-pressed="${!this.#mood ? 'true' : 'false'}">全部</button>
-                  ${moods.map(
-                    (m) => html`<button type="button" data-mood="${m}" aria-pressed="${this.#mood === m ? 'true' : 'false'}">${m}</button>`,
-                  )}
-                </div>
-              `
-            : ''}
+          <span slot="top-right" class="head-stat" id="dyn-total-stat">共 ${this.#total} 条动态</span>
         </yukilog-page-head>
 
         <div class="dyn-stage">
-          <section class="feed-pane" aria-label="动态时间线">
-            ${this.#loading
-              ? html`<yukilog-skeleton lines="6" height="32"></yukilog-skeleton>`
-              : visible.length
-                ? html`
-                    <div class="moment-list">
-                      ${visible.map((item) => {
-                        const count = item.mediaUrls?.length || 0;
-                        const gridCls = count === 1 ? 'count-1' : count === 2 ? 'count-2' : count === 4 ? 'count-4' : '';
-                        const isSelected = selected?.id === item.id;
-                        const isLiked = this.#likedIds.has(item.id);
-                        return html`
-                          <article class="moment-card ${isSelected ? 'is-selected' : ''}" id="dynamic-${item.id}" data-select="${item.id}">
-                            <header class="moment-head">
-                              ${avatar
-                                ? html`<img class="moment-avatar" src="${avatar}" alt="${author}">`
-                                : html`<span class="moment-avatar">${author.slice(0, 1)}</span>`}
-                              <div class="moment-who">
-                                <span class="moment-author">${author}</span>
-                                <time data-tip="${formatDate(item.createdAt, { withTime: true })}">${relTime(item.createdAt)}</time>
-                              </div>
-                              ${item.mood ? html`<span class="mood-pill">${item.mood}</span>` : ''}
-                            </header>
+          <section class="feed-pane" id="feed-pane" aria-label="动态时间线"></section>
 
-                            <div class="moment-prose">
-                              <yukilog-prose data-dyn-prose="${item.id}"></yukilog-prose>
-                            </div>
+          <div class="drawer-backdrop" data-act="close-drawer"></div>
 
-                            ${count
-                              ? html`
-                                  <div class="m-grid ${gridCls}">
-                                    ${item.mediaUrls.map((url, idx) => html`
-                                      <img
-                                        src="${item.mediaCardUrls?.[idx] || url}"
-                                        data-dyn="${item.id}"
-                                        data-idx="${idx}"
-                                        alt=""
-                                        loading="lazy"
-                                      >
-                                    `)}
-                                  </div>
-                                `
-                              : ''}
-
-                            <div class="m-actions">
-                              <button type="button" class="act-pill is-like ${isLiked ? 'is-liked' : ''}" data-like="${item.id}" aria-pressed="${isLiked ? 'true' : 'false'}">
-                                <yukilog-icon name="heart" size="14"></yukilog-icon>
-                                <span>${item.likes}</span>
-                              </button>
-                              <button type="button" class="act-pill ${isSelected ? 'is-active' : ''}" data-open-cm="${item.id}">
-                                <yukilog-icon name="comment" size="14"></yukilog-icon>
-                                <span>${item.commentCount > 0 ? `${item.commentCount} 条评论` : '写评论'}</span>
-                              </button>
-                            </div>
-                          </article>
-                        `;
-                      })}
-                    </div>
-
-                    ${this.#totalPages > 1
-                      ? html`
-                          <div class="pager-wrap">
-                            <yukilog-pager scope="dynamics" page="${this.#page}" total-pages="${this.#totalPages}"></yukilog-pager>
-                          </div>
-                        `
-                      : ''}
-                  `
-                : html`<yukilog-empty text="${c.empty}"></yukilog-empty>`}
-          </section>
-
-          <div class="drawer-backdrop ${this.#mobileDrawerOpen ? 'is-open' : ''}" data-act="close-drawer"></div>
-
-          <aside class="comment-pane ${this.#mobileDrawerOpen ? 'is-mobile-open' : ''}" aria-label="动态评论区">
+          <aside class="comment-pane" aria-label="动态评论区">
             <header class="comment-pane-head">
               <div class="pane-head-row">
                 <h2 class="pane-title"><span class="pane-no">02</span><span>${cmCopy.title}</span></h2>
-                <span class="pane-count">${selected ? `${selectedComments.length || selected.commentCount} 条` : '0 条'}</span>
+                <span class="pane-count" id="cm-pane-count">0 条</span>
                 <button type="button" class="drawer-close" data-act="close-drawer" aria-label="关闭评论抽屉">
                   <yukilog-icon name="close" size="16"></yukilog-icon>
                 </button>
               </div>
-              ${selected
-                ? html`
-                    <div class="pane-context">
-                      <time>${formatMonthDay(selected.createdAt)}</time>
-                      <span class="pane-context-text">${truncate(textFromHtml(selected.contentHtml), 42)}</span>
-                    </div>
-                  `
-                : ''}
+              <div id="cm-pane-context"></div>
             </header>
 
-            <div class="comment-scroll">
-              ${selected ? this.#renderCommentTree(selectedComments, author) : html`<div class="cm-empty"><span>选择左侧一条动态查看回应</span></div>`}
-            </div>
-
-            ${selected
-              ? html`
-                  <form class="composer" id="dyn-comment-form">
-                    ${this.#replyTo
-                      ? html`
-                          <div class="reply-bar">
-                            <span>${cmCopy.replyingTo(this.#replyTo.name)}</span>
-                            <button type="button" data-act="cancel-reply">取消 ×</button>
-                          </div>
-                        `
-                      : ''}
-                    ${this.#composerExpanded || this.#replyTo
-                      ? html`
-                          <div class="composer-meta">
-                            <input data-cf="display_name" placeholder="昵称 *" required value="${this.#draft.display_name}">
-                            <input type="email" data-cf="email" placeholder="邮箱（头像）" value="${this.#draft.email}">
-                            <input type="url" data-cf="website" placeholder="网站 https://" value="${this.#draft.website}">
-                          </div>
-                        `
-                      : ''}
-                    <div class="composer-row">
-                      <textarea
-                        id="cm-textarea"
-                        rows="1"
-                        data-cf="content"
-                        placeholder="${this.#replyTo ? `回复 @${this.#replyTo.name}…` : '写一句回应…'}"
-                      >${this.#draft.content}</textarea>
-                      <button type="submit" class="send-btn" ${this.#submitting ? 'disabled' : ''}>寄出</button>
-                    </div>
-                    ${this.#composerExpanded || this.#replyTo
-                      ? html`
-                          <div class="composer-hint">
-                            <span>评论审核后公开展示 · Ctrl+Enter 发送</span>
-                            <button type="button" class="collapse-btn" data-act="collapse-composer">收起</button>
-                          </div>
-                        `
-                      : ''}
-                  </form>
-                `
-              : ''}
+            <div class="comment-scroll" id="cm-scroll-host"></div>
+            <div id="cm-composer-host"></div>
           </aside>
         </div>
       </main>
@@ -445,122 +590,15 @@ export class YukilogPageDynamics extends YukilogElement {
   }
 
   onRendered() {
-    const feed = this.$('.feed-pane');
-    const cmScroll = this.$('.comment-scroll');
-    if (feed && this.#savedFeedScroll) feed.scrollTop = this.#savedFeedScroll;
-    if (cmScroll && this.#savedCommentScroll) cmScroll.scrollTop = this.#savedCommentScroll;
-
-    requestAnimationFrame(() => this.#syncMoodThumb());
-
-    for (const item of this.#visibleItems()) {
-      const prose = this.$(`yukilog-prose[data-dyn-prose="${item.id}"]`);
-      if (prose) prose.contentHtml = item.contentHtml;
-    }
-
-    for (const img of this.$$('img[data-fallback-img]')) {
-      img.addEventListener('error', () => img.remove(), { once: true, signal: this.signal });
-    }
-
-    for (const btn of this.$$('[data-mood]')) {
-      btn.addEventListener('click', () => {
-        if (this.#mood === btn.dataset.mood) return;
-        this.#mood = btn.dataset.mood;
-        const first = this.#visibleItems()[0];
-        if (first && !this.#visibleItems().some((d) => d.id === this.#selectedId)) {
-          void this.#selectDynamic(first.id);
-        } else {
-          this.requestRender();
-        }
-        requestAnimationFrame(() => {
-          animateStagger(this.$$('.moment-card'), { direction: 0, stagger: 30, distance: 14 });
-        });
-      }, { signal: this.signal });
-    }
-
-    for (const card of this.$$('.moment-card[data-select]')) {
-      card.addEventListener('click', (e) => {
-        if (e.target.closest('img[data-dyn], button, a')) return;
-        void this.#selectDynamic(card.dataset.select);
-      }, { signal: this.signal });
-    }
-
-    for (const img of this.$$('.m-grid img')) {
-      img.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const dyn = this.#items.find((d) => d.id === img.dataset.dyn);
-        if (!dyn) return;
-        openImageViewer(dyn.mediaUrls, Number(img.dataset.idx));
-      }, { signal: this.signal });
-    }
-
-    for (const btn of this.$$('[data-like]')) {
-      btn.addEventListener('click', (e) => void this.#toggleLike(btn.dataset.like, e), { signal: this.signal });
-    }
-
-    for (const btn of this.$$('[data-open-cm]')) {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        void this.#selectDynamic(btn.dataset.openCm, { openMobile: true, focusInput: true });
-      }, { signal: this.signal });
-    }
-
     for (const el of this.$$('[data-act="close-drawer"]')) {
       el.addEventListener('click', () => {
         this.#mobileDrawerOpen = false;
-        this.requestRender();
+        this.#syncMobileDrawerClass();
       }, { signal: this.signal });
     }
-
-    for (const btn of this.$$('[data-reply]')) {
-      btn.addEventListener('click', () => {
-        this.#replyTo = { id: btn.dataset.reply, name: btn.dataset.rname };
-        this.#composerExpanded = true;
-        this.requestRender();
-        requestAnimationFrame(() => this.$('#cm-textarea')?.focus());
-      }, { signal: this.signal });
-    }
-
-    this.$('[data-act="cancel-reply"]')?.addEventListener('click', () => {
-      this.#replyTo = null;
-      this.requestRender();
-    }, { signal: this.signal });
-
-    this.$('[data-act="collapse-composer"]')?.addEventListener('click', () => {
-      this.#composerExpanded = false;
-      this.#replyTo = null;
-      this.requestRender();
-    }, { signal: this.signal });
-
-    const form = this.$('#dyn-comment-form');
-    if (form) {
-      const textarea = form.querySelector('#cm-textarea');
-      textarea?.addEventListener('focus', () => {
-        if (!this.#composerExpanded) {
-          this.#composerExpanded = true;
-          this.requestRender();
-          requestAnimationFrame(() => this.$('#cm-textarea')?.focus());
-        }
-      }, { signal: this.signal });
-
-      textarea?.addEventListener('keydown', (e) => {
-        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-          e.preventDefault();
-          void this.#submitComment();
-        }
-      }, { signal: this.signal });
-
-      for (const key of ['display_name', 'email', 'website', 'content']) {
-        form.querySelector(`[data-cf="${key}"]`)?.addEventListener('input', (e) => {
-          this.#draft[key] = e.target.value;
-        }, { signal: this.signal });
-      }
-      form.addEventListener('submit', (e) => void this.#submitComment(e), { signal: this.signal });
-    }
-
-    this.$('yukilog-pager')?.addEventListener('page-change', (e) => {
-      this.#page = e.detail.page;
-      void this.#load();
-    }, { signal: this.signal });
+    this.#syncHead();
+    this.#renderFeed();
+    this.#renderCommentPane();
   }
 }
 
