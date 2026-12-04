@@ -1,4 +1,8 @@
-/** 公开站互动版入口外壳：<yukilog-app>（三胶囊全站常驻顶栏 + 开屏动画 + 进度环回顶）。 */
+/**
+ * 公开站互动版入口外壳：<yukilog-app>
+ * - 外壳 DOM 仅初始化挂载一次，绝不因 site 数据异步到达而销毁重建 <yukilog-prelude> 或当前页面！
+ * - 顶部三胶囊全站常驻：左(头像+名字→/admin + 书简版小胶囊) · 中(主导航) · 右(灵魂 · 夜航 · 记忆)，移除底部页脚。
+ */
 
 import '../shared/components/index.js';
 import './components/prelude.js';
@@ -15,7 +19,7 @@ import './pages/friends.js';
 import './pages/search.js';
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../shared/core/element.js';
-import { html } from '../shared/core/html.js';
+import { html, renderInto } from '../shared/core/html.js';
 import { navigatePath } from '../shared/core/router.js';
 import { PUBLIC_COPY } from '../shared/copy/public.js';
 import { COMMON_COPY } from '../shared/copy/common.js';
@@ -51,6 +55,8 @@ export class YukilogApp extends YukilogElement {
   #route = matchRoute(window.location.pathname);
   #pastHero = false;
   #mobileOpen = false;
+  #shellMounted = false;
+  #currentRouteKey = '';
 
   onConnect() {
     this.#pastHero = this.#route.name !== 'home';
@@ -59,7 +65,8 @@ export class YukilogApp extends YukilogElement {
       this.#mobileOpen = false;
       window.scrollTo({ top: 0, behavior: 'instant' });
       this.#pastHero = this.#route.name !== 'home';
-      this.requestRender();
+      this.#syncRouteView();
+      this.#syncMobileDrawer();
     };
     window.addEventListener('popstate', onRoute, { signal: this.signal });
     window.addEventListener('yukilog:navigate', onRoute, { signal: this.signal });
@@ -68,7 +75,7 @@ export class YukilogApp extends YukilogElement {
     void publicApi.site().then((data) => {
       this.#site = data;
       document.title = data.siteTitle || COMMON_COPY.brand;
-      this.requestRender();
+      this.#syncSiteIdentity();
     });
   }
 
@@ -102,25 +109,148 @@ export class YukilogApp extends YukilogElement {
     return `${url.pathname}?${url.searchParams}`;
   }
 
-  #renderPage() {
+  #pageTagForRoute() {
     switch (this.#route.name) {
-      case 'home': return html`<yukilog-page-home></yukilog-page-home>`;
-      case 'articles': return html`<yukilog-page-articles></yukilog-page-articles>`;
-      case 'article': return html`<yukilog-page-article slug="${this.#route.slug}"></yukilog-page-article>`;
-      case 'series': return html`<yukilog-page-series></yukilog-page-series>`;
-      case 'series-detail': return html`<yukilog-page-series-detail slug="${this.#route.slug}"></yukilog-page-series-detail>`;
-      case 'dynamics': return html`<yukilog-page-dynamics></yukilog-page-dynamics>`;
-      case 'friends': return html`<yukilog-page-friends></yukilog-page-friends>`;
-      case 'search': return html`<yukilog-page-search></yukilog-page-search>`;
-      default: return html`<yukilog-page-home></yukilog-page-home>`;
+      case 'home': return ['yukilog-page-home', null];
+      case 'articles': return ['yukilog-page-articles', null];
+      case 'article': return ['yukilog-page-article', this.#route.slug];
+      case 'series': return ['yukilog-page-series', null];
+      case 'series-detail': return ['yukilog-page-series-detail', this.#route.slug];
+      case 'dynamics': return ['yukilog-page-dynamics', null];
+      case 'friends': return ['yukilog-page-friends', null];
+      case 'search': return ['yukilog-page-search', null];
+      default: return ['yukilog-page-home', null];
+    }
+  }
+
+  #syncSiteIdentity() {
+    const siteTitle = this.#site?.siteTitle || COMMON_COPY.brand;
+    const owner = this.#site?.ownerName || '恋';
+    const avatar = this.#site?.avatarUrl || '';
+
+    const brand = this.$('.nav-corners .brand');
+    if (brand) brand.textContent = siteTitle;
+
+    const pillName = this.$('.pill-name');
+    if (pillName) pillName.textContent = owner;
+
+    const avatarSlot = this.$('#pill-avatar-slot');
+    if (avatarSlot) {
+      renderInto(
+        avatarSlot,
+        avatar
+          ? html`<img class="pill-avatar" src="${avatar}" alt="${owner}">`
+          : html`<span class="pill-avatar">${owner.slice(0, 1)}</span>`,
+      );
+    }
+
+    const page = this.$('.content')?.firstElementChild;
+    if (page && this.#site && 'site' in page) {
+      page.site = this.#site;
+    }
+  }
+
+  #syncRouteView() {
+    const active = this.#activeNavKey();
+    for (const el of this.$$('[data-nav-key]')) {
+      el.classList.toggle('active', el.dataset.navKey === active);
+    }
+    const ssrBtn = this.$('.nav-pill-ssr');
+    if (ssrBtn) ssrBtn.setAttribute('href', this.#ssrHref());
+
+    this.$('.nav-corners')?.classList.toggle('hidden', this.#pastHero);
+    this.$('.nav-bar')?.classList.toggle('nav-sticky', this.#pastHero);
+
+    const routeKey = `${this.#route.name}:${this.#route.slug || ''}`;
+    if (routeKey !== this.#currentRouteKey) {
+      this.#currentRouteKey = routeKey;
+      const content = this.$('.content');
+      if (content) {
+        const [tag, slug] = this.#pageTagForRoute();
+        const existing = content.firstElementChild;
+        if (existing && existing.tagName.toLowerCase() === tag) {
+          if (slug !== null) existing.setAttribute('slug', slug);
+        } else {
+          const el = document.createElement(tag);
+          if (slug !== null) el.setAttribute('slug', slug);
+          content.replaceChildren(el);
+        }
+        const page = content.firstElementChild;
+        if (page && this.#site && 'site' in page) {
+          page.site = this.#site;
+        }
+      }
+    }
+    this.#onScroll();
+  }
+
+  #syncMobileDrawer() {
+    const host = this.$('#mobile-drawer-host');
+    if (!host) return;
+    if (!this.#mobileOpen) {
+      host.replaceChildren();
+      return;
+    }
+    const active = this.#activeNavKey();
+    const siteTitle = this.#site?.siteTitle || COMMON_COPY.brand;
+    renderInto(
+      host,
+      html`
+        <div class="mobile-menu-overlay" data-act="close-menu">
+          <section class="mobile-menu" data-stop>
+            <header class="mobile-menu-header">
+              <strong>${siteTitle}</strong>
+              <button class="nav-action" type="button" data-act="close-menu" aria-label="关闭菜单">
+                <yukilog-icon name="close" size="18"></yukilog-icon>
+              </button>
+            </header>
+            <nav class="mobile-menu-nav">
+              ${NAV.map(
+                (item) => html`
+                  <a class="mobile-nav-item ${item.key === active ? 'active' : ''}" href="${item.href}" data-spa>
+                    <yukilog-icon name="${item.icon}" size="20"></yukilog-icon>
+                    <span>${item.label}</span>
+                  </a>
+                `,
+              )}
+              <a class="mobile-nav-item ${active === 'search' ? 'active' : ''}" href="/search" data-spa>
+                <yukilog-icon name="search" size="20"></yukilog-icon>
+                <span>${PUBLIC_COPY.nav.search}</span>
+              </a>
+              <a class="mobile-nav-item" href="${this.#ssrHref()}">
+                <yukilog-icon name="article" size="20"></yukilog-icon>
+                <span>${PUBLIC_COPY.nav.ssrMode}</span>
+              </a>
+            </nav>
+          </section>
+        </div>
+      `,
+    );
+    for (const el of host.querySelectorAll('[data-act="close-menu"]')) {
+      el.addEventListener('click', () => {
+        this.#mobileOpen = false;
+        this.#syncMobileDrawer();
+      }, { signal: this.signal });
+    }
+    host.querySelector('[data-stop]')?.addEventListener('click', (e) => e.stopPropagation(), { signal: this.signal });
+    for (const a of host.querySelectorAll('a[data-spa]')) {
+      a.addEventListener('click', (e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+        e.preventDefault();
+        this.#mobileOpen = false;
+        this.#syncMobileDrawer();
+        navigatePath(a.getAttribute('href'));
+      }, { signal: this.signal });
     }
   }
 
   template() {
+    if (this.#shellMounted) return null;
+    this.#shellMounted = true;
+
     const active = this.#activeNavKey();
     const siteTitle = this.#site?.siteTitle || COMMON_COPY.brand;
     const owner = this.#site?.ownerName || '恋';
-    const avatar = this.#site?.avatarUrl || '';
 
     return html`
       ${this.#route.name === 'home' ? html`<yukilog-prelude></yukilog-prelude>` : ''}
@@ -129,7 +259,7 @@ export class YukilogApp extends YukilogElement {
         <a class="brand" href="/" data-spa>${siteTitle}</a>
         <nav class="nav-links" aria-label="主导航">
           ${NAV.map(
-            (item) => html`<a class="nav-item ${item.key === active ? 'active' : ''}" href="${item.href}" data-spa>${item.label}</a>`,
+            (item) => html`<a class="nav-item ${item.key === active ? 'active' : ''}" data-nav-key="${item.key}" href="${item.href}" data-spa>${item.label}</a>`,
           )}
         </nav>
         <div class="nav-actions">
@@ -143,76 +273,46 @@ export class YukilogApp extends YukilogElement {
       </div>
 
       <div class="nav-bar ${this.#pastHero ? 'nav-sticky' : ''}">
-        <a
-          class="nav-pill nav-pill-identity"
-          href="/admin"
-          data-tip="进入管理台"
-          data-tip-pos="bottom"
-          aria-label="进入管理台"
-        >
-          ${avatar
-            ? html`<img class="pill-avatar" src="${avatar}" alt="${owner}">`
-            : html`<span class="pill-avatar">${owner.slice(0, 1)}</span>`}
-          <span class="pill-name">${owner}</span>
-          <span class="pill-status-dot" aria-hidden="true"></span>
-        </a>
+        <div class="nav-left-group">
+          <a
+            class="nav-pill nav-pill-identity"
+            href="/admin"
+            data-tip="进入管理台"
+            data-tip-pos="bottom"
+            aria-label="进入管理台"
+          >
+            <span id="pill-avatar-slot"><span class="pill-avatar">${owner.slice(0, 1)}</span></span>
+            <span class="pill-name">${owner}</span>
+          </a>
+
+          <a
+            class="nav-pill nav-pill-ssr"
+            href="${this.#ssrHref()}"
+            data-tip="切换纯文字书简版"
+            data-tip-pos="bottom"
+          >${PUBLIC_COPY.nav.ssrMode}</a>
+        </div>
 
         <nav class="nav-pill nav-pill-center" aria-label="主导航">
           <div class="nav-links">
             ${NAV.map(
-              (item) => html`<a class="nav-item ${item.key === active ? 'active' : ''}" href="${item.href}" data-spa>${item.label}</a>`,
+              (item) => html`<a class="nav-item ${item.key === active ? 'active' : ''}" data-nav-key="${item.key}" href="${item.href}" data-spa>${item.label}</a>`,
             )}
           </div>
-          <a class="nav-search-text ${active === 'search' ? 'active' : ''}" href="/search" data-spa>${PUBLIC_COPY.nav.search}</a>
+          <a class="nav-search-text ${active === 'search' ? 'active' : ''}" data-nav-key="search" href="/search" data-spa>${PUBLIC_COPY.nav.search}</a>
           <button class="nav-action nav-hamburger" type="button" data-act="menu" aria-label="打开菜单">
             <yukilog-icon name="menu" size="18"></yukilog-icon>
           </button>
         </nav>
 
         <div class="nav-pill nav-pill-traits" aria-label="站点特质">
-          <span class="traits-dot" aria-hidden="true"></span>
           <span>${PUBLIC_COPY.identity.traits}</span>
         </div>
       </div>
 
-      ${this.#mobileOpen
-        ? html`
-            <div class="mobile-menu-overlay" data-act="close-menu">
-              <section class="mobile-menu" data-stop>
-                <header class="mobile-menu-header">
-                  <strong>${siteTitle}</strong>
-                  <button class="nav-action" type="button" data-act="close-menu" aria-label="关闭菜单">
-                    <yukilog-icon name="close" size="18"></yukilog-icon>
-                  </button>
-                </header>
-                <nav class="mobile-menu-nav">
-                  ${NAV.map(
-                    (item) => html`
-                      <a class="mobile-nav-item ${item.key === active ? 'active' : ''}" href="${item.href}" data-spa>
-                        <yukilog-icon name="${item.icon}" size="20"></yukilog-icon>
-                        <span>${item.label}</span>
-                      </a>
-                    `,
-                  )}
-                  <a class="mobile-nav-item ${active === 'search' ? 'active' : ''}" href="/search" data-spa>
-                    <yukilog-icon name="search" size="20"></yukilog-icon>
-                    <span>${PUBLIC_COPY.nav.search}</span>
-                  </a>
-                </nav>
-              </section>
-            </div>
-          `
-        : ''}
+      <div id="mobile-drawer-host"></div>
 
-      <div class="content">${this.#renderPage()}</div>
-
-      <footer class="site-footer">
-        <span>© ${owner ? `${owner} · ` : ''}${siteTitle}</span>
-        <div class="footer-links">
-          <a href="${this.#ssrHref()}">${PUBLIC_COPY.footer.switchToSsr}</a>
-          <a href="/feed.xml">${PUBLIC_COPY.footer.rss}</a>
-        </div>
-      </footer>
+      <div class="content"></div>
 
       <button class="to-top" type="button" data-act="top" data-tip="回到顶部" aria-label="回到顶部">
         <svg class="ring" viewBox="0 0 46 46" aria-hidden="true">
@@ -228,25 +328,15 @@ export class YukilogApp extends YukilogElement {
   }
 
   onRendered() {
-    const page = this.$('.content')?.firstElementChild;
-    if (page && this.#site && 'site' in page) {
-      page.site = this.#site;
-    }
-    this.#onScroll();
+    this.#syncRouteView();
+    if (this.#site) this.#syncSiteIdentity();
 
     for (const btn of this.$$('[data-act="menu"]')) {
       btn.addEventListener('click', () => {
         this.#mobileOpen = !this.#mobileOpen;
-        this.requestRender();
+        this.#syncMobileDrawer();
       }, { signal: this.signal });
     }
-    for (const el of this.$$('[data-act="close-menu"]')) {
-      el.addEventListener('click', () => {
-        this.#mobileOpen = false;
-        this.requestRender();
-      }, { signal: this.signal });
-    }
-    this.$('[data-stop]')?.addEventListener('click', (e) => e.stopPropagation(), { signal: this.signal });
     this.$('[data-act="top"]')?.addEventListener('click', () => {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }, { signal: this.signal });
@@ -257,7 +347,6 @@ export class YukilogApp extends YukilogElement {
         (event) => {
           if (event.metaKey || event.ctrlKey || event.shiftKey) return;
           event.preventDefault();
-          this.#mobileOpen = false;
           navigatePath(a.getAttribute('href'));
         },
         { signal: this.signal },

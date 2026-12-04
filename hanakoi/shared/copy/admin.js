@@ -180,7 +180,6 @@ export const ADMIN_COPY = Object.freeze({
     fieldSiteTitle: '站点标题',
     fieldSiteDesc: '站点说明（SEO 与默认语录）',
     fieldOwnerName: '站长名称',
-    fieldOwnerBio: '个人简介（About）',
     fieldAvatarMedia: '本地上传头像（优先）',
     fieldAvatarUrl: '外部头像链接（可选，如 QQ 头像直链）',
     fieldMasthead: '内页刊头背景图（可选）',

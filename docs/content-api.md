@@ -97,7 +97,7 @@ UUID 必须存在于媒体库，数组顺序即 `position` 展示顺序，传 `[
 GET 撞 429 会自动等待 0.9 秒重试一次）。错误响应
 沿用 `{ code, message }` 形态，时间字段一律 RFC 3339 字符串。
 
-- `GET /api/public/site` → `{ siteTitle, siteDescription, ownerName, ownerBio,
+- `GET /api/public/site` → `{ siteTitle, siteDescription, ownerName,
   avatarUrl, mastheadUrl, socialLinks: [{ label, url }], mailEnabled,
   articleCount, dynamicCount, friendCount, totalViews,
   heroBackgrounds: [{ url, position, size }], heroTitle, heroTitleAccent,

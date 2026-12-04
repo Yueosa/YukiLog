@@ -523,7 +523,6 @@ mod tests {
             title: "YukiLog".to_owned(),
             description: "夜航西飞".to_owned(),
             owner_name: "Sakurine".to_owned(),
-            owner_bio: String::new(),
             avatar_url: String::new(),
             masthead_url: String::new(),
             hero_backgrounds: Vec::new(),

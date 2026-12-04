@@ -477,7 +477,6 @@ pub mod site_settings {
         pub site_title: String,
         pub site_description: Option<String>,
         pub owner_name: String,
-        pub owner_bio: String,
         pub avatar_media_id: Option<Uuid>,
         pub avatar_external_url: Option<String>,
         pub masthead_media_id: Option<Uuid>,

@@ -22,7 +22,6 @@ export const PUBLIC_COPY = Object.freeze({
   }),
   identity: Object.freeze({
     traits: '灵魂 · 夜航 · 记忆',
-    sysLog: 'system.log\n这不是你亲手开启的故事吗？\n[2024-06-09 08:48:29]',
     statsKicker: '站点信息',
     statArticles: '文章',
     statDynamics: '动态',

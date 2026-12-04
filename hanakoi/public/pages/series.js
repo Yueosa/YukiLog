@@ -1,4 +1,4 @@
-/** 公开站系列列表（B 书立式）与系列目录页（去除本地阅读追踪，统一「章 / 篇」层次语义）。 */
+/** 公开站系列列表页（复用 <yukilog-series-spot> 横/竖封面自适应专题卡）与系列目录页。 */
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html } from '../../shared/core/html.js';
@@ -6,21 +6,10 @@ import { formatMonthDay } from '../../shared/core/format.js';
 import { navigatePath } from '../../shared/core/router.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
-import { paletteFor } from '../../shared/components/cover.js';
 import { toast } from '../../shared/components/toast.js';
 import { publicApi } from '../api/client.js';
 
 const sheet = await loadStyleSheet(new URL('./series.css', import.meta.url));
-
-function formatSeriesMeta(ser, chapters) {
-  const articles = chapters?.length ?? ser.articleCount ?? ser.chapterCount ?? 0;
-  const groups = ser.chapterGroupCount ?? 0;
-  const parts = [];
-  if (groups > 0) parts.push(`${groups} 章`);
-  parts.push(`共 ${articles} 篇`);
-  if (ser.latestAt) parts.push(`更新于 ${formatMonthDay(ser.latestAt)}`);
-  return parts.join(' · ');
-}
 
 export class YukilogPageSeries extends YukilogElement {
   static styles = [sheet];
@@ -49,7 +38,8 @@ export class YukilogPageSeries extends YukilogElement {
       for (const item of this.#items) {
         void publicApi.seriesDetail(item.slug).then((detail) => {
           this.#chaptersBySlug.set(item.slug, detail.chapters || []);
-          this.requestRender();
+          const spot = this.$(`yukilog-series-spot[data-slug="${CSS.escape(item.slug)}"]`);
+          if (spot) spot.data = { series: item, chapters: detail.chapters || [] };
         }).catch(() => {});
       }
     } catch (err) {
@@ -71,49 +61,8 @@ export class YukilogPageSeries extends YukilogElement {
           ? html`<yukilog-skeleton lines="4" height="32"></yukilog-skeleton>`
           : this.#items.length
             ? html`
-                <div class="series-b-list">
-                  ${this.#items.map((ser) => {
-                    const chapters = this.#chaptersBySlug.get(ser.slug) || [];
-                    const preview = chapters.slice(0, 3);
-                    const totalArticles = ser.articleCount ?? ser.chapterCount ?? chapters.length;
-                    const sub = formatSeriesMeta(ser, chapters.length ? chapters : null);
-
-                    return html`
-                      <article class="series-b">
-                        <a class="series-b-spine" href="/series/${ser.slug}" data-spa aria-label="${ser.name}">
-                          ${ser.coverUrl
-                            ? html`<img src="${ser.coverUrl}" alt="" loading="lazy">`
-                            : html`<span class="series-b-spine-fallback" style="background:${paletteFor(ser.slug)}"></span>`}
-                        </a>
-                        <div class="series-b-body">
-                          <span class="series-b-kicker">连载系列</span>
-                          <h2><a href="/series/${ser.slug}" data-spa>${ser.name}</a></h2>
-                          <p class="series-b-sub">${sub}</p>
-                          ${preview.length
-                            ? html`
-                                <ul class="chapter-list">
-                                  ${preview.map(
-                                    (ch, idx) => html`
-                                      <li>
-                                        <span class="no">${String(idx + 1).padStart(2, '0')}</span>
-                                        <a class="t" href="/articles/${ch.slug}" data-spa>${ch.seriesTitle || ch.title}</a>
-                                      </li>
-                                    `,
-                                  )}
-                                  ${totalArticles > preview.length
-                                    ? html`<li class="chapter-more"><a href="/series/${ser.slug}" data-spa>… 查看全部 ${totalArticles} 篇</a></li>`
-                                    : ''}
-                                </ul>
-                              `
-                            : ''}
-                          <div class="series-b-foot">
-                            <span class="series-b-desc">${ser.description || ''}</span>
-                            <a class="series-b-enter" href="/series/${ser.slug}" data-spa>去阅读 →</a>
-                          </div>
-                        </div>
-                      </article>
-                    `;
-                  })}
+                <div class="series-list">
+                  ${this.#items.map((ser) => html`<yukilog-series-spot data-slug="${ser.slug}"></yukilog-series-spot>`)}
                 </div>
               `
             : html`<yukilog-empty text="${c.empty}"></yukilog-empty>`}
@@ -122,12 +71,9 @@ export class YukilogPageSeries extends YukilogElement {
   }
 
   onRendered() {
-    for (const a of this.$$('a[data-spa]')) {
-      a.addEventListener('click', (e) => {
-        if (e.metaKey || e.ctrlKey || e.shiftKey) return;
-        e.preventDefault();
-        navigatePath(a.getAttribute('href'));
-      }, { signal: this.signal });
+    for (const item of this.#items) {
+      const spot = this.$(`yukilog-series-spot[data-slug="${CSS.escape(item.slug)}"]`);
+      if (spot) spot.data = { series: item, chapters: this.#chaptersBySlug.get(item.slug) || null };
     }
   }
 }

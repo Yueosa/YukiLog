@@ -9,7 +9,6 @@ pub struct UpsertSiteSettings {
     pub site_title: String,
     pub site_description: Option<String>,
     pub owner_name: String,
-    pub owner_bio: String,
     pub avatar_media_id: Option<Uuid>,
     pub avatar_external_url: Option<String>,
     pub masthead_media_id: Option<Uuid>,
@@ -35,7 +34,6 @@ pub async fn upsert_singleton(
         active.site_title = Set(input.site_title);
         active.site_description = Set(input.site_description);
         active.owner_name = Set(input.owner_name);
-        active.owner_bio = Set(input.owner_bio);
         active.avatar_media_id = Set(input.avatar_media_id);
         active.avatar_external_url = Set(input.avatar_external_url);
         active.masthead_media_id = Set(input.masthead_media_id);
@@ -51,7 +49,6 @@ pub async fn upsert_singleton(
             site_title: Set(input.site_title),
             site_description: Set(input.site_description),
             owner_name: Set(input.owner_name),
-            owner_bio: Set(input.owner_bio),
             avatar_media_id: Set(input.avatar_media_id),
             avatar_external_url: Set(input.avatar_external_url),
             masthead_media_id: Set(input.masthead_media_id),

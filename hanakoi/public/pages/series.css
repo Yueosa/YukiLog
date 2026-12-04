@@ -6,14 +6,14 @@
   width: min(var(--yk-container-main), calc(100% - 48px));
   min-height: 100dvh;
   margin: 0 auto;
-  padding: 112px 0 96px;
+  padding: 104px 0 72px;
 }
 
 .post-back {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin-bottom: 30px;
+  margin-bottom: 28px;
   color: var(--yk-color-ink-muted);
   font-size: 13px;
   transition: color 250ms ease, transform 250ms ease;
@@ -24,149 +24,17 @@
   transform: translateX(-3px);
 }
 
-/* 书立式系列列表 */
-.series-b-list {
-  display: grid;
-  gap: 20px;
-}
-
-.series-b {
+.series-list {
   display: flex;
-  overflow: hidden;
-  border: 1px solid var(--yk-color-border);
-  border-radius: 18px;
-  background: var(--yk-color-surface);
-  box-shadow: 0 2px 14px rgb(28 39 51 / 5%);
-  transition: box-shadow 300ms ease, transform 300ms ease;
-}
-
-.series-b:hover {
-  box-shadow: 0 8px 28px rgb(28 39 51 / 10%);
-  transform: translateY(-2px);
-}
-
-.series-b-spine {
-  width: 190px;
-  flex-shrink: 0;
-}
-
-.series-b-spine img,
-.series-b-spine-fallback {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.series-b-body {
-  flex: 1;
-  min-width: 0;
-  padding: 22px 26px;
-}
-
-.series-b-kicker {
-  color: var(--yk-color-secondary-strong);
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.22em;
-}
-
-.series-b h2 {
-  margin: 6px 0 4px;
-  font-family: var(--yk-font-serif);
-  font-size: 21px;
-}
-
-.series-b h2 a:hover { color: var(--yk-color-primary-strong); }
-
-.series-b-sub {
-  margin: 0 0 12px;
-  color: var(--yk-color-ink-faint);
-  font-size: 13px;
-}
-
-.chapter-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.chapter-list li {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  padding: 7px 0;
-  border-bottom: 1px dashed var(--yk-color-border);
-  font-size: 14px;
-}
-
-.chapter-list li:last-child { border-bottom: 0; }
-
-.chapter-list .no {
-  min-width: 28px;
-  color: var(--yk-color-primary-strong);
-  font-family: var(--yk-font-mono);
-  font-size: 11px;
-  font-weight: 700;
-}
-
-.chapter-list .t:hover { color: var(--yk-color-primary-strong); }
-
-.chapter-list li.read .t {
-  color: var(--yk-color-ink-faint);
-  text-decoration: line-through;
-  text-decoration-color: var(--yk-color-border);
-}
-
-.chapter-list li.read .no::after {
-  content: ' ✓';
-  color: var(--yk-color-secondary-strong);
-}
-
-.chapter-list .chapter-more a {
-  color: var(--yk-color-ink-faint);
-  font-size: 12.5px;
-}
-
-.chapter-list .chapter-more a:hover { color: var(--yk-color-primary-strong); }
-
-.series-b-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  margin-top: 14px;
-}
-
-.series-b-desc {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--yk-color-ink-faint);
-  font-size: 12.5px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.series-b-enter {
-  flex-shrink: 0;
-  padding: 7px 16px;
-  border: 1px solid var(--yk-color-primary);
-  border-radius: 999px;
-  color: var(--yk-color-primary-strong);
-  font-size: 12.5px;
-  font-weight: 600;
-  transition: background 250ms ease, color 250ms ease;
-}
-
-.series-b-enter:hover {
-  background: var(--yk-color-primary);
-  color: #ffffff;
+  flex-direction: column;
+  gap: 28px;
 }
 
 /* 系列目录页 */
 .series-toc-cap {
   margin: 0 0 18px;
   color: var(--yk-color-ink-faint);
+  font-family: var(--yk-font-mono);
   font-size: 12.5px;
   letter-spacing: 0.14em;
 }
@@ -184,7 +52,9 @@
   list-style: none;
 }
 
-.series-toc li + li { margin-top: 10px; }
+.series-toc li + li {
+  margin-top: 10px;
+}
 
 .series-toc-row {
   display: flex;
@@ -211,14 +81,16 @@
   font-weight: 700;
 }
 
-.series-toc-row.read .no::after {
-  content: ' ✓';
-  color: var(--yk-color-secondary-strong);
+.series-toc-main {
+  flex: 1;
+  min-width: 0;
 }
 
-.series-toc-row.read .t { color: var(--yk-color-ink-faint); }
-.series-toc-main { flex: 1; min-width: 0; }
-.series-toc-main .t { font-size: 15.5px; font-weight: 600; font-family: var(--yk-font-serif); }
+.series-toc-main .t {
+  font-size: 15.5px;
+  font-weight: 600;
+  font-family: var(--yk-font-serif);
+}
 
 .series-toc-summary {
   display: block;
@@ -238,7 +110,8 @@
 }
 
 @media (max-width: 720px) {
-  .inner-page { width: min(100% - 40px, 1180px); padding-top: 104px; }
-  .series-b { flex-direction: column; }
-  .series-b-spine { width: 100%; height: 150px; }
+  .inner-page {
+    width: calc(100% - 32px);
+    padding-top: 96px;
+  }
 }

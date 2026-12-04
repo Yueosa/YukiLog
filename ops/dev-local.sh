@@ -375,6 +375,14 @@ cmd_start() {
     build_rust_binaries "$no_build"
     prepare_postgres
     prepare_media
+    if [[ -d "$TMP_ROOT/local-seed" ]]; then
+        local seed_script
+        for seed_script in "$TMP_ROOT/local-seed"/*.sh; do
+            [[ -f "$seed_script" ]] || continue
+            log "应用本地测试种子：$(basename "$seed_script")..."
+            bash "$seed_script" "$DEV_DATABASE_URL" "$MEDIA_WORK_DIR"
+        done
+    fi
     start_backend
 
     if [[ "$foreground" != true ]]; then

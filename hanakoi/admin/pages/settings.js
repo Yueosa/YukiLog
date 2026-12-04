@@ -48,7 +48,6 @@ export class YukilogAdminSettings extends YukilogElement {
       siteTitle: d.siteTitle.trim(),
       siteDescription: d.siteDescription?.trim() || null,
       ownerName: d.ownerName.trim(),
-      ownerBio: d.ownerBio ?? '',
       avatarMediaId: d.avatarMediaId || null,
       avatarExternalUrl: d.avatarExternalUrl?.trim() || null,
       mastheadMediaId: d.mastheadMediaId || null,
@@ -96,7 +95,6 @@ export class YukilogAdminSettings extends YukilogElement {
             <yukilog-input label="${c.fieldOwnerName}" data-f="ownerName" value="${d.ownerName}"></yukilog-input>
           </div>
           <yukilog-input label="${c.fieldSiteDesc}" maxlength="300" data-f="siteDescription" value="${d.siteDescription || ''}"></yukilog-input>
-          <yukilog-textarea label="${c.fieldOwnerBio}" rows="3" data-f="ownerBio" value="${d.ownerBio || ''}"></yukilog-textarea>
         </div>
       </yukilog-panel>
 
@@ -208,7 +206,7 @@ export class YukilogAdminSettings extends YukilogElement {
     const d = this.#draft;
     if (!d) return;
 
-    for (const key of ['siteTitle', 'ownerName', 'siteDescription', 'ownerBio', 'avatarExternalUrl', 'heroTitle', 'heroTitleAccent', 'heroQuote']) {
+    for (const key of ['siteTitle', 'ownerName', 'siteDescription', 'avatarExternalUrl', 'heroTitle', 'heroTitleAccent', 'heroQuote']) {
       this.$(`[data-f="${key}"]`)?.addEventListener('input', (e) => { d[key] = e.detail.value; }, { signal: this.signal });
     }
 

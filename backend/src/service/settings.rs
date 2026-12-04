@@ -42,7 +42,6 @@ pub async fn update(
             site_title: input.site_title,
             site_description: input.site_description,
             owner_name: input.owner_name,
-            owner_bio: input.owner_bio,
             avatar_media_id: input.avatar_media_id,
             avatar_external_url: input.avatar_external_url,
             masthead_media_id: input.masthead_media_id,

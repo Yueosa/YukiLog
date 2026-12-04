@@ -1,10 +1,14 @@
-/** <yukilog-series-spot>：首页精选连载系列专题书册卡（无本地追踪，简洁「去阅读 →」+ 真实章/篇统计）。 */
+/**
+ * <yukilog-series-spot>：通用连载系列专题卡组件（首页精选 & /series 列表页共用）。
+ * - 使用 <yukilog-cover adaptive-ratio> 自动探测横/竖屏封面：
+ *   横屏走上下宽幅排布，竖屏自动切换为左竖封面 + 右标题/简介/篇目/去阅读按钮；
+ * - 零本地阅读追踪，统一「X 章 · Y 篇 / 共 Y 篇」语义与「去阅读 →」入口。
+ */
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html } from '../../shared/core/html.js';
 import { formatMonthDay } from '../../shared/core/format.js';
 import { navigatePath } from '../../shared/core/router.js';
-import { paletteFor } from '../../shared/components/cover.js';
 
 const sheet = await loadStyleSheet(new URL('./series-spot.css', import.meta.url));
 
@@ -34,12 +38,16 @@ export class YukilogSeriesSpot extends YukilogElement {
     const countText = seriesCountBadge(ser, this.#chapters);
 
     return html`
-      <section class="series-spot">
+      <article class="series-spot">
         <a class="series-spot-cover" href="/series/${ser.slug}" data-spa aria-label="${ser.name}">
-          ${ser.coverUrl
-            ? html`<img src="${ser.coverUrl}" alt="">`
-            : html`<div class="series-spot-fallback" style="background:${paletteFor(ser.slug)}"></div>`}
-          <span class="cover-badge"><span class="dot" aria-hidden="true"></span>连载系列 · ${countText}</span>
+          <yukilog-cover
+            src="${ser.coverUrl || ''}"
+            alt="${ser.name}"
+            seed="${ser.slug}"
+            ratio="21 / 9"
+            adaptive-ratio
+          ></yukilog-cover>
+          <span class="cover-badge">连载系列 · ${countText}</span>
         </a>
 
         <div class="series-spot-body">
@@ -66,7 +74,7 @@ export class YukilogSeriesSpot extends YukilogElement {
             <a class="cta" href="/series/${ser.slug}" data-spa>去阅读 →</a>
           </div>
         </div>
-      </section>
+      </article>
     `;
   }
 

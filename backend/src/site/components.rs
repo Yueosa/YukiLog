@@ -13,7 +13,6 @@ use super::{ArticleCard, ArticleSort, DynamicCard, HomeStats, PulseCard, SiteVie
 const HOME_CONTENT_ID: &str = "nf-identity";
 const HERO_LEAD: &str = "这里分享她所热爱的技术、思考，以及情绪、挣扎";
 const IDENTITY_TRAITS: &str = "灵魂 · 夜航 · 记忆";
-const IDENTITY_STATUS: &str = "system.log\n这不是你亲手开启的故事吗？\n[2024-06-09 08:48:29]\n";
 const AVATAR_LABEL: &str = "恋的头像";
 const MASTHEAD_KICKER: &str = "01";
 const MASTHEAD_LEAD: &str = "ARCHIVE / 6";
@@ -173,11 +172,9 @@ fn render_identity_band(context: &RenderContext<'_>) -> String {
         )
     };
     format!(
-        r#"{avatar}<section id="nf-who" class="layout-stack gap-sm" data-reveal><div class="primitive-text text-heading text-left" data-reveal>{}</div><div class="primitive-text text-body text-left" data-reveal>{}</div><div class="primitive-text text-caption text-left" data-reveal>{}</div></section><pre class="profile-log" data-reveal>{}</pre>"#,
+        r#"{avatar}<section id="nf-who" class="layout-stack gap-sm" data-reveal><div class="primitive-text text-heading text-left" data-reveal>{}</div><div class="primitive-text text-caption text-left" data-reveal>{}</div></section>"#,
         escape_html(&site.owner_name),
-        escape_html(&site.owner_bio),
-        escape_html(IDENTITY_TRAITS),
-        escape_html(IDENTITY_STATUS)
+        escape_html(IDENTITY_TRAITS)
     )
 }
 
@@ -343,7 +340,6 @@ mod tests {
             title: "YukiLog".to_owned(),
             description: "站点说明".to_owned(),
             owner_name: "Sakurine".to_owned(),
-            owner_bio: String::new(),
             avatar_url: String::new(),
             masthead_url: String::new(),
             hero_backgrounds: Vec::new(),

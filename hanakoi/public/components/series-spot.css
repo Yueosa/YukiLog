@@ -2,48 +2,42 @@
   display: block;
 }
 
-/* 专题书册卡：柔和蓝粉微渐变底 + 叠页纸张底影，与普通文章卡一眼拉开分辨度 */
+/* 专题书册卡：纯净蓝粉柔雾微渐变底 + 精致圆角描边，悬停绝无溢出；
+ * 原生支持横屏（上下排布）与竖屏（左右排布）两种封面形态自动适配！ */
 .series-spot {
-  position: relative;
-  display: block;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
   padding: 20px;
+  overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--yk-color-primary) 34%, var(--yk-color-border));
-  border-radius: 22px;
+  border-radius: 20px;
   background:
     linear-gradient(
       135deg,
-      color-mix(in srgb, var(--yk-color-primary-soft) 55%, var(--yk-color-surface)) 0%,
+      color-mix(in srgb, var(--yk-color-primary-soft) 52%, var(--yk-color-surface)) 0%,
       var(--yk-color-surface) 48%,
-      color-mix(in srgb, var(--yk-color-secondary-soft) 58%, var(--yk-color-surface)) 100%
+      color-mix(in srgb, var(--yk-color-secondary-soft) 56%, var(--yk-color-surface)) 100%
     );
-  box-shadow:
-    0 10px 30px -18px rgb(74 147 194 / 26%),
-    0 2px 8px rgb(28 39 51 / 4%);
+  box-shadow: 0 6px 24px -16px rgb(74 147 194 / 24%);
   transition:
-    transform 320ms cubic-bezier(0.22, 0.61, 0.36, 1),
-    box-shadow 320ms ease,
-    border-color 320ms ease;
-}
-
-/* 叠页书册暗示多篇文章合集 */
-.series-spot::after {
-  content: '';
-  position: absolute;
-  left: 18px;
-  right: 18px;
-  bottom: -7px;
-  height: 12px;
-  z-index: -1;
-  border: 1px solid color-mix(in srgb, var(--yk-color-secondary) 28%, var(--yk-color-border));
-  border-top: 0;
-  border-radius: 0 0 18px 18px;
-  background: color-mix(in srgb, var(--yk-color-surface) 88%, var(--yk-color-page));
+    transform 300ms cubic-bezier(0.22, 0.61, 0.36, 1),
+    box-shadow 300ms ease,
+    border-color 300ms ease;
 }
 
 .series-spot:hover {
   transform: translateY(-3px);
   border-color: color-mix(in srgb, var(--yk-color-primary) 55%, var(--yk-color-secondary));
-  box-shadow: 0 22px 44px -20px rgb(74 147 194 / 36%);
+  box-shadow: 0 20px 40px -20px rgb(74 147 194 / 36%);
+}
+
+/* 竖屏封面自动切换为左右双栏形态：左竖封面 + 右标题/简介/篇目/底部按钮 */
+.series-spot:has(yukilog-cover[orientation='portrait']) {
+  display: grid;
+  grid-template-columns: 224px minmax(0, 1fr);
+  gap: 26px;
+  align-items: stretch;
 }
 
 .series-spot-cover {
@@ -51,49 +45,49 @@
   display: block;
   overflow: hidden;
   border-radius: 14px;
-  aspect-ratio: 21 / 9;
 }
 
-.series-spot-cover img,
-.series-spot-fallback {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  transition: transform 520ms cubic-bezier(0.22, 0.61, 0.36, 1);
+.series-spot-cover yukilog-cover {
+  border-radius: 14px;
+  transition: transform 500ms cubic-bezier(0.22, 0.61, 0.36, 1);
 }
 
-.series-spot:hover .series-spot-cover img {
+.series-spot:not(:has(yukilog-cover[orientation='portrait'])) .series-spot-cover yukilog-cover {
+  --cover-ratio: 21 / 9;
+}
+
+.series-spot:has(yukilog-cover[orientation='portrait']) .series-spot-cover {
+  align-self: center;
+  max-height: 320px;
+}
+
+.series-spot:hover .series-spot-cover yukilog-cover {
   transform: scale(1.03);
 }
 
 .cover-badge {
   position: absolute;
-  top: 14px;
-  left: 14px;
+  top: 12px;
+  left: 12px;
+  z-index: 2;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  padding: 6px 13px;
+  padding: 5px 12px;
   border: 1px solid rgb(255 255 255 / 26%);
   border-radius: 999px;
-  background: rgb(18 28 40 / 68%);
+  background: rgb(18 28 40 / 70%);
   backdrop-filter: blur(8px);
   color: #ffffff;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
   letter-spacing: 0.08em;
 }
 
-.cover-badge .dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--yk-color-secondary);
-}
-
 .series-spot-body {
-  padding: 18px 4px 2px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 2px 4px;
 }
 
 h3 {
@@ -120,9 +114,10 @@ h3 a {
   margin: 8px 0 0;
   color: var(--yk-color-ink-muted);
   font-size: 14px;
-  line-height: 1.85;
+  line-height: 1.8;
 }
 
+/* 横屏态：3 列横排目录预览 */
 .preview-list {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -132,14 +127,22 @@ h3 a {
   border-top: 1px dashed color-mix(in srgb, var(--yk-color-primary) 26%, var(--yk-color-border));
 }
 
+/* 竖屏态：右栏纵向紧凑目录列表，更易读且不拥挤 */
+.series-spot:has(yukilog-cover[orientation='portrait']) .preview-list {
+  grid-template-columns: 1fr;
+  gap: 7px;
+  margin-top: 14px;
+  padding-top: 12px;
+}
+
 .preview-item {
   display: flex;
   align-items: baseline;
-  gap: 7px;
+  gap: 8px;
   padding: 8px 11px;
   border: 1px solid color-mix(in srgb, var(--yk-color-border) 85%, transparent);
   border-radius: 10px;
-  background: rgb(255 255 255 / 74%);
+  background: rgb(255 255 255 / 76%);
   font-size: 12.5px;
   transition: border-color 200ms ease, background 200ms ease, color 200ms ease;
 }
@@ -169,7 +172,8 @@ h3 a {
   align-items: center;
   justify-content: space-between;
   gap: 14px;
-  margin-top: 16px;
+  margin-top: auto;
+  padding-top: 16px;
 }
 
 .meta-note {
@@ -198,10 +202,14 @@ h3 a {
 }
 
 @media (max-width: 820px) {
-  .preview-list {
+  .series-spot:has(yukilog-cover[orientation='portrait']) {
     grid-template-columns: 1fr;
   }
-  .series-spot-cover {
-    aspect-ratio: 16 / 9;
+  .series-spot:has(yukilog-cover[orientation='portrait']) .series-spot-cover {
+    width: min(240px, 80%);
+    margin-inline: auto;
+  }
+  .preview-list {
+    grid-template-columns: 1fr;
   }
 }

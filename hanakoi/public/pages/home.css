@@ -2,7 +2,7 @@
   display: block;
 }
 
-/* 流式弹性双栏舞台：兼顾 100% 与 80% 缩放 */
+/* 流式弹性双栏舞台：顶部精确留出 80px 对齐三胶囊下方，兼顾 100% 与 80% 缩放 */
 .grid-feed-rail {
   display: grid;
   width: min(var(--yk-container-main), calc(100% - 48px));
@@ -10,19 +10,44 @@
   grid-template-columns: minmax(0, 1fr) clamp(330px, 24vw, 390px);
   gap: clamp(28px, 3vw, 48px);
   align-items: start;
-  padding: 56px 0 96px;
+  padding: 80px 0 64px;
 }
 
-/* 左侧文章流顶栏 */
-.masthead-minimal {
+.feed-col {
+  min-width: 0;
+}
+
+/* 左侧吸顶刊头栏：top: 80px 与右侧 02 最近动态顶部严格像素平齐，仅下方文章滚动 */
+.masthead-sticky {
+  position: sticky;
+  top: 80px;
+  z-index: 20;
+  margin-bottom: 22px;
+  padding: 13px 20px;
+  border: 1px solid var(--yk-color-border);
+  border-radius: 18px;
+  background: rgb(255 255 255 / 92%);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 6px 20px -12px rgb(28 39 51 / 14%);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px 18px;
-  margin-bottom: 28px;
+  gap: 10px 14px;
 }
 
-.masthead-minimal .kicker {
+/* 向上延伸 16px 柔和遮罩，防止滚过背后的文章卡片从顶胶囊与 01 栏缝隙露头 */
+.masthead-sticky::before {
+  content: '';
+  position: absolute;
+  left: -4px;
+  right: -4px;
+  bottom: 100%;
+  height: 20px;
+  background: linear-gradient(to bottom, transparent, var(--yk-color-page));
+  pointer-events: none;
+}
+
+.sec-no {
   margin: 0;
   color: var(--yk-color-secondary-strong);
   font-family: var(--yk-font-mono);
@@ -31,25 +56,26 @@
   letter-spacing: 0.08em;
 }
 
-.masthead-minimal h2 {
+.masthead-sticky h2 {
   margin: 0;
   font-family: var(--yk-font-serif);
-  font-size: 30px;
+  font-size: 20px;
   font-weight: 700;
+  line-height: 1.2;
 }
 
 .sort-tabs {
   display: flex;
-  gap: 6px;
+  gap: 4px;
   margin: 0 0 0 auto;
-  padding: 4px;
+  padding: 3px;
   border: 1px solid var(--yk-color-border);
   border-radius: 999px;
-  background: var(--yk-color-surface);
+  background: var(--yk-color-page);
 }
 
 .sort-tabs button {
-  padding: 6px 16px;
+  padding: 5px 14px;
   border: 0;
   border-radius: 999px;
   background: transparent;
@@ -68,7 +94,7 @@
 }
 
 .spot-wrap {
-  margin-bottom: 34px;
+  margin-bottom: 26px;
 }
 
 /* 清晰呼吸间距的独立文章卡片流 */
@@ -78,13 +104,16 @@
   gap: 24px;
 }
 
+.feed-more-wrap {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 26px;
+}
+
 .feed-more {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin-top: 28px;
-  margin-left: auto;
-  float: right;
   padding: 8px 18px;
   border: 1px solid var(--yk-color-border);
   border-radius: 999px;
@@ -101,15 +130,15 @@
   transform: translateX(3px);
 }
 
-/* 右侧全高粘性双面板：吃满当前 100% 视口可用高度 */
+/* 右侧全高粘性双面板：top: 80px 与左栏 01 栏严格平齐，吃满剩余视口高度 */
 .rail {
   position: sticky;
-  top: 82px;
+  top: 80px;
   height: calc(100dvh - 102px);
   display: flex;
   flex-direction: column;
   gap: 18px;
-  min-height: 520px;
+  min-height: 500px;
 }
 
 .rail-panel {
@@ -136,29 +165,28 @@
 
 .panel-title {
   display: inline-flex;
-  align-items: center;
-  gap: 8px;
+  align-items: baseline;
+  gap: 9px;
   margin: 0;
-  font-size: 13px;
+  font-family: var(--yk-font-serif);
+  font-size: 15px;
   font-weight: 700;
-  letter-spacing: 0.14em;
   color: var(--yk-color-ink);
 }
 
-.panel-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
+.panel-no {
+  font-family: var(--yk-font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
 }
 
-.rail-panel-dynamics .panel-dot {
-  background: var(--yk-color-secondary);
-  box-shadow: 0 0 0 3px var(--yk-color-secondary-soft);
+.rail-panel-dynamics .panel-no {
+  color: var(--yk-color-secondary-strong);
 }
 
-.rail-panel-pulse .panel-dot {
-  background: var(--yk-color-primary);
-  box-shadow: 0 0 0 3px var(--yk-color-primary-soft);
+.rail-panel-pulse .panel-no {
+  color: var(--yk-color-primary-strong);
 }
 
 .strip-more {
@@ -354,7 +382,6 @@
 }
 
 .pulse-text {
-  display: block;
   color: var(--yk-color-ink-muted);
   font-size: 12.5px;
   line-height: 1.65;
@@ -428,6 +455,12 @@
   .grid-feed-rail {
     grid-template-columns: 1fr;
   }
+  .masthead-sticky {
+    position: static;
+  }
+  .masthead-sticky::before {
+    display: none;
+  }
   .rail {
     position: static;
     height: auto;
@@ -442,6 +475,6 @@
 @media (max-width: 760px) {
   .grid-feed-rail {
     width: calc(100% - 32px);
-    padding: 36px 0 72px;
+    padding: 72px 0 48px;
   }
 }

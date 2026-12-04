@@ -57,6 +57,11 @@ pub const MIGRATIONS: &[MigrationSpec] = &[
         name: "002_cleanup_legacy_appearance",
         sql: include_str!("../migrations/002_cleanup_legacy_appearance.sql"),
     },
+    MigrationSpec {
+        version: "003",
+        name: "003_drop_owner_bio",
+        sql: include_str!("../migrations/003_drop_owner_bio.sql"),
+    },
 ];
 
 #[derive(Clone, Debug)]
@@ -395,6 +400,14 @@ mod tests {
         assert!(sql.contains("ADD COLUMN hero_title_accent varchar(8)"));
         assert!(sql.contains("DROP COLUMN theme"));
         assert!(sql.contains("DROP COLUMN shell_layout"));
+        assert!(!sql.contains("BEGIN;"));
+        assert!(!sql.contains("COMMIT;"));
+    }
+
+    #[test]
+    fn drop_owner_bio_migration_removes_column_idempotently() {
+        let sql = MIGRATIONS[3].sql;
+        assert!(sql.contains("ALTER TABLE site_settings DROP COLUMN IF EXISTS owner_bio;"));
         assert!(!sql.contains("BEGIN;"));
         assert!(!sql.contains("COMMIT;"));
     }

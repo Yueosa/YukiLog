@@ -1,9 +1,9 @@
 /**
  * <yukilog-hero>：公开站沉浸式全屏首屏独立组件。
- * - 修复跨图平滑交叉渐变：所有 slide 一次渲染入同台 DOM，预载完成直接写背景 URL 不重建 DOM，
- *   8 秒轮播只切 .active class，保证 1400ms 丝滑 crossfade；
- * - 社交图标使用 data-tip 夜航自定义气泡，彻底去除原生浏览器 title；
- * - 首图就绪派发 yukilog:hero-ready 与开屏动画无缝衔接，含轻量滚动视差。
+ * - 彻底零闪烁后台预载：每张背景图完成加载 + img.decode() 后才写入对应 slide 并纳入轮播队列，
+ *   8 秒轮播只切换 .active class，保证 1400ms 丝滑交叉淡入淡出，绝不重建 DOM；
+ * - 与 window.__yukilogPreludeState 同步，绝不出现标题/语录卡卡死隐身；
+ * - 社交图标使用 data-tip 夜航自定义气泡，无原生浏览器 title。
  */
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
@@ -30,25 +30,29 @@ export class YukilogHero extends YukilogElement {
   #bgIndex = 0;
   #bgTimer = 0;
   #seeded = false;
-  #waitingPrelude = true;
-  #retained = new Set();
+  #decoded = new Set();
   #retainedImages = [];
 
   set site(value) {
     if (value === this.#site) return;
     this.#site = value;
+    if (!this.#seeded && value) {
+      const bgs = value.heroBackgrounds || [];
+      this.#bgIndex = bgs.length ? Math.floor(Math.random() * bgs.length) : 0;
+    }
     this.requestRender();
-    if (value) this.#seedBackgrounds(value.heroBackgrounds || []);
+    if (value && !this.#seeded) {
+      this.#seedBackgrounds(value.heroBackgrounds || []);
+    }
   }
 
   onConnect() {
     window.addEventListener(
       'yukilog:prelude-done',
       () => {
-        this.#waitingPrelude = false;
         this.$('.hero')?.classList.remove('is-waiting');
       },
-      { once: true, signal: this.signal },
+      { signal: this.signal },
     );
     window.addEventListener('scroll', this.#onScroll, { passive: true, signal: this.signal });
   }
@@ -69,61 +73,78 @@ export class YukilogHero extends YukilogElement {
     const slide = this.$(`.hero-slide[data-bg-index="${idx}"]`);
     if (!slide) return;
     for (const layer of slide.querySelectorAll('.hero-layer')) {
-      layer.style.backgroundImage = `url("${url}")`;
+      if (!layer.style.backgroundImage) {
+        layer.style.backgroundImage = `url("${url}")`;
+      }
     }
   }
 
-  #retainImage(url, idx) {
-    if (this.#retained.has(url)) {
+  #preloadAndDecode(url, idx) {
+    if (this.#decoded.has(url)) {
       if (idx != null) this.#applyImageToSlide(idx, url);
-      return Promise.resolve();
+      return Promise.resolve(true);
     }
     return new Promise((resolve) => {
       const img = new Image();
       this.#retainedImages.push(img);
-      img.onload = () => {
-        this.#retained.add(url);
-        if (idx != null) this.#applyImageToSlide(idx, url);
-        resolve();
+      const done = (ok) => {
+        if (ok) {
+          this.#decoded.add(url);
+          if (idx != null) this.#applyImageToSlide(idx, url);
+        }
+        resolve(ok);
       };
-      img.onerror = () => resolve();
+      img.onload = () => {
+        if (typeof img.decode === 'function') {
+          img.decode().then(() => done(true), () => done(true));
+        } else {
+          done(true);
+        }
+      };
+      img.onerror = () => done(false);
       img.src = url;
     });
   }
 
   #seedBackgrounds(bgs) {
-    if (this.#seeded) return;
     this.#seeded = true;
     clearInterval(this.#bgTimer);
 
     if (!bgs.length) {
+      window.__yukilogHeroReady = true;
       window.dispatchEvent(new CustomEvent('yukilog:hero-ready'));
       return;
     }
 
-    this.#bgIndex = Math.floor(Math.random() * bgs.length);
-    this.requestRender();
-
     const active = bgs[this.#bgIndex];
-    void this.#retainImage(active.url, this.#bgIndex).then(() => {
+    void this.#preloadAndDecode(active.url, this.#bgIndex).then(() => {
       this.#applyImageToSlide(this.#bgIndex, active.url);
+      window.__yukilogHeroReady = true;
       window.dispatchEvent(new CustomEvent('yukilog:hero-ready'));
+
+      // 首图就绪后在后台依次预载并解码其余壁纸，绝不闪烁、绝不抢占首图带宽
       bgs.forEach((item, idx) => {
-        if (idx !== this.#bgIndex) void this.#retainImage(item.url, idx);
+        if (idx !== this.#bgIndex) void this.#preloadAndDecode(item.url, idx);
       });
-      if (this.#site?.mastheadUrl) void this.#retainImage(this.#site.mastheadUrl, null);
+      if (this.#site?.mastheadUrl) void this.#preloadAndDecode(this.#site.mastheadUrl, null);
     });
 
     if (bgs.length > 1 && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
       this.#bgTimer = setInterval(() => {
         const list = this.#site?.heroBackgrounds || [];
         if (list.length <= 1) return;
-        const nextIdx = (this.#bgIndex + 1) % list.length;
-        const nextItem = list[nextIdx];
-        this.#applyImageToSlide(nextIdx, nextItem.url);
-        this.#bgIndex = nextIdx;
-        for (const slide of this.$$('.hero-slide[data-bg-index]')) {
-          slide.classList.toggle('active', Number(slide.dataset.bgIndex) === this.#bgIndex);
+        // 寻找下一张已经完成后台解码的图片再做交叉淡入淡出
+        for (let step = 1; step <= list.length; step++) {
+          const candidateIdx = (this.#bgIndex + step) % list.length;
+          const candidate = list[candidateIdx];
+          if (this.#decoded.has(candidate.url)) {
+            this.#applyImageToSlide(candidateIdx, candidate.url);
+            this.#bgIndex = candidateIdx;
+            for (const slide of this.$$('.hero-slide[data-bg-index]')) {
+              slide.classList.toggle('active', Number(slide.dataset.bgIndex) === this.#bgIndex);
+            }
+            break;
+          }
         }
       }, 8000);
     }
@@ -137,16 +158,16 @@ export class YukilogHero extends YukilogElement {
     const quote = s?.heroQuote || s?.siteDescription || h.defaultQuote;
     const bgs = s?.heroBackgrounds || [];
     const socialLinks = [...(s?.socialLinks || []), { label: 'RSS', url: '/feed.xml' }];
+    const waiting = window.__yukilogPreludeState === 'playing';
 
     return html`
-      <section class="hero ${this.#waitingPrelude ? 'is-waiting' : ''}">
+      <section class="hero ${waiting ? 'is-waiting' : ''}">
         ${bgs.length
           ? html`
               <div class="hero-bg-stage" role="img" aria-label="首屏背景">
                 ${bgs.map((item, idx) => {
                   const activeCls = idx === this.#bgIndex ? ' active' : '';
-                  const showImg = idx === this.#bgIndex || this.#retained.has(item.url);
-                  const bgRule = showImg ? `background-image:url("${item.url}");` : '';
+                  const bgRule = this.#decoded.has(item.url) ? `background-image:url("${item.url}");` : '';
                   if (item.position) {
                     const style = `${bgRule}background-position:${item.position};background-size:${item.size || 'cover'};`;
                     return html`
@@ -217,6 +238,12 @@ export class YukilogHero extends YukilogElement {
   }
 
   onRendered() {
+    // 补挂已解码的图片（避免首次 render 后立即挂图的竞态）
+    const list = this.#site?.heroBackgrounds || [];
+    list.forEach((item, idx) => {
+      if (this.#decoded.has(item.url)) this.#applyImageToSlide(idx, item.url);
+    });
+
     this.$('[data-act="enter"]')?.addEventListener(
       'click',
       () => {

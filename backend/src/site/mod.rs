@@ -46,7 +46,6 @@ struct SiteView {
     title: String,
     description: String,
     owner_name: String,
-    owner_bio: String,
     avatar_url: String,
     masthead_url: String,
     hero_backgrounds: Vec<(String, Option<String>, Option<String>)>,
@@ -766,7 +765,7 @@ struct HomeStats {
   </nav>
   <main><div class="page width-wide">{{ content|safe }}</div></main>
   {% if site.mail_enabled %}<section class="subscribe" id="subscribe"><form method="post" action="/subscriptions"><strong>订阅更新</strong><input type="email" name="email" required maxlength="254" autocomplete="email" placeholder="you@example.com"><label><input type="checkbox" name="articles" checked>文章</label><label><input type="checkbox" name="dynamics">动态</label><button type="submit">订阅</button></form></section>{% endif %}
-  <footer class="site-footer"><span>© {{ site.owner_name }} · YukiLog</span><span><a href="?ssr=0">沉浸版</a> · <a href="/feed.xml">RSS</a>{% if site.mail_enabled %} · <a href="#subscribe">MAIL</a>{% endif %}</span></footer>
+  <footer class="site-footer"><span>© {{ site.owner_name }} · YukiLog</span><span><a href="?render_preference=spa">沉浸版</a> · <a href="/feed.xml">RSS</a>{% if site.mail_enabled %} · <a href="#subscribe">MAIL</a>{% endif %}</span></footer>
 </body>
 </html>"##,
     ext = "html"
@@ -870,7 +869,6 @@ async fn load_site(state: &AppState) -> Result<SiteView, AppError> {
         title: settings.site_title,
         description: settings.site_description.unwrap_or_default(),
         owner_name: settings.owner_name,
-        owner_bio: settings.owner_bio,
         avatar_url,
         masthead_url,
         hero_backgrounds,
@@ -1396,7 +1394,6 @@ mod tests {
             title: "YukiLog".to_owned(),
             description: "夜航西飞".to_owned(),
             owner_name: "Sakurine".to_owned(),
-            owner_bio: String::new(),
             avatar_url: "/media/ab/avatar.png".to_owned(),
             masthead_url: String::new(),
             hero_backgrounds: Vec::new(),

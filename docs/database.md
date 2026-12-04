@@ -258,8 +258,7 @@ Slug 历史表。部分索引 `articles_featured_idx` 只覆盖已发布且带�
 | `singleton` | 单例键；固定为 `true`。 |
 | `site_title` | 站点标题。 |
 | `site_description` | 可选站点描述和 SEO 摘要。 |
-| `owner_name` | 个人卡正面名称。 |
-| `owner_bio` | 个人卡背面/About 内容。 |
+| `owner_name` | 站点作者名称。 |
 | `avatar_media_id` | 个人头像媒体。 |
 | `avatar_external_url` | 可选外部头像链接；仅允许 `http(s)`、最长 512 字符。本地上传头像存在时优先，否则公开页与 favicon 使用此外部链接。 |
 | `masthead_media_id` | 可选刊头背景图片媒体；设置后 Lit 沉浸版各列表页刊头以暗色遮罩背景图渲染，SSR 书简版不渲染刊头背景（保持纸面干净）。 |
@@ -270,7 +269,7 @@ Slug 历史表。部分索引 `articles_featured_idx` 只覆盖已发布且带�
 | `social_links` | 社交链接 JSON 数组。 |
 | `updated_at` | 最近配置时间；触发器维护。 |
 
-过时的 `theme` 与 `shell_layout` 列已在迁移 `002_cleanup_legacy_appearance.sql` 中移除；视觉配色与布局由前端统一 Token 与组件库管理。
+过时的 `theme` 与 `shell_layout` 列已在迁移 `002_cleanup_legacy_appearance.sql` 中移除，`owner_bio` 列已在 `003_drop_owner_bio.sql` 中移除；视觉配色与布局由前端统一 Token 与组件库管理。
 
 ### `subscribers`
 
@@ -352,6 +351,7 @@ URL 协议与 SSRF、JSON 组件 schema、限流及把约束错误转换为可�
 - `000_base.sql`：完整初始基线与默认种子（冻结不改）；
 - `001_add_series_chapters.sql`：系列章/节表 `series_chapters` 与 `articles.chapter_id` / `articles.section_number` 复合外键、延迟唯一约束及触发器；
 - `002_cleanup_legacy_appearance.sql`：将 `hero_title` / `hero_title_accent` 提升为一等字段（兼容从旧 `theme.parts` 无损迁移），移除废弃的 `theme` 与 `shell_layout` 列；
+- `003_drop_owner_bio.sql`：移除不再使用的 `site_settings.owner_bio` 列；
 - 后续所有改动一律追加 `003_xxx.sql`……禁止修改已发布版本 SQL。
 
 版本元数据自标注于 `yukilog_schema_migrations (version, name, checksum, applied_at)`。
