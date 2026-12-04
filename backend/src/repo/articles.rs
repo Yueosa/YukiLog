@@ -53,6 +53,34 @@ pub async fn find_by_id(
     Ok(articles::Entity::find_by_id(id).one(db).await?)
 }
 
+pub async fn find_by_ids(
+    db: &impl ConnectionTrait,
+    ids: &[Uuid],
+) -> Result<Vec<articles::Model>, AppError> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(articles::Entity::find()
+        .filter(articles::Column::Id.is_in(ids.iter().copied()))
+        .all(db)
+        .await?)
+}
+
+pub async fn list_published_recent(
+    db: &impl ConnectionTrait,
+    now: DateTime<FixedOffset>,
+    limit: Option<u64>,
+) -> Result<Vec<articles::Model>, AppError> {
+    let mut query = articles::Entity::find()
+        .filter(articles::Column::Status.eq(ContentStatus::Published.as_str()))
+        .filter(articles::Column::PublishedAt.lte(now))
+        .order_by_desc(articles::Column::PublishedAt);
+    if let Some(limit) = limit {
+        query = query.limit(limit);
+    }
+    Ok(query.all(db).await?)
+}
+
 pub async fn lock_by_id(
     tx: &DatabaseTransaction,
     id: Uuid,

@@ -2,12 +2,14 @@
 //! 所有操作接收 `&impl ConnectionTrait`（或 `&DatabaseTransaction`），以便在 Service 层自由参与事务。
 
 pub mod articles;
+pub mod auth;
 pub mod categories;
 pub mod comments;
 pub mod deliveries;
 pub mod dynamics;
 pub mod friend_links;
 pub mod media;
+pub mod overview;
 pub mod series;
 pub mod settings;
 pub mod tags;

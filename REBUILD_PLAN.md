@@ -85,7 +85,7 @@ YukiLog/
 重构推进到对应阶段时，需从备份分支精确吸收以下已验证成果（**不吸收**旧 `web/` 半成品）：
 - [x] `lianmarkup/` 上游同步内容（与 `~/YeaSrine/LianMarkup` `b803c6a` 一致）→ 已单独提交 `53be97b`。
 - [x] `series_chapters` 数据库模型、约束、`repo/series.rs` 与 `service/series.rs` → 迁移 `001_add_series_chapters.sql` + `entities` + `repo::series` + `service::series` + 公开 API/SSR 章/节标签已全部落地。
-- [ ] `site/gateway.rs` 的 SSR/SPA 偏好 Cookie (`yukilog_view`) 与旧 `yukilog_render` 过期清理修复 → 阶段 2 收尾批次吸收。
+- [x] `site/gateway.rs` 的 SSR/SPA 偏好 Cookie (`yukilog_view`) 与旧 `yukilog_render` 过期清理修复 → 已吸收并提前支持零构建 `hanakoi/` 静态入口直出。
 - [x] `POST /api/admin/markup-preview` 接口（并扩展返回纯 Rust 解析的 `frontMatter`）→ 已落地在 `domain::front_matter` + `service::markup` + `admin::markup_preview`。
 
 ---
@@ -117,11 +117,11 @@ YukiLog/
   - [x] `comments`（管理端审核与删除；公开提交与列表待批次 2C 迁入）
   - [x] `friend_links`（管理端 CRUD；公开列表与申请待批次 2C 迁入）
   - [ ] `media`（媒体上传、外链抓取、变体与引用校验）
-  - [x] `settings`（精简站点设置）；`overview`（仪表盘待批次 2C 迁入）
-  - [ ] `auth`（管理员登录、会话与改密）
+  - [x] `settings` & `overview`（精简站点设置与仪表盘聚合）
+  - [x] `auth`（管理员登录、会话与改密）
   - [ ] `notifications` & `subscriptions` & `mail`（通知、订阅、投递队列）
-  - [x] `markup`（正文渲染 + `POST /api/admin/markup-preview` 含纯 Rust Front Matter 解析）
-- [ ] 梳理 `backend/src/site/`（`?ssr=1` 书简版与网关）：吸收 `yukilog_view` Cookie 修复，去除 `.vite/manifest.json` 依赖，改为直接加载 `hanakoi/` 静态入口，并保持 SSR 纸面简洁。
+  - [x] `markup`、`feed`、`seo`（正文渲染与预览含 Front Matter、RSS 聚合、Sitemap/Robots）
+- [x] 梳理 `backend/src/site/gateway.rs`：吸收 `yukilog_view` Cookie 修复，支持零构建 `hanakoi/` 静态入口（过渡期兼容旧 manifest）。
 - **验收标准**：Handler 层零直接 SeaORM/SQL 调用、零 `db.begin()`；所有业务单测与 HTTP 路由集成测试通过；同步更新 `docs/architecture.md`、`docs/database.md`、`docs/content-api.md`。
 
 ### 阶段 3：统一 `LianMarkup` 零构建共享层 & 去 Node.js

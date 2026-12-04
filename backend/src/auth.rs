@@ -1,3 +1,5 @@
+//! 认证 HTTP 边界：Cookie、CSRF、登录限流与 Handler；核心业务与会话事务在 `service::auth` / `repo::auth`。
+
 use std::{
     collections::{HashMap, VecDeque},
     net::IpAddr,
@@ -5,41 +7,29 @@ use std::{
     time::{Duration, Instant},
 };
 
-use argon2::{
-    Argon2, PasswordHash, PasswordHasher, PasswordVerifier,
-    password_hash::{SaltString, rand_core::OsRng as PasswordOsRng},
-};
 use axum::{
     Json,
     extract::{ConnectInfo, State},
     http::{HeaderMap, header},
 };
 use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
-use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use chrono::{Duration as ChronoDuration, Utc};
 use cookie::time::Duration as CookieDuration;
-use rand::{RngCore, rngs::OsRng};
-use sea_orm::{
-    ActiveModelTrait, ActiveValue::NotSet, ColumnTrait, EntityTrait, IntoActiveModel, QueryFilter,
-    Set, TransactionTrait,
-};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 use tokio::sync::Mutex;
+
+pub use crate::service::auth::{hash_password, validate_password};
 
 use crate::{
     AppState,
     content::client_ip,
     entities::{admin_accounts, admin_sessions},
     error::AppError,
+    service::auth::{self as auth_service, AuthenticatedAdmin, SESSION_DAYS},
 };
 
-const SESSION_DAYS: i64 = 7;
 const LOGIN_WINDOW: Duration = Duration::from_secs(15 * 60);
 const LOGIN_ATTEMPTS: usize = 10;
-const PASSWORD_MIN_BYTES: usize = 12;
-const PASSWORD_MAX_BYTES: usize = 256;
 
 #[derive(Clone)]
 pub struct AuthState {
@@ -54,9 +44,10 @@ pub struct AuthState {
 impl AuthState {
     pub async fn new(public_origin: String) -> Result<Self, AppError> {
         let secure_cookies = public_origin.starts_with("https://");
-        let dummy_password_hash =
-            hash_password_async("YukiLog dummy password which is never accepted".to_owned())
-                .await?;
+        let dummy_password_hash = auth_service::hash_password_async(
+            "YukiLog dummy password which is never accepted".to_owned(),
+        )
+        .await?;
         Ok(Self {
             public_origin: public_origin.into(),
             secure_cookies,
@@ -168,12 +159,6 @@ pub struct AdminResponse {
     display_name: String,
 }
 
-#[derive(Debug)]
-struct AuthenticatedAdmin {
-    account: admin_accounts::Model,
-    session: admin_sessions::Model,
-}
-
 pub(crate) async fn authorize_write(
     state: &AppState,
     headers: &HeaderMap,
@@ -218,60 +203,19 @@ pub async fn login(
         return Err(AppError::RateLimited);
     }
 
-    let account = admin_accounts::Entity::find()
-        .filter(admin_accounts::Column::Username.eq(request.username.trim()))
-        .one(&state.database)
-        .await?;
-    let password_has_valid_size =
-        (PASSWORD_MIN_BYTES..=PASSWORD_MAX_BYTES).contains(&request.password.len());
-    let candidate_hash = account
-        .as_ref()
-        .map(|account| account.password_hash.as_str())
-        .unwrap_or(state.auth.dummy_password_hash.as_ref())
-        .to_owned();
-    let password = if password_has_valid_size {
-        request.password
-    } else {
-        String::new()
-    };
-    let password_valid =
-        verify_password_async(password, candidate_hash).await? && password_has_valid_size;
-
-    let Some(account) = account.filter(|account| account.is_active && password_valid) else {
-        return Err(AppError::Unauthorized);
-    };
-
-    state.auth.login_limiter.clear(client).await;
-    admin_sessions::Entity::delete_many()
-        .filter(admin_sessions::Column::ExpiresAt.lte(Utc::now().fixed_offset()))
-        .exec(&state.database)
-        .await?;
-
-    let session_token = random_token();
-    let csrf_token = random_token();
-    let now = Utc::now().fixed_offset();
-    let transaction = state.database.begin().await?;
-    admin_sessions::ActiveModel {
-        id: NotSet,
-        account_id: Set(account.id),
-        token_hash: Set(token_hash(&session_token)),
-        csrf_token_hash: Set(token_hash(&csrf_token)),
-        expires_at: Set(now + ChronoDuration::days(SESSION_DAYS)),
-        last_seen_at: Set(now),
-        created_at: Set(now),
-    }
-    .insert(&transaction)
+    let result = auth_service::login(
+        &state.database,
+        &request.username,
+        request.password,
+        state.auth.dummy_password_hash.as_ref(),
+    )
     .await?;
-
-    let mut active_account = account.clone().into_active_model();
-    active_account.last_login_at = Set(Some(now));
-    active_account.update(&transaction).await?;
-    transaction.commit().await?;
+    state.auth.login_limiter.clear(client).await;
 
     let jar = jar
-        .add(state.auth.session_cookie(session_token))
-        .add(state.auth.csrf_cookie(csrf_token));
-    Ok((jar, Json(AdminResponse::from(account))))
+        .add(state.auth.session_cookie(result.session_token))
+        .add(state.auth.csrf_cookie(result.csrf_token));
+    Ok((jar, Json(AdminResponse::from(result.account))))
 }
 
 pub async fn session(
@@ -289,9 +233,7 @@ pub async fn logout(
 ) -> Result<(CookieJar, Json<AdminResponse>), AppError> {
     let authenticated = authenticate(&state, &jar).await?;
     verify_csrf(&state.auth, &headers, &jar, &authenticated.session)?;
-    admin_sessions::Entity::delete_by_id(authenticated.session.id)
-        .exec(&state.database)
-        .await?;
+    auth_service::logout(&state.database, authenticated.session.id).await?;
 
     let response = AdminResponse::from(authenticated.account);
     let jar = clear_auth_cookies(&state.auth, jar);
@@ -304,35 +246,15 @@ pub async fn change_password(
     jar: CookieJar,
     Json(request): Json<ChangePasswordRequest>,
 ) -> Result<CookieJar, AppError> {
-    validate_password(&request.new_password)?;
     let authenticated = authenticate(&state, &jar).await?;
     verify_csrf(&state.auth, &headers, &jar, &authenticated.session)?;
-
-    if !verify_password_async(
+    auth_service::change_password(
+        &state.database,
+        &authenticated.account,
         request.current_password,
-        authenticated.account.password_hash.clone(),
+        request.new_password,
     )
-    .await?
-    {
-        return Err(AppError::Unauthorized);
-    }
-    let new_hash = hash_password_async(request.new_password).await?;
-
-    let transaction = state.database.begin().await?;
-    admin_accounts::Entity::update_many()
-        .filter(admin_accounts::Column::Id.eq(authenticated.account.id))
-        .col_expr(
-            admin_accounts::Column::PasswordHash,
-            sea_orm::sea_query::Expr::value(new_hash),
-        )
-        .exec(&transaction)
-        .await?;
-    admin_sessions::Entity::delete_many()
-        .filter(admin_sessions::Column::AccountId.eq(authenticated.account.id))
-        .exec(&transaction)
-        .await?;
-    transaction.commit().await?;
-
+    .await?;
     Ok(clear_auth_cookies(&state.auth, jar))
 }
 
@@ -341,32 +263,7 @@ async fn authenticate(state: &AppState, jar: &CookieJar) -> Result<Authenticated
         .get(state.auth.session_cookie_name.as_ref())
         .map(Cookie::value)
         .ok_or(AppError::Unauthorized)?;
-    let token_hash = token_hash(raw_token);
-    let Some(session) = admin_sessions::Entity::find()
-        .filter(admin_sessions::Column::TokenHash.eq(token_hash))
-        .one(&state.database)
-        .await?
-    else {
-        return Err(AppError::Unauthorized);
-    };
-
-    let now = Utc::now().fixed_offset();
-    if session.expires_at <= now {
-        admin_sessions::Entity::delete_by_id(session.id)
-            .exec(&state.database)
-            .await?;
-        return Err(AppError::Unauthorized);
-    }
-
-    let Some(account) = admin_accounts::Entity::find_by_id(session.account_id)
-        .one(&state.database)
-        .await?
-        .filter(|account| account.is_active)
-    else {
-        return Err(AppError::Unauthorized);
-    };
-
-    Ok(AuthenticatedAdmin { account, session })
+    auth_service::authenticate_token(&state.database, raw_token).await
 }
 
 fn verify_csrf(
@@ -393,7 +290,7 @@ fn verify_csrf(
     {
         return Err(AppError::Forbidden);
     }
-    let supplied_hash = token_hash(header_token);
+    let supplied_hash = auth_service::token_hash(header_token);
     if supplied_hash
         .as_slice()
         .ct_eq(session.csrf_token_hash.as_slice())
@@ -410,52 +307,6 @@ fn clear_auth_cookies(auth: &AuthState, jar: CookieJar) -> CookieJar {
         .remove(auth.removal_cookie(auth.csrf_cookie_name.as_ref(), false))
 }
 
-fn random_token() -> String {
-    let mut bytes = [0_u8; 32];
-    OsRng.fill_bytes(&mut bytes);
-    URL_SAFE_NO_PAD.encode(bytes)
-}
-
-fn token_hash(token: &str) -> Vec<u8> {
-    Sha256::digest(token.as_bytes()).to_vec()
-}
-
-pub fn validate_password(password: &str) -> Result<(), AppError> {
-    if !(PASSWORD_MIN_BYTES..=PASSWORD_MAX_BYTES).contains(&password.len()) {
-        return Err(AppError::InvalidRequest("密码长度必须为 12–256 字节"));
-    }
-    Ok(())
-}
-
-pub fn hash_password(password: &str) -> Result<String, AppError> {
-    validate_password(password)?;
-    let salt = SaltString::generate(&mut PasswordOsRng);
-    Argon2::default()
-        .hash_password(password.as_bytes(), &salt)
-        .map(|hash| hash.to_string())
-        .map_err(|_| AppError::Internal("password hashing"))
-}
-
-fn verify_password(password: &str, encoded_hash: &str) -> bool {
-    PasswordHash::new(encoded_hash).ok().is_some_and(|hash| {
-        Argon2::default()
-            .verify_password(password.as_bytes(), &hash)
-            .is_ok()
-    })
-}
-
-async fn hash_password_async(password: String) -> Result<String, AppError> {
-    tokio::task::spawn_blocking(move || hash_password(&password))
-        .await
-        .map_err(|_| AppError::Internal("password hashing task"))?
-}
-
-async fn verify_password_async(password: String, encoded_hash: String) -> Result<bool, AppError> {
-    tokio::task::spawn_blocking(move || verify_password(&password, &encoded_hash))
-        .await
-        .map_err(|_| AppError::Internal("password verification task"))
-}
-
 impl From<admin_accounts::Model> for AdminResponse {
     fn from(account: admin_accounts::Model) -> Self {
         Self {
@@ -469,34 +320,15 @@ impl From<admin_accounts::Model> for AdminResponse {
 #[cfg(test)]
 mod tests {
     use axum::http::HeaderValue;
+    use chrono::{Duration as ChronoDuration, Utc};
     use sea_orm::prelude::Uuid;
 
     use super::*;
 
     #[test]
-    fn password_hash_round_trip() {
-        let hash = hash_password("correct horse battery staple").unwrap();
-        assert!(verify_password("correct horse battery staple", &hash));
-        assert!(!verify_password("wrong password", &hash));
-    }
-
-    #[test]
-    fn rejects_short_password() {
-        assert!(validate_password("short").is_err());
-    }
-
-    #[test]
-    fn tokens_are_random_and_hash_to_sha256() {
-        let first = random_token();
-        let second = random_token();
-        assert_ne!(first, second);
-        assert_eq!(token_hash(&first).len(), 32);
-    }
-
-    #[test]
     fn csrf_requires_matching_origin_cookie_header_and_session_hash() {
         let auth = AuthState::for_test();
-        let token = random_token();
+        let token = auth_service::random_token();
         let jar = CookieJar::new().add(auth.csrf_cookie(token.clone()));
         let mut headers = HeaderMap::new();
         headers.insert(
@@ -509,7 +341,7 @@ mod tests {
             id: Uuid::nil(),
             account_id: Uuid::nil(),
             token_hash: vec![0; 32],
-            csrf_token_hash: token_hash(&token),
+            csrf_token_hash: auth_service::token_hash(&token),
             expires_at: now + ChronoDuration::days(1),
             last_seen_at: now,
             created_at: now,

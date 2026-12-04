@@ -55,6 +55,16 @@ pub async fn list_all(db: &impl ConnectionTrait) -> Result<Vec<series::Model>, A
         .await?)
 }
 
+pub async fn list_slugs_sorted(db: &impl ConnectionTrait) -> Result<Vec<String>, AppError> {
+    Ok(series::Entity::find()
+        .order_by_asc(series::Column::Slug)
+        .all(db)
+        .await?
+        .into_iter()
+        .map(|model| model.slug)
+        .collect())
+}
+
 pub async fn find_by_id(
     db: &impl ConnectionTrait,
     id: Uuid,

@@ -1,0 +1,203 @@
+use argon2::{
+    Argon2, PasswordHash, PasswordHasher, PasswordVerifier,
+    password_hash::{SaltString, rand_core::OsRng as PasswordOsRng},
+};
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use chrono::{Duration as ChronoDuration, Utc};
+use rand::{RngCore, rngs::OsRng};
+use sea_orm::{DatabaseConnection, TransactionTrait, prelude::Uuid};
+use sha2::{Digest, Sha256};
+
+use crate::{
+    entities::{admin_accounts, admin_sessions},
+    error::AppError,
+    repo,
+};
+
+pub const SESSION_DAYS: i64 = 7;
+pub const PASSWORD_MIN_BYTES: usize = 12;
+pub const PASSWORD_MAX_BYTES: usize = 256;
+
+#[derive(Debug)]
+pub struct AuthenticatedAdmin {
+    pub account: admin_accounts::Model,
+    pub session: admin_sessions::Model,
+}
+
+pub struct LoginSuccess {
+    pub account: admin_accounts::Model,
+    pub session_token: String,
+    pub csrf_token: String,
+}
+
+pub async fn authenticate_token(
+    db: &DatabaseConnection,
+    raw_token: &str,
+) -> Result<AuthenticatedAdmin, AppError> {
+    let hash = token_hash(raw_token);
+    let Some(session) = repo::auth::find_session_by_token_hash(db, hash).await? else {
+        return Err(AppError::Unauthorized);
+    };
+
+    let now = Utc::now().fixed_offset();
+    if session.expires_at <= now {
+        repo::auth::delete_session_by_id(db, session.id).await?;
+        return Err(AppError::Unauthorized);
+    }
+
+    let Some(account) = repo::auth::find_account_by_id(db, session.account_id)
+        .await?
+        .filter(|account| account.is_active)
+    else {
+        return Err(AppError::Unauthorized);
+    };
+
+    Ok(AuthenticatedAdmin { account, session })
+}
+
+pub async fn login(
+    db: &DatabaseConnection,
+    username: &str,
+    password: String,
+    dummy_password_hash: &str,
+) -> Result<LoginSuccess, AppError> {
+    let account = repo::auth::find_account_by_username(db, username.trim()).await?;
+    let password_has_valid_size =
+        (PASSWORD_MIN_BYTES..=PASSWORD_MAX_BYTES).contains(&password.len());
+    let candidate_hash = account
+        .as_ref()
+        .map(|account| account.password_hash.as_str())
+        .unwrap_or(dummy_password_hash)
+        .to_owned();
+    let candidate_password = if password_has_valid_size {
+        password
+    } else {
+        String::new()
+    };
+    let password_valid =
+        verify_password_async(candidate_password, candidate_hash).await? && password_has_valid_size;
+
+    let Some(account) = account.filter(|account| account.is_active && password_valid) else {
+        return Err(AppError::Unauthorized);
+    };
+
+    let now = Utc::now().fixed_offset();
+    repo::auth::delete_expired_sessions(db, now).await?;
+
+    let session_token = random_token();
+    let csrf_token = random_token();
+    let tx = db.begin().await?;
+    repo::auth::create_session(
+        &tx,
+        repo::auth::CreateSession {
+            account_id: account.id,
+            token_hash: token_hash(&session_token),
+            csrf_token_hash: token_hash(&csrf_token),
+            expires_at: now + ChronoDuration::days(SESSION_DAYS),
+            now,
+        },
+    )
+    .await?;
+    let updated = repo::auth::touch_last_login(&tx, account, now).await?;
+    tx.commit().await?;
+
+    Ok(LoginSuccess {
+        account: updated,
+        session_token,
+        csrf_token,
+    })
+}
+
+pub async fn logout(db: &DatabaseConnection, session_id: Uuid) -> Result<(), AppError> {
+    repo::auth::delete_session_by_id(db, session_id).await
+}
+
+pub async fn change_password(
+    db: &DatabaseConnection,
+    account: &admin_accounts::Model,
+    current_password: String,
+    new_password: String,
+) -> Result<(), AppError> {
+    validate_password(&new_password)?;
+    if !verify_password_async(current_password, account.password_hash.clone()).await? {
+        return Err(AppError::Unauthorized);
+    }
+    let new_hash = hash_password_async(new_password).await?;
+
+    let tx = db.begin().await?;
+    repo::auth::update_password_hash(&tx, account.id, new_hash).await?;
+    repo::auth::delete_sessions_by_account(&tx, account.id).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+pub fn random_token() -> String {
+    let mut bytes = [0_u8; 32];
+    OsRng.fill_bytes(&mut bytes);
+    URL_SAFE_NO_PAD.encode(bytes)
+}
+
+pub fn token_hash(token: &str) -> Vec<u8> {
+    Sha256::digest(token.as_bytes()).to_vec()
+}
+
+pub fn validate_password(password: &str) -> Result<(), AppError> {
+    if !(PASSWORD_MIN_BYTES..=PASSWORD_MAX_BYTES).contains(&password.len()) {
+        return Err(AppError::InvalidRequest("密码长度必须为 12–256 字节"));
+    }
+    Ok(())
+}
+
+pub fn hash_password(password: &str) -> Result<String, AppError> {
+    validate_password(password)?;
+    let salt = SaltString::generate(&mut PasswordOsRng);
+    Argon2::default()
+        .hash_password(password.as_bytes(), &salt)
+        .map(|hash| hash.to_string())
+        .map_err(|_| AppError::Internal("password hashing"))
+}
+
+pub fn verify_password(password: &str, encoded_hash: &str) -> bool {
+    PasswordHash::new(encoded_hash).ok().is_some_and(|hash| {
+        Argon2::default()
+            .verify_password(password.as_bytes(), &hash)
+            .is_ok()
+    })
+}
+
+pub async fn hash_password_async(password: String) -> Result<String, AppError> {
+    tokio::task::spawn_blocking(move || hash_password(&password))
+        .await
+        .map_err(|_| AppError::Internal("password hashing task"))?
+}
+
+async fn verify_password_async(password: String, encoded_hash: String) -> Result<bool, AppError> {
+    tokio::task::spawn_blocking(move || verify_password(&password, &encoded_hash))
+        .await
+        .map_err(|_| AppError::Internal("password verification task"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn password_hash_round_trip() {
+        let hash = hash_password("correct horse battery staple").unwrap();
+        assert!(verify_password("correct horse battery staple", &hash));
+        assert!(!verify_password("wrong password", &hash));
+    }
+
+    #[test]
+    fn rejects_short_password() {
+        assert!(validate_password("short").is_err());
+    }
+
+    #[test]
+    fn tokens_are_random_and_hash_to_sha256() {
+        let first = random_token();
+        let second = random_token();
+        assert_ne!(first, second);
+        assert_eq!(token_hash(&first).len(), 32);
+    }
+}

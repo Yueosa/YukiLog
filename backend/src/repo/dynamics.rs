@@ -39,6 +39,33 @@ pub async fn find_by_id(
     Ok(dynamics::Entity::find_by_id(id).one(db).await?)
 }
 
+pub async fn find_by_ids(
+    db: &impl ConnectionTrait,
+    ids: &[Uuid],
+) -> Result<Vec<dynamics::Model>, AppError> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(dynamics::Entity::find()
+        .filter(dynamics::Column::Id.is_in(ids.iter().copied()))
+        .all(db)
+        .await?)
+}
+
+pub async fn list_published_recent(
+    db: &impl ConnectionTrait,
+    now: DateTime<FixedOffset>,
+    limit: u64,
+) -> Result<Vec<dynamics::Model>, AppError> {
+    Ok(dynamics::Entity::find()
+        .filter(dynamics::Column::Status.eq(ContentStatus::Published.as_str()))
+        .filter(dynamics::Column::PublishedAt.lte(now))
+        .order_by_desc(dynamics::Column::PublishedAt)
+        .limit(limit)
+        .all(db)
+        .await?)
+}
+
 pub async fn lock_by_id(
     tx: &DatabaseTransaction,
     id: Uuid,
