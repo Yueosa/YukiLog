@@ -19,11 +19,12 @@ if [[ ! "$VERSION" =~ ^[0-9]{8}T[0-9]{6}Z-[a-f0-9]{7,40}$ ]]; then
 fi
 
 command -v cargo >/dev/null || { echo "缺少 cargo" >&2; exit 1; }
-command -v pnpm >/dev/null || { echo "缺少 pnpm" >&2; exit 1; }
 command -v sha256sum >/dev/null || { echo "缺少 sha256sum" >&2; exit 1; }
+[[ -f "$ROOT/hanakoi/public/app.js" && -f "$ROOT/hanakoi/admin/app.js" ]] \
+    || { echo "缺少纯原生前端目录 hanakoi/（public/app.js 或 admin/app.js）" >&2; exit 1; }
 
 rm -rf -- "$STAGE"
-mkdir -p -- "$STAGE/bin" "$STAGE/admin" "$OUTPUT_DIR" "$TMP_DIR"
+mkdir -p -- "$STAGE/bin" "$STAGE/hanakoi" "$OUTPUT_DIR" "$TMP_DIR"
 
 (
     cd -- "$ROOT"
@@ -34,20 +35,18 @@ mkdir -p -- "$STAGE/bin" "$STAGE/admin" "$OUTPUT_DIR" "$TMP_DIR"
     CARGO_INCREMENTAL=0 \
         cargo build --release --locked \
         -p yukilog-server -p yukilog-migration --bins
-    pnpm install --frozen-lockfile
-    pnpm --filter @yukilog/web build
 )
 
 install -m 755 "$TARGET_DIR/release/yukilog-server" "$STAGE/bin/"
 install -m 755 "$TARGET_DIR/release/yukilog-admin" "$STAGE/bin/"
 install -m 755 "$TARGET_DIR/release/yukilog-mailer" "$STAGE/bin/"
 install -m 755 "$TARGET_DIR/release/yukilog-migration" "$STAGE/bin/"
-cp -a -- "$ROOT/web/dist/." "$STAGE/admin/"
+cp -a -- "$ROOT/hanakoi/." "$STAGE/hanakoi/"
 printf '%s\n' "$VERSION" > "$STAGE/RELEASE"
 
 (
     cd -- "$STAGE"
-    find bin admin -type f -print0 \
+    find bin hanakoi -type f -print0 \
         | LC_ALL=C sort -z \
         | xargs -0 sha256sum > MANIFEST.sha256
     sha256sum RELEASE >> MANIFEST.sha256

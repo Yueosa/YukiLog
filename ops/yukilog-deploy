@@ -47,7 +47,8 @@ readonly RELEASE="$RELEASES/$VERSION"
 for binary in yukilog-server yukilog-admin yukilog-mailer yukilog-migration; do
     [[ -x "$STAGE/bin/$binary" ]] || { echo "缺少可执行文件：$binary" >&2; exit 1; }
 done
-[[ -f "$STAGE/admin/index.html" ]] || { echo "缺少管理后台" >&2; exit 1; }
+[[ -f "$STAGE/hanakoi/public/app.js" && -f "$STAGE/hanakoi/admin/app.js" ]] \
+    || { echo "缺少纯原生前端目录 hanakoi/" >&2; exit 1; }
 nginx -t
 
 mv -- "$STAGE" "$RELEASE"

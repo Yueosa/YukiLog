@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# YukiLog 本地全栈隔离开发与自动清理脚本
+# YukiLog 本地全栈隔离开发与自动清理脚本（零 Node.js / 零前端构建）
 #
 # 特性：
 # - 使用 .build-tmp/local-dev/pgdata 独立用户态 PostgreSQL（监听 127.0.0.1:54329），
 #   不依赖也不污染系统 PostgreSQL 实例。
+# - 纯原生前端 hanakoi/ 由 Rust 后端直接托管在 /static、/、/admin，
+#   修改 HTML/CSS/JS 刷新浏览器即时生效，无需任何前端开发服务器。
 # - stop / Ctrl-C 退出时自动停止全部子进程、关闭临时 PostgreSQL 并删除临时运行态数据，
 #   仅保留 .build-tmp/snapshots/ 只读快照缓存（可用 purge 一并清空）。
 # - pull-snapshot 通过纯只读 SSH 流式导出线上库与媒体包，远端零磁盘写入、零数据库写入。
@@ -38,8 +40,6 @@ readonly DEV_DATABASE_URL="postgresql://${PG_USER}@${PG_HOST}:${PG_PORT}/${PG_DB
 
 readonly BACKEND_HOST="127.0.0.1"
 readonly BACKEND_PORT="${YUKILOG_DEV_BACKEND_PORT:-3000}"
-readonly FRONTEND_HOST="127.0.0.1"
-readonly FRONTEND_PORT="${YUKILOG_DEV_FRONTEND_PORT:-5173}"
 readonly DEV_SUBSCRIPTION_SECRET="yukilog-local-dev-secret-not-for-production-0000"
 
 readonly REMOTE_HOST="${YUKILOG_SSH_HOST:-lya@vps}"
@@ -77,7 +77,6 @@ kill_pid_file() {
         return 0
     fi
     log "停止 $name (PID $pid)..."
-    # 若作为独立进程组启动，优先按进程组终止，防止子进程（如 esbuild/vite）残留
     kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
     local i
     for i in {1..20}; do
@@ -98,7 +97,6 @@ stop_postgres() {
 }
 
 cleanup_runtime() {
-    kill_pid_file "frontend"
     kill_pid_file "backend"
     stop_postgres
     if [[ -d "$RUNTIME_DIR" ]]; then
@@ -158,7 +156,7 @@ cmd_pull_snapshot() {
         pg_restore --list "$DB_DUMP_TMP" >/dev/null || die "导出的数据库快照校验失败，已中止。"
         mv -f -- "$DB_DUMP_TMP" "$DB_DUMP_FILE"
         chmod 600 "$DB_DUMP_FILE"
-        log "数据库快照已就绪：$(du -h "$DB_DUMP_FILE" | cut -f1)"
+        log "数据库快照已就绪：$(/usr/bin/du -h "$DB_DUMP_FILE" | cut -f1)"
     fi
 
     if [[ "$pull_media" == true ]]; then
@@ -224,8 +222,9 @@ run_low_prio() {
 
 build_rust_binaries() {
     local skip_build="${1:-false}"
-    local mig_bin="$ROOT/target/debug/yukilog-migration"
-    local srv_bin="$ROOT/target/debug/yukilog-server"
+    local target_dir="${CARGO_TARGET_DIR:-$ROOT/target}"
+    local mig_bin="$target_dir/debug/yukilog-migration"
+    local srv_bin="$target_dir/debug/yukilog-server"
     if [[ "$skip_build" == true && -x "$mig_bin" && -x "$srv_bin" ]]; then
         log "跳过编译，复用已有二进制（--no-build）。"
         return 0
@@ -235,7 +234,8 @@ build_rust_binaries() {
     log "低优先级增量构建后端与迁移工具（jobs=${jobs}，避免抢占桌面资源）..."
     (
         cd -- "$ROOT"
-        run_low_prio cargo build --quiet --jobs "$jobs" \
+        CARGO_TARGET_DIR="$target_dir" \
+            run_low_prio cargo build --quiet --jobs "$jobs" \
             -p yukilog-migration -p yukilog-server \
             --bin yukilog-migration --bin yukilog-server
     )
@@ -262,7 +262,8 @@ prepare_postgres() {
 
     createdb -h "$PG_HOST" -p "$PG_PORT" -U "$PG_USER" "$PG_DB"
 
-    local mig_bin="$ROOT/target/debug/yukilog-migration"
+    local target_dir="${CARGO_TARGET_DIR:-$ROOT/target}"
+    local mig_bin="$target_dir/debug/yukilog-migration"
     if [[ -f "$DB_DUMP_FILE" ]]; then
         log "导入线上数据库快照：$DB_DUMP_FILE"
         pg_restore \
@@ -329,60 +330,40 @@ wait_http_ready() {
 }
 
 start_backend() {
-    local public_origin="$1"
     require_cmd curl
+    local public_origin="http://${BACKEND_HOST}:${BACKEND_PORT}"
+    local target_dir="${CARGO_TARGET_DIR:-$ROOT/target}"
+    local server_bin="$target_dir/debug/yukilog-server"
 
-    local web_dir="$ROOT/web/dist"
-    if [[ -f "$ROOT/hanakoi/public/app.js" ]]; then
-        web_dir="$ROOT/hanakoi"
-    fi
-
-    local server_bin="$ROOT/target/debug/yukilog-server"
-    log "启动 Rust 后端（http://${BACKEND_HOST}:${BACKEND_PORT}，origin=${public_origin}）..."
+    log "启动 Rust 后端（${public_origin}，静态前端=${ROOT}/hanakoi）..."
     setsid env \
         DATABASE_URL="$DEV_DATABASE_URL" \
         YUKILOG_LISTEN_ADDR="${BACKEND_HOST}:${BACKEND_PORT}" \
         YUKILOG_PUBLIC_ORIGIN="$public_origin" \
         YUKILOG_MEDIA_DIR="$MEDIA_WORK_DIR" \
-        YUKILOG_WEB_DIR="$web_dir" \
+        YUKILOG_WEB_DIR="$ROOT/hanakoi" \
         YUKILOG_SUBSCRIPTION_SECRET="$DEV_SUBSCRIPTION_SECRET" \
         RUST_LOG="yukilog_server=info,tower_http=info" \
         "$server_bin" \
         >"$LOG_DIR/backend.log" 2>&1 < /dev/null &
     printf '%s\n' "$!" > "$PID_DIR/backend.pid"
 
-    wait_http_ready "http://${BACKEND_HOST}:${BACKEND_PORT}/health/ready" "Rust 后端" 60
-}
-
-start_frontend() {
-    if [[ -f "$ROOT/hanakoi/public/app.js" && ! -d "$ROOT/web" ]]; then
-        log "已切换至零构建纯原生前端 hanakoi/，由后端直接托管，无需前端开发服。"
-        return 0
-    fi
-    require_cmd pnpm
-    log "启动前端开发服（http://${FRONTEND_HOST}:${FRONTEND_PORT}，代理至后端 :${BACKEND_PORT}）..."
-    setsid nice -n 10 bash -c "cd '$ROOT/web' && exec pnpm vite --host '$FRONTEND_HOST' --port '$FRONTEND_PORT' --strictPort" \
-        >"$LOG_DIR/frontend.log" 2>&1 < /dev/null &
-    printf '%s\n' "$!" > "$PID_DIR/frontend.pid"
-
-    wait_http_ready "http://${FRONTEND_HOST}:${FRONTEND_PORT}/" "前端开发服" 60
+    wait_http_ready "${public_origin}/health/ready" "Rust 后端" 60
 }
 
 cmd_start() {
-    local backend_only=false
     local foreground=false
     local no_build=false
     while [[ $# -gt 0 ]]; do
         case "$1" in
-            --backend-only) backend_only=true ;;
             --fg|--foreground) foreground=true ;;
             --no-build) no_build=true ;;
+            --backend-only) ;; # 已统一单后端零构建托管，保留兼容参数
             *) die "未知参数：$1" ;;
         esac
         shift
     done
 
-    # 启动前先自动清理任何残留实例，避免端口或孤儿进程冲突
     cleanup_runtime
 
     if [[ "$foreground" == true ]]; then
@@ -391,30 +372,21 @@ cmd_start() {
         trap 'log "启动过程失败，自动回滚清理..."; cleanup_runtime; exit 1' ERR
     fi
 
-    local public_origin="http://${BACKEND_HOST}:${BACKEND_PORT}"
-    if [[ "$backend_only" != true && -d "$ROOT/web" && ! -f "$ROOT/hanakoi/public/app.js" ]]; then
-        public_origin="http://${FRONTEND_HOST}:${FRONTEND_PORT}"
-    fi
-
     build_rust_binaries "$no_build"
     prepare_postgres
     prepare_media
-    start_backend "$public_origin"
-    if [[ "$backend_only" != true ]]; then
-        start_frontend
-    fi
+    start_backend
 
     if [[ "$foreground" != true ]]; then
         trap - ERR
     fi
 
     printf '\n'
-    log "本地隔离全栈环境已启动："
+    log "本地隔离全栈环境已启动（纯原生零构建，改 hanakoi/ 刷新即生效）："
     log "  PostgreSQL : $DEV_DATABASE_URL"
-    log "  后端 / SSR : http://${BACKEND_HOST}:${BACKEND_PORT}/ （书简版加 ?ssr=1）"
-    if [[ "$backend_only" != true && -d "$ROOT/web" ]]; then
-        log "  前端开发服 : http://${FRONTEND_HOST}:${FRONTEND_PORT}/ （管理端 /admin 或 #/）"
-    fi
+    log "  公开站互动 : http://${BACKEND_HOST}:${BACKEND_PORT}/"
+    log "  公开站书简 : http://${BACKEND_HOST}:${BACKEND_PORT}/?ssr=1"
+    log "  管理后台   : http://${BACKEND_HOST}:${BACKEND_PORT}/admin"
     log "  日志目录   : $LOG_DIR"
 
     if [[ "$foreground" == true ]]; then
@@ -446,22 +418,18 @@ cmd_status() {
     if [[ -f "$PID_DIR/backend.pid" ]] && kill -0 "$(cat "$PID_DIR/backend.pid")" 2>/dev/null; then
         backend_up="running (PID $(cat "$PID_DIR/backend.pid"), :$BACKEND_PORT)"
     fi
-    local frontend_up="stopped"
-    if [[ -f "$PID_DIR/frontend.pid" ]] && kill -0 "$(cat "$PID_DIR/frontend.pid")" 2>/dev/null; then
-        frontend_up="running (PID $(cat "$PID_DIR/frontend.pid"), :$FRONTEND_PORT)"
-    fi
     local snap_db="缺失"
-    [[ -f "$DB_DUMP_FILE" ]] && snap_db="就绪 ($(du -h "$DB_DUMP_FILE" | cut -f1))"
+    [[ -f "$DB_DUMP_FILE" ]] && snap_db="就绪 ($(/usr/bin/du -h "$DB_DUMP_FILE" | cut -f1))"
     local snap_media="缺失"
     if [[ -f "$MEDIA_ARCHIVE_FILE" ]]; then
-        snap_media="就绪 ($(du -h "$MEDIA_ARCHIVE_FILE" | cut -f1))"
+        snap_media="就绪 ($(/usr/bin/du -h "$MEDIA_ARCHIVE_FILE" | cut -f1))"
     elif [[ -f "$LEGACY_MEDIA_ARCHIVE_FILE" ]]; then
-        snap_media="就绪 ($(du -h "$LEGACY_MEDIA_ARCHIVE_FILE" | cut -f1))"
+        snap_media="就绪 ($(/usr/bin/du -h "$LEGACY_MEDIA_ARCHIVE_FILE" | cut -f1))"
     fi
 
     printf 'PostgreSQL : %s\n' "$pg_up"
     printf 'Backend    : %s\n' "$backend_up"
-    printf 'Frontend   : %s\n' "$frontend_up"
+    printf '前端目录   : %s（零构建直出）\n' "$ROOT/hanakoi"
     printf 'DB 快照    : %s\n' "$snap_db"
     printf '媒体归档   : %s\n' "$snap_media"
 }
@@ -476,7 +444,8 @@ cmd_create_admin() {
     [[ $# -eq 2 ]] || die "用法：$0 create-admin <username> <display-name>"
     (
         cd -- "$ROOT"
-        env DATABASE_URL="$DEV_DATABASE_URL" cargo run --quiet -p yukilog-server --bin yukilog-admin -- create-admin "$1" "$2"
+        env DATABASE_URL="$DEV_DATABASE_URL" CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target}" \
+            cargo run --quiet -p yukilog-server --bin yukilog-admin -- create-admin "$1" "$2"
     )
 }
 
@@ -495,10 +464,10 @@ usage() {
 
 命令：
   pull-snapshot [--db-only|--media-only]
-                             通过只读 SSH 从线上服务器流式拉取数据库与媒体快照到本地 .build-tmp/snapshots/（带实时进度）
-  start [--fg] [--backend-only] [--no-build]
+                             通过只读 SSH 从线上服务器流式拉取数据库与媒体快照到本地 .build-tmp/snapshots/
+  start [--fg] [--no-build]
                              低优先级增量构建并启动隔离环境；--fg 为前台模式（Ctrl-C 自动清理），--no-build 复用已有二进制秒启
-  stop                       优雅停止所有本地开发进程、关闭临时 PostgreSQL 并删除临时运行目录
+  stop                       优雅停止服务、关闭临时 PostgreSQL 并删除临时运行目录
   status                     查看本地服务与离线快照状态
   psql [psql参数...]         连接到正在运行的本地临时 PostgreSQL
   create-admin <用户名> <显示名>
