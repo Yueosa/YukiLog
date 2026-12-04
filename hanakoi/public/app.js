@@ -21,6 +21,7 @@ import './pages/search.js';
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../shared/core/element.js';
 import { html, renderInto } from '../shared/core/html.js';
+import { animatePageEnter, syncPillThumb } from '../shared/core/motion.js';
 import { navigatePath } from '../shared/core/router.js';
 import { PUBLIC_COPY } from '../shared/copy/public.js';
 import { COMMON_COPY } from '../shared/copy/common.js';
@@ -33,6 +34,15 @@ const NAV = Object.freeze([
   { key: 'dynamics', label: PUBLIC_COPY.nav.dynamics, href: '/dynamics', icon: 'dynamic' },
   { key: 'friends', label: PUBLIC_COPY.nav.friends, href: '/friends', icon: 'link' },
 ]);
+
+const NAV_ORDER = Object.freeze({
+  home: 0,
+  articles: 1,
+  series: 2,
+  dynamics: 3,
+  friends: 4,
+  search: 5,
+});
 
 function matchRoute(pathname) {
   const path = pathname.replace(/\/+$/, '') || '/';
@@ -58,26 +68,46 @@ export class YukilogApp extends YukilogElement {
   #mobileOpen = false;
   #shellMounted = false;
   #currentRouteKey = '';
+  #prevNavKey = '';
 
   onConnect() {
     this.#pastHero = this.#route.name !== 'home';
     const onRoute = () => {
+      const prevKey = this.#activeNavKey();
       this.#route = matchRoute(window.location.pathname);
+      const nextKey = this.#activeNavKey();
       this.#mobileOpen = false;
-      window.scrollTo({ top: 0, behavior: 'instant' });
+      if (!window.location.hash) window.scrollTo({ top: 0, behavior: 'instant' });
       this.#pastHero = this.#route.name !== 'home';
-      this.#syncRouteView();
+      const dir = this.#routeDirection(prevKey, nextKey);
+      this.#prevNavKey = prevKey;
+      this.#syncRouteView(dir);
       this.#syncMobileDrawer();
     };
     window.addEventListener('popstate', onRoute, { signal: this.signal });
     window.addEventListener('yukilog:navigate', onRoute, { signal: this.signal });
     window.addEventListener('scroll', this.#onScroll, { passive: true, signal: this.signal });
+    window.addEventListener('resize', () => this.#syncNavThumb(), { passive: true, signal: this.signal });
 
     void publicApi.site().then((data) => {
       this.#site = data;
       document.title = data.siteTitle || COMMON_COPY.brand;
       this.#syncSiteIdentity();
     });
+  }
+
+  #routeDirection(prevKey, nextKey) {
+    if (prevKey === nextKey) return 0;
+    const a = NAV_ORDER[prevKey];
+    const b = NAV_ORDER[nextKey];
+    if (a === undefined || b === undefined) return 0;
+    return b > a ? 1 : -1;
+  }
+
+  #syncNavThumb() {
+    const pill = this.$('.nav-pill-center');
+    const activeEl = pill?.querySelector('.active');
+    syncPillThumb(pill, activeEl, 'app:topnav');
   }
 
   #onScroll = () => {
@@ -151,7 +181,7 @@ export class YukilogApp extends YukilogElement {
     }
   }
 
-  #syncRouteView() {
+  #syncRouteView(direction = 0, animate = true) {
     const active = this.#activeNavKey();
     for (const el of this.$$('[data-nav-key]')) {
       el.classList.toggle('active', el.dataset.navKey === active);
@@ -161,9 +191,11 @@ export class YukilogApp extends YukilogElement {
 
     this.$('.nav-corners')?.classList.toggle('hidden', this.#pastHero);
     this.$('.nav-bar')?.classList.toggle('nav-sticky', this.#pastHero);
+    requestAnimationFrame(() => this.#syncNavThumb());
 
     const routeKey = `${this.#route.name}:${this.#route.slug || ''}`;
     if (routeKey !== this.#currentRouteKey) {
+      const isInitial = !this.#currentRouteKey;
       this.#currentRouteKey = routeKey;
       const content = this.$('.content');
       if (content) {
@@ -179,6 +211,9 @@ export class YukilogApp extends YukilogElement {
         const page = content.firstElementChild;
         if (page && this.#site && 'site' in page) {
           page.site = this.#site;
+        }
+        if (animate && !isInitial && page) {
+          animatePageEnter(page, direction);
         }
       }
     }
@@ -296,6 +331,7 @@ export class YukilogApp extends YukilogElement {
         </div>
 
         <nav class="nav-pill nav-pill-center" aria-label="主导航">
+          <span class="yk-pill-thumb" aria-hidden="true"></span>
           <div class="nav-links">
             ${NAV.map(
               (item) => html`<a class="nav-item ${item.key === active ? 'active' : ''}" data-nav-key="${item.key}" href="${item.href}" data-spa>${item.label}</a>`,

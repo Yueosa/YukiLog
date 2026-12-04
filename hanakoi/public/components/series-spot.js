@@ -1,14 +1,14 @@
 /**
- * <yukilog-series-spot>：通用连载系列专题卡组件（首页精选 & /series 列表页共用）。
- * - 使用 <yukilog-cover adaptive-ratio> 自动探测横/竖屏封面：
- *   横屏走上下宽幅排布，竖屏自动切换为左竖封面 + 右标题/简介/篇目/去阅读按钮；
- * - 零本地阅读追踪，统一「X 章 · Y 篇 / 共 Y 篇」语义与「去阅读 →」入口。
+ * <yukilog-series-spot variant="banner|poster">：全幅沉浸式连载系列海报/书封卡。
+ * - 文字与「去阅读 →」按钮直接叠加在海报暗幕上，与普通文章白卡彻底区分并大幅收敛高度；
+ * - 自动探测图片自然宽高比并反射 orientation="landscape|portrait|square"，供 /series 书架网格智能排布横/竖封。
  */
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html } from '../../shared/core/html.js';
 import { formatMonthDay } from '../../shared/core/format.js';
 import { navigatePath } from '../../shared/core/router.js';
+import { paletteFor } from '../../shared/components/cover.js';
 
 const sheet = await loadStyleSheet(new URL('./series-spot.css', import.meta.url));
 
@@ -20,6 +20,7 @@ function seriesCountBadge(ser, chapters) {
 
 export class YukilogSeriesSpot extends YukilogElement {
   static styles = [sheet];
+  static observedAttributes = ['variant'];
 
   #series = null;
   #chapters = null;
@@ -33,59 +34,54 @@ export class YukilogSeriesSpot extends YukilogElement {
   template() {
     const ser = this.#series;
     if (!ser) return '';
-    const chapters = this.#chapters || [];
-    const preview = chapters.slice(0, 3);
     const countText = seriesCountBadge(ser, this.#chapters);
 
     return html`
-      <article class="series-spot">
-        <a class="series-spot-cover" href="/series/${ser.slug}" data-spa aria-label="${ser.name}">
-          <yukilog-cover
-            src="${ser.coverUrl || ''}"
-            alt="${ser.name}"
-            seed="${ser.slug}"
-            ratio="21 / 9"
-            adaptive-ratio
-          ></yukilog-cover>
-          <span class="cover-badge">连载系列 · ${countText}</span>
-        </a>
+      <a class="poster" href="/series/${ser.slug}" data-spa aria-label="${ser.name}">
+        ${ser.coverUrl
+          ? html`<img class="poster-bg" src="${ser.coverUrl}" alt="" loading="lazy">`
+          : html`<div class="poster-fallback" style="background:${paletteFor(ser.slug)}"></div>`}
+        <div class="poster-scrim" aria-hidden="true"></div>
 
-        <div class="series-spot-body">
-          <h3><a href="/series/${ser.slug}" data-spa>${ser.name}</a></h3>
-          ${ser.description ? html`<p class="summary">${ser.description}</p>` : ''}
-
-          ${preview.length
-            ? html`
-                <div class="preview-list">
-                  ${preview.map(
-                    (ch, idx) => html`
-                      <a class="preview-item" href="/articles/${ch.slug}" data-spa>
-                        <span class="preview-no">${String(idx + 1).padStart(2, '0')}</span>
-                        <span class="preview-title">${ch.seriesTitle || ch.title}</span>
-                      </a>
-                    `,
-                  )}
-                </div>
-              `
-            : ''}
-
-          <div class="foot">
-            <span class="meta-note">${ser.latestAt ? `最近更新于 ${formatMonthDay(ser.latestAt)}` : '长篇连载专题'}</span>
-            <a class="cta" href="/series/${ser.slug}" data-spa>去阅读 →</a>
-          </div>
+        <div class="poster-top">
+          <span class="badge">连载系列 · ${countText}</span>
+          ${ser.latestAt ? html`<span class="date-chip">更新于 ${formatMonthDay(ser.latestAt)}</span>` : ''}
         </div>
-      </article>
+
+        <div class="poster-bottom">
+          <div class="copy">
+            <h3><span>${ser.name}</span></h3>
+            ${ser.description ? html`<p class="summary">${ser.description}</p>` : ''}
+          </div>
+          <span class="cta">去阅读 →</span>
+        </div>
+      </a>
     `;
   }
 
   onRendered() {
-    for (const a of this.$$('a[data-spa]')) {
-      a.addEventListener('click', (e) => {
-        if (e.metaKey || e.ctrlKey || e.shiftKey) return;
-        e.preventDefault();
-        navigatePath(a.getAttribute('href'));
-      }, { signal: this.signal });
+    const img = this.$('img.poster-bg');
+    const detectOrientation = () => {
+      if (!img?.naturalWidth || !img?.naturalHeight) return;
+      const ratio = img.naturalWidth / img.naturalHeight;
+      const ori = ratio < 0.85 ? 'portrait' : ratio <= 1.2 ? 'square' : 'landscape';
+      if (this.getAttribute('orientation') !== ori) {
+        this.setAttribute('orientation', ori);
+      }
+    };
+    if (img) {
+      if (img.complete && img.naturalWidth > 0) {
+        detectOrientation();
+      } else {
+        img.addEventListener('load', detectOrientation, { once: true, signal: this.signal });
+      }
     }
+
+    this.$('a.poster')?.addEventListener('click', (e) => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+      e.preventDefault();
+      navigatePath(e.currentTarget.getAttribute('href'));
+    }, { signal: this.signal });
   }
 }
 

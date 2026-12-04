@@ -6,14 +6,81 @@
   width: min(var(--yk-container-main), calc(100% - 48px));
   min-height: 100dvh;
   margin: 0 auto;
-  padding: 104px 0 72px;
+  padding: 78px 0 32px;
+  display: flex;
+  flex-direction: column;
 }
 
+/* 桌面端系列列表延续文章页的单屏书架展柜风格 */
+@media (min-width: 1024px) and (min-height: 740px) {
+  .inner-page.is-shelf-mode {
+    height: 100dvh;
+    overflow: hidden;
+    padding: 78px 0 20px;
+  }
+}
+
+.head-stat {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid rgb(255 255 255 / 26%);
+  background: rgb(16 24 34 / 48%);
+  backdrop-filter: blur(10px);
+  color: #ffffff;
+  font-family: var(--yk-font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+
+.inner-page.no-head-bg .head-stat {
+  border-color: var(--yk-color-border);
+  background: var(--yk-color-surface);
+  color: var(--yk-color-ink-muted);
+}
+
+/* 书架网格：3 栏灵活布局，横屏海报自动 span 2、竖屏精装书封自动 span 1，严格等高并肩呈现！ */
+.series-shelf-wrap {
+  flex: 1 1 0;
+  min-height: 0;
+  margin-top: 20px;
+  display: flex;
+  flex-direction: column;
+}
+
+.series-shelf {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-rows: minmax(340px, 1fr);
+  gap: 22px;
+  width: 100%;
+  height: 100%;
+}
+
+.series-shelf yukilog-series-spot {
+  grid-column: span 2;
+  --yk-series-h: 100%;
+}
+
+.series-shelf yukilog-series-spot[orientation='portrait'],
+.series-shelf yukilog-series-spot[orientation='square'] {
+  grid-column: span 1;
+}
+
+.pager-wrap {
+  flex: none;
+  padding-top: 16px;
+}
+
+/* 系列目录详情页 */
 .post-back {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin-bottom: 28px;
+  margin-bottom: 24px;
   color: var(--yk-color-ink-muted);
   font-size: 13px;
   transition: color 250ms ease, transform 250ms ease;
@@ -24,13 +91,6 @@
   transform: translateX(-3px);
 }
 
-.series-list {
-  display: flex;
-  flex-direction: column;
-  gap: 28px;
-}
-
-/* 系列目录页 */
 .series-toc-cap {
   margin: 0 0 18px;
   color: var(--yk-color-ink-faint);
@@ -109,9 +169,38 @@
   font-size: 12px;
 }
 
+@media (max-width: 1023px), (max-height: 739px) {
+  .inner-page.is-shelf-mode {
+    height: auto;
+    overflow: visible;
+    padding: 84px 0 48px;
+  }
+  .series-shelf {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: 340px;
+    height: auto;
+  }
+  .series-shelf yukilog-series-spot {
+    grid-column: span 2;
+  }
+  .series-shelf yukilog-series-spot[orientation='portrait'],
+  .series-shelf yukilog-series-spot[orientation='square'] {
+    grid-column: span 1;
+  }
+}
+
 @media (max-width: 720px) {
   .inner-page {
     width: calc(100% - 32px);
-    padding-top: 96px;
+    padding-top: 84px;
+  }
+  .series-shelf {
+    grid-template-columns: 1fr;
+    grid-auto-rows: 300px;
+  }
+  .series-shelf yukilog-series-spot,
+  .series-shelf yukilog-series-spot[orientation='portrait'],
+  .series-shelf yukilog-series-spot[orientation='square'] {
+    grid-column: span 1;
   }
 }

@@ -4,6 +4,7 @@
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html, renderInto } from '../../shared/core/html.js';
+import { animateStagger, syncPillThumb } from '../../shared/core/motion.js';
 import { formatMonthDay, relTime, textFromHtml, truncate } from '../../shared/core/format.js';
 import { navigatePath, parseQuery } from '../../shared/core/router.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
@@ -17,6 +18,8 @@ const SORT_TITLES = Object.freeze({
   popular: '最热文章',
   recent: '最近文章',
 });
+
+const SORT_ORDER = Object.freeze({ featured: 0, popular: 1, recent: 2 });
 
 const sheet = await loadStyleSheet(new URL('./home.css', import.meta.url));
 
@@ -164,6 +167,7 @@ export class YukilogPageHome extends YukilogElement {
 
   async #changeSort(nextSort) {
     if (nextSort === this.#sort) return;
+    const dir = (SORT_ORDER[nextSort] ?? 0) > (SORT_ORDER[this.#sort] ?? 0) ? 1 : -1;
     this.#sort = nextSort;
     window.history.replaceState(null, '', nextSort === 'featured' ? '/' : `/?sort=${nextSort}`);
     this.#syncSortHeader();
@@ -177,7 +181,7 @@ export class YukilogPageHome extends YukilogElement {
       toast.error(error?.message || COMMON_COPY.status.networkError);
     } finally {
       this.#loading = false;
-      this.#renderFeed();
+      this.#renderFeed(dir);
     }
   }
 
@@ -196,6 +200,9 @@ export class YukilogPageHome extends YukilogElement {
     for (const btn of this.$$('[data-sort]')) {
       btn.setAttribute('aria-pressed', btn.dataset.sort === this.#sort ? 'true' : 'false');
     }
+    requestAnimationFrame(() => {
+      syncPillThumb(this.$('.sort-tabs'), this.$('.sort-tabs button[aria-pressed="true"]'), 'home:sort');
+    });
   }
 
   #bindSpaLinks(container) {
@@ -208,7 +215,7 @@ export class YukilogPageHome extends YukilogElement {
     }
   }
 
-  #renderFeed() {
+  #renderFeed(animDir = null) {
     const host = this.$('#feed-body');
     if (!host) return;
     const artCopy = PUBLIC_COPY.articles;
@@ -219,7 +226,7 @@ export class YukilogPageHome extends YukilogElement {
     renderInto(
       host,
       html`
-        ${showSpot ? html`<div class="spot-wrap"><yukilog-series-spot></yukilog-series-spot></div>` : ''}
+        ${showSpot ? html`<div class="spot-wrap"><yukilog-series-spot variant="banner"></yukilog-series-spot></div>` : ''}
         ${this.#loading
           ? html`<yukilog-skeleton lines="6" height="28"></yukilog-skeleton>`
           : feedItems.length
@@ -247,6 +254,10 @@ export class YukilogPageHome extends YukilogElement {
       }
     });
     this.#bindSpaLinks(host);
+    if (!this.#loading && animDir !== null) {
+      const targets = [spot, ...cards].filter(Boolean);
+      animateStagger(targets, { direction: animDir, stagger: 32, distance: 20 });
+    }
   }
 
   #renderRail() {
@@ -391,6 +402,7 @@ export class YukilogPageHome extends YukilogElement {
             <span class="sec-no">01</span>
             <h2 id="sort-title">${SORT_TITLES[this.#sort] || SORT_TITLES.featured}</h2>
             <div class="sort-tabs" role="group" aria-label="文章排序">
+              <span class="yk-pill-thumb" aria-hidden="true"></span>
               ${[
                 ['featured', artCopy.sortFeatured],
                 ['popular', artCopy.sortPopular],
@@ -436,6 +448,7 @@ export class YukilogPageHome extends YukilogElement {
       btn.addEventListener('click', () => void this.#changeSort(btn.dataset.sort), { signal: this.signal });
     }
     this.#bindSpaLinks(this.root);
+    this.#syncSortHeader();
     this.#renderFeed();
     this.#renderRail();
     this.#renderSubBox();

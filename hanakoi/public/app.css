@@ -211,21 +211,34 @@
   transform: translateY(-1px);
 }
 
-/* 中胶囊：主导航 */
+/* 中胶囊：主导航（含弹簧滑动黑胶囊指示器） */
 .nav-pill-center {
+  position: relative;
   justify-self: center;
   gap: 2px;
   padding: 6px;
 }
 
+.nav-pill-center > .yk-pill-thumb {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  border-radius: 999px;
+  background: var(--yk-color-ink);
+  pointer-events: none;
+  opacity: 0;
+  will-change: transform, width;
+}
+
 .nav-pill-center .nav-links {
-  display: flex;
-  align-items: center;
-  gap: 4px;
+  display: contents;
 }
 
 .nav-pill-center .nav-item,
 .nav-pill-center .nav-search-text {
+  position: relative;
+  z-index: 1;
   display: inline-flex;
   align-items: center;
   padding: 8px 18px;
@@ -234,7 +247,12 @@
   font-size: 13.5px;
   font-weight: 500;
   white-space: nowrap;
-  transition: color 220ms ease, background 220ms ease;
+  transition: color 220ms ease, transform 140ms ease;
+}
+
+.nav-pill-center .nav-item:active,
+.nav-pill-center .nav-search-text:active {
+  transform: scale(0.95);
 }
 
 .nav-pill-center .nav-item:hover,
@@ -244,7 +262,6 @@
 
 .nav-pill-center .nav-item.active,
 .nav-pill-center .nav-search-text.active {
-  background: var(--yk-color-ink);
   color: #ffffff;
 }
 

@@ -4,6 +4,7 @@
 }
 
 .pager {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -15,7 +16,21 @@
   backdrop-filter: blur(12px);
 }
 
+.yk-pill-thumb {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  border-radius: 999px;
+  background: var(--yk-color-ink);
+  pointer-events: none;
+  opacity: 0;
+  will-change: transform, width;
+}
+
 button {
+  position: relative;
+  z-index: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -29,7 +44,11 @@ button {
   color: var(--yk-color-ink-muted);
   font-size: 13px;
   font-weight: 500;
-  transition: background 200ms ease, color 200ms ease;
+  transition: color 220ms ease, background 200ms ease, transform 140ms ease;
+}
+
+button:active:not(:disabled) {
+  transform: scale(0.94);
 }
 
 button.num {
@@ -39,12 +58,11 @@ button.num {
 }
 
 button:hover:not(:disabled):not(.cur) {
-  background: var(--yk-color-surface-muted);
+  background: color-mix(in srgb, var(--yk-color-surface-muted) 80%, transparent);
   color: var(--yk-color-ink);
 }
 
 button.cur {
-  background: var(--yk-color-ink);
   color: #ffffff;
   font-weight: 700;
 }
@@ -55,6 +73,8 @@ button:disabled {
 }
 
 .gap {
+  position: relative;
+  z-index: 1;
   padding: 0 4px;
   color: var(--yk-color-ink-faint);
   font-family: var(--yk-font-mono);
@@ -70,6 +90,7 @@ button:disabled {
 }
 
 @media (max-width: 560px) {
+  .yk-pill-thumb,
   button.num,
   .gap {
     display: none;

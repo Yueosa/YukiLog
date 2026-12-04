@@ -1,14 +1,15 @@
-/** <yukilog-pager page="1" total-pages="3">：与顶部胶囊统一语言的翻页组件（派发 page-change）。 */
+/** <yukilog-pager page="1" total-pages="3">：带弹簧滑块的毛玻璃翻页胶囊（派发 page-change）。 */
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html } from '../../shared/core/html.js';
+import { syncPillThumb } from '../../shared/core/motion.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
 
 const sheet = await loadStyleSheet(new URL('./pager.css', import.meta.url));
 
 export class YukilogPager extends YukilogElement {
   static styles = [sheet];
-  static observedAttributes = ['page', 'total-pages'];
+  static observedAttributes = ['page', 'total-pages', 'scope'];
 
   template() {
     const page = Math.max(1, Number(this.getAttribute('page')) || 1);
@@ -21,6 +22,7 @@ export class YukilogPager extends YukilogElement {
 
     return html`
       <nav class="pager" aria-label="分页导航">
+        <span class="yk-pill-thumb" aria-hidden="true"></span>
         <button type="button" data-page="${page - 1}" ${page <= 1 ? 'disabled' : ''}>
           <yukilog-icon name="chevron-left" size="14"></yukilog-icon>
           <span>${COMMON_COPY.actions.prev}</span>
@@ -49,6 +51,11 @@ export class YukilogPager extends YukilogElement {
   }
 
   onRendered() {
+    const key = `pager:${this.getAttribute('scope') || 'default'}`;
+    requestAnimationFrame(() => {
+      syncPillThumb(this.$('.pager'), this.$('button.cur'), key);
+    });
+
     for (const btn of this.$$('button[data-page]')) {
       btn.addEventListener('click', () => {
         if (btn.disabled) return;

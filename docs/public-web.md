@@ -19,9 +19,11 @@
 - `components/`：公开站独立轻量 `<yukilog-*>` 组件（均 `.js` + `.css` 彻底分离）：
   - `prelude.{js,css}`（`<yukilog-prelude>`）：自研「夜航启幕」开屏动画兼首图加载屏（双极柔光 + 星轨雪晶几何描边 + 流光进度条，冷进入同步等待首图就绪，可点按跳过）；
   - `hero.{js,css}`（`<yukilog-hero>`）：沉浸式全屏首屏（焦点图层/双层模糊填充同台 `1400ms` 交叉渐变轮播、轻量视差、逐字樱粉高亮标题、无糊化深玻璃语录卡、静态细线社交图标 + 统一夜航气泡 Tooltip、三层无缝波浪、ENTER）；
-  - `series-spot.{js,css}`（`<yukilog-series-spot>`）：专题书册风格精选系列卡（淡蓝粉微渐变底 + 叠页底影 + 「连载系列 · X 章 · Y 篇」徽章 + 前 3 篇目录预览 + 简洁「去阅读 →」，无本地阅读进度追踪）；
+  - `series-spot.{js,css}`（`<yukilog-series-spot>`）：全幅沉浸式海报/书封卡（文字与「去阅读 →」按钮直接叠加在封面柔暗幕上；首页 `variant="banner"` 高度克制在 252~296px，`/series` 书架页自动探测横/竖屏封面分别占 2 列宽幅海报与 1 列立式精装书封）；
+  - `pager.{js,css}`（`<yukilog-pager>`）：带弹簧滑块的毛玻璃翻页胶囊；
   - `article-card.{js,css}`（`<yukilog-article-card>`）：独立轻白卡片面、奇偶左右交替、竖图保留竖向并限高 `245px`、元信息底边贴齐、整卡联动 hover（轻浮 + 封面微缩放 + 标题下划线展开）；
-  - `page-head.{js,css}`（`<yukilog-page-head>`）：统一内页刊头与 `mastheadUrl` 白色硬阴影背景；
+  - `page-head.{js,css}`（`<yukilog-page-head>`）：统一内页刊头与 `mastheadUrl` 白色硬阴影背景，支持 `compact` 态及 `top-right`/`bottom-right` 插槽；
+- 流体动效内核（`hanakoi/shared/core/motion.js`）：统一提供顶部导航/排序/分类/分页胶囊弹簧滑块（`syncPillThumb`）、跨页按导航方向平滑横移淡入（`animatePageEnter`）、卡片组微错落滑入（`animateStagger`）、`3×2 ↔ 2×3` FLIP 变形动画（`captureRects`/`playFlip`）及 URL 锚点定位高亮（`scrollToHashTarget`）；
 - `pages/home.{js,css}`：流式弹性双栏（兼顾 80%/100% 缩放），首屏下方直入左栏精选系列与奇偶文章流 + 右栏粘性全高「最近动态（含图片缩略图与心情）」与「站点脉搏（含评论人头像与友链站点头像）」双面板；
 - `pages/articles.{js,css}`：桌面端锁定一屏 `100dvh` 杂志展柜（每页 6 篇，支持 **3×2 画报竖卡**与 **2×3 紧凑横卡**一键切换、底部 `<yukilog-pager>` 毛玻璃翻页与键盘 `←/→` 翻页），刊头右上展示篇数、右下内嵌视图切换与排序胶囊，下方提供全部分类快捷筛选条；移动端与矮屏自动退化为自然流滚动；
 - `pages/article-detail.js`：三栏阅读页（顶部阅读进度条 + 左侧联动目录 + 中间共享 `<yukilog-prose>` 正文渲染 + 右侧旁注栏高亮定位 + 点赞 + 系列上下章与全站上下篇导航 + 两级评论树与回复表单）；

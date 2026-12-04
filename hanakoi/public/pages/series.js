@@ -1,7 +1,10 @@
-/** 公开站系列列表页（复用 <yukilog-series-spot> 横/竖封面自适应专题卡）与系列目录页。 */
+/**
+ * 公开站系列列表页（单屏书架展柜：横屏海报 span 2 + 竖屏精装书封 span 1，支持分页与错落淡入）与系列目录页。
+ */
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html } from '../../shared/core/html.js';
+import { animateStagger } from '../../shared/core/motion.js';
 import { formatMonthDay } from '../../shared/core/format.js';
 import { navigatePath } from '../../shared/core/router.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
@@ -9,6 +12,7 @@ import { COMMON_COPY } from '../../shared/copy/common.js';
 import { toast } from '../../shared/components/toast.js';
 import { publicApi } from '../api/client.js';
 
+const SERIES_PER_PAGE = 4;
 const sheet = await loadStyleSheet(new URL('./series.css', import.meta.url));
 
 export class YukilogPageSeries extends YukilogElement {
@@ -16,8 +20,9 @@ export class YukilogPageSeries extends YukilogElement {
 
   #site = null;
   #items = [];
-  #chaptersBySlug = new Map();
+  #page = 1;
   #loading = true;
+  #pendingDir = 0;
 
   set site(val) {
     if (val === this.#site) return;
@@ -33,17 +38,9 @@ export class YukilogPageSeries extends YukilogElement {
     try {
       const res = await publicApi.seriesList();
       this.#items = res.items || [];
-      this.#loading = false;
-      this.requestRender();
-      for (const item of this.#items) {
-        void publicApi.seriesDetail(item.slug).then((detail) => {
-          this.#chaptersBySlug.set(item.slug, detail.chapters || []);
-          const spot = this.$(`yukilog-series-spot[data-slug="${CSS.escape(item.slug)}"]`);
-          if (spot) spot.data = { series: item, chapters: detail.chapters || [] };
-        }).catch(() => {});
-      }
     } catch (err) {
       toast.error(err?.message || COMMON_COPY.status.networkError);
+    } finally {
       this.#loading = false;
       this.requestRender();
     }
@@ -52,29 +49,58 @@ export class YukilogPageSeries extends YukilogElement {
   template() {
     const c = PUBLIC_COPY.series;
     const bg = this.#site?.mastheadUrl || '';
+    const totalPages = Math.max(1, Math.ceil(this.#items.length / SERIES_PER_PAGE));
+    const start = (this.#page - 1) * SERIES_PER_PAGE;
+    const slice = this.#items.slice(start, start + SERIES_PER_PAGE);
 
     return html`
-      <main class="inner-page">
-        <yukilog-page-head kicker="YukiLog — Series" title="${c.title}" lead="${c.lead}" bg="${bg}"></yukilog-page-head>
+      <main class="inner-page is-shelf-mode ${bg ? '' : 'no-head-bg'}">
+        <yukilog-page-head kicker="YukiLog — Series" title="${c.title}" lead="${c.lead}" bg="${bg}" compact>
+          <span slot="top-right" class="head-stat">共 ${this.#items.length} 个系列</span>
+        </yukilog-page-head>
 
-        ${this.#loading
-          ? html`<yukilog-skeleton lines="4" height="32"></yukilog-skeleton>`
-          : this.#items.length
-            ? html`
-                <div class="series-list">
-                  ${this.#items.map((ser) => html`<yukilog-series-spot data-slug="${ser.slug}"></yukilog-series-spot>`)}
-                </div>
-              `
-            : html`<yukilog-empty text="${c.empty}"></yukilog-empty>`}
+        <div class="series-shelf-wrap">
+          ${this.#loading
+            ? html`<yukilog-skeleton lines="4" height="32"></yukilog-skeleton>`
+            : slice.length
+              ? html`
+                  <div class="series-shelf">
+                    ${slice.map((ser) => html`<yukilog-series-spot data-slug="${ser.slug}"></yukilog-series-spot>`)}
+                  </div>
+                `
+              : html`<yukilog-empty text="${c.empty}"></yukilog-empty>`}
+        </div>
+
+        ${totalPages > 1
+          ? html`
+              <div class="pager-wrap">
+                <yukilog-pager scope="series" page="${this.#page}" total-pages="${totalPages}"></yukilog-pager>
+              </div>
+            `
+          : ''}
       </main>
     `;
   }
 
   onRendered() {
-    for (const item of this.#items) {
-      const spot = this.$(`yukilog-series-spot[data-slug="${CSS.escape(item.slug)}"]`);
-      if (spot) spot.data = { series: item, chapters: this.#chaptersBySlug.get(item.slug) || null };
+    const spots = this.$$('yukilog-series-spot');
+    const start = (this.#page - 1) * SERIES_PER_PAGE;
+    const slice = this.#items.slice(start, start + SERIES_PER_PAGE);
+    spots.forEach((spot, i) => {
+      if (slice[i]) spot.data = { series: slice[i], chapters: null };
+    });
+
+    if (!this.#loading && spots.length) {
+      animateStagger(spots, { direction: this.#pendingDir, stagger: 55, distance: 26 });
+      this.#pendingDir = 0;
     }
+
+    this.$('yukilog-pager')?.addEventListener('page-change', (e) => {
+      const next = e.detail.page;
+      this.#pendingDir = next > this.#page ? 1 : -1;
+      this.#page = next;
+      this.requestRender();
+    }, { signal: this.signal });
   }
 }
 
@@ -127,46 +153,51 @@ export class YukilogPageSeriesDetail extends YukilogElement {
     let lastGroup = null;
 
     return html`
-      <main class="inner-page">
+      <main class="inner-page no-head-bg">
         <a class="post-back" href="/series" data-spa>← 返回系列</a>
-        <yukilog-page-head kicker="YukiLog — Series" title="${s.name}" lead="${s.description || ''}"></yukilog-page-head>
+        <yukilog-page-head kicker="YukiLog — Series" title="${s.name}" lead="${s.description || ''}" compact>
+          <span slot="top-right" class="head-stat">${capText}</span>
+        </yukilog-page-head>
 
-        <p class="series-toc-cap">${capText}</p>
-
-        ${chapters.length
-          ? html`
-              <ol class="series-toc">
-                ${chapters.map((ch, idx) => {
-                  const group = ch.chapterLabel || c.unassignedGroup;
-                  const groupHeader =
-                    hasGroups && group !== lastGroup
-                      ? ((lastGroup = group), html`<h2 class="group-title">${group}</h2>`)
-                      : '';
-                  const no = ch.sectionNumber
-                    ? String(ch.sectionNumber).padStart(2, '0')
-                    : String(idx + 1).padStart(2, '0');
-                  return html`
-                    ${groupHeader}
-                    <li>
-                      <a class="series-toc-row" href="/articles/${ch.slug}" data-spa>
-                        <span class="no">${no}</span>
-                        <span class="series-toc-main">
-                          <span class="t">${ch.seriesTitle || ch.title}</span>
-                          ${ch.summary ? html`<span class="series-toc-summary">${ch.summary}</span>` : ''}
-                        </span>
-                        <time>${formatMonthDay(ch.publishedAt)}</time>
-                      </a>
-                    </li>
-                  `;
-                })}
-              </ol>
-            `
-          : html`<yukilog-empty text="${c.emptyChapters}"></yukilog-empty>`}
+        <div style="margin-top:24px">
+          ${chapters.length
+            ? html`
+                <ol class="series-toc">
+                  ${chapters.map((ch, idx) => {
+                    const group = ch.chapterLabel || c.unassignedGroup;
+                    const groupHeader =
+                      hasGroups && group !== lastGroup
+                        ? ((lastGroup = group), html`<h2 class="group-title">${group}</h2>`)
+                        : '';
+                    const no = ch.sectionNumber
+                      ? String(ch.sectionNumber).padStart(2, '0')
+                      : String(idx + 1).padStart(2, '0');
+                    return html`
+                      ${groupHeader}
+                      <li>
+                        <a class="series-toc-row" href="/articles/${ch.slug}" data-spa>
+                          <span class="no">${no}</span>
+                          <span class="series-toc-main">
+                            <span class="t">${ch.seriesTitle || ch.title}</span>
+                            ${ch.summary ? html`<span class="series-toc-summary">${ch.summary}</span>` : ''}
+                          </span>
+                          <time>${formatMonthDay(ch.publishedAt)}</time>
+                        </a>
+                      </li>
+                    `;
+                  })}
+                </ol>
+              `
+            : html`<yukilog-empty text="${c.emptyChapters}"></yukilog-empty>`}
+        </div>
       </main>
     `;
   }
 
   onRendered() {
+    if (!this.#loading) {
+      animateStagger(this.$$('.series-toc-row'), { direction: 0, stagger: 26, distance: 14 });
+    }
     for (const a of this.$$('a[data-spa]')) {
       a.addEventListener('click', (e) => {
         if (e.metaKey || e.ctrlKey || e.shiftKey) return;

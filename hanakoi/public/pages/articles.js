@@ -1,12 +1,12 @@
 /**
  * 公开站文章页：<yukilog-page-articles>
- * - 桌面端锁定一屏 100dvh 杂志翻页展柜（pageSize = 6），支持 3×2 画报竖卡（默认）与 2×3 紧凑横卡一键切换对比；
- * - 刊头右上显示文章总数，右下内嵌视图切换与排序胶囊，下方附带全部分类快捷筛选条；
- * - 底部毛玻璃翻页胶囊 + 键盘 ←/→ 方向键翻页；移动端与矮屏自动退化为自然流滚动。
+ * - 桌面端 100dvh 杂志展柜（pageSize = 6），支持 3×2 画报竖卡与 2×3 紧凑横卡一键 FLIP 变形切换；
+ * - 视图切换、排序、分类筛选、底部翻页全线配备弹簧滑动胶囊指示器 + 方向性卡片错落淡入。
  */
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html } from '../../shared/core/html.js';
+import { animateStagger, captureRects, playFlip, syncPillThumb } from '../../shared/core/motion.js';
 import { formatMonthDay } from '../../shared/core/format.js';
 import { navigatePath, parseQuery } from '../../shared/core/router.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
@@ -31,8 +31,10 @@ export class YukilogPageArticles extends YukilogElement {
   #sort = 'recent';
   #category = '';
   #tag = '';
-  #layout = 'grid-3'; // 'grid-3' (3x2) | 'grid-2' (2x3)
+  #layout = 'grid-3';
   #loading = true;
+  #pendingDir = 0;
+  #pendingFlip = null;
 
   set site(val) {
     if (val === this.#site) return;
@@ -44,6 +46,7 @@ export class YukilogPageArticles extends YukilogElement {
     this.#readQueryAndLoad();
     window.addEventListener('yukilog:navigate', () => this.#readQueryAndLoad(), { signal: this.signal });
     window.addEventListener('keydown', this.#onKeyDown, { signal: this.signal });
+    window.addEventListener('resize', () => this.#syncAllThumbs(), { passive: true, signal: this.signal });
   }
 
   #onKeyDown = (event) => {
@@ -59,10 +62,21 @@ export class YukilogPageArticles extends YukilogElement {
 
   #readQueryAndLoad() {
     const q = parseQuery();
-    this.#sort = q.get('sort') || 'recent';
-    this.#category = q.get('category') || '';
-    this.#tag = q.get('tag') || '';
-    this.#page = Math.max(1, Number(q.get('page')) || 1);
+    const nextSort = q.get('sort') || 'recent';
+    const nextCategory = q.get('category') || '';
+    const nextTag = q.get('tag') || '';
+    const nextPage = Math.max(1, Number(q.get('page')) || 1);
+
+    if (nextPage !== this.#page) {
+      this.#pendingDir = nextPage > this.#page ? 1 : -1;
+    } else {
+      this.#pendingDir = 0;
+    }
+
+    this.#sort = nextSort;
+    this.#category = nextCategory;
+    this.#tag = nextTag;
+    this.#page = nextPage;
     void this.#load();
   }
 
@@ -104,6 +118,12 @@ export class YukilogPageArticles extends YukilogElement {
     navigatePath(`/articles${qs ? `?${qs}` : ''}`);
   }
 
+  #syncAllThumbs() {
+    syncPillThumb(this.$('.view-switch'), this.$('.view-switch button[aria-pressed="true"]'), 'articles:view');
+    syncPillThumb(this.$('.sort-tabs'), this.$('.sort-tabs button[aria-pressed="true"]'), 'articles:sort');
+    syncPillThumb(this.$('.cat-bar'), this.$('.cat-bar .cat-chip.is-active'), 'articles:cat');
+  }
+
   template() {
     const c = PUBLIC_COPY.articles;
     const bg = this.#site?.mastheadUrl || '';
@@ -114,6 +134,7 @@ export class YukilogPageArticles extends YukilogElement {
           <span slot="top-right" class="head-stat">共 ${this.#total} 篇</span>
           <div slot="bottom-right" class="head-controls">
             <div class="view-switch" role="group" aria-label="卡片排布">
+              <span class="yk-pill-thumb" aria-hidden="true"></span>
               <button
                 type="button"
                 data-layout="grid-3"
@@ -130,6 +151,7 @@ export class YukilogPageArticles extends YukilogElement {
               ><yukilog-icon name="grid-2" size="15"></yukilog-icon></button>
             </div>
             <div class="sort-tabs" role="group" aria-label="排序方式">
+              <span class="yk-pill-thumb" aria-hidden="true"></span>
               ${[
                 ['recent', c.sortRecent],
                 ['featured', c.sortFeatured],
@@ -146,6 +168,7 @@ export class YukilogPageArticles extends YukilogElement {
         ${this.#categories.length || this.#tag
           ? html`
               <div class="cat-bar" role="navigation" aria-label="分类筛选">
+                <span class="yk-pill-thumb" aria-hidden="true"></span>
                 <button type="button" class="cat-chip ${!this.#category ? 'is-active' : ''}" data-cat="">
                   <span>全部</span><span class="cnt">${this.#totalAll}</span>
                 </button>
@@ -172,7 +195,7 @@ export class YukilogPageArticles extends YukilogElement {
                     ${this.#items.map((art) => {
                       const tagText = (art.tags || []).slice(0, 3).map((t) => `#${t.name}`).join(' ');
                       return html`
-                        <a class="card" href="/articles/${art.slug}" data-spa>
+                        <a class="card" href="/articles/${art.slug}" data-flip-id="${art.slug}" data-spa>
                           <div class="card-cover">
                             ${art.coverUrl
                               ? html`<img class="cover-img" src="${art.coverUrl}" alt="${art.title}" loading="lazy">`
@@ -202,7 +225,7 @@ export class YukilogPageArticles extends YukilogElement {
         ${this.#totalPages > 1
           ? html`
               <div class="pager-wrap">
-                <yukilog-pager page="${this.#page}" total-pages="${this.#totalPages}"></yukilog-pager>
+                <yukilog-pager scope="articles" page="${this.#page}" total-pages="${this.#totalPages}"></yukilog-pager>
               </div>
             `
           : ''}
@@ -211,9 +234,21 @@ export class YukilogPageArticles extends YukilogElement {
   }
 
   onRendered() {
+    requestAnimationFrame(() => this.#syncAllThumbs());
+
+    if (this.#pendingFlip) {
+      const rects = this.#pendingFlip;
+      this.#pendingFlip = null;
+      playFlip(this.root, rects);
+    } else if (!this.#loading && this.#items.length) {
+      animateStagger(this.$$('.shelf .card'), { direction: this.#pendingDir, stagger: 32, distance: 26 });
+      this.#pendingDir = 0;
+    }
+
     for (const btn of this.$$('[data-layout]')) {
       btn.addEventListener('click', () => {
         if (this.#layout === btn.dataset.layout) return;
+        this.#pendingFlip = captureRects(this.root);
         this.#layout = btn.dataset.layout;
         this.requestRender();
       }, { signal: this.signal });

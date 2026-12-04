@@ -2,6 +2,7 @@
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html, rawHtml } from '../../shared/core/html.js';
+import { scrollToHashTarget } from '../../shared/core/motion.js';
 import { formatDate, relTime } from '../../shared/core/format.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
@@ -195,6 +196,9 @@ export class YukilogPageDynamics extends YukilogElement {
     for (const item of this.#items) {
       const prose = this.$(`yukilog-prose[data-dyn-prose="${item.id}"]`);
       if (prose) prose.contentHtml = item.contentHtml;
+    }
+    if (!this.#loading && this.#items.length) {
+      scrollToHashTarget(this.root);
     }
     for (const img of this.$$('.m-grid img')) {
       img.addEventListener('click', () => {

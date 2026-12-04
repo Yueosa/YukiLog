@@ -2,6 +2,7 @@
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html, rawHtml } from '../../shared/core/html.js';
+import { scrollToHashTarget } from '../../shared/core/motion.js';
 import { formatDate, formatDotDate } from '../../shared/core/format.js';
 import { navigatePath } from '../../shared/core/router.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
@@ -465,6 +466,7 @@ export class YukilogPageArticle extends YukilogElement {
     const prose = this.$('yukilog-prose');
     if (prose && this.#article) {
       prose.contentHtml = this.#article.html;
+      scrollToHashTarget(this.root);
       prose.addEventListener(
         'note-click',
         (e) => {
