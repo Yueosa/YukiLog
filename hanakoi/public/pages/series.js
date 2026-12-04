@@ -1,7 +1,8 @@
 /**
  * 公开站系列页：<yukilog-page-series> & <yukilog-page-series-detail>
- * - 横向卷轴画廊书架：横屏海报与竖屏书封按自然宽高比舒展并肩，滚轮丝滑阻尼横向翻动；
- * - 底部毛玻璃滚动进度轨：实时映射视野窗口位置与百分比，支持点击进度轨定位、左右步进与键盘 ←/→。
+ * - 无白雾景深横向无限卷轴：卡片从视口边缘从小放大柔和入场；
+ * - 首尾无缝三联循环（总宽超出视口时自动启环，永不撞墙）；
+ * - 支持鼠标滚轮阻尼横翻、按住卷轴横拉、按住底部进度条直接左右拖动与键盘 ←/→。
  */
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
@@ -15,6 +16,7 @@ import { toast } from '../../shared/components/toast.js';
 import { publicApi } from '../api/client.js';
 
 const sheet = await loadStyleSheet(new URL('./series.css', import.meta.url));
+const REDUCED = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export class YukilogPageSeries extends YukilogElement {
   static styles = [sheet];
@@ -22,6 +24,8 @@ export class YukilogPageSeries extends YukilogElement {
   #site = null;
   #items = [];
   #loading = true;
+  #loopMode = false;
+  #loopInitialized = false;
   #targetScroll = 0;
   #rafId = 0;
   #resizeObserver = null;
@@ -46,11 +50,37 @@ export class YukilogPageSeries extends YukilogElement {
     try {
       const res = await publicApi.seriesList();
       this.#items = res.items || [];
+      // 3 个及以上系列启用首尾无缝无限循环卷轴
+      this.#loopMode = this.#items.length >= 3;
+      this.#loopInitialized = false;
     } catch (err) {
       toast.error(err?.message || COMMON_COPY.status.networkError);
     } finally {
       this.#loading = false;
       this.requestRender();
+    }
+  }
+
+  #loopWidth() {
+    if (!this.#loopMode) return 0;
+    const mainFirst = this.$('[data-loop-anchor="main"]');
+    const tailFirst = this.$('[data-loop-anchor="tail"]');
+    if (!mainFirst || !tailFirst) return 0;
+    return Math.max(0, tailFirst.offsetLeft - mainFirst.offsetLeft);
+  }
+
+  #wrapInfiniteScroll() {
+    if (!this.#loopMode) return;
+    const reel = this.$('.series-reel');
+    const lw = this.#loopWidth();
+    if (!reel || lw <= 0) return;
+
+    if (reel.scrollLeft < lw * 0.45) {
+      reel.scrollLeft += lw;
+      this.#targetScroll += lw;
+    } else if (reel.scrollLeft >= lw * 1.55) {
+      reel.scrollLeft -= lw;
+      this.#targetScroll -= lw;
     }
   }
 
@@ -65,9 +95,14 @@ export class YukilogPageSeries extends YukilogElement {
   #nudge(direction) {
     const reel = this.$('.series-reel');
     if (!reel) return;
-    const step = Math.max(320, Math.round(reel.clientWidth * 0.55));
-    const max = Math.max(0, reel.scrollWidth - reel.clientWidth);
-    this.#targetScroll = Math.max(0, Math.min(max, (this.#rafId ? this.#targetScroll : reel.scrollLeft) + direction * step));
+    const step = Math.max(320, Math.round(reel.clientWidth * 0.52));
+    const base = this.#rafId ? this.#targetScroll : reel.scrollLeft;
+    if (this.#loopMode) {
+      this.#targetScroll = base + direction * step;
+    } else {
+      const max = Math.max(0, reel.scrollWidth - reel.clientWidth);
+      this.#targetScroll = Math.max(0, Math.min(max, base + direction * step));
+    }
     this.#startSmoothScroll();
   }
 
@@ -82,53 +117,137 @@ export class YukilogPageSeries extends YukilogElement {
       const diff = this.#targetScroll - reel.scrollLeft;
       if (Math.abs(diff) < 0.8) {
         reel.scrollLeft = this.#targetScroll;
+        this.#wrapInfiniteScroll();
         this.#rafId = 0;
-        this.#syncProgress();
+        this.#syncVisuals();
         return;
       }
       reel.scrollLeft += diff * 0.18;
-      this.#syncProgress();
+      this.#wrapInfiniteScroll();
+      this.#syncVisuals();
       this.#rafId = requestAnimationFrame(tick);
     };
     this.#rafId = requestAnimationFrame(tick);
   }
 
-  #syncProgress = () => {
-    const stage = this.$('.reel-stage');
+  /** 实时驱动两件事：① 边缘卡片从小放大 + 柔显入场；② 底部进度轨滑块与百分比同步。 */
+  #syncVisuals = () => {
     const reel = this.$('.series-reel');
+    if (!reel) return;
+    const viewW = reel.clientWidth;
+    if (!viewW) return;
+
+    // 1. 边缘卡片从小放大渐显（完全替代白雾）
+    if (!REDUCED()) {
+      const scrollL = reel.scrollLeft;
+      const scrollR = scrollL + viewW;
+      const edgeZone = Math.min(260, viewW * 0.28);
+
+      for (const spot of this.$$('.series-reel yukilog-series-spot')) {
+        const left = spot.offsetLeft;
+        const width = spot.offsetWidth;
+        if (!width) continue;
+        const center = left + width / 2;
+
+        // 计算卡片在视口内的可见权重：完全在视口内为 1，滑入/滑出边缘平滑缩至 0
+        let visibility = 1;
+        if (left < scrollL) {
+          const visiblePx = Math.max(0, left + width - scrollL);
+          visibility = Math.min(1, visiblePx / Math.min(width, edgeZone));
+        } else if (left + width > scrollR) {
+          const visiblePx = Math.max(0, scrollR - left);
+          visibility = Math.min(1, visiblePx / Math.min(width, edgeZone));
+        }
+        // 缓动曲线让缩放入场更有弹性质感
+        const eased = 1 - Math.pow(1 - Math.max(0, Math.min(1, visibility)), 2);
+        const scale = 0.86 + 0.14 * eased;
+        const opacity = 0.45 + 0.55 * eased;
+        const origin = center < scrollL + viewW * 0.5 ? 'right center' : 'left center';
+        spot.style.transformOrigin = origin;
+        spot.style.transform = `scale(${scale.toFixed(4)})`;
+        spot.style.opacity = opacity.toFixed(3);
+      }
+    }
+
+    // 2. 同步底部进度轨滑块
     const thumb = this.$('.reel-thumb');
+    const rail = this.$('.reel-track-rail');
     const meta = this.$('.reel-meta');
     const prevBtn = this.$('[data-step="-1"]');
     const nextBtn = this.$('[data-step="1"]');
-    if (!reel || !thumb) return;
+    if (!thumb || !rail) return;
 
-    const max = Math.max(0, reel.scrollWidth - reel.clientWidth);
-    const ratio = reel.scrollWidth > 0 ? Math.min(1, reel.clientWidth / reel.scrollWidth) : 1;
-    const pct = max > 1 ? Math.min(1, Math.max(0, reel.scrollLeft / max)) : 0;
+    const trackW = rail.clientWidth || 220;
 
-    stage?.classList.toggle('can-left', reel.scrollLeft > 4);
-    stage?.classList.toggle('can-right', max - reel.scrollLeft > 4);
+    if (this.#loopMode) {
+      const lw = this.#loopWidth();
+      if (lw <= 0) return;
+      const normalized = (((reel.scrollLeft - lw) % lw) + lw) % lw;
+      const pct = normalized / lw;
+      const ratio = Math.min(1, Math.max(0.14, viewW / lw));
+      const thumbW = Math.max(36, Math.round(trackW * ratio));
+      const travel = Math.max(0, trackW - thumbW);
 
-    if (prevBtn) prevBtn.disabled = reel.scrollLeft <= 4;
-    if (nextBtn) nextBtn.disabled = max - reel.scrollLeft <= 4;
+      thumb.style.width = `${thumbW}px`;
+      thumb.style.transform = `translate3d(${Math.round(travel * pct)}px, 0, 0)`;
+      if (prevBtn) prevBtn.disabled = false;
+      if (nextBtn) nextBtn.disabled = false;
+      if (meta) meta.textContent = `${Math.round(pct * 100)}% · 无限卷轴`;
+    } else {
+      const max = Math.max(0, reel.scrollWidth - viewW);
+      const pct = max > 1 ? Math.min(1, Math.max(0, reel.scrollLeft / max)) : 0;
+      const ratio = reel.scrollWidth > 0 ? Math.min(1, viewW / reel.scrollWidth) : 1;
+      const thumbW = Math.max(36, Math.round(trackW * ratio));
+      const travel = Math.max(0, trackW - thumbW);
 
-    const track = this.$('.reel-track');
-    const trackW = track?.clientWidth || 200;
-    const thumbW = Math.max(32, Math.round(trackW * ratio));
-    const travel = Math.max(0, trackW - thumbW);
-    thumb.style.width = `${thumbW}px`;
-    thumb.style.transform = `translate3d(${Math.round(travel * pct)}px, 0, 0)`;
-
-    if (meta) {
-      meta.textContent = max > 4
-        ? `${Math.round(pct * 100)}% · 滚轮横向翻卷`
-        : `全览 · 共 ${this.#items.length} 个系列`;
+      thumb.style.width = `${thumbW}px`;
+      thumb.style.transform = `translate3d(${Math.round(travel * pct)}px, 0, 0)`;
+      if (prevBtn) prevBtn.disabled = reel.scrollLeft <= 4;
+      if (nextBtn) nextBtn.disabled = max - reel.scrollLeft <= 4;
+      if (meta) {
+        meta.textContent = max > 4
+          ? `${Math.round(pct * 100)}% · 拖动或滚轮翻卷`
+          : `全览 · 共 ${this.#items.length} 个系列`;
+      }
     }
   };
+
+  #scrubToClientX(clientX) {
+    const reel = this.$('.series-reel');
+    const rail = this.$('.reel-track-rail');
+    if (!reel || !rail) return;
+    const rect = rail.getBoundingClientRect();
+    const pct = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+
+    cancelAnimationFrame(this.#rafId);
+    this.#rafId = 0;
+
+    if (this.#loopMode) {
+      const lw = this.#loopWidth();
+      if (lw <= 0) return;
+      // 映射到主段 [lw, 2*lw)，让拖拽滑块 0%→100% 精准覆盖完整一圈
+      const nextPos = lw + pct * (lw - 1);
+      reel.scrollLeft = nextPos;
+      this.#targetScroll = nextPos;
+    } else {
+      const max = Math.max(0, reel.scrollWidth - reel.clientWidth);
+      const nextPos = pct * max;
+      reel.scrollLeft = nextPos;
+      this.#targetScroll = nextPos;
+    }
+    this.#syncVisuals();
+  }
 
   template() {
     const c = PUBLIC_COPY.series;
     const bg = this.#site?.mastheadUrl || '';
+    const segments = this.#loopMode
+      ? [
+          { seg: 'head', list: this.#items },
+          { seg: 'main', list: this.#items },
+          { seg: 'tail', list: this.#items },
+        ]
+      : [{ seg: 'main', list: this.#items }];
 
     return html`
       <main class="inner-page is-reel-mode ${bg ? '' : 'no-head-bg'}">
@@ -137,15 +256,22 @@ export class YukilogPageSeries extends YukilogElement {
         </yukilog-page-head>
 
         <div class="reel-stage">
-          <span class="reel-fade left" aria-hidden="true"></span>
-          <span class="reel-fade right" aria-hidden="true"></span>
-
           ${this.#loading
             ? html`<yukilog-skeleton lines="4" height="32"></yukilog-skeleton>`
             : this.#items.length
               ? html`
-                  <div class="series-reel" tabindex="0" aria-label="系列横向卷轴">
-                    ${this.#items.map((ser) => html`<yukilog-series-spot data-slug="${ser.slug}"></yukilog-series-spot>`)}
+                  <div class="series-reel" tabindex="0" aria-label="系列横向无限卷轴">
+                    ${segments.map(({ seg, list }) =>
+                      list.map(
+                        (ser, idx) => html`
+                          <yukilog-series-spot
+                            data-seg="${seg}"
+                            data-idx="${idx}"
+                            ${idx === 0 ? `data-loop-anchor="${seg}"` : ''}
+                          ></yukilog-series-spot>
+                        `,
+                      ),
+                    )}
                   </div>
                 `
               : html`<yukilog-empty text="${c.empty}"></yukilog-empty>`}
@@ -158,13 +284,15 @@ export class YukilogPageSeries extends YukilogElement {
                   <button type="button" class="reel-step" data-step="-1" data-tip="向左翻卷" aria-label="向左翻卷">
                     <yukilog-icon name="chevron-left" size="15"></yukilog-icon>
                   </button>
-                  <div class="reel-track" role="scrollbar" aria-label="卷轴进度">
-                    <span class="reel-thumb"></span>
+                  <div class="reel-track" role="slider" aria-label="拖动浏览系列卷轴" tabindex="0">
+                    <div class="reel-track-rail">
+                      <span class="reel-thumb"></span>
+                    </div>
                   </div>
                   <button type="button" class="reel-step" data-step="1" data-tip="向右翻卷" aria-label="向右翻卷">
                     <yukilog-icon name="chevron-right" size="15"></yukilog-icon>
                   </button>
-                  <span class="reel-meta">全览 · 共 ${this.#items.length} 个系列</span>
+                  <span class="reel-meta">共 ${this.#items.length} 个系列</span>
                 </div>
               </div>
             `
@@ -174,20 +302,27 @@ export class YukilogPageSeries extends YukilogElement {
   }
 
   onRendered() {
-    const spots = this.$$('yukilog-series-spot');
-    spots.forEach((spot, i) => {
-      if (this.#items[i]) spot.data = { series: this.#items[i], chapters: null };
-    });
-
-    if (!this.#loading && spots.length) {
-      animateStagger(spots, { direction: 1, stagger: 60, distance: 30 });
+    const spots = this.$$('.series-reel yukilog-series-spot');
+    for (const spot of spots) {
+      const idx = Number(spot.dataset.idx);
+      if (this.#items[idx]) spot.data = { series: this.#items[idx], chapters: null };
     }
 
     const reel = this.$('.series-reel');
     if (reel) {
-      this.#targetScroll = reel.scrollLeft;
+      const ensureLoopStart = () => {
+        if (this.#loopMode && !this.#loopInitialized) {
+          const lw = this.#loopWidth();
+          if (lw > 0) {
+            this.#loopInitialized = true;
+            reel.scrollLeft = lw;
+            this.#targetScroll = lw;
+          }
+        }
+        this.#syncVisuals();
+      };
 
-      // 鼠标垂直滚轮顺滑转化为横向卷轴翻动（保留原生横向触摸板滑动）
+      // 鼠标垂直滚轮顺滑阻尼横翻（支持首尾无缝循环）
       reel.addEventListener(
         'wheel',
         (event) => {
@@ -197,13 +332,17 @@ export class YukilogPageSeries extends YukilogElement {
           if (!delta) return;
           event.preventDefault();
           const base = this.#rafId ? this.#targetScroll : reel.scrollLeft;
-          this.#targetScroll = Math.max(0, Math.min(max, base + delta * 1.45));
+          if (this.#loopMode) {
+            this.#targetScroll = base + delta * 1.45;
+          } else {
+            this.#targetScroll = Math.max(0, Math.min(max, base + delta * 1.45));
+          }
           this.#startSmoothScroll();
         },
         { passive: false, signal: this.signal },
       );
 
-      // 鼠标按住拖拽横拉（区分点击 vs 拖拽，绝不误触跳转）
+      // 鼠标按住卷轴画布左右横拉
       let dragging = false;
       let dragged = false;
       let startX = 0;
@@ -226,7 +365,11 @@ export class YukilogPageSeries extends YukilogElement {
         if (dragged) {
           reel.scrollLeft = startScroll - dx;
           this.#targetScroll = reel.scrollLeft;
-          this.#syncProgress();
+          this.#wrapInfiniteScroll();
+          // 若发生无缝回绕，同步修正拖拽基准
+          startX = e.clientX;
+          startScroll = reel.scrollLeft;
+          this.#syncVisuals();
         }
       }, { signal: this.signal });
 
@@ -246,28 +389,57 @@ export class YukilogPageSeries extends YukilogElement {
         }
       }, { capture: true, signal: this.signal });
 
-      reel.addEventListener('scroll', this.#syncProgress, { passive: true, signal: this.signal });
+      reel.addEventListener(
+        'scroll',
+        () => {
+          if (!this.#rafId) {
+            this.#wrapInfiniteScroll();
+            this.#syncVisuals();
+          }
+        },
+        { passive: true, signal: this.signal },
+      );
 
       this.#resizeObserver?.disconnect();
-      this.#resizeObserver = new ResizeObserver(() => this.#syncProgress());
+      this.#resizeObserver = new ResizeObserver(() => ensureLoopStart());
       this.#resizeObserver.observe(reel);
       for (const spot of spots) this.#resizeObserver.observe(spot);
-      requestAnimationFrame(() => this.#syncProgress());
+      requestAnimationFrame(() => ensureLoopStart());
     }
 
     for (const btn of this.$$('[data-step]')) {
       btn.addEventListener('click', () => this.#nudge(Number(btn.dataset.step)), { signal: this.signal });
     }
 
-    // 点击底部进度轨任意位置平滑跳过去
-    this.$('.reel-track')?.addEventListener('click', (e) => {
-      if (!reel) return;
-      const rect = e.currentTarget.getBoundingClientRect();
-      const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-      const max = Math.max(0, reel.scrollWidth - reel.clientWidth);
-      this.#targetScroll = Math.round(max * pct);
-      this.#startSmoothScroll();
-    }, { signal: this.signal });
+    // 底部进度条：支持直接按住滑块或轨道任意处左右实时拖动！
+    const track = this.$('.reel-track');
+    if (track) {
+      let scrubbing = false;
+      track.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        scrubbing = true;
+        track.classList.add('is-scrubbing');
+        track.setPointerCapture?.(e.pointerId);
+        this.#scrubToClientX(e.clientX);
+      }, { signal: this.signal });
+
+      track.addEventListener('pointermove', (e) => {
+        if (!scrubbing) return;
+        this.#scrubToClientX(e.clientX);
+      }, { signal: this.signal });
+
+      const stopScrub = (e) => {
+        if (!scrubbing) return;
+        scrubbing = false;
+        track.classList.remove('is-scrubbing');
+        if (track.hasPointerCapture?.(e.pointerId)) {
+          track.releasePointerCapture(e.pointerId);
+        }
+      };
+      track.addEventListener('pointerup', stopScrub, { signal: this.signal });
+      track.addEventListener('pointercancel', stopScrub, { signal: this.signal });
+    }
   }
 }
 

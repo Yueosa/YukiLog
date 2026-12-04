@@ -11,7 +11,7 @@
   flex-direction: column;
 }
 
-/* 桌面端锁定一屏 100dvh 横向卷轴画廊书架 */
+/* 桌面端锁定一屏 100dvh 横向无限卷轴画廊书架 */
 @media (min-width: 960px) and (min-height: 680px) {
   .inner-page.is-reel-mode {
     height: 100dvh;
@@ -42,7 +42,7 @@
   color: var(--yk-color-ink-muted);
 }
 
-/* 横向卷轴画廊容器 */
+/* 横向无限卷轴画廊容器（移除边缘白雾，由卡片边缘缩放入场取代） */
 .reel-stage {
   position: relative;
   flex: 1 1 0;
@@ -57,11 +57,11 @@
   min-height: 0;
   display: flex;
   flex-direction: row;
-  align-items: stretch;
+  align-items: center;
   gap: 24px;
   overflow-x: auto;
   overflow-y: hidden;
-  padding: 4px 2px 10px;
+  padding: 10px 4px 14px;
   scrollbar-width: none;
   cursor: grab;
 }
@@ -75,14 +75,15 @@
   user-select: none;
 }
 
-/* 彻底解放横屏/竖屏封面自然画幅：高度统一吃满卷轴，宽度按自身比例舒展 */
+/* 横/竖屏封面按自然宽高比舒展，边缘平滑从小放大入场 */
 .series-reel yukilog-series-spot {
   flex: 0 0 auto;
   height: 100%;
   --yk-series-h: 100%;
   aspect-ratio: 15 / 10;
   max-width: min(860px, 78vw);
-  transition: aspect-ratio 240ms ease;
+  transform-origin: center center;
+  will-change: transform, opacity;
 }
 
 .series-reel yukilog-series-spot[orientation='portrait'] {
@@ -95,51 +96,25 @@
   max-width: min(560px, 72vw);
 }
 
-/* 卷轴左右边缘柔和渐隐提示（仅可滚动方向激活） */
-.reel-fade {
-  position: absolute;
-  top: 0;
-  bottom: 10px;
-  width: 56px;
-  z-index: 4;
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity 240ms ease;
-}
-
-.reel-fade.left {
-  left: 0;
-  background: linear-gradient(to right, var(--yk-color-page), transparent);
-}
-
-.reel-fade.right {
-  right: 0;
-  background: linear-gradient(to left, var(--yk-color-page), transparent);
-}
-
-.reel-stage.can-left .reel-fade.left,
-.reel-stage.can-right .reel-fade.right {
-  opacity: 1;
-}
-
-/* 底部毛玻璃卷轴进度导览条 */
+/* 底部毛玻璃卷轴进度导览条（支持按住滑块直接左右拖动） */
 .reel-bar-wrap {
   flex: none;
   display: flex;
   justify-content: center;
-  padding-top: 14px;
+  padding-top: 12px;
 }
 
 .reel-bar {
   display: inline-flex;
   align-items: center;
   gap: 12px;
-  padding: 6px 14px 6px 8px;
+  padding: 6px 16px 6px 8px;
   border: 1px solid var(--yk-color-border);
   border-radius: 999px;
   background: rgb(255 255 255 / 92%);
   box-shadow: 0 8px 24px -10px rgb(28 39 51 / 14%);
   backdrop-filter: blur(12px);
+  user-select: none;
 }
 
 .reel-step {
@@ -168,14 +143,33 @@
   cursor: default;
 }
 
+/* 增大隐形点击/拖拽热区，让按住进度条拖动无比跟手 */
 .reel-track {
   position: relative;
-  width: clamp(160px, 24vw, 320px);
+  display: flex;
+  align-items: center;
+  width: clamp(180px, 26vw, 340px);
+  height: 24px;
+  cursor: grab;
+  touch-action: none;
+}
+
+.reel-track.is-scrubbing {
+  cursor: grabbing;
+}
+
+.reel-track-rail {
+  position: relative;
+  width: 100%;
   height: 6px;
   border-radius: 999px;
   background: var(--yk-color-surface-muted);
-  cursor: pointer;
-  overflow: hidden;
+  transition: height 180ms ease;
+}
+
+.reel-track:hover .reel-track-rail,
+.reel-track.is-scrubbing .reel-track-rail {
+  height: 8px;
 }
 
 .reel-thumb {
@@ -183,11 +177,16 @@
   top: 0;
   left: 0;
   height: 100%;
-  min-width: 28px;
+  min-width: 34px;
   border-radius: 999px;
   background: linear-gradient(90deg, var(--yk-color-primary-strong), var(--yk-color-secondary-strong));
   will-change: transform, width;
-  transition: width 200ms ease;
+  transition: box-shadow 180ms ease;
+}
+
+.reel-track:hover .reel-thumb,
+.reel-track.is-scrubbing .reel-thumb {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--yk-color-primary) 26%, transparent);
 }
 
 .reel-meta {
@@ -284,7 +283,7 @@
   font-size: 12px;
 }
 
-/* 移动端与矮屏：原生流畅横向贴合滑动 */
+/* 移动端与矮屏 */
 @media (max-width: 959px), (max-height: 679px) {
   .inner-page.is-reel-mode {
     height: auto;
@@ -293,10 +292,6 @@
   }
   .series-reel {
     height: clamp(320px, 56vh, 460px);
-    scroll-snap-type: x proximity;
-  }
-  .series-reel yukilog-series-spot {
-    scroll-snap-align: start;
   }
 }
 
