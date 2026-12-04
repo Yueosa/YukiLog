@@ -39,6 +39,16 @@ export class YukilogPageDynamics extends YukilogElement {
   #replyTo = null; // { id, name }
   #draft = { display_name: '', email: '', website: '', content: '' };
   #submitting = false;
+  #savedFeedScroll = 0;
+  #savedCommentScroll = 0;
+
+  updateNow() {
+    const feed = this.$('.feed-pane');
+    const cm = this.$('.comment-scroll');
+    if (feed) this.#savedFeedScroll = feed.scrollTop;
+    if (cm) this.#savedCommentScroll = cm.scrollTop;
+    super.updateNow();
+  }
 
   set site(val) {
     if (val === this.#site) return;
@@ -103,6 +113,7 @@ export class YukilogPageDynamics extends YukilogElement {
     this.#selectedId = id;
     if (changed) {
       this.#replyTo = null;
+      this.#savedCommentScroll = 0;
     }
     if (openMobile) this.#mobileDrawerOpen = true;
     this.requestRender();
@@ -434,6 +445,11 @@ export class YukilogPageDynamics extends YukilogElement {
   }
 
   onRendered() {
+    const feed = this.$('.feed-pane');
+    const cmScroll = this.$('.comment-scroll');
+    if (feed && this.#savedFeedScroll) feed.scrollTop = this.#savedFeedScroll;
+    if (cmScroll && this.#savedCommentScroll) cmScroll.scrollTop = this.#savedCommentScroll;
+
     requestAnimationFrame(() => this.#syncMoodThumb());
 
     for (const item of this.#visibleItems()) {
