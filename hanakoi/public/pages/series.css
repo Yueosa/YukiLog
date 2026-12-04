@@ -42,12 +42,14 @@
   color: var(--yk-color-ink-muted);
 }
 
-/* 横向无限卷轴画廊容器（移除边缘白雾，由卡片边缘缩放入场取代） */
+/* 全视口破框出血横向卷轴：彻底消除屏幕中间的硬切刀口，边缘用真透明 mask 极轻羽化 */
 .reel-stage {
   position: relative;
   flex: 1 1 0;
   min-height: 0;
-  margin-top: 20px;
+  margin-top: 18px;
+  width: 100vw;
+  margin-left: calc(50% - 50vw);
   display: flex;
   flex-direction: column;
 }
@@ -58,12 +60,19 @@
   display: flex;
   flex-direction: row;
   align-items: center;
-  gap: 24px;
+  gap: 26px;
   overflow-x: auto;
   overflow-y: hidden;
-  padding: 10px 4px 14px;
+  padding: 12px max(24px, calc((100vw - var(--yk-container-main)) / 2)) 16px;
   scrollbar-width: none;
   cursor: grab;
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 3.5%, #000 96.5%, transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0%, #000 3.5%, #000 96.5%, transparent 100%);
+}
+
+.series-reel.is-all-visible {
+  -webkit-mask-image: none;
+  mask-image: none;
 }
 
 .series-reel::-webkit-scrollbar {
@@ -75,13 +84,13 @@
   user-select: none;
 }
 
-/* 横/竖屏封面按自然宽高比舒展，边缘平滑从小放大入场 */
+/* 横/竖屏封面按自然宽高比舒展，滑入视口边缘平滑从小放大 */
 .series-reel yukilog-series-spot {
   flex: 0 0 auto;
   height: 100%;
   --yk-series-h: 100%;
   aspect-ratio: 15 / 10;
-  max-width: min(860px, 78vw);
+  max-width: min(840px, 76vw);
   transform-origin: center center;
   will-change: transform, opacity;
 }
@@ -101,7 +110,7 @@
   flex: none;
   display: flex;
   justify-content: center;
-  padding-top: 12px;
+  padding-top: 10px;
 }
 
 .reel-bar {
@@ -148,7 +157,7 @@
   position: relative;
   display: flex;
   align-items: center;
-  width: clamp(180px, 26vw, 340px);
+  width: clamp(190px, 26vw, 360px);
   height: 24px;
   cursor: grab;
   touch-action: none;
@@ -177,7 +186,7 @@
   top: 0;
   left: 0;
   height: 100%;
-  min-width: 34px;
+  min-width: 36px;
   border-radius: 999px;
   background: linear-gradient(90deg, var(--yk-color-primary-strong), var(--yk-color-secondary-strong));
   will-change: transform, width;
