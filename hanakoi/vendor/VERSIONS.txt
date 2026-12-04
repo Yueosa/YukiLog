@@ -1,0 +1,3 @@
+katex: 0.16 (katex.min.js + katex.min.css + woff2 fonts)
+mermaid: 12.1.0 (mermaid.min.js standalone UMD, lazy-loaded on demand)
+dompurify: 3.x (purify.es.mjs native ESM, browser WASM sanitizer)
