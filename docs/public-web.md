@@ -23,7 +23,7 @@
   - `article-card.{js,css}`（`<yukilog-article-card>`）：独立轻白卡片面、奇偶左右交替、竖图保留竖向并限高 `245px`、元信息底边贴齐、整卡联动 hover（轻浮 + 封面微缩放 + 标题下划线展开）；
   - `page-head.{js,css}`（`<yukilog-page-head>`）：统一内页刊头与 `mastheadUrl` 白色硬阴影背景；
 - `pages/home.{js,css}`：流式弹性双栏（兼顾 80%/100% 缩放），首屏下方直入左栏精选系列与奇偶文章流 + 右栏粘性全高「最近动态（含图片缩略图与心情）」与「站点脉搏（含评论人头像与友链站点头像）」双面板；
-- `pages/articles.js`：文章归档页（可选 `mastheadUrl` 刊头背景图、排序切换、分类/标签筛选与分页）；
+- `pages/articles.{js,css}`：桌面端锁定一屏 `100dvh` 杂志展柜（每页 6 篇，支持 **3×2 画报竖卡**与 **2×3 紧凑横卡**一键切换、底部 `<yukilog-pager>` 毛玻璃翻页与键盘 `←/→` 翻页），刊头右上展示篇数、右下内嵌视图切换与排序胶囊，下方提供全部分类快捷筛选条；移动端与矮屏自动退化为自然流滚动；
 - `pages/article-detail.js`：三栏阅读页（顶部阅读进度条 + 左侧联动目录 + 中间共享 `<yukilog-prose>` 正文渲染 + 右侧旁注栏高亮定位 + 点赞 + 系列上下章与全站上下篇导航 + 两级评论树与回复表单）；
 - `pages/series.js`：系列列表与系列详情页（支持 `chapterLabel` / `sectionNumber` 章/节分组展示）；
 - `pages/dynamics.js`：动态时间线（`<yukilog-prose>` 正文、多图网格点击唤起灯箱、点赞、折叠评论与发表、分页）；

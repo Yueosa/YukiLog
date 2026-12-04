@@ -113,7 +113,9 @@ GET 撞 429 会自动等待 0.9 秒重试一次）。错误响应
   默认 `sort=featured`、`page=1`、`pageSize=10`；`pageSize` 上限 20、`page` 上限
   10000；非法 `sort` 返回 422；只返回已发布文章。排序口径与 SSR 一致：featured
   按 `featured_at` 降序（未精选排后）、popular 按 `like_count * 20 + view_count`
-  加权、recent 按发布时间倒序 → `{ items: [ArticleItem], page, totalPages, total }`，
+  加权、recent 按发布时间倒序 → `{ items: [ArticleItem], page, totalPages, total,
+  totalAll, categories: [{ name, slug, count }] }`，
+  其中 `totalAll` 为全站已发布公开文章总数，`categories` 为存在公开文章的分类及各自篇数；
   `ArticleItem = { id, slug, title, summary, coverUrl（无则 ""，优先 card
   变体、无变体回退原图）, category:
   { name, slug } | null, tags: [{ name, slug }], publishedAt, views, likes,

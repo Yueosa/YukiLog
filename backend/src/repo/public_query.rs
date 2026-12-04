@@ -287,3 +287,21 @@ pub async fn search_published_dynamics(
         .await?;
     Ok((models, total))
 }
+
+/// 统计每个分类下已发布且到点的公开文章数。
+pub async fn list_published_category_counts(
+    db: &impl ConnectionTrait,
+) -> Result<HashMap<Uuid, u64>, AppError> {
+    let rows: Vec<(Uuid, i64)> = published_articles_query(Utc::now().fixed_offset())
+        .select_only()
+        .column(articles::Column::CategoryId)
+        .column_as(articles::Column::Id.count(), "cnt")
+        .group_by(articles::Column::CategoryId)
+        .into_tuple()
+        .all(db)
+        .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, count)| (id, count.max(0) as u64))
+        .collect())
+}

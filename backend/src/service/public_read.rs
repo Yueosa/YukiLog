@@ -81,11 +81,21 @@ pub struct ArticleItem {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct CategoryCountRef {
+    pub name: String,
+    pub slug: String,
+    pub count: u64,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ArticleListResponse {
     pub items: Vec<ArticleItem>,
     pub page: u64,
     pub total_pages: u64,
     pub total: u64,
+    pub total_all: u64,
+    pub categories: Vec<CategoryCountRef>,
 }
 
 #[derive(Debug, Serialize)]
@@ -380,11 +390,28 @@ pub async fn articles(
     for model in models {
         items.push(article_item(db, model).await?);
     }
+    let counts = repo::public_query::list_published_category_counts(db).await?;
+    let total_all: u64 = counts.values().sum();
+    let mut categories: Vec<CategoryCountRef> = repo::categories::list_all(db)
+        .await?
+        .into_iter()
+        .filter_map(|cat| {
+            let count = counts.get(&cat.id).copied().unwrap_or(0);
+            (count > 0).then_some(CategoryCountRef {
+                name: cat.name,
+                slug: cat.slug,
+                count,
+            })
+        })
+        .collect();
+    categories.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.name.cmp(&b.name)));
     Ok(ArticleListResponse {
         items,
         page: page.number,
         total_pages: page.pages(total),
         total,
+        total_all,
+        categories,
     })
 }
 
