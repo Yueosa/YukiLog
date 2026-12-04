@@ -16,7 +16,10 @@ readonly ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
 readonly TMP_ROOT="$ROOT/.build-tmp"
 readonly SNAPSHOT_DIR="$TMP_ROOT/snapshots"
 readonly DB_DUMP_FILE="$SNAPSHOT_DIR/database.dump"
-readonly MEDIA_ARCHIVE_FILE="$SNAPSHOT_DIR/media.tar.gz"
+readonly MEDIA_ARCHIVE_FILE="$SNAPSHOT_DIR/media.tar"
+readonly LEGACY_MEDIA_ARCHIVE_FILE="$SNAPSHOT_DIR/media.tar.gz"
+readonly DB_DUMP_TMP="$DB_DUMP_FILE.part"
+readonly MEDIA_ARCHIVE_TMP="$MEDIA_ARCHIVE_FILE.part"
 
 readonly RUNTIME_DIR="$TMP_ROOT/local-dev"
 readonly PG_DATA_DIR="$RUNTIME_DIR/pgdata"
@@ -103,45 +106,111 @@ cleanup_runtime() {
     fi
 }
 
+cleanup_pull_tmp() {
+    rm -f -- "$DB_DUMP_TMP" "$MEDIA_ARCHIVE_TMP"
+    unset PULL_SUDO_PASS 2>/dev/null || true
+}
+
+format_bytes() {
+    local bytes="$1"
+    awk -v b="$bytes" 'BEGIN {
+        if (b >= 1073741824) printf "%.2f GB", b / 1073741824;
+        else if (b >= 1048576) printf "%.1f MB", b / 1048576;
+        else if (b >= 1024) printf "%.1f KB", b / 1024;
+        else printf "%d B", b;
+    }'
+}
+
 cmd_pull_snapshot() {
-    require_cmd ssh pg_restore tar
+    require_cmd ssh pg_restore tar awk
+    local pull_db=true
+    local pull_media=true
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --db-only) pull_media=false ;;
+            --media-only) pull_db=false ;;
+            *) die "未知参数：$1（支持 --db-only / --media-only）" ;;
+        esac
+        shift
+    done
+
     mkdir -p -- "$SNAPSHOT_DIR"
     chmod 700 "$SNAPSHOT_DIR"
 
     log "即将通过只读 SSH 连接 ${REMOTE_HOST}:${REMOTE_PORT} 导出线上快照："
-    log "  1) 数据库快照 -> $DB_DUMP_FILE"
-    log "  2) 媒体归档   -> $MEDIA_ARCHIVE_FILE"
+    [[ "$pull_db" == true ]] && log "  - 数据库快照 -> $DB_DUMP_FILE"
+    [[ "$pull_media" == true ]] && log "  - 媒体归档   -> $MEDIA_ARCHIVE_FILE"
     log "远端严格只读：不修改生产库、不写入远端磁盘、不重启服务。"
 
-    local sudo_pass=""
-    read -rsp "[yukilog-dev] 请输入远端服务器 ${REMOTE_HOST} 的 sudo 密码（仅在本地内存使用）: " sudo_pass
+    PULL_SUDO_PASS=""
+    read -rsp "[yukilog-dev] 请输入远端服务器 ${REMOTE_HOST} 的 sudo 密码（仅在本地内存使用）: " PULL_SUDO_PASS
     printf '\n'
-    [[ -n "$sudo_pass" ]] || die "未输入 sudo 密码，已取消。"
+    [[ -n "$PULL_SUDO_PASS" ]] || die "未输入 sudo 密码，已取消。"
 
-    local db_tmp="$DB_DUMP_FILE.part"
-    local media_tmp="$MEDIA_ARCHIVE_FILE.part"
-    trap 'rm -f -- "$db_tmp" "$media_tmp"; unset sudo_pass' EXIT
+    trap cleanup_pull_tmp EXIT INT TERM
 
-    log "正在流式导出线上 PostgreSQL（只读 pg_dump）..."
-    printf '%s\n' "$sudo_pass" | ssh -T -p "$REMOTE_PORT" "$REMOTE_HOST" \
-        'sudo -S -p "" sh -c '\''set -eu; set -a; . /etc/yukilog/yukilog.env; set +a; exec pg_dump --format=custom --no-owner --no-privileges "$DATABASE_URL"'\''' \
-        > "$db_tmp"
-    pg_restore --list "$db_tmp" >/dev/null || die "导出的数据库快照校验失败，已中止。"
-    mv -f -- "$db_tmp" "$DB_DUMP_FILE"
-    chmod 600 "$DB_DUMP_FILE"
-    log "数据库快照已就绪：$(du -h "$DB_DUMP_FILE" | cut -f1)"
+    if [[ "$pull_db" == true ]]; then
+        log "正在流式导出线上 PostgreSQL（只读 pg_dump）..."
+        printf '%s\n' "$PULL_SUDO_PASS" | ssh -T -p "$REMOTE_PORT" "$REMOTE_HOST" \
+            'sudo -S -p "" sh -c '\''set -eu; set -a; . /etc/yukilog/yukilog.env; set +a; exec pg_dump --format=custom --no-owner --no-privileges "$DATABASE_URL"'\''' \
+            > "$DB_DUMP_TMP"
+        pg_restore --list "$DB_DUMP_TMP" >/dev/null || die "导出的数据库快照校验失败，已中止。"
+        mv -f -- "$DB_DUMP_TMP" "$DB_DUMP_FILE"
+        chmod 600 "$DB_DUMP_FILE"
+        log "数据库快照已就绪：$(du -h "$DB_DUMP_FILE" | cut -f1)"
+    fi
 
-    log "正在流式拉取线上媒体目录（只读 tar）..."
-    printf '%s\n' "$sudo_pass" | ssh -T -p "$REMOTE_PORT" "$REMOTE_HOST" \
-        'sudo -S -p "" tar -C /var/lib/yukilog -czf - media' \
-        > "$media_tmp"
-    tar -tzf "$media_tmp" >/dev/null || die "拉取的媒体归档校验失败，已中止。"
-    mv -f -- "$media_tmp" "$MEDIA_ARCHIVE_FILE"
-    chmod 600 "$MEDIA_ARCHIVE_FILE"
-    log "媒体归档已就绪：$(du -h "$MEDIA_ARCHIVE_FILE" | cut -f1)"
+    if [[ "$pull_media" == true ]]; then
+        log "正在统计线上媒体目录体积..."
+        local total_bytes
+        total_bytes="$(printf '%s\n' "$PULL_SUDO_PASS" | ssh -T -p "$REMOTE_PORT" "$REMOTE_HOST" \
+            'sudo -S -p "" du -sb /var/lib/yukilog/media | cut -f1' | tr -d '[:space:]')"
+        if [[ "$total_bytes" =~ ^[0-9]+$ ]]; then
+            log "线上媒体总大小约 $(format_bytes "$total_bytes")，开始不二次压缩流式拉取（tar）..."
+        else
+            total_bytes=0
+            log "开始流式拉取线上媒体目录（tar）..."
+        fi
 
-    unset sudo_pass
-    trap - EXIT
+        local start_ts
+        start_ts="$(date +%s)"
+        : > "$MEDIA_ARCHIVE_TMP"
+        (
+            printf '%s\n' "$PULL_SUDO_PASS" | ssh -T -p "$REMOTE_PORT" "$REMOTE_HOST" \
+                'sudo -S -p "" tar -C /var/lib/yukilog -cf - media' \
+                > "$MEDIA_ARCHIVE_TMP"
+        ) &
+        local stream_pid=$!
+
+        while kill -0 "$stream_pid" 2>/dev/null; do
+            local got elapsed rate pct
+            got="$(stat -c '%s' "$MEDIA_ARCHIVE_TMP" 2>/dev/null || echo 0)"
+            elapsed=$(( $(date +%s) - start_ts ))
+            (( elapsed < 1 )) && elapsed=1
+            rate=$(( got / elapsed ))
+            if (( total_bytes > 0 )); then
+                pct=$(( got * 100 / total_bytes ))
+                (( pct > 100 )) && pct=100
+                printf '\r[yukilog-dev] 媒体进度：%s / %s (%d%%) · %s/s   ' \
+                    "$(format_bytes "$got")" "$(format_bytes "$total_bytes")" "$pct" "$(format_bytes "$rate")"
+            else
+                printf '\r[yukilog-dev] 媒体已拉取：%s · %s/s   ' \
+                    "$(format_bytes "$got")" "$(format_bytes "$rate")"
+            fi
+            sleep 1
+        done
+        printf '\n'
+        wait "$stream_pid" || die "媒体拉取过程出错，已中止。"
+
+        tar -tf "$MEDIA_ARCHIVE_TMP" >/dev/null || die "拉取的媒体归档校验失败，已中止。"
+        mv -f -- "$MEDIA_ARCHIVE_TMP" "$MEDIA_ARCHIVE_FILE"
+        rm -f -- "$LEGACY_MEDIA_ARCHIVE_FILE"
+        chmod 600 "$MEDIA_ARCHIVE_FILE"
+        log "媒体归档已就绪：$(du -h "$MEDIA_ARCHIVE_FILE" | cut -f1)"
+    fi
+
+    cleanup_pull_tmp
+    trap - EXIT INT TERM
     log "线上快照拉取并校验完成！"
 }
 
@@ -191,7 +260,11 @@ prepare_media() {
     mkdir -p -- "$MEDIA_WORK_DIR/assets" "$MEDIA_WORK_DIR/staging"
     if [[ -f "$MEDIA_ARCHIVE_FILE" ]]; then
         log "解压媒体快照到临时工作目录：$MEDIA_WORK_DIR"
-        tar -xzf "$MEDIA_ARCHIVE_FILE" -C "$RUNTIME_DIR"
+        tar -xf "$MEDIA_ARCHIVE_FILE" -C "$RUNTIME_DIR"
+        mkdir -p -- "$MEDIA_WORK_DIR/assets" "$MEDIA_WORK_DIR/staging"
+    elif [[ -f "$LEGACY_MEDIA_ARCHIVE_FILE" ]]; then
+        log "解压媒体快照到临时工作目录：$MEDIA_WORK_DIR"
+        tar -xzf "$LEGACY_MEDIA_ARCHIVE_FILE" -C "$RUNTIME_DIR"
         mkdir -p -- "$MEDIA_WORK_DIR/assets" "$MEDIA_WORK_DIR/staging"
     else
         log "未找到媒体归档（$MEDIA_ARCHIVE_FILE），使用空本地媒体目录。"
@@ -334,7 +407,11 @@ cmd_status() {
     local snap_db="缺失"
     [[ -f "$DB_DUMP_FILE" ]] && snap_db="就绪 ($(du -h "$DB_DUMP_FILE" | cut -f1))"
     local snap_media="缺失"
-    [[ -f "$MEDIA_ARCHIVE_FILE" ]] && snap_media="就绪 ($(du -h "$MEDIA_ARCHIVE_FILE" | cut -f1))"
+    if [[ -f "$MEDIA_ARCHIVE_FILE" ]]; then
+        snap_media="就绪 ($(du -h "$MEDIA_ARCHIVE_FILE" | cut -f1))"
+    elif [[ -f "$LEGACY_MEDIA_ARCHIVE_FILE" ]]; then
+        snap_media="就绪 ($(du -h "$LEGACY_MEDIA_ARCHIVE_FILE" | cut -f1))"
+    fi
 
     printf 'PostgreSQL : %s\n' "$pg_up"
     printf 'Backend    : %s\n' "$backend_up"
@@ -371,7 +448,8 @@ usage() {
 用法：$0 <命令> [参数]
 
 命令：
-  pull-snapshot              通过只读 SSH 从线上服务器流式拉取数据库与媒体快照到本地 .build-tmp/snapshots/
+  pull-snapshot [--db-only|--media-only]
+                             通过只读 SSH 从线上服务器流式拉取数据库与媒体快照到本地 .build-tmp/snapshots/（带实时进度）
   start [--fg] [--backend-only]
                              初始化临时 PostgreSQL（自动导入快照或基线）并启动前后端；--fg 为前台模式（Ctrl-C 自动清理）
   stop                       优雅停止所有本地开发进程、关闭临时 PostgreSQL 并删除临时运行目录

@@ -96,7 +96,8 @@ YukiLog/
 - [x] 将重构前未提交工作区完整归档至独立分支 `backup/pre-rebuild-wip-20261204` (`c9e75ef`)，主分支 `main` 恢复干净。
 - [x] 建立全新长期计划文档 `REBUILD_PLAN.md`。
 - [x] 编写并端到端验证本地一键开发与自动清理脚本 `ops/dev-local.sh`（独立用户态 PostgreSQL `:54329` + 后端 `:3000` + 自动停服清空 `.build-tmp/local-dev/`）。
-- [ ] **等待用户本机终端执行 `./ops/dev-local.sh pull-snapshot`**：经只读 SSH 探测，线上 `/etc/yukilog` 与 `/var/lib/yukilog` 受严格权限保护且 `sudo` 需输入密码；为避免密码经过对话，已将纯只读流式拉取逻辑封装进 `./ops/dev-local.sh pull-snapshot`，由用户本机终端安全执行后即完成真实快照就位。
+- [x] 线上数据库快照已成功拉取并本地导入验证通过（`.build-tmp/snapshots/database.dump`，155 KB；实测 19 篇文章 / 1 系列 / 8 动态 / 5 分类 / 38 标签 / 41 媒体 113 MB / 8 友链 / 3 订阅者；确认线上尚未建 `series_chapters` 表）。
+- [ ] 拉取线上媒体快照（`./ops/dev-local.sh pull-snapshot --media-only`，已修复进度显示、取消冗余 gzip 与 Ctrl-C trap bug）。
 - **验收标准**：一条命令启动本地完整前后端+真实线上数据快照，浏览器可访问公开站与管理端；停止命令执行后无残留进程、端口干净释放、系统库无污染。
 
 ### 阶段 1：恢复三端分离顶级目录 + 顺序版本化数据库体系
@@ -153,9 +154,9 @@ YukiLog/
 
 ## 五、当前状态与每轮变更日志
 
-- **当前所处阶段**：阶段 0（本地隔离开发脚本 `ops/dev-local.sh` 已编写并通过端到端验证，等待用户在本机终端执行 `./ops/dev-local.sh pull-snapshot` 拉取线上只读快照后即可全量验证并进入阶段 1）
+- **当前所处阶段**：阶段 0（真实线上 DB 快照 155KB 已落盘并在本机 PG 18.7 导入验通；已修复 `ops/dev-local.sh` 媒体拉取进度条与 trap bug，待拉完约 120MB 媒体包即可进入阶段 1）
 - **当前阻塞/待授权事项**：
-  - 线上 `/etc/yukilog`、`/var/lib/yukilog`、`sudo` 需密码；请用户本机运行 `./ops/dev-local.sh pull-snapshot` 完成一次只读快照导出（密码仅在本地终端内存使用，不经过对话）。
+  - 请用户本机运行 `./ops/dev-local.sh pull-snapshot --media-only` 拉取 41 个媒体文件（约 120MB，已带实时进度与速度显示）。
 
 ### 变更日志
 - **2026-12-04（第 1 轮：调研、对齐与立项）**：
@@ -168,3 +169,7 @@ YukiLog/
   - 经授权只读探测 `lya@vps:2299`：确认 SSH 免密连通正常，线上 `/etc/yukilog`、`/var/backups/yukilog`、`/var/lib/yukilog` 权限严格隔离且 `sudo` 需密码（安全起见不经对话传密码）。
   - 编写 `ops/dev-local.sh`（支持 `pull-snapshot`、`start [--fg] [--backend-only]`、`stop`、`status`、`psql`、`create-admin`、`purge`），使用独立用户态 PostgreSQL (`127.0.0.1:54329`)，退出时自动停进程、停 PG 并清空 `.build-tmp/local-dev/`。
   - 端到端实测 `start --backend-only` → `/health/ready` + `/api/public/site` + `/?ssr=1` → `stop` 全链路通过，零进程残留、零临时目录残留。
+- **2026-12-04（第 3 轮：线上 DB 快照本地实测 & 优化媒体拉取体验）**：
+  - 排查媒体拉取“看似卡住”的原因：实际已拉到 68MB（原图 41 个约 113MB），因未输出进度且对图片做冗余 gzip 压缩导致慢且无反馈；同时修复 `Ctrl-C` 退出时 `local` 变量在 `EXIT` trap 中未绑定的 bug。
+  - 升级 `ops/dev-local.sh pull-snapshot`：支持 `--db-only` / `--media-only`，拉媒体前统计总大小，改为无二次压缩 `tar` 流并每秒刷新百分比与速率。
+  - 用真实线上 `database.dump` 启动本地临时 PG 18.7 + Rust 后端验通并摸底全表数据与 `site_settings` 实态，随后干净停服清理。
