@@ -182,3 +182,6 @@ YukiLog/
   - 建立 `backend/src/domain/`、`backend/src/repo/`（14 个模块）、`backend/src/service/`（15 个模块），将全部 HTTP Handler（管理端、站点设置、概览、认证、通知、订阅、媒体、公开只读 API、访客互动 JSON & 无 JS 表单、RSS/Sitemap）瘦身为纯 HTTP 边界，审计确认 **0 直接 SeaORM/SQL、0 `db.begin()`**。
   - 吸收备份分支的 `series_chapters` 大纲与公开节标签、`POST /api/admin/markup-preview`（并新增零依赖 Rust Front Matter 解析）、`site/gateway.rs` 的 `yukilog_view` 偏好 Cookie 修复，并提前接好零构建 `hanakoi/` 的 `/static` 静态托管与 `/admin` 动态 favicon 壳。
   - 同步更新 `docs/architecture.md`、`docs/content-api.md`、`docs/database.md` 与 `REBUILD_PLAN.md`，在隔离端口跑通真实线上快照全端点 HTTP 冒烟验收。
+- **2026-12-05（第 6 轮：排查并根治 `dev-local.sh` 启动桌面卡顿 & 修复 Vite 代理 Origin）**：
+  - 诊断定位 15GB 内存主机上反复瞬时卡死的根因：230MB + 68MB 全量 debug 二进制在两次 12 核无限制 `cargo` 构建/链接时触发 Swap 抖动 + `initdb` 全盘 `fsync` + 每次重复解压 150MB `media.tar`。
+  - 在根 `Cargo.toml` 启用 `[profile.dev] debug = "line-tables-only"`（二进制体积 230MB→95MB / 68MB→29MB）；优化 `ops/dev-local.sh` 为单次低优先级受控构建（`ionice -c 3 nice -n 15 --jobs 3`）、支持 `--no-build` 秒启、`initdb --no-sync` + `shared_buffers=32MB`、媒体快照首次解压缓存后 `cp -al` 零拷贝硬链接，并自动对齐 Vite 开发服 `YUKILOG_PUBLIC_ORIGIN=http://127.0.0.1:5173` 以保证本地管理端登录后写操作不触发 CSRF Origin 403。

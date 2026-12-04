@@ -18,6 +18,7 @@ readonly SNAPSHOT_DIR="$TMP_ROOT/snapshots"
 readonly DB_DUMP_FILE="$SNAPSHOT_DIR/database.dump"
 readonly MEDIA_ARCHIVE_FILE="$SNAPSHOT_DIR/media.tar"
 readonly LEGACY_MEDIA_ARCHIVE_FILE="$SNAPSHOT_DIR/media.tar.gz"
+readonly MEDIA_CACHE_DIR="$SNAPSHOT_DIR/media-cache"
 readonly DB_DUMP_TMP="$DB_DUMP_FILE.part"
 readonly MEDIA_ARCHIVE_TMP="$MEDIA_ARCHIVE_FILE.part"
 
@@ -204,14 +205,40 @@ cmd_pull_snapshot() {
 
         tar -tf "$MEDIA_ARCHIVE_TMP" >/dev/null || die "拉取的媒体归档校验失败，已中止。"
         mv -f -- "$MEDIA_ARCHIVE_TMP" "$MEDIA_ARCHIVE_FILE"
-        rm -f -- "$LEGACY_MEDIA_ARCHIVE_FILE"
+        rm -rf -- "$LEGACY_MEDIA_ARCHIVE_FILE" "$MEDIA_CACHE_DIR"
         chmod 600 "$MEDIA_ARCHIVE_FILE"
-        log "媒体归档已就绪：$(du -h "$MEDIA_ARCHIVE_FILE" | cut -f1)"
+        log "媒体归档已就绪：$(/usr/bin/du -h "$MEDIA_ARCHIVE_FILE" | cut -f1)"
     fi
 
     cleanup_pull_tmp
     trap - EXIT INT TERM
     log "线上快照拉取并校验完成！"
+}
+
+run_low_prio() {
+    local prefix=()
+    command -v ionice >/dev/null 2>&1 && prefix+=(ionice -c 3)
+    command -v nice >/dev/null 2>&1 && prefix+=(nice -n 15)
+    "${prefix[@]}" "$@"
+}
+
+build_rust_binaries() {
+    local skip_build="${1:-false}"
+    local mig_bin="$ROOT/target/debug/yukilog-migration"
+    local srv_bin="$ROOT/target/debug/yukilog-server"
+    if [[ "$skip_build" == true && -x "$mig_bin" && -x "$srv_bin" ]]; then
+        log "跳过编译，复用已有二进制（--no-build）。"
+        return 0
+    fi
+    require_cmd cargo
+    local jobs="${YUKILOG_DEV_JOBS:-3}"
+    log "低优先级增量构建后端与迁移工具（jobs=${jobs}，避免抢占桌面资源）..."
+    (
+        cd -- "$ROOT"
+        run_low_prio cargo build --quiet --jobs "$jobs" \
+            -p yukilog-migration -p yukilog-server \
+            --bin yukilog-migration --bin yukilog-server
+    )
 }
 
 prepare_postgres() {
@@ -225,15 +252,17 @@ prepare_postgres() {
         --username="$PG_USER" \
         --encoding=UTF8 \
         --auth=trust \
+        --no-sync \
         --no-instructions \
         >"$LOG_DIR/initdb.log" 2>&1
 
     pg_ctl -D "$PG_DATA_DIR" -l "$PG_LOG_FILE" \
-        -o "-h $PG_HOST -p $PG_PORT -k $PG_SOCK_DIR -c fsync=off -c synchronous_commit=off" \
+        -o "-h $PG_HOST -p $PG_PORT -k $PG_SOCK_DIR -c shared_buffers=32MB -c max_connections=20 -c fsync=off -c synchronous_commit=off -c full_page_writes=off" \
         start >/dev/null
 
     createdb -h "$PG_HOST" -p "$PG_PORT" -U "$PG_USER" "$PG_DB"
 
+    local mig_bin="$ROOT/target/debug/yukilog-migration"
     if [[ -f "$DB_DUMP_FILE" ]]; then
         log "导入线上数据库快照：$DB_DUMP_FILE"
         pg_restore \
@@ -246,30 +275,38 @@ prepare_postgres() {
             --exit-on-error \
             "$DB_DUMP_FILE"
         log "线上数据库快照导入完成，执行待应用版本迁移..."
-        (
-            cd -- "$ROOT"
-            env DATABASE_URL="$DEV_DATABASE_URL" cargo run --quiet -p yukilog-migration -- up
-        )
+        env DATABASE_URL="$DEV_DATABASE_URL" "$mig_bin" up
         log "线上数据库快照与顺序迁移已就绪。"
     else
         log "未找到线上快照（$DB_DUMP_FILE），执行基线迁移生成本地种子库..."
-        (
-            cd -- "$ROOT"
-            env DATABASE_URL="$DEV_DATABASE_URL" cargo run --quiet -p yukilog-migration -- up
-        )
+        env DATABASE_URL="$DEV_DATABASE_URL" "$mig_bin" up
         log "基线种子库初始化完成。"
     fi
 }
 
 prepare_media() {
     mkdir -p -- "$MEDIA_WORK_DIR/assets" "$MEDIA_WORK_DIR/staging"
+    local archive=""
     if [[ -f "$MEDIA_ARCHIVE_FILE" ]]; then
-        log "解压媒体快照到临时工作目录：$MEDIA_WORK_DIR"
-        tar -xf "$MEDIA_ARCHIVE_FILE" -C "$RUNTIME_DIR"
-        mkdir -p -- "$MEDIA_WORK_DIR/assets" "$MEDIA_WORK_DIR/staging"
+        archive="$MEDIA_ARCHIVE_FILE"
     elif [[ -f "$LEGACY_MEDIA_ARCHIVE_FILE" ]]; then
-        log "解压媒体快照到临时工作目录：$MEDIA_WORK_DIR"
-        tar -xzf "$LEGACY_MEDIA_ARCHIVE_FILE" -C "$RUNTIME_DIR"
+        archive="$LEGACY_MEDIA_ARCHIVE_FILE"
+    fi
+
+    if [[ -n "$archive" ]]; then
+        if [[ ! -d "$MEDIA_CACHE_DIR/media" || "$archive" -nt "$MEDIA_CACHE_DIR/.stamp" ]]; then
+            log "首次解压媒体快照至缓存目录（后续启动将零拷贝硬链接秒启）..."
+            rm -rf -- "$MEDIA_CACHE_DIR"
+            mkdir -p -- "$MEDIA_CACHE_DIR"
+            if [[ "$archive" == *.tar.gz ]]; then
+                run_low_prio tar -xzf "$archive" -C "$MEDIA_CACHE_DIR"
+            else
+                run_low_prio tar -xf "$archive" -C "$MEDIA_CACHE_DIR"
+            fi
+            touch "$MEDIA_CACHE_DIR/.stamp"
+        fi
+        rm -rf -- "$MEDIA_WORK_DIR"
+        cp -al "$MEDIA_CACHE_DIR/media" "$MEDIA_WORK_DIR"
         mkdir -p -- "$MEDIA_WORK_DIR/assets" "$MEDIA_WORK_DIR/staging"
     else
         log "未找到媒体归档（$MEDIA_ARCHIVE_FILE），使用空本地媒体目录。"
@@ -292,12 +329,8 @@ wait_http_ready() {
 }
 
 start_backend() {
-    require_cmd cargo curl
-    log "构建本地 Rust 后端（yukilog-server）..."
-    (
-        cd -- "$ROOT"
-        cargo build --quiet -p yukilog-server --bin yukilog-server
-    )
+    local public_origin="$1"
+    require_cmd curl
 
     local web_dir="$ROOT/web/dist"
     if [[ -f "$ROOT/hanakoi/public/app.js" ]]; then
@@ -305,11 +338,11 @@ start_backend() {
     fi
 
     local server_bin="$ROOT/target/debug/yukilog-server"
-    log "启动 Rust 后端（http://${BACKEND_HOST}:${BACKEND_PORT}）..."
+    log "启动 Rust 后端（http://${BACKEND_HOST}:${BACKEND_PORT}，origin=${public_origin}）..."
     setsid env \
         DATABASE_URL="$DEV_DATABASE_URL" \
         YUKILOG_LISTEN_ADDR="${BACKEND_HOST}:${BACKEND_PORT}" \
-        YUKILOG_PUBLIC_ORIGIN="http://${BACKEND_HOST}:${BACKEND_PORT}" \
+        YUKILOG_PUBLIC_ORIGIN="$public_origin" \
         YUKILOG_MEDIA_DIR="$MEDIA_WORK_DIR" \
         YUKILOG_WEB_DIR="$web_dir" \
         YUKILOG_SUBSCRIPTION_SECRET="$DEV_SUBSCRIPTION_SECRET" \
@@ -328,7 +361,7 @@ start_frontend() {
     fi
     require_cmd pnpm
     log "启动前端开发服（http://${FRONTEND_HOST}:${FRONTEND_PORT}，代理至后端 :${BACKEND_PORT}）..."
-    setsid bash -c "cd '$ROOT/web' && exec pnpm vite --host '$FRONTEND_HOST' --port '$FRONTEND_PORT' --strictPort" \
+    setsid nice -n 10 bash -c "cd '$ROOT/web' && exec pnpm vite --host '$FRONTEND_HOST' --port '$FRONTEND_PORT' --strictPort" \
         >"$LOG_DIR/frontend.log" 2>&1 < /dev/null &
     printf '%s\n' "$!" > "$PID_DIR/frontend.pid"
 
@@ -338,10 +371,12 @@ start_frontend() {
 cmd_start() {
     local backend_only=false
     local foreground=false
+    local no_build=false
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --backend-only) backend_only=true ;;
             --fg|--foreground) foreground=true ;;
+            --no-build) no_build=true ;;
             *) die "未知参数：$1" ;;
         esac
         shift
@@ -356,9 +391,15 @@ cmd_start() {
         trap 'log "启动过程失败，自动回滚清理..."; cleanup_runtime; exit 1' ERR
     fi
 
+    local public_origin="http://${BACKEND_HOST}:${BACKEND_PORT}"
+    if [[ "$backend_only" != true && -d "$ROOT/web" && ! -f "$ROOT/hanakoi/public/app.js" ]]; then
+        public_origin="http://${FRONTEND_HOST}:${FRONTEND_PORT}"
+    fi
+
+    build_rust_binaries "$no_build"
     prepare_postgres
     prepare_media
-    start_backend
+    start_backend "$public_origin"
     if [[ "$backend_only" != true ]]; then
         start_frontend
     fi
@@ -455,8 +496,8 @@ usage() {
 命令：
   pull-snapshot [--db-only|--media-only]
                              通过只读 SSH 从线上服务器流式拉取数据库与媒体快照到本地 .build-tmp/snapshots/（带实时进度）
-  start [--fg] [--backend-only]
-                             初始化临时 PostgreSQL（自动导入快照或基线）并启动前后端；--fg 为前台模式（Ctrl-C 自动清理）
+  start [--fg] [--backend-only] [--no-build]
+                             低优先级增量构建并启动隔离环境；--fg 为前台模式（Ctrl-C 自动清理），--no-build 复用已有二进制秒启
   stop                       优雅停止所有本地开发进程、关闭临时 PostgreSQL 并删除临时运行目录
   status                     查看本地服务与离线快照状态
   psql [psql参数...]         连接到正在运行的本地临时 PostgreSQL

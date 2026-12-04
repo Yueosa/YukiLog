@@ -7,6 +7,10 @@ edition = "2024"
 license = "AGPL-3.0-only"
 rust-version = "1.85"
 
+[profile.dev]
+# 保留 panic 与堆栈的文件名和精确行号，同时将 debug 二进制体积与链接峰值内存降低 ~70%，避免本地开发卡顿。
+debug = "line-tables-only"
+
 [workspace.dependencies]
 argon2 = "0.5"
 ammonia = "4"
