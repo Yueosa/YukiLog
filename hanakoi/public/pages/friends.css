@@ -333,28 +333,28 @@
   color: var(--yk-color-ink-muted);
 }
 
-/* 实时名片预览 + 交换表单 */
+/* 实时名片预览 + 交换表单（自然紧凑贴合内容，绝不强行拉伸出大白洞） */
 .apply-card {
-  flex: 1 0 auto;
+  flex: none;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 13px;
 }
 
 .preview-box {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 11px 13px;
+  padding: 12px 14px;
   border: 1px dashed color-mix(in srgb, var(--yk-color-primary) 42%, var(--yk-color-border));
   border-radius: 13px;
   background: var(--yk-color-surface-subtle);
 }
 
 .preview-box .friend-avatar {
-  width: 40px;
-  height: 40px;
-  font-size: 15px;
+  width: 42px;
+  height: 42px;
+  font-size: 16px;
 }
 
 .preview-tag {
@@ -371,25 +371,32 @@
 .apply-form {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 9px;
+  gap: 10px;
 }
 
 .apply-form .wide {
   grid-column: 1 / -1;
 }
 
-.apply-form input {
+.apply-form input,
+.apply-form textarea {
   width: 100%;
-  padding: 8px 11px;
+  padding: 9px 12px;
   border: 1px solid var(--yk-color-border);
   border-radius: 10px;
   background: var(--yk-color-surface-subtle);
   color: var(--yk-color-ink);
-  font-size: 12.5px;
+  font-size: 13px;
   transition: border-color 180ms ease, background 180ms ease, box-shadow 180ms ease;
 }
 
-.apply-form input:focus {
+.apply-form textarea {
+  resize: none;
+  line-height: 1.55;
+}
+
+.apply-form input:focus,
+.apply-form textarea:focus {
   outline: none;
   border-color: var(--yk-color-primary);
   background: var(--yk-color-surface);
@@ -398,8 +405,8 @@
 
 .apply-submit {
   grid-column: 1 / -1;
-  margin-top: 2px;
-  padding: 9px 20px;
+  margin-top: 4px;
+  padding: 10px 20px;
   border: 0;
   border-radius: 999px;
   background: var(--yk-color-ink);

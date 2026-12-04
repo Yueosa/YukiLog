@@ -225,10 +225,10 @@ export class YukilogPageFriends extends YukilogElement {
                 <input type="url" data-ff="url" placeholder="站点地址 https:// *" required value="${this.#form.url}">
                 <input type="email" data-ff="email" placeholder="联系邮箱（不公开）*" required value="${this.#form.email}">
                 <input type="url" data-ff="avatar_url" placeholder="头像链接（可选）" value="${this.#form.avatar_url}">
-                <input class="wide" data-ff="description" placeholder="一句话简介（可选）" value="${this.#form.description}">
+                <textarea class="wide" rows="2" data-ff="description" placeholder="一句话简介（可选）">${this.#form.description}</textarea>
                 <button type="submit" class="apply-submit" ${this.#submitting ? 'disabled' : ''}>${c.submit}</button>
               </form>
-              <p class="apply-note">提交后经审核展示，可先在贵站添加左侧本站名片。</p>
+              <p class="apply-note">提交后经审核展示，可先在贵站添加上方本站名片。</p>
             </section>
           </aside>
         </div>

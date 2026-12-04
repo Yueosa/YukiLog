@@ -94,7 +94,7 @@ pub async fn render_xml(
         }));
     }
 
-    if matches!(kind, FeedKind::AllSeries) {
+    if matches!(kind, FeedKind::All | FeedKind::AllSeries) {
         let all_series = repo::series::list_all(db).await?;
         let chapters = repo::public_query::list_published_articles_in_any_series(db).await?;
         let mut latest_by_series: HashMap<sea_orm::prelude::Uuid, (usize, DateTime<FixedOffset>)> =
@@ -122,7 +122,7 @@ pub async fn render_xml(
                 .clone()
                 .unwrap_or_else(|| format!("连载系列（共 {count} 篇）"));
             items.push(FeedItem {
-                title: format!("{}（共 {} 篇）", s.name, count),
+                title: format!("系列 · {}（共 {} 篇）", s.name, count),
                 link: format!("{origin}/series/{}", s.slug),
                 guid: format!("urn:yukilog:series:{}:{}", s.id, count),
                 description_html: desc,
