@@ -1,5 +1,73 @@
-/* YukiLog 全站唯一设计 Token 定义（单套「夜航」配色语言，不做亮暗双主题切换）
+/* YukiLog 全站唯一设计 Token 定义（单套「夜航」配色语言 + 寒蝉全圆 & FiraCode 字体体系）
  * 任何颜色、字号、间距、圆角、阴影、层级、动效时长一律在此定义，组件与页面只引用变量。 */
+
+@font-face {
+  font-family: 'ChillRoundF';
+  src: url('../assets/fonts/ChillRoundFRegular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'ChillRoundF';
+  src: url('../assets/fonts/ChillRoundFBold.ttf') format('truetype');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Fira Code';
+  src: url('../assets/fonts/FiraCode-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Fira Code';
+  src: url('../assets/fonts/FiraCode-Medium.ttf') format('truetype');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Fira Code';
+  src: url('../assets/fonts/FiraCode-Bold.ttf') format('truetype');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* 仅用于中英混排时让拉丁字符/数字自动走 Fira Code，汉字交由寒蝉全圆渲染 */
+@font-face {
+  font-family: 'Fira Code Latin';
+  src: url('../assets/fonts/FiraCode-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0020-007E, U+00A0-00FF, U+2013-2026, U+2190-2199;
+}
+
+@font-face {
+  font-family: 'Fira Code Latin';
+  src: url('../assets/fonts/FiraCode-Medium.ttf') format('truetype');
+  font-weight: 500 600;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0020-007E, U+00A0-00FF, U+2013-2026, U+2190-2199;
+}
+
+@font-face {
+  font-family: 'Fira Code Latin';
+  src: url('../assets/fonts/FiraCode-Bold.ttf') format('truetype');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0020-007E, U+00A0-00FF, U+2013-2026, U+2190-2199;
+}
 
 :root {
   /* ===== 色彩语义 Token ===== */
@@ -7,7 +75,7 @@
   --yk-color-surface: #ffffff;
   --yk-color-surface-muted: #eef2f5;
   --yk-color-surface-subtle: #f4f7f9;
-  --yk-color-surface-glass: rgb(255 255 255 / 82%);
+  --yk-color-surface-glass: rgb(255 255 255 / 88%);
   --yk-color-backdrop: rgb(16 22 29 / 68%);
   --yk-color-backdrop-strong: rgb(16 22 29 / 88%);
 
@@ -45,10 +113,11 @@
   --yk-color-sidebar-ink: #e9eff5;
   --yk-color-sidebar-muted: #9eb0c2;
 
-  /* ===== 字体与字号 Token ===== */
-  --yk-font-sans: 'Noto Sans CJK SC', 'Noto Sans CJK HK', 'PingFang SC', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
-  --yk-font-serif: 'LXGW WenKai GB', 'Noto Serif SC', 'Songti SC', Georgia, serif;
-  --yk-font-mono: ui-monospace, 'SFMono-Regular', 'Cascadia Code', Consolas, monospace;
+  /* ===== 字体与字号 Token（英文/代码 Fira Code + 中文寒蝉全圆 + 系统彩色 Emoji） ===== */
+  --yk-font-emoji: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji';
+  --yk-font-sans: 'Fira Code Latin', 'ChillRoundF', system-ui, -apple-system, sans-serif, var(--yk-font-emoji);
+  --yk-font-serif: 'Fira Code Latin', 'ChillRoundF', Georgia, serif, var(--yk-font-emoji);
+  --yk-font-mono: 'Fira Code', 'ChillRoundF', ui-monospace, 'SFMono-Regular', Consolas, monospace, var(--yk-font-emoji);
 
   --yk-text-xs: 11.5px;
   --yk-text-sm: 13px;
@@ -57,7 +126,7 @@
   --yk-text-lg: 18px;
   --yk-text-xl: 22px;
   --yk-text-2xl: 28px;
-  --yk-text-hero: clamp(32px, 5.4vw, 56px);
+  --yk-text-hero: clamp(32px, 5.4vw, 60px);
 
   --yk-leading-tight: 1.3;
   --yk-leading-normal: 1.65;
@@ -79,7 +148,7 @@
   --yk-radius-xs: 6px;
   --yk-radius-sm: 8px;
   --yk-radius-md: 12px;
-  --yk-radius-card: 14px;
+  --yk-radius-card: 16px;
   --yk-radius-lg: 18px;
   --yk-radius-pill: 999px;
 
@@ -87,12 +156,12 @@
   --yk-shadow-sm: 0 6px 18px rgb(28 39 51 / 7%);
   --yk-shadow-md: 0 12px 32px rgb(28 39 51 / 11%);
   --yk-shadow-lg: 0 24px 64px rgb(16 22 29 / 24%);
-  --yk-shadow-hero-text: 0 3px 18px rgb(0 0 0 / 32%);
+  --yk-shadow-hero-text: 0 6px 40px rgb(0 0 0 / 50%);
 
-  /* ===== 布局与层级 Token ===== */
+  /* ===== 流式布局与层级 Token（兼顾 80% / 100% 缩放） ===== */
   --yk-container-narrow: 780px;
-  --yk-container-main: 1120px;
-  --yk-container-wide: 1320px;
+  --yk-container-main: clamp(980px, 84vw, 1520px);
+  --yk-container-wide: 1520px;
   --yk-nav-height: 68px;
   --yk-sidebar-width: 228px;
 
