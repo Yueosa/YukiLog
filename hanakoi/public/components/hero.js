@@ -246,7 +246,8 @@ export class YukilogHero extends YukilogElement {
 
     this.$('[data-act="enter"]')?.addEventListener(
       'click',
-      () => {
+      (event) => {
+        event.currentTarget?.blur();
         const hero = this.$('.hero');
         window.scrollTo({
           top: hero?.offsetHeight ?? window.innerHeight,

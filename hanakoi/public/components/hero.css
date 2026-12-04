@@ -222,7 +222,18 @@
   padding: 0 0 32px;
   border: 0;
   background: none;
+  outline: none;
   cursor: pointer;
+}
+
+.enter-button:focus-visible {
+  outline: none;
+}
+
+.enter-button:focus-visible .enter-guide {
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 14%);
 }
 
 .enter-guide {
