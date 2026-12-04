@@ -295,7 +295,7 @@ start_backend() {
     )
 
     local web_dir="$ROOT/web/dist"
-    if [[ -d "$ROOT/hanakoi" ]]; then
+    if [[ -f "$ROOT/hanakoi/public/app.js" ]]; then
         web_dir="$ROOT/hanakoi"
     fi
 
@@ -317,7 +317,7 @@ start_backend() {
 }
 
 start_frontend() {
-    if [[ -d "$ROOT/hanakoi" && ! -d "$ROOT/web" ]]; then
+    if [[ -f "$ROOT/hanakoi/public/app.js" && ! -d "$ROOT/web" ]]; then
         log "已切换至零构建纯原生前端 hanakoi/，由后端直接托管，无需前端开发服。"
         return 0
     fi
