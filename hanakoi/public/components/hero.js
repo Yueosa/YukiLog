@@ -1,4 +1,10 @@
-/** <yukilog-hero>：公开站沉浸式全屏首屏独立组件（轮换背景 + 焦点图层 + 语录卡 + 社交图标 + 三层波浪 + ENTER）。 */
+/**
+ * <yukilog-hero>：公开站沉浸式全屏首屏独立组件。
+ * - 修复跨图平滑交叉渐变：所有 slide 一次渲染入同台 DOM，预载完成直接写背景 URL 不重建 DOM，
+ *   8 秒轮播只切 .active class，保证 1400ms 丝滑 crossfade；
+ * - 社交图标使用 data-tip 夜航自定义气泡，彻底去除原生浏览器 title；
+ * - 首图就绪派发 yukilog:hero-ready 与开屏动画无缝衔接，含轻量滚动视差。
+ */
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html } from '../../shared/core/html.js';
@@ -6,10 +12,10 @@ import { PUBLIC_COPY } from '../../shared/copy/public.js';
 import { resolveSocialIcon } from '../../shared/components/icon.js';
 
 const SOCIAL_COLORS = Object.freeze([
-  '#6e7f8d',
+  '#8698a8',
   '#e3a0ae',
   '#7eb6d9',
-  '#8fafc4',
+  '#9ab5c7',
   '#e8a4b4',
   '#d6a1ae',
   '#f0a65a',
@@ -23,29 +29,61 @@ export class YukilogHero extends YukilogElement {
   #site = null;
   #bgIndex = 0;
   #bgTimer = 0;
+  #seeded = false;
+  #waitingPrelude = true;
   #retained = new Set();
   #retainedImages = [];
 
   set site(value) {
     if (value === this.#site) return;
     this.#site = value;
-    if (value?.heroBackgrounds?.length) {
-      this.#seedBackgrounds(value.heroBackgrounds);
-    }
     this.requestRender();
+    if (value) this.#seedBackgrounds(value.heroBackgrounds || []);
+  }
+
+  onConnect() {
+    window.addEventListener(
+      'yukilog:prelude-done',
+      () => {
+        this.#waitingPrelude = false;
+        this.$('.hero')?.classList.remove('is-waiting');
+      },
+      { once: true, signal: this.signal },
+    );
+    window.addEventListener('scroll', this.#onScroll, { passive: true, signal: this.signal });
   }
 
   onDisconnect() {
     clearInterval(this.#bgTimer);
   }
 
-  #retainImage(url) {
-    if (this.#retained.has(url)) return Promise.resolve();
+  #onScroll = () => {
+    const stage = this.$('.hero-bg-stage');
+    if (!stage || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const y = window.scrollY;
+    if (y > window.innerHeight * 1.2) return;
+    stage.style.transform = `translate3d(0, ${Math.round(y * 0.22)}px, 0)`;
+  };
+
+  #applyImageToSlide(idx, url) {
+    const slide = this.$(`.hero-slide[data-bg-index="${idx}"]`);
+    if (!slide) return;
+    for (const layer of slide.querySelectorAll('.hero-layer')) {
+      layer.style.backgroundImage = `url("${url}")`;
+    }
+  }
+
+  #retainImage(url, idx) {
+    if (this.#retained.has(url)) {
+      if (idx != null) this.#applyImageToSlide(idx, url);
+      return Promise.resolve();
+    }
     return new Promise((resolve) => {
       const img = new Image();
       this.#retainedImages.push(img);
       img.onload = () => {
         this.#retained.add(url);
+        if (idx != null) this.#applyImageToSlide(idx, url);
         resolve();
       };
       img.onerror = () => resolve();
@@ -54,23 +92,38 @@ export class YukilogHero extends YukilogElement {
   }
 
   #seedBackgrounds(bgs) {
+    if (this.#seeded) return;
+    this.#seeded = true;
     clearInterval(this.#bgTimer);
+
+    if (!bgs.length) {
+      window.dispatchEvent(new CustomEvent('yukilog:hero-ready'));
+      return;
+    }
+
     this.#bgIndex = Math.floor(Math.random() * bgs.length);
+    this.requestRender();
+
     const active = bgs[this.#bgIndex];
-    void this.#retainImage(active.url).then(() => {
-      for (const item of bgs) {
-        if (item.url !== active.url) void this.#retainImage(item.url);
-      }
-      if (this.#site?.mastheadUrl) void this.#retainImage(this.#site.mastheadUrl);
-      this.requestRender();
+    void this.#retainImage(active.url, this.#bgIndex).then(() => {
+      this.#applyImageToSlide(this.#bgIndex, active.url);
+      window.dispatchEvent(new CustomEvent('yukilog:hero-ready'));
+      bgs.forEach((item, idx) => {
+        if (idx !== this.#bgIndex) void this.#retainImage(item.url, idx);
+      });
+      if (this.#site?.mastheadUrl) void this.#retainImage(this.#site.mastheadUrl, null);
     });
+
     if (bgs.length > 1 && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
       this.#bgTimer = setInterval(() => {
-        const len = this.#site?.heroBackgrounds?.length || 1;
-        if (len <= 1) return;
-        this.#bgIndex = (this.#bgIndex + 1) % len;
-        for (const el of this.$$('.hero-bg-layer[data-bg-index]')) {
-          el.classList.toggle('active', Number(el.dataset.bgIndex) === this.#bgIndex);
+        const list = this.#site?.heroBackgrounds || [];
+        if (list.length <= 1) return;
+        const nextIdx = (this.#bgIndex + 1) % list.length;
+        const nextItem = list[nextIdx];
+        this.#applyImageToSlide(nextIdx, nextItem.url);
+        this.#bgIndex = nextIdx;
+        for (const slide of this.$$('.hero-slide[data-bg-index]')) {
+          slide.classList.toggle('active', Number(slide.dataset.bgIndex) === this.#bgIndex);
         }
       }, 8000);
     }
@@ -86,32 +139,28 @@ export class YukilogHero extends YukilogElement {
     const socialLinks = [...(s?.socialLinks || []), { label: 'RSS', url: '/feed.xml' }];
 
     return html`
-      <section class="hero">
+      <section class="hero ${this.#waitingPrelude ? 'is-waiting' : ''}">
         ${bgs.length
           ? html`
-              <div class="hero-bg-stack" role="img" aria-label="首屏背景">
+              <div class="hero-bg-stage" role="img" aria-label="首屏背景">
                 ${bgs.map((item, idx) => {
-                  if (item.position) return '';
-                  const showImg = idx === this.#bgIndex || this.#retained.has(item.url);
-                  const style = showImg ? `background-image:url('${item.url}')` : '';
                   const activeCls = idx === this.#bgIndex ? ' active' : '';
+                  const showImg = idx === this.#bgIndex || this.#retained.has(item.url);
+                  const bgRule = showImg ? `background-image:url("${item.url}");` : '';
+                  if (item.position) {
+                    const style = `${bgRule}background-position:${item.position};background-size:${item.size || 'cover'};`;
+                    return html`
+                      <div class="hero-slide${activeCls}" data-bg-index="${idx}">
+                        <div class="hero-layer" style="${style}"></div>
+                      </div>
+                    `;
+                  }
                   return html`
-                    <div class="hero-bg-layer blur${activeCls}" data-bg-index="${idx}" style="${style}" aria-hidden="true"></div>
-                    <div class="hero-bg-layer${activeCls}" data-bg-index="${idx}" style="${style}"></div>
+                    <div class="hero-slide${activeCls}" data-bg-index="${idx}">
+                      <div class="hero-layer is-blur" style="${bgRule}" aria-hidden="true"></div>
+                      <div class="hero-layer is-contain" style="${bgRule}"></div>
+                    </div>
                   `;
-                })}
-              </div>
-              <div class="hero-bg-static" aria-hidden="true">
-                ${bgs.map((item, idx) => {
-                  if (!item.position) return '';
-                  const showImg = idx === this.#bgIndex || this.#retained.has(item.url);
-                  const parts = [
-                    `background-position:${item.position}`,
-                    `background-size:${item.size || 'cover'}`,
-                  ];
-                  if (showImg) parts.push(`background-image:url('${item.url}')`);
-                  const activeCls = idx === this.#bgIndex ? ' active' : '';
-                  return html`<div class="hero-bg-layer${activeCls}" data-bg-index="${idx}" style="${parts.join(';')}"></div>`;
                 })}
               </div>
             `
@@ -133,7 +182,7 @@ export class YukilogHero extends YukilogElement {
                     href="${link.url}"
                     target="${/^https?:/.test(link.url) ? '_blank' : '_self'}"
                     rel="me noopener noreferrer"
-                    title="${link.label}"
+                    data-tip="${link.label}"
                     aria-label="${link.label}"
                     style="color:${SOCIAL_COLORS[idx % SOCIAL_COLORS.length]}"
                   >

@@ -127,10 +127,11 @@ GET 撞 429 会自动等待 0.9 秒重试一次）。错误响应
   `total` 是系列已发布章节总数，`prev`/`next` 按 `series_order` 相邻；不存在或未发布
   返回 404；
 - `GET /api/public/series` → `{ items: [{ slug, name, description | null,
-  coverUrl | null, chapterCount, latestAt | null, featured }] }`：`coverUrl` 用
-  card 变体（系列无封面时回退第一章封面，再没有为 null）；`chapterCount` 与
-  `latestAt` 只计已发布且到点章节；排序为精选系列在前，其余按 `latestAt` 倒序
-  （无章节排最后）；
+  coverUrl | null, chapterCount, articleCount, chapterGroupCount, latestAt | null,
+  featured }] }`：`coverUrl` 用 card 变体（系列无封面时回退第一篇封面，再没有为 null）；
+  `articleCount`（`chapterCount` 为兼容别名）计已发布且到点文章总篇数，
+  `chapterGroupCount` 计实际划分的 `series_chapters` 章数（0 表示未分章）；
+  排序为精选系列在前，其余按 `latestAt` 倒序（无文章排最后）；
 - `GET /api/public/series/{slug}` → `{ slug, name, description | null,
   coverUrl | null, chapters: [{ chapterLabel | null, sectionNumber | null, slug,
   title, seriesTitle | null, summary | null, coverUrl | null, seriesOrder | null,
@@ -153,18 +154,16 @@ GET 撞 429 会自动等待 0.9 秒重试一次）。错误响应
   host }] }`，只含 `is_visible` 友链；头像口径与 SSR 相同（外链头像 > 本地媒体 >
   对方站点 `/favicon.ico`）；
 - `GET /api/public/pulse` → `{ items: [{ kind: "comment" | "friend", author,
-  targetTitle, targetUrl, createdAt }] }`：站点脉搏，最近 4 条可见评论 +
-  最近 3 条可见友链按时间混排取前 6（首页 free-panel2 数据源）；
+  avatarUrl, targetTitle, targetUrl, createdAt }] }`：站点脉搏，最近 8 条可见评论 +
+  最近 6 条可见友链按时间混排取前 12；`avatarUrl` 为评论人头像或友链站点头像/favicon；
 - `GET /api/public/search?q=&page=N` → `{ articles: { items, total }, dynamics:
   { items, total } }`；关键词 trim 后最多 100 字符，文章匹配标题/摘要/正文、动态
   匹配正文，两组各自按发布时间倒序、每页 10 条。
 
 页面壳契约：`/`、`/articles`、`/articles/{slug}`、`/dynamics`、`/series`、
-`/series/{slug}`、`/friends`、`/search` 对人类 UA 返回 SPA 壳 HTML（`<yuki-app>` 挂载点 +
-`/admin/assets/yuki-app-<hash>.js` 模块脚本；hash 由服务端读取
-`$YUKILOG_WEB_DIR/.vite/manifest.json` 中 `name: "yuki-app"` 的 chunk 解析，壳里
-同时输出 manifest 声明的 CSS）。爬虫 UA 与带 `?ssr=1` 的请求继续返回完整 SSR
-HTML；找不到 manifest 时所有访客回退 SSR。
+`/series/{slug}`、`/friends`、`/search` 对人类 UA 返回纯原生 SPA 壳 HTML（`<yukilog-app>` 挂载点 +
+`/static/public/app.js` 入口与 `/static/shared/tokens/tokens.css` 样式，无需构建与 manifest）。
+爬虫 UA 与带 `?ssr=1` 的请求继续返回完整 SSR HTML。
 
 ## 公开互动
 

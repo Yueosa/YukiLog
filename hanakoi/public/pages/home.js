@@ -1,4 +1,6 @@
-/** 公开站首页：<yukilog-page-home>（仅做数据装配与组件编排，CSS 独立在 home.css）。 */
+/** 公开站首页：<yukilog-page-home>
+ * - 首屏下方直入「左栏精选系列+奇偶文章卡 + 右栏全高粘性最近动态(含缩略图) & 站点脉搏(含头像)」；
+ * - 独立样式在 home.css。 */
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html } from '../../shared/core/html.js';
@@ -6,6 +8,7 @@ import { formatMonthDay, relTime, textFromHtml, truncate } from '../../shared/co
 import { navigatePath, parseQuery } from '../../shared/core/router.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
+import { paletteFor } from '../../shared/components/cover.js';
 import { toast } from '../../shared/components/toast.js';
 import { publicApi } from '../api/client.js';
 
@@ -53,7 +56,7 @@ export class YukilogPageHome extends YukilogElement {
       const [arts, sers, dyns, pls] = await Promise.all([
         publicApi.articles({ sort: this.#sort, pageSize }),
         publicApi.seriesList(),
-        publicApi.dynamics({ pageSize: 4 }),
+        publicApi.dynamics({ pageSize: 10 }),
         publicApi.pulse(),
       ]);
       this.#articles = arts.items || [];
@@ -97,7 +100,7 @@ export class YukilogPageHome extends YukilogElement {
       const slugSet = new Set(this.#featuredChapters.map((c) => c.slug));
       list = list.filter((a) => !slugSet.has(a.slug));
     }
-    return list.slice(0, 6);
+    return list.slice(0, 8);
   }
 
   template() {
@@ -110,23 +113,7 @@ export class YukilogPageHome extends YukilogElement {
     return html`
       <yukilog-hero></yukilog-hero>
 
-      ${s
-        ? html`
-            <section class="grid-identity" id="home-main">
-              ${s.avatarUrl
-                ? html`<img class="id-avatar" src="${s.avatarUrl}" alt="${s.ownerName}">`
-                : html`<div class="id-avatar">${(s.ownerName || '恋').slice(0, 1)}</div>`}
-              <div class="id-who">
-                <h2 class="id-name">${s.ownerName}</h2>
-                <p class="id-bio">${s.ownerBio}</p>
-                <div class="id-traits">${idCopy.traits}</div>
-              </div>
-              <pre class="profile-log">${idCopy.sysLog}</pre>
-            </section>
-          `
-        : ''}
-
-      <div class="grid-feed-rail">
+      <div class="grid-feed-rail" id="home-main">
         <main>
           <header class="masthead-minimal">
             <p class="kicker">01</p>
@@ -154,82 +141,99 @@ export class YukilogPageHome extends YukilogElement {
                     ${feedItems.map((art) => html`<yukilog-article-card data-slug="${art.slug}"></yukilog-article-card>`)}
                   </div>
                   ${this.#totalArticles > feedItems.length
-                    ? html`<a class="feed-more" href="/articles" data-spa>${idCopy.allArticles} <span aria-hidden="true">›</span></a>`
+                    ? html`<a class="feed-more" href="/articles" data-spa>${idCopy.allArticles} →</a>`
                     : ''}
                 `
               : html`<yukilog-empty text="${artCopy.empty}"></yukilog-empty>`}
         </main>
 
         <aside class="rail">
-          ${s
-            ? html`
-                <section class="rail-block">
-                  <p class="rail-kicker">${idCopy.statsKicker}</p>
-                  <div class="stats-grid">
-                    <div class="stat"><strong>${s.articleCount}</strong><span>${idCopy.statArticles}</span></div>
-                    <div class="stat"><strong>${s.dynamicCount}</strong><span>${idCopy.statDynamics}</span></div>
-                    <div class="stat"><strong>${s.friendCount}</strong><span>${idCopy.statFriends}</span></div>
-                    <div class="stat"><strong>${s.totalViews}</strong><span>${idCopy.statViews}</span></div>
-                  </div>
-                </section>
-              `
-            : ''}
-
-          ${this.#dynamics.length
-            ? html`
-                <section class="rail-block">
-                  <a class="rail-kicker" href="/dynamics" data-spa>
-                    <span>${idCopy.recentDynamicsKicker}</span>
-                    <span class="strip-more">${idCopy.allDynamics}</span>
-                  </a>
-                  ${this.#dynamics.map(
-                    (dyn) => html`
-                      <a class="dynamic-item" href="/dynamics#dynamic-${dyn.id}" data-spa>
-                        <time>${formatMonthDay(dyn.createdAt)}</time>
-                        <span>${truncate(textFromHtml(dyn.contentHtml), 50)}</span>
+          <section class="rail-panel rail-panel-dynamics">
+            <header class="rail-panel-head">
+              <h3 class="panel-title"><span class="panel-dot" aria-hidden="true"></span>${idCopy.recentDynamicsKicker}</h3>
+              <a class="strip-more" href="/dynamics" data-spa>${idCopy.allDynamics}</a>
+            </header>
+            <div class="rail-scroll">
+              ${this.#dynamics.length
+                ? this.#dynamics.map((dyn) => {
+                    const thumbs = (dyn.mediaCardUrls?.length ? dyn.mediaCardUrls : dyn.mediaUrls) || [];
+                    const shown = thumbs.slice(0, 3);
+                    const overflow = thumbs.length - shown.length;
+                    return html`
+                      <a class="dyn-card" href="/dynamics#dynamic-${dyn.id}" data-spa>
+                        <div class="dyn-head">
+                          <time>${formatMonthDay(dyn.createdAt)}</time>
+                          ${dyn.mood ? html`<span class="dyn-mood">${dyn.mood}</span>` : ''}
+                        </div>
+                        <p class="dyn-text">${truncate(textFromHtml(dyn.contentHtml), 76)}</p>
+                        ${shown.length
+                          ? html`
+                              <div class="dyn-thumbs">
+                                ${shown.map((url, idx) => html`
+                                  <span class="dyn-thumb">
+                                    <img src="${url}" alt="" loading="lazy">
+                                    ${idx === shown.length - 1 && overflow > 0
+                                      ? html`<span class="dyn-thumb-more">+${overflow}</span>`
+                                      : ''}
+                                  </span>
+                                `)}
+                              </div>
+                            `
+                          : ''}
                       </a>
-                    `,
-                  )}
-                </section>
-              `
-            : ''}
+                    `;
+                  })
+                : html`<yukilog-empty text="${PUBLIC_COPY.dynamics.empty}"></yukilog-empty>`}
+            </div>
+          </section>
 
-          ${this.#pulse.length
-            ? html`
-                <section class="rail-block">
-                  <p class="rail-kicker">${idCopy.pulseKicker}</p>
-                  ${this.#pulse.map(
+          <section class="rail-panel rail-panel-pulse">
+            <header class="rail-panel-head">
+              <h3 class="panel-title"><span class="panel-dot" aria-hidden="true"></span>${idCopy.pulseKicker}</h3>
+            </header>
+            <div class="rail-scroll">
+              ${this.#pulse.length
+                ? this.#pulse.map(
                     (item) => html`
                       <a
-                        class="pulse-item"
+                        class="pulse-row"
                         href="${item.targetUrl}"
                         ${/^https?:/.test(item.targetUrl) ? 'target="_blank" rel="noopener noreferrer"' : 'data-spa'}
                       >
-                        <time>${relTime(item.createdAt)}</time>
-                        <span class="pulse-text">
-                          <span class="pulse-dot pulse-${item.kind}" aria-hidden="true"></span>
-                          ${item.kind === 'comment'
-                            ? html`<strong>${item.author}</strong> 评论了${item.targetTitle ? html`《${item.targetTitle}》` : '一条动态'}`
-                            : html`<strong>${item.author}</strong> 加入了友链`}
+                        <span class="pulse-avatar" style="background:${paletteFor(item.author)}">
+                          ${item.author.slice(0, 1)}
+                          ${item.avatarUrl ? html`<img src="${item.avatarUrl}" alt="" loading="lazy" data-fallback-img>` : ''}
                         </span>
+                        <div class="pulse-body">
+                          <div class="pulse-meta">
+                            <span class="pulse-tag is-${item.kind}">${item.kind === 'comment' ? '评论' : '友链'}</span>
+                            <time>${relTime(item.createdAt)}</time>
+                          </div>
+                          <span class="pulse-text">
+                            ${item.kind === 'comment'
+                              ? html`<strong>${item.author}</strong> 评论了${item.targetTitle ? html`《${item.targetTitle}》` : '一条动态'}`
+                              : html`<strong>${item.author}</strong> 加入了友链`}
+                          </span>
+                        </div>
                       </a>
                     `,
-                  )}
-                </section>
-              `
-            : ''}
+                  )
+                : html`<yukilog-empty text="还没有新动静。"></yukilog-empty>`}
+            </div>
+          </section>
 
           ${s?.mailEnabled
             ? html`
-                <section class="rail-block">
-                  <p class="rail-kicker">${PUBLIC_COPY.subscribe.title}</p>
+                <section class="rail-sub">
                   <form class="sub-form" id="sub-form">
                     <input type="email" placeholder="${PUBLIC_COPY.subscribe.emailPlaceholder}" value="${this.#subEmail}" required>
-                    <div class="sub-checks">
-                      <yukilog-checkbox label="${PUBLIC_COPY.subscribe.articles}" data-sc="articles" ${this.#subArticles ? 'checked' : ''}></yukilog-checkbox>
-                      <yukilog-checkbox label="${PUBLIC_COPY.subscribe.dynamics}" data-sc="dynamics" ${this.#subDynamics ? 'checked' : ''}></yukilog-checkbox>
+                    <div class="sub-row">
+                      <div class="sub-checks">
+                        <yukilog-checkbox label="${PUBLIC_COPY.subscribe.articles}" data-sc="articles" ${this.#subArticles ? 'checked' : ''}></yukilog-checkbox>
+                        <yukilog-checkbox label="${PUBLIC_COPY.subscribe.dynamics}" data-sc="dynamics" ${this.#subDynamics ? 'checked' : ''}></yukilog-checkbox>
+                      </div>
+                      <button class="sub-submit" type="submit">${PUBLIC_COPY.subscribe.submit}</button>
                     </div>
-                    <button class="sub-submit" type="submit">${PUBLIC_COPY.subscribe.submit}</button>
                   </form>
                 </section>
               `
@@ -257,6 +261,10 @@ export class YukilogPageHome extends YukilogElement {
         card.data = { article, reversed: showSpot ? index % 2 === 0 : index % 2 === 1 };
       }
     });
+
+    for (const img of this.$$('img[data-fallback-img]')) {
+      img.addEventListener('error', () => { img.remove(); }, { once: true, signal: this.signal });
+    }
 
     for (const btn of this.$$('[data-sort]')) {
       btn.addEventListener('click', () => void this.#changeSort(btn.dataset.sort), { signal: this.signal });

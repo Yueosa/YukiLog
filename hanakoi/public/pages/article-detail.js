@@ -8,7 +8,6 @@ import { PUBLIC_COPY } from '../../shared/copy/public.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
 import { toast } from '../../shared/components/toast.js';
 import { publicApi } from '../api/client.js';
-import { loadSeriesRead, markChapterRead } from '../state/series-read.js';
 
 const LAYOUT_KEY = 'yukilog-article-layout';
 const sheet = await loadStyleSheet(new URL('./article-detail.css', import.meta.url));
@@ -94,7 +93,6 @@ export class YukilogPageArticle extends YukilogElement {
       document.title = `${detail.title} · YukiLog`;
 
       if (detail.series?.slug) {
-        markChapterRead(detail.series.slug, detail.slug);
         void publicApi.seriesDetail(detail.series.slug).then((s) => {
           this.#seriesChapters = s.chapters || [];
           this.requestRender();
@@ -175,7 +173,6 @@ export class YukilogPageArticle extends YukilogElement {
       no: h.level === 2 ? String(++h2Counter).padStart(2, '0') : '',
     }));
 
-    const readSlugs = art.series ? (loadSeriesRead()[art.series.slug] || []) : [];
     const currentPos = art.series?.order != null ? art.series.order + 1 : null;
 
     return html`
@@ -266,15 +263,15 @@ export class YukilogPageArticle extends YukilogElement {
                   <a class="series-box-head" href="/series/${art.series.slug}" data-spa>
                     <span class="series-box-kicker">系列</span>
                     <span class="series-box-name">${art.series.name}</span>
-                    <span class="series-box-pos">${currentPos ? `${currentPos} / ` : ''}${art.series.total} 章</span>
+                    <span class="series-box-pos">${currentPos ? `${currentPos} / ` : ''}${art.series.total} 篇</span>
                   </a>
                   <div class="series-box-nav">
                     ${art.series.prev
-                      ? html`<a class="series-box-item prev" href="/articles/${art.series.prev.slug}" data-spa><span class="series-box-item-kicker">← 上一章</span><span class="series-box-item-title">${art.series.prev.seriesTitle || art.series.prev.title}</span></a>`
-                      : html`<div class="series-box-item is-empty"><span class="series-box-item-kicker">← 上一章</span><span class="series-box-item-title">这是系列的起点</span></div>`}
+                      ? html`<a class="series-box-item prev" href="/articles/${art.series.prev.slug}" data-spa><span class="series-box-item-kicker">← 上一篇</span><span class="series-box-item-title">${art.series.prev.seriesTitle || art.series.prev.title}</span></a>`
+                      : html`<div class="series-box-item is-empty"><span class="series-box-item-kicker">← 上一篇</span><span class="series-box-item-title">这是系列的起点</span></div>`}
                     ${art.series.next
-                      ? html`<a class="series-box-item next" href="/articles/${art.series.next.slug}" data-spa><span class="series-box-item-kicker">下一章 →</span><span class="series-box-item-title">${art.series.next.seriesTitle || art.series.next.title}</span></a>`
-                      : html`<div class="series-box-item next is-empty"><span class="series-box-item-kicker">下一章 →</span><span class="series-box-item-title">已读到最新一章</span></div>`}
+                      ? html`<a class="series-box-item next" href="/articles/${art.series.next.slug}" data-spa><span class="series-box-item-kicker">下一篇 →</span><span class="series-box-item-title">${art.series.next.seriesTitle || art.series.next.title}</span></a>`
+                      : html`<div class="series-box-item next is-empty"><span class="series-box-item-kicker">下一篇 →</span><span class="series-box-item-title">已是最新一篇</span></div>`}
                   </div>
                 </section>
               `
@@ -398,7 +395,7 @@ export class YukilogPageArticle extends YukilogElement {
       </main>
 
       <div class="layout-switch ${art.series ? 'has-episodes' : ''}">
-        <button class="layout-fab" type="button" data-act="toggle-tools" aria-label="阅读工具" title="阅读工具">
+        <button class="layout-fab" type="button" data-act="toggle-tools" data-tip="阅读工具" aria-label="阅读工具">
           <yukilog-icon name="sliders" size="18"></yukilog-icon>
         </button>
         ${this.#toolsOpen
@@ -440,14 +437,14 @@ export class YukilogPageArticle extends YukilogElement {
               <div class="episode-modal" data-stop>
                 <div class="episode-head">
                   <h3>${art.series.name}</h3>
-                  <span class="episode-open-pos">${this.#seriesChapters.length} 章</span>
+                  <span class="episode-open-pos">共 ${this.#seriesChapters.length} 篇</span>
                   <button type="button" class="episode-close" data-act="close-episodes" aria-label="关闭">×</button>
                 </div>
                 <div class="episode-grid">
                   ${this.#seriesChapters.map(
                     (ch, idx) => html`
                       <a
-                        class="ep ${ch.slug === art.slug ? 'now' : ''} ${readSlugs.includes(ch.slug) ? 'read' : ''}"
+                        class="ep ${ch.slug === art.slug ? 'now' : ''}"
                         href="/articles/${ch.slug}"
                         data-spa
                       >

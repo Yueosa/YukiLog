@@ -15,10 +15,14 @@
 
 ## 前端模块结构（`hanakoi/public/`）
 
-- `app.js`：`<yukilog-app>` 顶层外壳（玻璃感双态顶栏导航、History API SPA 路由、页脚 `?render_preference=ssr` 切换与 RSS 链接、全局 `<yukilog-image-viewer>` 与 `<yukilog-toast-host>`）；
-- `api/client.js`：公开站只读 `/api/public/*` 与访客互动（浏览、点赞、评论、友链申请、订阅）API 客户端；
-- `styles.css`：引入 `hanakoi/shared/tokens/base.css` 与 `tokens.css`（全站单套「夜航」配色语言，无暗黑切换与过时外观旋钮）；
-- `pages/home.js`：沉浸式全屏首屏（轮换背景 + 焦点/局部缩放、逐字高亮 `heroTitle` / `heroTitleAccent`、`heroQuote` 回退站点说明、静态 SVG 社交图标、ENTER 平滑滚动）→ 个人信息带 → 左栏精选/最热/最近文章流 + 右栏统计、精选系列、动态脉搏与邮件订阅；
+- `app.js`：`<yukilog-app>` 顶层外壳（首屏透明角落导航 ↔ 全站常驻顶部「三胶囊浮动顶栏」：左胶囊头像+名字直达 `/admin`、中胶囊主导航、右胶囊「灵魂 · 夜航 · 记忆」+ 回到顶部 SVG 进度环 + 全局灯箱与 Toast）；
+- `components/`：公开站独立轻量 `<yukilog-*>` 组件（均 `.js` + `.css` 彻底分离）：
+  - `prelude.{js,css}`（`<yukilog-prelude>`）：自研「夜航启幕」开屏动画兼首图加载屏（双极柔光 + 星轨雪晶几何描边 + 流光进度条，冷进入同步等待首图就绪，可点按跳过）；
+  - `hero.{js,css}`（`<yukilog-hero>`）：沉浸式全屏首屏（焦点图层/双层模糊填充同台 `1400ms` 交叉渐变轮播、轻量视差、逐字樱粉高亮标题、无糊化深玻璃语录卡、静态细线社交图标 + 统一夜航气泡 Tooltip、三层无缝波浪、ENTER）；
+  - `series-spot.{js,css}`（`<yukilog-series-spot>`）：专题书册风格精选系列卡（淡蓝粉微渐变底 + 叠页底影 + 「连载系列 · X 章 · Y 篇」徽章 + 前 3 篇目录预览 + 简洁「去阅读 →」，无本地阅读进度追踪）；
+  - `article-card.{js,css}`（`<yukilog-article-card>`）：独立轻白卡片面、奇偶左右交替、竖图保留竖向并限高 `245px`、元信息底边贴齐、整卡联动 hover（轻浮 + 封面微缩放 + 标题下划线展开）；
+  - `page-head.{js,css}`（`<yukilog-page-head>`）：统一内页刊头与 `mastheadUrl` 白色硬阴影背景；
+- `pages/home.{js,css}`：流式弹性双栏（兼顾 80%/100% 缩放），首屏下方直入左栏精选系列与奇偶文章流 + 右栏粘性全高「最近动态（含图片缩略图与心情）」与「站点脉搏（含评论人头像与友链站点头像）」双面板；
 - `pages/articles.js`：文章归档页（可选 `mastheadUrl` 刊头背景图、排序切换、分类/标签筛选与分页）；
 - `pages/article-detail.js`：三栏阅读页（顶部阅读进度条 + 左侧联动目录 + 中间共享 `<yukilog-prose>` 正文渲染 + 右侧旁注栏高亮定位 + 点赞 + 系列上下章与全站上下篇导航 + 两级评论树与回复表单）；
 - `pages/series.js`：系列列表与系列详情页（支持 `chapterLabel` / `sectionNumber` 章/节分组展示）；

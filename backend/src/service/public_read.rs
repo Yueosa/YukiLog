@@ -122,7 +122,12 @@ pub struct SeriesListItem {
     pub name: String,
     pub description: Option<String>,
     pub cover_url: Option<String>,
+    /// 已发布文章篇数（兼容旧字段名）
     pub chapter_count: i64,
+    /// 已发布文章篇数
+    pub article_count: i64,
+    /// 实际划分的章数（来自 series_chapters；0 表示未分章）
+    pub chapter_group_count: i64,
     pub latest_at: Option<String>,
     pub featured: bool,
 }
@@ -234,6 +239,7 @@ pub struct FriendListResponse {
 pub struct PulseItem {
     pub kind: &'static str,
     pub author: String,
+    pub avatar_url: String,
     pub target_title: String,
     pub target_url: String,
     pub created_at: DateTime<FixedOffset>,
@@ -450,13 +456,16 @@ pub async fn series_list(db: &DatabaseConnection) -> Result<SeriesListResponse, 
             .then_with(|| a.0.name.cmp(&b.0.name))
     });
     let mut items = Vec::with_capacity(rows.len());
-    for (model, chapter_count, latest_at) in rows {
+    for (model, article_count, latest_at) in rows {
+        let chapter_group_count = repo::series::outline(db, model.id).await?.len() as i64;
         items.push(SeriesListItem {
             slug: model.slug.clone(),
             name: model.name.clone(),
             description: model.description.clone(),
             cover_url: series_cover_url(db, &model).await?,
-            chapter_count,
+            chapter_count: article_count,
+            article_count,
+            chapter_group_count,
             latest_at: latest_at.map(|at| at.to_rfc3339()),
             featured: model.featured_at.is_some(),
         });
@@ -571,7 +580,7 @@ pub async fn friends(db: &DatabaseConnection) -> Result<FriendListResponse, AppE
 }
 
 pub async fn pulse(db: &DatabaseConnection) -> Result<PulseResponse, AppError> {
-    let recent_comments = repo::public_query::recent_visible_comments(db, 4).await?;
+    let recent_comments = repo::public_query::recent_visible_comments(db, 8).await?;
     let mut items: Vec<PulseItem> = Vec::new();
     for comment in recent_comments {
         let (title, url) = if let Some(article_id) = comment.article_id {
@@ -587,23 +596,37 @@ pub async fn pulse(db: &DatabaseConnection) -> Result<PulseResponse, AppError> {
         items.push(PulseItem {
             kind: "comment",
             author: comment.display_name,
+            avatar_url: comment_avatar_url(comment.website.as_deref(), comment.email.as_deref()),
             target_title: title,
             target_url: url,
             created_at: comment.created_at,
         });
     }
-    let recent_friends = repo::public_query::recent_visible_friends(db, 3).await?;
+    let recent_friends = repo::public_query::recent_visible_friends(db, 6).await?;
     for friend in recent_friends {
+        let host = host_of(&friend.url);
+        let avatar_url = match friend.avatar_url {
+            Some(url) => url,
+            None => {
+                let local = media_url(db, friend.avatar_media_id).await?;
+                if local.is_empty() {
+                    format!("https://{host}/favicon.ico")
+                } else {
+                    local
+                }
+            }
+        };
         items.push(PulseItem {
             kind: "friend",
             author: friend.name,
+            avatar_url,
             target_title: String::new(),
             target_url: friend.url,
             created_at: friend.created_at,
         });
     }
     items.sort_by(|a, b| b.created_at.cmp(&a.created_at));
-    items.truncate(6);
+    items.truncate(12);
     Ok(PulseResponse { items })
 }
 

@@ -1,12 +1,18 @@
-/** <yukilog-series-spot>：首页精选系列 21:9 大图阅读进度卡组件。 */
+/** <yukilog-series-spot>：首页精选连载系列专题书册卡（无本地追踪，简洁「去阅读 →」+ 真实章/篇统计）。 */
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html } from '../../shared/core/html.js';
+import { formatMonthDay } from '../../shared/core/format.js';
 import { navigatePath } from '../../shared/core/router.js';
 import { paletteFor } from '../../shared/components/cover.js';
-import { countReadChapters, loadSeriesRead, nextUnreadIndex } from '../state/series-read.js';
 
 const sheet = await loadStyleSheet(new URL('./series-spot.css', import.meta.url));
+
+function seriesCountBadge(ser, chapters) {
+  const articles = chapters?.length ?? ser.articleCount ?? ser.chapterCount ?? 0;
+  const groups = ser.chapterGroupCount ?? 0;
+  return groups > 0 ? `${groups} 章 · ${articles} 篇` : `共 ${articles} 篇`;
+}
 
 export class YukilogSeriesSpot extends YukilogElement {
   static styles = [sheet];
@@ -23,30 +29,9 @@ export class YukilogSeriesSpot extends YukilogElement {
   template() {
     const ser = this.#series;
     if (!ser) return '';
-    const chapters = this.#chapters;
-    const readMap = loadSeriesRead();
-    const readSlugs = readMap[ser.slug] || [];
-    const total = chapters?.length ?? ser.chapterCount;
-    const readCount = chapters
-      ? countReadChapters(readMap, ser.slug, chapters.map((c) => c.slug))
-      : 0;
-    const percent = total > 0 ? Math.round((readCount / total) * 100) : 0;
-
-    let ctaHref = `/series/${ser.slug}`;
-    let ctaLabel = '进入系列 →';
-    if (chapters?.length) {
-      const nextIdx = nextUnreadIndex(chapters.map((c) => c.slug), readSlugs);
-      if (readCount === 0) {
-        ctaHref = `/articles/${chapters[0].slug}`;
-        ctaLabel = '从第一章开始读 →';
-      } else if (nextIdx >= 0) {
-        ctaHref = `/articles/${chapters[nextIdx].slug}`;
-        ctaLabel = `继续阅读 · 第 ${nextIdx + 1} 章 →`;
-      } else {
-        ctaHref = `/articles/${chapters[0].slug}`;
-        ctaLabel = '从头再读一遍 →';
-      }
-    }
+    const chapters = this.#chapters || [];
+    const preview = chapters.slice(0, 3);
+    const countText = seriesCountBadge(ser, this.#chapters);
 
     return html`
       <section class="series-spot">
@@ -54,20 +39,31 @@ export class YukilogSeriesSpot extends YukilogElement {
           ${ser.coverUrl
             ? html`<img src="${ser.coverUrl}" alt="">`
             : html`<div class="series-spot-fallback" style="background:${paletteFor(ser.slug)}"></div>`}
+          <span class="cover-badge"><span class="dot" aria-hidden="true"></span>连载系列 · ${countText}</span>
         </a>
+
         <div class="series-spot-body">
-          <div class="meta">
-            <span class="cat">系列</span>
-            <span>${readCount > 0 ? `你已读 ${readCount} / ${total} 章` : `共 ${total} 章`}</span>
-          </div>
           <h3><a href="/series/${ser.slug}" data-spa>${ser.name}</a></h3>
           ${ser.description ? html`<p class="summary">${ser.description}</p>` : ''}
+
+          ${preview.length
+            ? html`
+                <div class="preview-list">
+                  ${preview.map(
+                    (ch, idx) => html`
+                      <a class="preview-item" href="/articles/${ch.slug}" data-spa>
+                        <span class="preview-no">${String(idx + 1).padStart(2, '0')}</span>
+                        <span class="preview-title">${ch.seriesTitle || ch.title}</span>
+                      </a>
+                    `,
+                  )}
+                </div>
+              `
+            : ''}
+
           <div class="foot">
-            <div class="progress" aria-hidden="true">
-              <div class="bar"><i style="width:${percent}%"></i></div>
-              <div class="num">${readCount > 0 ? `阅读进度 ${percent}%` : '还没有开始读'}</div>
-            </div>
-            <a class="cta" href="${ctaHref}" data-spa>${ctaLabel}</a>
+            <span class="meta-note">${ser.latestAt ? `最近更新于 ${formatMonthDay(ser.latestAt)}` : '长篇连载专题'}</span>
+            <a class="cta" href="/series/${ser.slug}" data-spa>去阅读 →</a>
           </div>
         </div>
       </section>

@@ -3,10 +3,10 @@
 }
 
 .inner-page {
-  width: min(1180px, calc(100% - 64px));
+  width: min(var(--yk-container-main), calc(100% - 48px));
   min-height: 100dvh;
   margin: 0 auto;
-  padding: 120px 0 96px;
+  padding: 112px 0 96px;
 }
 
 .search-box {

@@ -1,4 +1,4 @@
-/** 公开站系列列表（B 书立式）与系列目录页（复用 <yukilog-page-head>，样式独立在 series.css）。 */
+/** 公开站系列列表（B 书立式）与系列目录页（去除本地阅读追踪，统一「章 / 篇」层次语义）。 */
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html } from '../../shared/core/html.js';
@@ -9,9 +9,18 @@ import { COMMON_COPY } from '../../shared/copy/common.js';
 import { paletteFor } from '../../shared/components/cover.js';
 import { toast } from '../../shared/components/toast.js';
 import { publicApi } from '../api/client.js';
-import { countReadChapters, loadSeriesRead } from '../state/series-read.js';
 
 const sheet = await loadStyleSheet(new URL('./series.css', import.meta.url));
+
+function formatSeriesMeta(ser, chapters) {
+  const articles = chapters?.length ?? ser.articleCount ?? ser.chapterCount ?? 0;
+  const groups = ser.chapterGroupCount ?? 0;
+  const parts = [];
+  if (groups > 0) parts.push(`${groups} 章`);
+  parts.push(`共 ${articles} 篇`);
+  if (ser.latestAt) parts.push(`更新于 ${formatMonthDay(ser.latestAt)}`);
+  return parts.join(' · ');
+}
 
 export class YukilogPageSeries extends YukilogElement {
   static styles = [sheet];
@@ -53,7 +62,6 @@ export class YukilogPageSeries extends YukilogElement {
   template() {
     const c = PUBLIC_COPY.series;
     const bg = this.#site?.mastheadUrl || '';
-    const readMap = loadSeriesRead();
 
     return html`
       <main class="inner-page">
@@ -67,13 +75,8 @@ export class YukilogPageSeries extends YukilogElement {
                   ${this.#items.map((ser) => {
                     const chapters = this.#chaptersBySlug.get(ser.slug) || [];
                     const preview = chapters.slice(0, 3);
-                    const readSlugs = readMap[ser.slug] || [];
-                    const readCount = countReadChapters(readMap, ser.slug, chapters.map((ch) => ch.slug));
-                    const sub = [
-                      `已发布 ${ser.chapterCount} 章`,
-                      readCount > 0 ? `你已读 ${readCount} 章` : '',
-                      ser.latestAt ? `更新于 ${formatMonthDay(ser.latestAt)}` : '',
-                    ].filter(Boolean).join(' · ');
+                    const totalArticles = ser.articleCount ?? ser.chapterCount ?? chapters.length;
+                    const sub = formatSeriesMeta(ser, chapters.length ? chapters : null);
 
                     return html`
                       <article class="series-b">
@@ -83,7 +86,7 @@ export class YukilogPageSeries extends YukilogElement {
                             : html`<span class="series-b-spine-fallback" style="background:${paletteFor(ser.slug)}"></span>`}
                         </a>
                         <div class="series-b-body">
-                          <span class="series-b-kicker">系列</span>
+                          <span class="series-b-kicker">连载系列</span>
                           <h2><a href="/series/${ser.slug}" data-spa>${ser.name}</a></h2>
                           <p class="series-b-sub">${sub}</p>
                           ${preview.length
@@ -91,21 +94,21 @@ export class YukilogPageSeries extends YukilogElement {
                                 <ul class="chapter-list">
                                   ${preview.map(
                                     (ch, idx) => html`
-                                      <li class="${readSlugs.includes(ch.slug) ? 'read' : ''}">
+                                      <li>
                                         <span class="no">${String(idx + 1).padStart(2, '0')}</span>
                                         <a class="t" href="/articles/${ch.slug}" data-spa>${ch.seriesTitle || ch.title}</a>
                                       </li>
                                     `,
                                   )}
-                                  ${ser.chapterCount > preview.length
-                                    ? html`<li class="chapter-more"><a href="/series/${ser.slug}" data-spa>… 查看全部 ${ser.chapterCount} 章</a></li>`
+                                  ${totalArticles > preview.length
+                                    ? html`<li class="chapter-more"><a href="/series/${ser.slug}" data-spa>… 查看全部 ${totalArticles} 篇</a></li>`
                                     : ''}
                                 </ul>
                               `
                             : ''}
                           <div class="series-b-foot">
                             <span class="series-b-desc">${ser.description || ''}</span>
-                            <a class="series-b-enter" href="/series/${ser.slug}" data-spa>进入系列 →</a>
+                            <a class="series-b-enter" href="/series/${ser.slug}" data-spa>去阅读 →</a>
                           </div>
                         </div>
                       </article>
@@ -170,10 +173,11 @@ export class YukilogPageSeriesDetail extends YukilogElement {
     if (!s) return html`<main class="inner-page"><yukilog-empty text="${c.empty}"></yukilog-empty></main>`;
 
     const chapters = s.chapters || [];
-    const hasGroups = chapters.some((ch) => ch.chapterLabel);
-    const readMap = loadSeriesRead();
-    const readSlugs = readMap[s.slug] || [];
-    const readCount = countReadChapters(readMap, s.slug, chapters.map((ch) => ch.slug));
+    const groupNames = new Set(chapters.map((ch) => ch.chapterLabel).filter(Boolean));
+    const hasGroups = groupNames.size > 0;
+    const capText = hasGroups
+      ? `共 ${groupNames.size} 章 · ${chapters.length} 篇`
+      : `共 ${chapters.length} 篇`;
     let lastGroup = null;
 
     return html`
@@ -181,9 +185,7 @@ export class YukilogPageSeriesDetail extends YukilogElement {
         <a class="post-back" href="/series" data-spa>← 返回系列</a>
         <yukilog-page-head kicker="YukiLog — Series" title="${s.name}" lead="${s.description || ''}"></yukilog-page-head>
 
-        <p class="series-toc-cap">
-          共 ${chapters.length} 章${readCount > 0 ? ` · 你已读 ${readCount} 章` : ''}
-        </p>
+        <p class="series-toc-cap">${capText}</p>
 
         ${chapters.length
           ? html`
@@ -200,7 +202,7 @@ export class YukilogPageSeriesDetail extends YukilogElement {
                   return html`
                     ${groupHeader}
                     <li>
-                      <a class="series-toc-row ${readSlugs.includes(ch.slug) ? 'read' : ''}" href="/articles/${ch.slug}" data-spa>
+                      <a class="series-toc-row" href="/articles/${ch.slug}" data-spa>
                         <span class="no">${no}</span>
                         <span class="series-toc-main">
                           <span class="t">${ch.seriesTitle || ch.title}</span>

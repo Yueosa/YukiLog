@@ -1,6 +1,7 @@
-/** 公开站互动版入口外壳：<yukilog-app>（JS 与 app.css 完全分离）。 */
+/** 公开站互动版入口外壳：<yukilog-app>（三胶囊全站常驻顶栏 + 开屏动画 + 进度环回顶）。 */
 
 import '../shared/components/index.js';
+import './components/prelude.js';
 import './components/page-head.js';
 import './components/hero.js';
 import './components/series-spot.js';
@@ -76,7 +77,7 @@ export class YukilogApp extends YukilogElement {
     if (past !== this.#pastHero) {
       this.#pastHero = past;
       this.$('.nav-corners')?.classList.toggle('hidden', past);
-      this.$('.nav-topbar')?.classList.toggle('nav-sticky', past);
+      this.$('.nav-bar')?.classList.toggle('nav-sticky', past);
     }
     const toTop = this.$('.to-top');
     if (toTop) {
@@ -118,9 +119,12 @@ export class YukilogApp extends YukilogElement {
   template() {
     const active = this.#activeNavKey();
     const siteTitle = this.#site?.siteTitle || COMMON_COPY.brand;
-    const owner = this.#site?.ownerName || '';
+    const owner = this.#site?.ownerName || '恋';
+    const avatar = this.#site?.avatarUrl || '';
 
     return html`
+      ${this.#route.name === 'home' ? html`<yukilog-prelude></yukilog-prelude>` : ''}
+
       <div class="nav-corners ${this.#pastHero ? 'hidden' : ''}">
         <a class="brand" href="/" data-spa>${siteTitle}</a>
         <nav class="nav-links" aria-label="主导航">
@@ -129,7 +133,7 @@ export class YukilogApp extends YukilogElement {
           )}
         </nav>
         <div class="nav-actions">
-          <a class="nav-action" href="/search" data-spa aria-label="${PUBLIC_COPY.nav.search}" title="${PUBLIC_COPY.nav.search}">
+          <a class="nav-action" href="/search" data-spa data-tip="${PUBLIC_COPY.nav.search}" data-tip-pos="bottom" aria-label="${PUBLIC_COPY.nav.search}">
             <yukilog-icon name="search" size="18"></yukilog-icon>
           </a>
           <button class="nav-action nav-hamburger" type="button" data-act="menu" aria-label="打开菜单">
@@ -138,17 +142,38 @@ export class YukilogApp extends YukilogElement {
         </div>
       </div>
 
-      <nav class="nav-topbar ${this.#pastHero ? 'nav-sticky' : ''}" aria-label="主导航">
-        <div class="nav-links">
-          ${NAV.map(
-            (item) => html`<a class="nav-item ${item.key === active ? 'active' : ''}" href="${item.href}" data-spa>${item.label}</a>`,
-          )}
+      <div class="nav-bar ${this.#pastHero ? 'nav-sticky' : ''}">
+        <a
+          class="nav-pill nav-pill-identity"
+          href="/admin"
+          data-tip="进入管理台"
+          data-tip-pos="bottom"
+          aria-label="进入管理台"
+        >
+          ${avatar
+            ? html`<img class="pill-avatar" src="${avatar}" alt="${owner}">`
+            : html`<span class="pill-avatar">${owner.slice(0, 1)}</span>`}
+          <span class="pill-name">${owner}</span>
+          <span class="pill-status-dot" aria-hidden="true"></span>
+        </a>
+
+        <nav class="nav-pill nav-pill-center" aria-label="主导航">
+          <div class="nav-links">
+            ${NAV.map(
+              (item) => html`<a class="nav-item ${item.key === active ? 'active' : ''}" href="${item.href}" data-spa>${item.label}</a>`,
+            )}
+          </div>
+          <a class="nav-search-text ${active === 'search' ? 'active' : ''}" href="/search" data-spa>${PUBLIC_COPY.nav.search}</a>
+          <button class="nav-action nav-hamburger" type="button" data-act="menu" aria-label="打开菜单">
+            <yukilog-icon name="menu" size="18"></yukilog-icon>
+          </button>
+        </nav>
+
+        <div class="nav-pill nav-pill-traits" aria-label="站点特质">
+          <span class="traits-dot" aria-hidden="true"></span>
+          <span>${PUBLIC_COPY.identity.traits}</span>
         </div>
-        <a class="nav-search-text ${active === 'search' ? 'active' : ''}" href="/search" data-spa>${PUBLIC_COPY.nav.search}</a>
-        <button class="nav-action nav-hamburger" type="button" data-act="menu" aria-label="打开菜单">
-          <yukilog-icon name="menu" size="18"></yukilog-icon>
-        </button>
-      </nav>
+      </div>
 
       ${this.#mobileOpen
         ? html`
@@ -189,7 +214,7 @@ export class YukilogApp extends YukilogElement {
         </div>
       </footer>
 
-      <button class="to-top" type="button" data-act="top" aria-label="回到顶部" title="回到顶部">
+      <button class="to-top" type="button" data-act="top" data-tip="回到顶部" aria-label="回到顶部">
         <svg class="ring" viewBox="0 0 46 46" aria-hidden="true">
           <circle class="ring-bg" cx="23" cy="23" r="20"></circle>
           <circle class="ring-fg" cx="23" cy="23" r="20"></circle>

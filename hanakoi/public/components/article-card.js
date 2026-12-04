@@ -1,4 +1,4 @@
-/** <yukilog-article-card>：首页奇偶交替杂志式文章展示组件。 */
+/** <yukilog-article-card>：独立轻白卡 + 奇偶交替 + 竖图限高 + 元信息底部贴齐 + 整卡联动 hover。 */
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html } from '../../shared/core/html.js';
@@ -39,7 +39,7 @@ export class YukilogArticleCard extends YukilogElement {
           <div class="meta">
             ${art.category
               ? html`<a class="cat" href="/articles?category=${art.category.slug}" data-spa>${art.category.name}</a>`
-              : ''}
+              : html`<span></span>`}
             <time>${formatDotDate(art.publishedAt)}</time>
           </div>
           <h3><a href="/articles/${art.slug}" data-spa>${art.title}</a></h3>
@@ -48,8 +48,10 @@ export class YukilogArticleCard extends YukilogElement {
             <div class="tags">
               ${(art.tags || []).map((t) => html`<a href="/articles?tag=${t.slug}" data-spa>#${t.name}</a>`)}
             </div>
-            <span>${art.views} ${artCopy.viewsUnit}</span>
-            <span>${art.likes} ${artCopy.likesUnit}</span>
+            <div class="stats">
+              <span class="stat-item"><yukilog-icon name="eye" size="13"></yukilog-icon>${art.views}</span>
+              <span class="stat-item"><yukilog-icon name="heart" size="13"></yukilog-icon>${art.likes}</span>
+            </div>
           </div>
         </div>
       </article>
