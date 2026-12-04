@@ -1,34 +1,37 @@
-# 数据库迁移
+# YukiLog Database (`database/`)
 
-初始 migration 从空 PostgreSQL 数据库建立完整 YukiLog schema。
+顺序版本化 PostgreSQL 数据库目录，独立于后端与应用代码。
 
-```bash
-export DATABASE_URL=postgresql://yukilog:password@127.0.0.1:5432/yukilog
-cargo run -p yukilog-migration -- up
-cargo run -p yukilog-migration -- status
+## 目录结构
+
+```text
+database/
+  migrations/
+    000_base.sql                   # 完整初始基线与默认种子（冻结不改）
+    001_add_series_chapters.sql    # 系列章/节编排结构
+  scripts/
+    migrate.sh                     # 纯 psql 按序执行脚本（无需 Rust 也可直接运行）
+  src/
+    lib.rs                         # yukilog-migration 顺序执行引擎（生产部署与测试复用）
+    main.rs                        # CLI：up / status / verify / fresh
 ```
 
-开发期可以执行往返检查：
+## 版本管理约定
+
+1. 迁移文件严格按 `NNN_description.sql` 三位递增编号命名（`000`、`001`、`002`……）。
+2. 已发布的编号文件永不原地篡改；后续任何表结构调整一律新增下一个编号文件，并在 `database/src/lib.rs` 的 `MIGRATIONS` 清单登记（单元测试会自动校验目录与清单严格一致）。
+3. 迁移 SQL 文件内部不写 `BEGIN`/`COMMIT`：由迁移引擎为每个文件统一开启事务、`SET LOCAL lock_timeout = '5s'`、获取 PostgreSQL advisory lock，并在同一事务中将版本号与 SHA-256 校验和写入 `yukilog_schema_migrations`。
+4. 首次接管已有生产旧库（尚未创建 `yukilog_schema_migrations` 但已存在核心表）时，自动将已落库的 `000_base` 登记为已执行，随后顺序执行增量版本。
+
+## 常用命令
 
 ```bash
-cargo run -p yukilog-migration -- down
-cargo run -p yukilog-migration -- up
+# Rust CLI（生产 ops/yukilog-deploy 自动调用）
+DATABASE_URL=postgresql://... cargo run -p yukilog-migration -- up
+DATABASE_URL=postgresql://... cargo run -p yukilog-migration -- status
+DATABASE_URL=postgresql://... cargo run -p yukilog-migration -- verify
+
+# 纯 psql 脚本（无 Rust 环境也可独立运行）
+DATABASE_URL=postgresql://... ./database/scripts/migrate.sh status
+DATABASE_URL=postgresql://... ./database/scripts/migrate.sh up
 ```
-
-约束：
-
-- SQL 一律写在 `migration/db/<版本号>_<名称>.up.sql` / `.down.sql` 文件对中，不嵌在
-  Rust 字符串里；Rust 侧只是 `include_str!` 薄加载层；
-- 迁移名通过手动实现 `MigrationName::name()` 锁定为稳定字符串（见
-  `src/baseline.rs`），不依赖文件名约定；
-- **正式版发布前只有一个基线迁移**：schema 改动直接改 baseline 的 CREATE TABLE，
-  已运行的数据库用等价的 ALTER 手动对齐；发布后再冻结 baseline、改为追加前向迁移
-  （新增迁移时：新建一对 .sql 文件、新建一个薄 .rs 模块并在 `src/lib.rs` 的
-  `migrations()` 里按顺序追加一行注册）；
-- 从空 PostgreSQL 数据库可完整执行；
-- 迁移历史记录在数据库中，而不是本地文本文件；
-- 不使用 `DROP ... CASCADE` 作为初始化或升级手段；
-- 部署前完成备份，并使用 advisory lock 防止并发迁移；
-- 内容模型不包含历史数据库兼容字段。
-
-字段及锁策略见 `docs/database.md`。

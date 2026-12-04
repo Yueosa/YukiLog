@@ -1,11 +1,385 @@
-pub use sea_orm_migration::prelude::*;
+//! YukiLog 顺序版本化 PostgreSQL 迁移引擎。
+//!
+//! 迁移文件位于 `database/migrations/`，按 `NNN_name.sql` 顺序编号并严格递增：
+//! - `000_base.sql`：初始基线结构与默认种子（冻结不改）
+//! - `001_add_series_chapters.sql`：系列章/节编排
+//! - 后续所有 schema 变更均以新编号文件追加，严禁修改已发布版本 SQL。
+//!
+//! 运行时在 `yukilog_schema_migrations` 中自标注已执行的版本号、名称、SHA-256 校验和与时间；
+//! 首次接管已有生产旧库（已存在 `site_settings` / `articles` 但尚未建版本表）时，
+//! 自动将已落库的基线版本登记到版本表，再顺序执行未应用的增量脚本。
 
-mod baseline;
+use std::collections::BTreeMap;
 
-pub struct Migrator;
+use chrono::{DateTime, FixedOffset};
+use sea_orm::{
+    ConnectionTrait, DatabaseBackend, DatabaseConnection, DbErr, Statement, TransactionTrait,
+};
+use sha2::{Digest, Sha256};
+use thiserror::Error;
 
-impl MigratorTrait for Migrator {
-    fn migrations() -> Vec<Box<dyn MigrationTrait>> {
-        vec![Box::new(baseline::Migration)]
+/// PostgreSQL 事务级 advisory lock 键（ASCII "YUKILOG1"）。
+const MIGRATION_LOCK_KEY: i64 = 0x5955_4B49_4C4F_4731;
+
+/// 迁移 DDL 锁等待上限，避免长事务阻塞线上流量。
+const LOCK_TIMEOUT_SQL: &str = "SET LOCAL lock_timeout = '5s';";
+
+const CREATE_VERSION_TABLE_SQL: &str = r#"
+CREATE TABLE IF NOT EXISTS yukilog_schema_migrations (
+    version    varchar(32) PRIMARY KEY,
+    name       varchar(200) NOT NULL UNIQUE,
+    checksum   char(64) NOT NULL,
+    applied_at timestamptz NOT NULL DEFAULT now()
+);
+"#;
+
+#[derive(Clone, Copy, Debug)]
+pub struct MigrationSpec {
+    pub version: &'static str,
+    pub name: &'static str,
+    pub sql: &'static str,
+}
+
+/// 全部版本化 SQL 迁移清单（严格按版本号升序排列）。
+pub const MIGRATIONS: &[MigrationSpec] = &[
+    MigrationSpec {
+        version: "000",
+        name: "000_base",
+        sql: include_str!("../migrations/000_base.sql"),
+    },
+    MigrationSpec {
+        version: "001",
+        name: "001_add_series_chapters",
+        sql: include_str!("../migrations/001_add_series_chapters.sql"),
+    },
+];
+
+#[derive(Clone, Debug)]
+pub struct AppliedMigration {
+    pub version: String,
+    pub name: String,
+    pub checksum: String,
+    pub applied_at: DateTime<FixedOffset>,
+}
+
+#[derive(Clone, Debug)]
+pub struct MigrationStatus {
+    pub version: &'static str,
+    pub name: &'static str,
+    pub applied_at: Option<DateTime<FixedOffset>>,
+}
+
+#[derive(Debug, Default)]
+pub struct UpReport {
+    pub adopted: Vec<&'static str>,
+    pub applied: Vec<&'static str>,
+}
+
+#[derive(Debug, Error)]
+pub enum MigrationError {
+    #[error("数据库错误：{0}")]
+    Db(#[from] DbErr),
+    #[error("迁移 {name}（版本 {version}）校验和不匹配：数据库记录 {recorded}，当前文件 {expected}")]
+    ChecksumMismatch {
+        version: String,
+        name: String,
+        recorded: String,
+        expected: String,
+    },
+    #[error("数据库包含未知的迁移版本：{version}（{name}）")]
+    UnknownAppliedVersion { version: String, name: String },
+}
+
+pub fn sql_checksum(sql: &str) -> String {
+    let digest = Sha256::digest(sql.as_bytes());
+    let mut out = String::with_capacity(64);
+    for byte in digest {
+        out.push_str(&format!("{byte:02x}"));
+    }
+    out
+}
+
+/// 确保版本元数据表存在，并在首次接管旧版生产库时自动标定已落库的历史基线版本。
+async fn bootstrap_and_adopt(db: &DatabaseConnection) -> Result<Vec<&'static str>, MigrationError> {
+    let tx = db.begin().await?;
+    acquire_lock(&tx).await?;
+    tx.execute_unprepared(CREATE_VERSION_TABLE_SQL).await?;
+
+    let existing = load_applied_map(&tx).await?;
+    let mut adopted = Vec::new();
+
+    if existing.is_empty() && relation_exists(&tx, "public.site_settings").await?
+        && relation_exists(&tx, "public.articles").await?
+    {
+        record_migration(&tx, &MIGRATIONS[0]).await?;
+        adopted.push(MIGRATIONS[0].name);
+
+        if relation_exists(&tx, "public.series_chapters").await? {
+            if let Some(spec) = MIGRATIONS.iter().find(|m| m.version == "001") {
+                record_migration(&tx, spec).await?;
+                adopted.push(spec.name);
+            }
+        }
+    }
+
+    tx.commit().await?;
+    Ok(adopted)
+}
+
+/// 顺序执行全部待应用迁移（幂等、防并发、校验历史版本完整性）。
+pub async fn up(db: &DatabaseConnection) -> Result<UpReport, MigrationError> {
+    let adopted = bootstrap_and_adopt(db).await?;
+    let applied_map = load_applied_map(db).await?;
+    verify_against_specs(&applied_map)?;
+
+    let mut applied = Vec::new();
+    for spec in MIGRATIONS {
+        if applied_map.contains_key(spec.version) {
+            continue;
+        }
+        let tx = db.begin().await?;
+        acquire_lock(&tx).await?;
+        // 拿到锁后二次确认，避免竞态重复执行
+        if is_version_recorded(&tx, spec.version).await? {
+            tx.commit().await?;
+            continue;
+        }
+        tx.execute_unprepared(spec.sql).await?;
+        record_migration(&tx, spec).await?;
+        tx.commit().await?;
+        applied.push(spec.name);
+    }
+
+    Ok(UpReport { adopted, applied })
+}
+
+/// 校验数据库中所有已记录的迁移版本和校验和。
+pub async fn verify(db: &DatabaseConnection) -> Result<Vec<AppliedMigration>, MigrationError> {
+    if !relation_exists(db, "public.yukilog_schema_migrations").await? {
+        return Ok(Vec::new());
+    }
+    let applied_map = load_applied_map(db).await?;
+    verify_against_specs(&applied_map)?;
+    Ok(applied_map.into_values().collect())
+}
+
+/// 查询当前全部迁移文件的执行状态。
+pub async fn status(db: &DatabaseConnection) -> Result<Vec<MigrationStatus>, MigrationError> {
+    let applied_map = if relation_exists(db, "public.yukilog_schema_migrations").await? {
+        load_applied_map(db).await?
+    } else {
+        BTreeMap::new()
+    };
+    Ok(MIGRATIONS
+        .iter()
+        .map(|spec| MigrationStatus {
+            version: spec.version,
+            name: spec.name,
+            applied_at: applied_map.get(spec.version).map(|row| row.applied_at),
+        })
+        .collect())
+}
+
+/// 仅用于隔离测试库：重置 `public` schema 并从 `000_base` 顺序执行全部迁移。
+pub async fn fresh(db: &DatabaseConnection) -> Result<UpReport, MigrationError> {
+    let tx = db.begin().await?;
+    acquire_lock(&tx).await?;
+    tx.execute_unprepared("DROP SCHEMA public CASCADE; CREATE SCHEMA public;")
+        .await?;
+    tx.commit().await?;
+    up(db).await
+}
+
+async fn acquire_lock(conn: &impl ConnectionTrait) -> Result<(), MigrationError> {
+    conn.execute_unprepared(LOCK_TIMEOUT_SQL).await?;
+    conn.execute(Statement::from_sql_and_values(
+        DatabaseBackend::Postgres,
+        "SELECT pg_advisory_xact_lock($1)",
+        [MIGRATION_LOCK_KEY.into()],
+    ))
+    .await?;
+    Ok(())
+}
+
+async fn relation_exists(conn: &impl ConnectionTrait, name: &str) -> Result<bool, MigrationError> {
+    let row = conn
+        .query_one(Statement::from_sql_and_values(
+            DatabaseBackend::Postgres,
+            "SELECT to_regclass($1) IS NOT NULL AS exists",
+            [name.into()],
+        ))
+        .await?;
+    let exists = row
+        .map(|r| r.try_get::<bool>("", "exists"))
+        .transpose()?
+        .unwrap_or(false);
+    Ok(exists)
+}
+
+async fn is_version_recorded(
+    conn: &impl ConnectionTrait,
+    version: &str,
+) -> Result<bool, MigrationError> {
+    let row = conn
+        .query_one(Statement::from_sql_and_values(
+            DatabaseBackend::Postgres,
+            "SELECT 1 AS hit FROM yukilog_schema_migrations WHERE version = $1",
+            [version.into()],
+        ))
+        .await?;
+    Ok(row.is_some())
+}
+
+async fn record_migration(
+    conn: &impl ConnectionTrait,
+    spec: &MigrationSpec,
+) -> Result<(), MigrationError> {
+    let checksum = sql_checksum(spec.sql);
+    conn.execute(Statement::from_sql_and_values(
+        DatabaseBackend::Postgres,
+        "INSERT INTO yukilog_schema_migrations (version, name, checksum) VALUES ($1, $2, $3)",
+        [spec.version.into(), spec.name.into(), checksum.into()],
+    ))
+    .await?;
+    Ok(())
+}
+
+async fn load_applied_map(
+    conn: &impl ConnectionTrait,
+) -> Result<BTreeMap<String, AppliedMigration>, MigrationError> {
+    let rows = conn
+        .query_all(Statement::from_string(
+            DatabaseBackend::Postgres,
+            "SELECT version, name, checksum, applied_at FROM yukilog_schema_migrations ORDER BY version ASC",
+        ))
+        .await?;
+    let mut map = BTreeMap::new();
+    for row in rows {
+        let version: String = row.try_get("", "version")?;
+        let name: String = row.try_get("", "name")?;
+        let checksum: String = row.try_get("", "checksum")?;
+        let applied_at: DateTime<FixedOffset> = row.try_get("", "applied_at")?;
+        map.insert(
+            version.clone(),
+            AppliedMigration {
+                version,
+                name,
+                checksum: checksum.trim().to_owned(),
+                applied_at,
+            },
+        );
+    }
+    Ok(map)
+}
+
+fn verify_against_specs(
+    applied_map: &BTreeMap<String, AppliedMigration>,
+) -> Result<(), MigrationError> {
+    for applied in applied_map.values() {
+        let Some(spec) = MIGRATIONS.iter().find(|m| m.version == applied.version) else {
+            return Err(MigrationError::UnknownAppliedVersion {
+                version: applied.version.clone(),
+                name: applied.name.clone(),
+            });
+        };
+        let expected = sql_checksum(spec.sql);
+        if applied.checksum != expected {
+            return Err(MigrationError::ChecksumMismatch {
+                version: applied.version.clone(),
+                name: applied.name.clone(),
+                recorded: applied.checksum.clone(),
+                expected,
+            });
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::*;
+
+    #[test]
+    fn migrations_have_strictly_increasing_zero_padded_versions() {
+        assert!(!MIGRATIONS.is_empty());
+        assert_eq!(MIGRATIONS[0].version, "000");
+        assert_eq!(MIGRATIONS[0].name, "000_base");
+
+        for (index, spec) in MIGRATIONS.iter().enumerate() {
+            let expected_version = format!("{index:03}");
+            assert_eq!(spec.version, expected_version);
+            assert!(
+                spec.name.starts_with(&format!("{expected_version}_")),
+                "migration name must start with '{expected_version}_', got '{}'",
+                spec.name
+            );
+            assert!(!spec.sql.trim().is_empty());
+            assert_eq!(sql_checksum(spec.sql).len(), 64);
+        }
+    }
+
+    #[test]
+    fn every_sql_file_in_migrations_dir_is_registered_in_order() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations");
+        let mut files: Vec<String> = std::fs::read_dir(&dir)
+            .expect("database/migrations directory must exist")
+            .map(|entry| {
+                entry
+                    .unwrap()
+                    .file_name()
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .filter(|name| name.ends_with(".sql"))
+            .collect();
+        files.sort();
+
+        let registered: Vec<String> = MIGRATIONS
+            .iter()
+            .map(|spec| format!("{}.sql", spec.name))
+            .collect();
+        assert_eq!(
+            files, registered,
+            "database/migrations/*.sql must match MIGRATIONS registry exactly"
+        );
+    }
+
+    #[test]
+    fn base_sql_contains_core_tables_and_seed() {
+        let base = MIGRATIONS[0].sql;
+        for table in [
+            "CREATE TABLE admin_accounts (",
+            "CREATE TABLE categories (",
+            "CREATE TABLE tags (",
+            "CREATE TABLE media_assets (",
+            "CREATE TABLE series (",
+            "CREATE TABLE articles (",
+            "CREATE TABLE dynamics (",
+            "CREATE TABLE dynamic_media (",
+            "CREATE TABLE comments (",
+            "CREATE TABLE friend_links (",
+            "CREATE TABLE site_settings (",
+            "CREATE TABLE subscribers (",
+            "CREATE TABLE email_deliveries (",
+        ] {
+            assert!(base.contains(table), "000_base.sql missing: {table}");
+        }
+    }
+
+    #[test]
+    fn series_chapters_migration_adds_table_constraints_and_trigger() {
+        let sql = MIGRATIONS[1].sql;
+        assert!(sql.contains("CREATE TABLE series_chapters ("));
+        assert!(sql.contains("ADD COLUMN chapter_id uuid"));
+        assert!(sql.contains("ADD COLUMN section_number integer"));
+        assert!(sql.contains("ADD CONSTRAINT articles_section_membership"));
+        assert!(sql.contains("ADD CONSTRAINT articles_chapter_fk"));
+        assert!(sql.contains("ADD CONSTRAINT articles_section_number_unique"));
+        assert!(sql.contains("CREATE TRIGGER articles_clear_chapter"));
+        // 事务边界由迁移引擎统一管理，避免脚本内嵌套 BEGIN/COMMIT
+        assert!(!sql.contains("BEGIN;"));
+        assert!(!sql.contains("COMMIT;"));
     }
 }

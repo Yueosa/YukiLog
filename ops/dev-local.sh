@@ -245,7 +245,12 @@ prepare_postgres() {
             --no-privileges \
             --exit-on-error \
             "$DB_DUMP_FILE"
-        log "线上数据库快照导入完成。"
+        log "线上数据库快照导入完成，执行待应用版本迁移..."
+        (
+            cd -- "$ROOT"
+            env DATABASE_URL="$DEV_DATABASE_URL" cargo run --quiet -p yukilog-migration -- up
+        )
+        log "线上数据库快照与顺序迁移已就绪。"
     else
         log "未找到线上快照（$DB_DUMP_FILE），执行基线迁移生成本地种子库..."
         (

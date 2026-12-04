@@ -345,3 +345,16 @@ PostgreSQL 负责非空、唯一、外键、字段长度、计数范围、状态
 
 后端仍负责权限、请求体大小、Argon2id 计算、上传文件魔数、Markdown 安全渲染、
 URL 协议与 SSRF、JSON 组件 schema、限流及把约束错误转换为可读 API 响应。
+
+## 顺序版本化迁移（`database/`）
+
+所有 schema 变更统一放在 `database/migrations/`，按三位递增编号命名并顺序执行：
+
+- `000_base.sql`：完整初始基线与默认种子（冻结不改）；
+- `001_add_series_chapters.sql`：系列章/节表 `series_chapters` 与 `articles.chapter_id` / `articles.section_number` 复合外键、延迟唯一约束及触发器；
+- 后续所有改动一律追加 `002_xxx.sql`、`003_xxx.sql`……禁止修改已发布版本 SQL。
+
+版本元数据自标注于 `yukilog_schema_migrations (version, name, checksum, applied_at)`。
+迁移执行器（`yukilog-migration up|status|verify` 与纯 `psql` 入口 `database/scripts/migrate.sh`）
+为每个版本获取 PostgreSQL 事务级 advisory lock 并设置 `lock_timeout = '5s'`，
+首次接管已有生产旧库时自动将已落库的基线登记为 `000_base`，随后幂等执行后续增量脚本。

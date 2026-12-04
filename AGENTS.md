@@ -12,25 +12,23 @@ PostgreSQL 存储，自研标记语言 LianMarkup 渲染正文。
 
 ## 结构
 
-- `server/`：Rust 后端。`http/` 路由；`content/` 业务（公开 API/管理 API）；`site/` SSR 书简版；
+- `backend/`：Rust 后端。`http/` 路由；`content/` 业务（公开 API/管理 API，正按 Issue #2 重构为 `entities → domain → repo → service → handler`）；`site/` SSR 书简版；
   `markup/` .ly→HTML 渲染管线（lianmarkup + syntect + ammonia）；`ops/` media/mail/feed/seo；
   `entities/mod.rs` 全部 SeaORM 实体
-- `web/src/ui/`：公开站 Lit SPA（yuki-app 结构 / app-styles 样式 / article-fx 文章页增强 /
-  enhance KaTeX+mermaid / store）
-- `web/src/admin/`：管理端 Lit SPA（views×14 + components + store）
-- `migration/`：数据库迁移。**正式版发布前只有一个 baseline**：schema 改动直接改
-  `migration/db/20261004_000001_create_baseline.up.sql`，已运行的数据库用等价 ALTER 手动对齐
-- `ops/`：build-release.sh / yukilog-deploy / rehearsal/（nspawn 隔离演练）
+- `database/`：顺序版本化数据库迁移。`database/migrations/000_base.sql` 冻结不改，后续 schema 改动一律新增递增编号文件（`001_xxx.sql`、`002_xxx.sql`……），并在 `yukilog_schema_migrations` 中自标注版本与 SHA-256 校验和，按序幂等执行
+- `hanakoi/`：纯原生零构建前端（HTML + CSS + ESM JS + `<yukilog-*>` Web Components，建设中；旧 `web/` 仅作迁移期参考，完成后移除）
+- `ops/`：dev-local.sh（隔离本地全栈与自动清理）/ build-release.sh / yukilog-deploy / rehearsal/（nspawn 隔离演练）
 - `docs/`：项目文档，**改代码必须同步改文档**（硬要求）
+- `REBUILD_PLAN.md`：长期三端重构计划文档（每轮开工前先读、结束前更新）
 
 ## 命令
 
-- 测试：`cargo test --workspace`（server+lianmarkup+migration）、`cd web && pnpm vitest run`、`pnpm tsc --noEmit`
-- 前端构建：`cd web && pnpm build`
+- 测试：`cargo test --workspace`（backend+database+lianmarkup）
+- 数据库迁移：`DATABASE_URL=... cargo run -p yukilog-migration -- up|status|verify` 或 `./database/scripts/migrate.sh up|status`
+- 本地隔离联调：`./ops/dev-local.sh start` / `./ops/dev-local.sh stop`（自动清理临时 PG 与进程）
 - 部署：`./ops/build-release.sh <版本戳>-<gitsha>` → 产物 scp 到服务器
   `/var/www/yukilog/incoming/` → `sudo yukilog-deploy /var/www/yukilog/incoming/<包>.tar.gz`
-  （原子切换 + 自动备份 + 失败回滚；部署会自动跑迁移，但目前只有 baseline）
-- 冒烟：`cd web && pnpm vite --config vite.smoke.config.ts --port 5197`（/api、/media 代理生产）
+  （原子切换 + 自动备份 + 失败回滚；部署自动执行 `yukilog-migration up` 按序升级数据库）
 
 ## 约定
 

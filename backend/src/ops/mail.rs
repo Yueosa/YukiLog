@@ -1039,7 +1039,6 @@ fn excerpt(value: &str, maximum: usize) -> String {
 mod tests {
     use super::*;
     use sea_orm::{Database, EntityTrait, prelude::Uuid};
-    use sea_orm_migration::MigratorTrait;
     use tokio::{
         io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
         net::TcpListener,
@@ -1323,7 +1322,7 @@ mod tests {
             "refusing to reset a database URL without 'test' in its name"
         );
         let database = Database::connect(&database_url).await.unwrap();
-        yukilog_migration::Migrator::fresh(&database).await.unwrap();
+        yukilog_migration::fresh(&database).await.unwrap();
         database
             .execute_unprepared(
                 r#"

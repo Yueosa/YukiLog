@@ -31,7 +31,15 @@ Browser
 
 ## 代码组织
 
-`server/src/` 按职责分层：
+仓库按三端分离组织为顶级目录：
+
+- `backend/`：Rust 后端（Axum HTTP API、Askama `?ssr=1` 书简版、`yukilog-admin` / `yukilog-mailer` CLI）；
+- `database/`：顺序版本化 PostgreSQL SQL 迁移（`migrations/000_base.sql`、`001_*.sql`……）与迁移执行器；
+- `hanakoi/`：纯原生零构建前端（建设中，完成后取代过渡期的 `web/`）；
+- `lianmarkup/`：上游 `../LianMarkup` 只读同步副本；
+- `ops/`：本地隔离开发脚本、构建发布与部署运维脚本。
+
+`backend/src/` 当前按职责分层（正按 Issue #2 推进重构为严格 `Handler → Service → Repo → Entities` 分层）：
 
 - 根部：`main.rs`/`lib.rs`/`config.rs`/`error.rs`/`database.rs`，以及单文件
   `auth.rs`；

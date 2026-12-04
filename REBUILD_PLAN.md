@@ -83,8 +83,8 @@ YukiLog/
 ## 三、备份分支 `backup/pre-rebuild-wip-20261204` (`c9e75ef`) 待吸收增量
 
 重构推进到对应阶段时，需从备份分支精确吸收以下已验证成果（**不吸收**旧 `web/` 半成品）：
-- [ ] `lianmarkup/` 上游同步内容（与 `~/YeaSrine/LianMarkup` `b803c6a` 一致）→ 在阶段 1/4 按双仓库规则单独提交。
-- [ ] `series_chapters` 数据库模型、约束、`repo/series.rs` 与 `service/series.rs` → 吸收进阶段 1 数据库迁移与阶段 2 后端重构。
+- [x] `lianmarkup/` 上游同步内容（与 `~/YeaSrine/LianMarkup` `b803c6a` 一致）→ 已单独提交 `53be97b`。
+- [ ] `series_chapters` 数据库模型、约束、`repo/series.rs` 与 `service/series.rs` → SQL 迁移 `001_add_series_chapters.sql` 已落地；后端 `repo/service` 在阶段 2 吸收。
 - [ ] `site/gateway.rs` 的 SSR/SPA 偏好 Cookie (`yukilog_view`) 与旧 `yukilog_render` 过期清理修复 → 吸收进阶段 2 后端重构。
 - [ ] `POST /api/admin/markup-preview` 接口（并扩展返回 Front Matter 解析结果）→ 吸收进阶段 2 后端重构。
 
@@ -92,22 +92,21 @@ YukiLog/
 
 ## 四、分阶段实施路线图与验收标准
 
-### 阶段 0：现场备份与本地全栈隔离联调环境（当前阶段）
+### 阶段 0：现场备份与本地全栈隔离联调环境（已完成）
 - [x] 将重构前未提交工作区完整归档至独立分支 `backup/pre-rebuild-wip-20261204` (`c9e75ef`)，主分支 `main` 恢复干净。
 - [x] 建立全新长期计划文档 `REBUILD_PLAN.md`。
 - [x] 编写并端到端验证本地一键开发与自动清理脚本 `ops/dev-local.sh`（独立用户态 PostgreSQL `:54329` + 后端 `:3000` + 自动停服清空 `.build-tmp/local-dev/`）。
 - [x] 线上数据库快照已成功拉取并本地导入验证通过（`.build-tmp/snapshots/database.dump`，155 KB；实测 19 篇文章 / 1 系列 / 8 动态 / 5 分类 / 38 标签 / 41 媒体 113 MB / 8 友链 / 3 订阅者；确认线上尚未建 `series_chapters` 表）。
-- [ ] 拉取线上媒体快照（`./ops/dev-local.sh pull-snapshot --media-only`，已修复进度显示、取消冗余 gzip 与 Ctrl-C trap bug）。
-- **验收标准**：一条命令启动本地完整前后端+真实线上数据快照，浏览器可访问公开站与管理端；停止命令执行后无残留进程、端口干净释放、系统库无污染。
+- [x] 线上媒体快照（150 MB）已拉取并校验通过，本地实测 `/media/...` 真实文件返回 `200 OK` 且 `stop` 自动清理彻底。
 
-### 阶段 1：恢复三端分离顶级目录 + 顺序版本化数据库体系
-- [ ] 仓库目录重组为 `backend/`、`database/`、`hanakoi/`（同步更新 `Cargo.toml`、`ops/build-release.sh`、`ops/yukilog-deploy`、`ops/dev-local.sh` 与 `docs/`）。
-- [ ] 同步上游 `lianmarkup/`（独立 commit）。
-- [ ] 建立 `database/migrations/` 顺序 SQL 体系：`000_base.sql`、`001_add_series_chapters.sql`、`002_cleanup_legacy_appearance.sql`，编写幂等顺序迁移执行器（记录版本号与校验和，带锁超时与事务保护）。
-- [ ] 在两类数据库上完整演练迁移：① 全新空库从 `000` 跑到最新；② 克隆的线上真实快照库幂等升级到最新并校验数据零丢失。
-- **验收标准**：`cargo test --workspace` 全绿；空库与线上快照库升级均零报错、重复执行幂等。
+### 阶段 1：恢复三端分离顶级目录 + 顺序版本化数据库体系（已完成）
+- [x] 同步上游 `lianmarkup/`（独立 commit `53be97b`）。
+- [x] 仓库目录重组为 `backend/`、`database/`、`hanakoi/`（commit `fc316e2`，同步更新 `Cargo.toml`、`ops/dev-local.sh`、`AGENTS.md` 与 `docs/`）。
+- [x] 建立 `database/migrations/` 顺序 SQL 体系：`000_base.sql`（冻结基线）、`001_add_series_chapters.sql`，移除 `sea-orm-migration`，实现自标注版本表 `yukilog_schema_migrations`（版本号 + SHA-256 校验和 + advisory lock + 已有线上库自动标定 `000_base`）与 Rust CLI + 纯 `psql` 脚本双入口。（注：`002_cleanup_legacy_appearance.sql` 与阶段 2 清理后端 `site_settings` 实体原子同步落地，确保每个 commit 均可编译运行。）
+- [x] 双场景实测通过：① 全新空库从 `000` 顺序跑至 `001`、重复执行幂等、SHA-256 `verify` 通过；② 真实线上快照库自动识别并标定 `000_base`、平滑执行 `001_add_series_chapters`、19 篇文章与全部表数据零丢失；`cargo test --workspace` 全绿。
 
-### 阶段 2：后端彻底重构（Issue #2 分层 + 清理过时外观 + 精简 SSR）
+### 阶段 2：后端彻底重构（Issue #2 分层 + 清理过时外观 + 精简 SSR）（下一阶段）
+- [ ] 新增 `database/migrations/002_cleanup_legacy_appearance.sql`（提升 `hero_title` / `hero_title_accent` 一等字段并删除过时 `theme` / `shell_layout` 列），与 `site_settings` 实体、过时外观代码清理原子同步落地并在真实线上快照库上验证升级。
 - [ ] 建立 `backend/src/domain/`（文章/动态/评论/订阅/投递/通知等强类型状态枚举与值对象）。
 - [ ] 彻底移除过时外观系统（`parts.rs`、`/api/admin/parts/registry`、`theme`/`shell_layout` 校验、一言 `hitokoto.rs` 及所有动态外观 CSS 发射），重构 `site_settings` 为精简清晰的一等字段模型。
 - [ ] 逐域完成 `entities → domain → repo → service → handler` 分层拆分：
@@ -154,9 +153,8 @@ YukiLog/
 
 ## 五、当前状态与每轮变更日志
 
-- **当前所处阶段**：阶段 0（真实线上 DB 快照 155KB 已落盘并在本机 PG 18.7 导入验通；已修复 `ops/dev-local.sh` 媒体拉取进度条与 trap bug，待拉完约 120MB 媒体包即可进入阶段 1）
-- **当前阻塞/待授权事项**：
-  - 请用户本机运行 `./ops/dev-local.sh pull-snapshot --media-only` 拉取 41 个媒体文件（约 120MB，已带实时进度与速度显示）。
+- **当前所处阶段**：阶段 0 & 阶段 1 已全部验收完成，准备进入 **阶段 2（后端严格四层重构 + 清理过时外观机制 + `002_cleanup_legacy_appearance.sql` + 精简 SSR）**。
+- **当前阻塞/待授权事项**：无。
 
 ### 变更日志
 - **2026-12-04（第 1 轮：调研、对齐与立项）**：
@@ -173,3 +171,9 @@ YukiLog/
   - 排查媒体拉取“看似卡住”的原因：实际已拉到 68MB（原图 41 个约 113MB），因未输出进度且对图片做冗余 gzip 压缩导致慢且无反馈；同时修复 `Ctrl-C` 退出时 `local` 变量在 `EXIT` trap 中未绑定的 bug。
   - 升级 `ops/dev-local.sh pull-snapshot`：支持 `--db-only` / `--media-only`，拉媒体前统计总大小，改为无二次压缩 `tar` 流并每秒刷新百分比与速率。
   - 用真实线上 `database.dump` 启动本地临时 PG 18.7 + Rust 后端验通并摸底全表数据与 `site_settings` 实态，随后干净停服清理。
+- **2026-12-05（第 4 轮：完成阶段 0 全栈验收 & 完整落地阶段 1）**：
+  - 验收阶段 0：真实 155KB DB 快照 + 150MB 媒体快照导入本地隔离栈，实测真实 `/media/...` 图片返回 `200 OK` 且 `stop` 自动清理彻底。
+  - 单独提交上游 `LianMarkup` 解析器同步（`53be97b`）。
+  - 完成三端分离顶级目录重组：`server/` → `backend/`、`migration/` → `database/`、新建 `hanakoi/`（`fc316e2`）。
+  - 建立顺序版本化数据库体系：`database/migrations/000_base.sql`、`001_add_series_chapters.sql`，移除 `sea-orm-migration` 依赖，实现 `yukilog_schema_migrations` 自标注版本引擎（Rust CLI + 纯 `psql` 脚本 `database/scripts/migrate.sh`）。
+  - 在全新空库与真实线上快照库上双场景演练升级、幂等与校验和均通过；同步更新 `docs/database.md`、`docs/architecture.md`、`AGENTS.md` 与 `REBUILD_PLAN.md`。
