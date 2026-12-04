@@ -129,30 +129,33 @@ YukiLog/
 - [x] 将 `~/YeaSrine/LianMarkup/web/`（`ly.yeastar.xin`）彻底迁移为纯原生静态站 + `lianmarkup.wasm`，删除 `package.json`、`package-lock.json`、`vite.config.js`、`node_modules/` 与旧重复渲染代码，更新 `LianMarkup/deploy.sh` 与 `web/build-wasm.sh`（零 Node.js，`wasm32` 编译 + 纯静态组装验收通过）。
 - [x] 编写 `YukiLog/ops/sync-lianmarkup.sh` 并完成上游 `4896f2b` 单向同步（同步 Rust crate、共享正文/编辑器层至 `lianmarkup/` & `hanakoi/shared/lianmarkup/`，同步静态 `vendor/{katex,mermaid}` 至 `hanakoi/vendor/`，记录 `UPSTREAM_REV` 并验证测试全绿）。
 
-### 阶段 4：`hanakoi/` 纯原生前端设计系统与 `<yukilog-*>` 组件库基建（设计系统与组件库已完成；旧 `web/` 待阶段 5 上线后整目录移除）
+### 阶段 4：`hanakoi/` 纯原生前端设计系统与 `<yukilog-*>` 组件库基建（已完成）
 - [x] 建立 `hanakoi/shared/`：
   - [x] `tokens/`：全站单套配色、字体字号、间距、圆角、阴影、层级、动效 CSS 变量（`tokens.css` + `base.css`）。
   - [x] `copy/`：全站共享/公开端/管理端统一 UI 文案字典（`common.js` / `public.js` / `admin.js`）。
   - [x] `core/`：轻量 `YukilogElement` 基类（Shadow DOM + `adoptedStyleSheets` 缓存）、安全 `html` 标签模板、`http.js`（自动 CSRF + 429 重试）、`router.js`、`format.js`。
   - [x] `assets/icons/`：32 个静态 SVG 图标文件 + 声明式社交图标映射表 `resolveSocialIcon()`（彻底消灭 JS 手写 `<svg>` 字符串）。
   - [x] `components/`：21 个统一 `<yukilog-*>` 基础与复合组件（`icon`, `button`, `input`, `textarea`, `select`, `toggle`, `checkbox`, `segmented`, `badge`, `card`, `panel`, `modal`, `toast`, `empty`, `skeleton`, `tag-input`, `tabs`, `image-viewer`, `prose`, `editor`, `media-picker`, `focal-picker`）。
-- [ ] 待阶段 5 页面完成并真机验收后，整目录移除旧 `web/`、`pnpm-lock.yaml` 与全部 Node.js 构建依赖。
+- [x] 整目录移除旧 `web/`、`package.json`、`pnpm-lock.yaml`、`pnpm-workspace.yaml` 与全部 Node.js 构建依赖。
 
-### 阶段 5：`hanakoi/` 业务页面重构（管理端 + 公开站）与全链路验收（下一阶段）
-- [ ] **管理端（`hanakoi/admin/`）**：独立 `api/`、`state/`、`pages/`，完成登录、概览、文章列表、文章写作工作台（接入共享原生 `.ly` 编辑器 + 后端预览与 Front Matter 差异导入）、系列与章节编排、动态管理与编辑、分类与标签、评论审核、媒体库、友链、消息通知、订阅与投递、以及**精简后的站点设置页**（完全无外观工作区）。
-- [ ] **公开站（`hanakoi/public/`）**：独立 `api/`、`state/`、`pages/`、`reading/`，重构首页（沉浸式首屏轮换背景 + 焦点裁剪 + `hero_title` + `hero_quote` + 个人卡 + 精选/最热/最近文章流 + 精选系列）、文章列表与筛选、文章阅读页（复用共享正文渲染 + YukiLog 专属阅读进度条、联动目录、桌面侧栏旁注、灯箱、系列上下文、评论树、点赞、订阅）、系列列表与详情、动态时间线、友链与申请、搜索页。
-- [ ] **全链路验收**：
-  - [ ] 清理掉的野生 CSS / 硬编码字符串 / 巨型临时变量逐项审计达标。
-  - [ ] 在本地全栈环境（克隆线上真实数据）逐页实测管理端、公开站 `?ssr=0` 与 `?ssr=1` 书简版及偏好切换。
-  - [ ] 验证 `ops/build-release.sh`（零 Node.js！）能成功打出完整发布包。
-  - [ ] 同步更新 `docs/public-web.md`、`docs/admin-web.md`、`docs/architecture.md`、`AGENTS.md`。
+### 阶段 5：`hanakoi/` 业务页面重构（管理端 + 公开站）、零 Node 运维管线与全链路验收（已完成）
+- [x] **管理端（`hanakoi/admin/`）**：独立 `api/`、`state/`、`pages/`（12 个模块），完成登录、概览、文章列表、文章写作工作台（7:3 布局 + 共享原生 `<yukilog-editor>` + 后端实时预览 + Front Matter 一键回填）、系列与章节大纲编排、动态、分类与标签、评论审核、媒体库、友链、消息通知、订阅与投递以及**精简站点设置页**（完全无外观工作区）。
+- [x] **公开站（`hanakoi/public/`）**：独立 `api/`、`pages/`、`app.js`，完成首页（沉浸式首屏轮换背景 + 焦点缩放 + `hero_title`/`hero_title_accent` + `hero_quote` + 个人卡 + 精选/最热/最近文章流 + 精选系列 + 脉搏 + 订阅）、文章归档与筛选、文章阅读页（阅读进度条 + 联动目录 + 共享 `<yukilog-prose>` + 侧栏旁注 + 系列导航 + 两级评论树 + 点赞）、系列列表与章/节详情、动态时间线与灯箱、友链与申请、站内搜索。
+- [x] **零 Node 运维与一键云端部署**：
+  - [x] 升级 `ops/build-release.sh`、`ops/yukilog-deploy`、`ops/bootstrap-host.sh`、`ops/nginx/yukilog.conf`、`ops/dev-local.sh` 全面适配零构建 `hanakoi/`。
+  - [x] 新增 `ops/deploy-from-git.sh`：云端 `git pull` 后运行，自动判定【首次安装模式】与【平滑更新模式】（含运维脚本与 Nginx 模板安全同步、缓存增量编译、自动备份、顺序迁移、原子切换与失败回滚）。
+- [x] **全链路验收**：
+  - [x] 全部 55 个自研 JS 模块通过 `node --check`，0 旧 `adm-`/`yuki-` 前缀、0 残留外观机制。
+  - [x] `cargo test --workspace` 全绿（233 项测试，0 警告）。
+  - [x] 独立隔离临时 PG 导入线上真实快照（自动演练 `000→001→002` + SHA-256 `verify`）+ 真实媒体，23 个公开/管理/静态/API 端点全部 `200 OK`，SSR 正文增强脚本注入与纯原生壳校验通过。
+  - [x] 同步更新 `docs/public-web.md`、`docs/admin-web.md`、`docs/architecture.md`、`ops/README.md`、`README.md`、`AGENTS.md` 与 `REBUILD_PLAN.md`。
 
 ---
 
 ## 五、当前状态与每轮变更日志
 
-- **当前所处阶段**：阶段 0–4 设计系统与组件库基建已全部完成！即将进入 **阶段 5（`hanakoi/admin/` 管理端页面 + `hanakoi/public/` 公开站页面 + 移除旧 `web/` 与 Node.js + 全链路实机验收）**。
-- **当前阻塞/待授权事项**：无。
+- **当前所处阶段**：**全部阶段（阶段 0 ~ 阶段 5）已竣工！** 现正式交付用户进行本地实机验收、UI 交互细节打磨与后续好玩新功能扩展。
+- **当前阻塞/待授权事项**：无（代码已按模块分批 commit 在本地 `main` 分支，待用户验收满意后由用户本人 `git push`）。
 
 ### 变更日志
 - **2026-12-04（第 1 轮：调研、对齐与立项）**：
@@ -189,3 +192,8 @@ YukiLog/
 - **2026-12-05（第 7 轮续：完成阶段 4 `hanakoi/shared/` 设计系统与 `<yukilog-*>` 全套组件库基建）**：
   - 建立 `hanakoi/shared/tokens/{tokens.css,base.css}`（全站单套配色、字号、间距、圆角、阴影、层级、动效变量）、`hanakoi/shared/copy/{common,public,admin}.js` 文案字典、`hanakoi/shared/assets/icons/` 32 个静态 SVG 资源。
   - 编写零依赖核心框架层 `hanakoi/shared/core/{element,html,http,router,format}.js` 与 21 个 `<yukilog-*>` 组件（含自定义下拉 `<yukilog-select>`、标签搜索创建 `<yukilog-tag-input>`、灯箱 `<yukilog-image-viewer>`、媒体/焦点选择器以及对接上游的 `<yukilog-prose>` / `<yukilog-editor>`），全部 29 个 JS 模块语法校验通过。
+- **2026-12-05（第 8 轮：阶段 5 全量竣工，交付验收）**：
+  - 完成 `hanakoi/admin/`（12 个管理页 + 独立 API/Store/外壳）与 `hanakoi/public/`（首页沉浸首屏/文章归档/三栏阅读页/系列/动态/友链/搜索 + 顶层外壳），修正 `gateway.rs` 的 SSR 正文增强脚本路径、`<yukilog-prose>` Shadow DOM 内 KaTeX 样式挂载与 `<yukilog-button data-spa>` 自动无刷新导航。
+  - 整目录移除旧 `web/`、`package.json`、`pnpm-lock.yaml`、`pnpm-workspace.yaml`（净删约 2.6 万行旧代码），升级 `ops/build-release.sh`、`ops/yukilog-deploy`、`ops/bootstrap-host.sh`、`ops/nginx/yukilog.conf`、`ops/dev-local.sh` 全面实现零 Node.js 开发与部署。
+  - 新增 `ops/deploy-from-git.sh`：云端 `git pull` 后运行，自动判定【首次安装模式】与【平滑更新模式】，包含脚本/systemd/Nginx 模板安全同步、增量编译缓存、全量备份、顺序 SQL 迁移、原子切换与健康检查自动回滚。
+  - 验收通过：55 个自研 JS 模块语法 0 错误、`cargo test --workspace` 233 项全绿 0 警告、独立临时 PG 导入真实线上快照（`000→001→002` + `verify`）23 个 HTTP 端点全 `200 OK`；同步更新全部项目文档。

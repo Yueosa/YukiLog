@@ -1,54 +1,33 @@
-# Lit 管理后台
+# 管理后台（`hanakoi/admin/`）
 
-管理后台是原生 Lit Web Components 单页应用，不引入 React/Vue 或客户端状态框架。
-访问 `/admin` 时加载 `yuki-admin`；开发入口 `/` 保留布局实验室。
+管理后台是纯原生零构建 Web Components 单页应用（`<yukilog-admin>`），不依赖任何前端框架或打包工具。访问 `/admin` 时由 Rust 后端直出 HTML 壳（自动注入站点标题与真实站点头像 favicon），浏览器加载 `/static/admin/app.js` 与 `hanakoi/shared/` 组件库。
 
-## 会话与请求
+## 会话与安全
 
-启动时调用 `/api/admin/auth/session` 恢复 HttpOnly Session。写请求从可读的
-`yukilog_csrf` 或 `__Host-yukilog_csrf` Cookie 取得令牌并放入
-`X-CSRF-Token`；浏览器同时发送 `Origin` 和 Session Cookie。API 客户端统一解析
-后端错误，不把失败响应当作成功数据。
+- 启动时调用 `GET /api/admin/auth/session` 恢复 HttpOnly Session；未登录时渲染独立的登录卡片。
+- `hanakoi/shared/core/http.js` 自动从可读 Cookie `yukilog_csrf` / `__Host-yukilog_csrf` 读取令牌放入 `X-CSRF-Token` 请求头，并附带同源 Cookie 与 429 自动重试。
+- 所有写请求同时校验 `Origin`，开发环境保持 `YUKILOG_PUBLIC_ORIGIN` 与浏览器访问地址一致即可（`ops/dev-local.sh` 已自动配置为 `http://127.0.0.1:3000`）。
 
-## 首批功能
+## 目录结构（`hanakoi/admin/`）
 
-- 文章、动态的创建、编辑、发布、撤回和删除；文章编辑器可指定所属系列
-  （可选「不属于任何系列」）、章节序号（0 起，可空则排末尾）与系列短标题；
-  动态编辑页全宽布局，发布/定时发布成功后自动返回动态列表；
-- 系列管理（`#/series`，导航在「文章」之后）：列表展示封面缩略图（360px
-  `thumb_url` 变体）、名称、slug、章节数与精选状态；「管理」进入详情页
-  （`#/series/{id}`）：上半是系列信息表单（名称、slug、简介、封面复用媒体
-  选择器、精选开关），下半是章节管理——章节表（序号/标题/行内编辑系列短标题/
-  状态/↑↓ 排序/移出）、下拉把站外文章加入系列（已属其他系列的会标注），
-  改动先落在本地草稿，「保存章节」一次提交（整组替换接口，见
-  docs/content-api.md）；删除系列有确认，系列内文章保留但不再属于任何系列
-  （外键 SET NULL）；
-- 分类、标签和友链 CRUD；
-- 评论审核与删除；
-- 媒体上传（支持多选/多文件拖放，逐文件队列展示真实进度，失败可重试）、
-  预览、复制完整 URL 及文章封面/头像选择；媒体库网格、文章列表封面与
-  媒体选择器用 360px `thumb_url` 变体做缩略图（旧数据无变体时回退原图），
-  媒体页支持从外链 URL
-  拉取图片入库（SSRF 防护见 docs/content-api.md），「外链」标签页实时列出
-  文章/动态正文里的站外图片并可逐项拉取入库；文章编辑封面除媒体库选择外
-  也支持粘贴 URL 拉取；
-- 站点资料（含 QQ 头像外链与全站刊头背景图）、主题 Token 和导航外壳——
-  编辑界面已并入外观页（外观页顶栏「站点设置」tab 内嵌原设置视图，
-  `#/settings` 重定向到 `#/appearance`）；
-- 外观页（`#/appearance`）：100vh 工作区。顶栏部件 tabs（另有「站点设置」
-  tab）+ 保存区，中间实时预览（375/768/1280/1920/全宽 + 自定义宽度，
-  postMessage 注入未保存草稿，不落库），底部密集选项面板；旋钮白名单从
-  `GET /api/admin/parts/registry` 拉取，与写入校验同源（见 docs/layout-system.md
-  「部件 token」一节）；
-- 订阅者和邮件投递状态，失败任务重试或取消。
+- `app.js`：`<yukilog-admin>` 顶层外壳（侧边导航、未读通知角标、移动端抽屉、Hash 路由分发、登录屏）；
+- `api/client.js`：完整封装全部 `/api/admin/*` 与登录态所需的 `/api/public/site`；
+- `state/store.js`：独立会话、站点信息与未读通知计数状态仓库；
+- `styles.css`：引入 `hanakoi/shared/tokens/base.css` 与 `tokens.css`；
+- `pages/`（12 个模块）：
+  - `dashboard.js`（`#/`）：站务概览统计与快捷入口；
+  - `articles.js`（`#/articles`）：文章检索、状态筛选、一键发布/撤回/精选切换与删除；
+  - `article-edit.js`（`#/articles/new`、`#/articles/:id`）：7:3 写作工作台，左侧挂载共享原生 `.ly` 源码编辑器 `<yukilog-editor>` 与原位后端实时预览（`POST /api/admin/markup-preview`），支持解析正文 Front Matter 一键回填元数据，右侧集中管理 Slug、摘要、封面（支持媒体选择器与外链拉取）、分类、标签、所属系列与发布设置；
+  - `series.js`（`#/series`）：系列列表与章节大纲编排（支持 `GET/PUT /api/admin/series/{id}/chapters` 管理章/节结构与顺序）；
+  - `dynamics.js`（`#/dynamics`）：动态列表与多图/心情编发工作台；
+  - `taxonomy.js`（`#/taxonomy`）：分类与标签 CRUD；
+  - `comments.js`（`#/comments`）：评论状态筛选、通过/隐藏/垃圾标记与删除；
+  - `media.js`（`#/media`）：拖拽上传、外链 URL 抓取入库、站外引用扫描、一键复制链接与删除；
+  - `friends.js`（`#/friends`）：友链列表、审核与 CRUD；
+  - `notifications.js`（`#/notifications`）：站内通知中心、全部已读、邮件通知重发/取消与频率设置；
+  - `subscriptions.js`（`#/subscriptions`）：订阅者列表与邮件投递日志（支持重试/取消）；
+  - `settings.js`（`#/settings`）：**精简站点设置页**，管理站点基础信息、站点头像（本地优先 + 外链回退）、社交链接、沉浸式首屏（标题/高亮字/语录 + 多张轮换背景图及 `<yukilog-focal-picker>` 焦点缩放框选）、内页刊头背景图（仅选图）以及管理员改密。过时的 `#/appearance` 书签会自动平滑回落至本页。
 
-2026-10 大重构已删除布局工作室：首页布局硬编码固定，不再提供布局编辑；
-后续以「部件 token」形式按部件开放样式配置（见 docs/public-web.md 部件清单）。
+## 已移除的历史功能
 
-管理页面当前样式只用于建立可靠交互和响应式骨架。最终视觉语言、图标、拖拽布局、
-Markdown 编辑体验和移动端细节会在后续 UI 设计中替换，不改变 API 客户端与组件
-边界。
-
-Vite 开发服务器将 `/api`、`/media` 和 `/subscriptions` 代理到
-`127.0.0.1:3000`。开发时 `YUKILOG_PUBLIC_ORIGIN` 应与浏览器实际打开的 Origin
-一致，否则后端会按设计拒绝写请求。
+- 彻底移除了旧 `admin#/appearance` 外观工作区、主题色板/字体/圆角/导航布局/部件旋钮、`/api/admin/parts/registry` 与 iframe `postMessage` 预览；全站采用统一的 `hanakoi/shared/tokens/` 设计 Token。
