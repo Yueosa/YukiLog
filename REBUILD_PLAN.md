@@ -1,0 +1,170 @@
+# YukiLog 三端分离重构与去构建化长期计划
+
+> **使用约定（每轮强制执行）**：
+> 1. **每轮开工前必须先完整阅读本文件**，确认当前阶段、已锁定决议与阻塞项。
+> 2. **每轮收尾前必须更新本文件**的「当前状态」「阶段进度」和「每轮变更日志」。
+> 3. 本文件取代旧的 `plan.md`（旧 `plan.md` 与重构前全部未提交改动已封存于分支 `backup/pre-rebuild-wip-20261204`，commit `c9e75ef`）。
+
+---
+
+## 一、硬性工作纪律
+
+- **双仓库规则**：`~/YeaSrine/LianMarkup` 是语法、解析器及共享正文渲染/编辑器的**唯一修改上游**；`YukiLog/lianmarkup/` 只通过同步脚本单向同步，不直接修改。
+- **远程服务器纪律**：`ssh -p 2299 lya@vps` 只用于获取线上快照或经明确授权的操作；**任何远程操作（包括只读检查/导出）前必须说明具体意图与命令，获得用户明确授权后再执行**；绝不改动生产库与生产服务。
+- **本地隔离纪律**：本地联调 PostgreSQL 使用 `.build-tmp/` 下的独立用户态数据目录，通过一键脚本启动与停止，停止时自动清理临时进程与运行态文件，不污染系统数据库。
+- **Git 与文档纪律**：`commit` 由 agent 按阶段清晰拆分提交，`push` 一律由用户本人执行；代码与行为变更必须同步更新 `docs/`。
+
+---
+
+## 二、已锁定的架构决议（ADR）
+
+### ADR-01：三端分离顶级目录结构
+恢复并明确顶级职责边界：
+```text
+YukiLog/
+  backend/        # Rust 后端（Axum API + SSR ?ssr=1 书简版 + 静态托管 + mailer/admin CLI）
+  database/       # 顺序版本化 SQL（000_base.sql + 001_*.sql + 幂等迁移工具/脚本）
+  hanakoi/        # 纯原生前端（HTML + CSS + ESM JS + <yukilog-*> Web Components，零构建）
+  lianmarkup/     # 上游 ~/YeaSrine/LianMarkup 只读同步副本（Rust crate + 共享正文渲染/编辑器）
+  ops/            # 构建、部署、备份、本地开发一键启停脚本、同步脚本
+  docs/           # 项目架构与接口文档
+  REBUILD_PLAN.md # 本长期计划文档
+```
+
+### ADR-02：顺序版本化数据库体系（`database/`）
+- 放弃繁重的单一 baseline + 手动补丁拼凑，改为清晰的版本编号目录：
+  - `database/migrations/000_base.sql`：完整初始基线（含版本元数据表 `yukilog_schema_migrations`）。
+  - `database/migrations/001_add_series_chapters.sql`：系列章/节编排增量（兼容已运行旧库的幂等升级）。
+  - `database/migrations/002_cleanup_legacy_appearance.sql`：移除过时 `theme` / `shell_layout` 列并提升 `hero_title` / `hero_title_accent` 为一等字段。
+  - 后续每次数据库演化新增 `003_xxx.sql`... 按文件名序幂等执行，并在 `yukilog_schema_migrations` 自标注版本号、校验和与执行时间。
+- 提供纯 SQL / Rust 轻量迁移入口，兼顾本地脚本与生产 `ops/yukilog-deploy` 自动执行。
+
+### ADR-03：后端严格分层（对齐 GitHub Issue #2 & `sveltekit_yukilog`）
+- 强制单向依赖：**`Handler / Site (HTTP & SSR) → Service (用例编排 & 事务边界) → Repo (原子 CRUD & 查询) → Entities (SeaORM ORM)`**，辅以 **`Domain`**（强类型状态枚举与值对象，消除 `"draft"` / `"published"` / `"pending"` 魔法字符串）。
+- Handler 严禁直接操作 SeaORM `ActiveModel` 或开启数据库事务；Service 不依赖 Axum / HTTP 类型；Repo 接受 `&impl ConnectionTrait` 以便自由参与事务。
+- 路由按 `auth` / `public` / `admin` / `site (ssr)` 清晰分组。
+
+### ADR-04：彻底清理过时外观机制，精简 `site_settings`
+- **彻底移除**：
+  - `site_settings.theme`（8 色板、字体/字号缩放、圆角/描边、动效等级、刊头蒙版/对齐/适应、`theme.parts` 全部 8 组部件旋钮）。
+  - `site_settings.shell_layout`（导航形式、品牌位置、搜索开关、半透明开关、页宽）。
+  - `server/src/content/parts.rs`、`GET /api/admin/parts/registry`、`admin#/appearance` 外观工作区与 `postMessage` iframe 预览。
+  - 一言接口 `GET /api/hitokoto`、`server/src/ops/hitokoto.rs` 及前台一言面板。
+- **明确保留**：
+  - 基础信息：`site_title`、`site_description`、`owner_name`、`owner_bio`。
+  - 头像与社交：`avatar_media_id`、`avatar_external_url`、`social_links`。
+  - 沉浸式首屏：`hero_background_media_ids`（轮换图 + 焦点/局部缩放）、`hero_title`（默认「欢迎来看恋的博客」）、`hero_title_accent`（默认「恋」）、`hero_quote`（默认「这里分享她所热爱的技术、思考，以及情绪、挣扎」/ 站点说明）。
+  - 内页刊头：`masthead_media_id`（仅选图，不保留蒙版/对齐/适应调节）。
+
+### ADR-05：纯原生零构建前端（`hanakoi/`）
+- **零 Node.js、零 npm/pnpm、零 Vite/Webpack/Tailwind/SCSS/Lit**：全前端由标准 HTML + CSS + 原生 ES Modules JS + 原生 Web Components (`<yukilog-*>`) 构成，部署直接拷贝静态文件。
+- **单套配色与完整 Token 体系**：不做亮/暗双主题切换；全站所有颜色、字号、字体、间距、圆角、边框、阴影、z-index、动效时间曲线全部抽象进 `hanakoi/shared/tokens/`；全部 UI 文案收敛到 `hanakoi/shared/copy/`，杜绝页面与模板中硬编码色值、魔数像素与散落中文文案。
+- **彻底组件化与样式收敛**：
+  - 统一命名 `<yukilog-*>`（彻底消灭 `adm-*`、`yuki-*` 混杂与原生标签套野生 class）。
+  - 公共组件内聚自身样式与交互逻辑，页面层仅负责数据装配与布局组合。
+  - 拆解巨型状态类（杜绝几十个 `xxxBusy/xxxError/xxxOpen` 堆积在同一组件），拆出清晰的状态/控制器模块与模板边界；SVG 图标全部以静态资源文件存放在 `assets/`，杜绝手写 `if (...) return html\`<svg...>\``。
+- **清晰的目录隔离**：
+  - `hanakoi/shared/`：设计 Token、文案字典、微型 Web Component 基类、HTTP 客户端、通用 `<yukilog-*>` 组件库、静态 SVG 资源、与后端对齐的 JSDoc 契约定义。
+  - `hanakoi/vendor/`：锁死版本的静态单文件按需懒加载引擎（仅 `katex` 与 `mermaid`，仅在正文包含公式/图表时加载）。
+  - `hanakoi/public/`：公开站互动版（`?ssr=0`）的独立 API 层、页面模块、状态与博客级阅读增强（进度条、联动目录、侧栏旁注、阅读布局、系列导航、灯箱、评论、订阅）。
+  - `hanakoi/admin/`：管理端独立 API 层、页面模块（含精简后的站点设置页）、状态与自研轻量 `<yukilog-editor>` 写作工作台。
+- **`?ssr=1` 书简版**：继续由 Rust `backend/src/site/` 渲染纯粹纸面 HTML（供爬虫与无 JS 访客），并移除 `.vite/manifest.json` 解析依赖，直接引用 `hanakoi/` 静态入口。
+- **类型安全保障**：Rust 后端用强类型 DTO + `#[serde(deny_unknown_fields)]` 作为唯一契约源，前端用标准 JSDoc 类型与清晰 API 适配层对接；Front Matter 解析收归 Rust 后端（移除前端 `yaml` 依赖）。
+
+### ADR-06：跨仓库统一 `LianMarkup`（`~/YeaSrine/LianMarkup` ↔ `YukiLog`）
+- 纳入本次长期计划，打破两仓库重复实现与渲染漂移：
+  - 上游 `LianMarkup` 抽出**零构建共享层**：Rust 解析器（Native + WASM）+ 共享正文排版 `prose.css`（走 `--lm-*` 语义变量）+ 共享正文 DOM 增强 `prose-enhance.js` + 共享零依赖自研原生 `.ly` 源码编辑器（支持 `.ly` 语法高亮、Tab 缩进、缩进参考线、常用快捷键）。
+  - `LianMarkup/web/`（`ly.yeastar.xin`）同步去掉 Node.js / Vite，改为纯原生静态站 + `lianmarkup.wasm`，部署仅需 `cargo build --target wasm32-unknown-unknown` + `rsync`。
+  - 提供一键同步脚本（`ops/sync-lianmarkup.sh`），将上游 Rust 源码、测试、示例及共享正文/编辑器静态层单向同步到 `YukiLog/lianmarkup/` 并记录上游 commit SHA。
+  - YukiLog 在共享正文层之上叠加博客专属阅读增强，不污染上游。
+
+---
+
+## 三、备份分支 `backup/pre-rebuild-wip-20261204` (`c9e75ef`) 待吸收增量
+
+重构推进到对应阶段时，需从备份分支精确吸收以下已验证成果（**不吸收**旧 `web/` 半成品）：
+- [ ] `lianmarkup/` 上游同步内容（与 `~/YeaSrine/LianMarkup` `b803c6a` 一致）→ 在阶段 1/4 按双仓库规则单独提交。
+- [ ] `series_chapters` 数据库模型、约束、`repo/series.rs` 与 `service/series.rs` → 吸收进阶段 1 数据库迁移与阶段 2 后端重构。
+- [ ] `site/gateway.rs` 的 SSR/SPA 偏好 Cookie (`yukilog_view`) 与旧 `yukilog_render` 过期清理修复 → 吸收进阶段 2 后端重构。
+- [ ] `POST /api/admin/markup-preview` 接口（并扩展返回 Front Matter 解析结果）→ 吸收进阶段 2 后端重构。
+
+---
+
+## 四、分阶段实施路线图与验收标准
+
+### 阶段 0：现场备份与本地全栈隔离联调环境（当前阶段）
+- [x] 将重构前未提交工作区完整归档至独立分支 `backup/pre-rebuild-wip-20261204` (`c9e75ef`)，主分支 `main` 恢复干净。
+- [x] 建立全新长期计划文档 `REBUILD_PLAN.md`。
+- [x] 编写并端到端验证本地一键开发与自动清理脚本 `ops/dev-local.sh`（独立用户态 PostgreSQL `:54329` + 后端 `:3000` + 自动停服清空 `.build-tmp/local-dev/`）。
+- [ ] **等待用户本机终端执行 `./ops/dev-local.sh pull-snapshot`**：经只读 SSH 探测，线上 `/etc/yukilog` 与 `/var/lib/yukilog` 受严格权限保护且 `sudo` 需输入密码；为避免密码经过对话，已将纯只读流式拉取逻辑封装进 `./ops/dev-local.sh pull-snapshot`，由用户本机终端安全执行后即完成真实快照就位。
+- **验收标准**：一条命令启动本地完整前后端+真实线上数据快照，浏览器可访问公开站与管理端；停止命令执行后无残留进程、端口干净释放、系统库无污染。
+
+### 阶段 1：恢复三端分离顶级目录 + 顺序版本化数据库体系
+- [ ] 仓库目录重组为 `backend/`、`database/`、`hanakoi/`（同步更新 `Cargo.toml`、`ops/build-release.sh`、`ops/yukilog-deploy`、`ops/dev-local.sh` 与 `docs/`）。
+- [ ] 同步上游 `lianmarkup/`（独立 commit）。
+- [ ] 建立 `database/migrations/` 顺序 SQL 体系：`000_base.sql`、`001_add_series_chapters.sql`、`002_cleanup_legacy_appearance.sql`，编写幂等顺序迁移执行器（记录版本号与校验和，带锁超时与事务保护）。
+- [ ] 在两类数据库上完整演练迁移：① 全新空库从 `000` 跑到最新；② 克隆的线上真实快照库幂等升级到最新并校验数据零丢失。
+- **验收标准**：`cargo test --workspace` 全绿；空库与线上快照库升级均零报错、重复执行幂等。
+
+### 阶段 2：后端彻底重构（Issue #2 分层 + 清理过时外观 + 精简 SSR）
+- [ ] 建立 `backend/src/domain/`（文章/动态/评论/订阅/投递/通知等强类型状态枚举与值对象）。
+- [ ] 彻底移除过时外观系统（`parts.rs`、`/api/admin/parts/registry`、`theme`/`shell_layout` 校验、一言 `hitokoto.rs` 及所有动态外观 CSS 发射），重构 `site_settings` 为精简清晰的一等字段模型。
+- [ ] 逐域完成 `entities → domain → repo → service → handler` 分层拆分：
+  - [ ] `categories` & `tags`（分类与标签）
+  - [ ] `series` & `series_chapters`（系列与章节，吸收备份增量）
+  - [ ] `articles`（文章、指标、点赞、搜索）
+  - [ ] `dynamics`（动态、配图、指标、点赞）
+  - [ ] `comments`（评论树、审核、表单回退）
+  - [ ] `friend_links`（友链与申请）
+  - [ ] `media`（媒体上传、外链抓取、变体与引用校验）
+  - [ ] `settings` & `overview`（精简站点设置与仪表盘）
+  - [ ] `auth`（管理员登录、会话与改密）
+  - [ ] `notifications` & `subscriptions` & `mail`（通知、订阅、投递队列）
+  - [ ] `markup`（正文渲染 + 管理端预览含 Front Matter 解析）
+- [ ] 梳理 `backend/src/site/`（`?ssr=1` 书简版与网关）：吸收 `yukilog_view` Cookie 修复，去除 `.vite/manifest.json` 依赖，改为直接加载 `hanakoi/` 静态入口，并保持 SSR 纸面简洁。
+- **验收标准**：Handler 层零直接 SeaORM/SQL 调用、零 `db.begin()`；所有业务单测与 HTTP 路由集成测试通过；同步更新 `docs/architecture.md`、`docs/database.md`、`docs/content-api.md`。
+
+### 阶段 3：统一 `LianMarkup` 零构建共享层 & 去 Node.js
+- [ ] 在上游 `~/YeaSrine/LianMarkup` 抽出无构建共享目录（`prose.css`、`prose-enhance.js`、零依赖原生 `.ly` 源码编辑器 + 锁死版本的静态 `vendor/katex` 与 `vendor/mermaid` 懒加载接入）。
+- [ ] 将 `~/YeaSrine/LianMarkup/web/`（`ly.yeastar.xin`）迁移为纯原生静态站，移除 `package.json` / Vite / Node.js，更新 `LianMarkup/deploy.sh`。
+- [ ] 编写 `YukiLog/ops/sync-lianmarkup.sh`，一键将上游 Rust 解析器与共享前端层同步至 `YukiLog/lianmarkup/` 并提交同步 commit。
+- **验收标准**：`ly.yeastar.xin` 零 Node.js 本地可跑且渲染/编辑体验完整；`YukiLog` 与 `LianMarkup` 共享同一份正文排版与编辑器内核，无重复实现。
+
+### 阶段 4：`hanakoi/` 纯原生前端设计系统与 `<yukilog-*>` 组件库基建
+- [ ] 建立 `hanakoi/shared/`：
+  - [ ] `tokens/`：全站单套配色、字体字号、间距、圆角、阴影、层级、动效 CSS 变量。
+  - [ ] `copy/`：全站共享/管理端/公开端统一 UI 文案字典。
+  - [ ] `core/`：轻量 `YukilogElement` 基类、安全 HTML 模板工具、API 客户端、路由/事件工具。
+  - [ ] `assets/`：全部 UI 与社交 SVG 图标（彻底消灭 JS 手写 `<svg>` 字符串）。
+  - [ ] `components/`：统一 `<yukilog-*>` 基础与复合组件库（`button`, `input`, `textarea`, `select`, `checkbox`, `toggle`, `card`, `panel`, `modal`, `tabs`, `tag-input`, `segmented`, `toast`, `empty`, `skeleton`, `list-panel`, `image-viewer`, `media-picker`, `focal-picker`, `prose`, `editor` 等）。
+- [ ] 彻底移除旧 `web/`、根目录 `pnpm-lock.yaml` 与全部 Node.js 构建依赖。
+- **验收标准**：组件均自带封装样式且全部引用 `--yk-*` Token；零 `adm-*`/`yuki-*` 遗留；零散装原生表单/按钮 CSS。
+
+### 阶段 5：`hanakoi/` 业务页面重构（管理端 + 公开站）与全链路验收
+- [ ] **管理端（`hanakoi/admin/`）**：独立 `api/`、`state/`、`pages/`，完成登录、概览、文章列表、文章写作工作台（接入共享原生 `.ly` 编辑器 + 后端预览与 Front Matter 差异导入）、系列与章节编排、动态管理与编辑、分类与标签、评论审核、媒体库、友链、消息通知、订阅与投递、以及**精简后的站点设置页**（完全无外观工作区）。
+- [ ] **公开站（`hanakoi/public/`）**：独立 `api/`、`state/`、`pages/`、`reading/`，重构首页（沉浸式首屏轮换背景 + 焦点裁剪 + `hero_title` + `hero_quote` + 个人卡 + 精选/最热/最近文章流 + 精选系列）、文章列表与筛选、文章阅读页（复用共享正文渲染 + YukiLog 专属阅读进度条、联动目录、桌面侧栏旁注、灯箱、系列上下文、评论树、点赞、订阅）、系列列表与详情、动态时间线、友链与申请、搜索页。
+- [ ] **全链路验收**：
+  - [ ] 清理掉的野生 CSS / 硬编码字符串 / 巨型临时变量逐项审计达标。
+  - [ ] 在本地全栈环境（克隆线上真实数据）逐页实测管理端、公开站 `?ssr=0` 与 `?ssr=1` 书简版及偏好切换。
+  - [ ] 验证 `ops/build-release.sh`（零 Node.js！）能成功打出完整发布包。
+  - [ ] 同步更新 `docs/public-web.md`、`docs/admin-web.md`、`docs/architecture.md`、`AGENTS.md`。
+
+---
+
+## 五、当前状态与每轮变更日志
+
+- **当前所处阶段**：阶段 0（本地隔离开发脚本 `ops/dev-local.sh` 已编写并通过端到端验证，等待用户在本机终端执行 `./ops/dev-local.sh pull-snapshot` 拉取线上只读快照后即可全量验证并进入阶段 1）
+- **当前阻塞/待授权事项**：
+  - 线上 `/etc/yukilog`、`/var/lib/yukilog`、`sudo` 需密码；请用户本机运行 `./ops/dev-local.sh pull-snapshot` 完成一次只读快照导出（密码仅在本地终端内存使用，不经过对话）。
+
+### 变更日志
+- **2026-12-04（第 1 轮：调研、对齐与立项）**：
+  - 终止本地 5174 端口残留 Vite 进程（PID `3086` / `3095`）。
+  - 完成仓库现状、`sveltekit_yukilog` 分支、GitHub Issue #2、`site_settings` 落库外观字段、前端依赖与 `~/YeaSrine/LianMarkup` 跨仓库现状的完整核查。
+  - 与用户对齐全部 6 项架构决议（ADR-01 ~ ADR-06）。
+  - 将重构前未提交的 147 个文件无损备份至分支 `backup/pre-rebuild-wip-20261204` (`c9e75ef`)，并切回干净 `main` (`f0a8499`)。
+  - 创建全新的长期计划文档 `REBUILD_PLAN.md`。
+- **2026-12-04（第 2 轮：本地隔离全栈脚本与只读探测）**：
+  - 经授权只读探测 `lya@vps:2299`：确认 SSH 免密连通正常，线上 `/etc/yukilog`、`/var/backups/yukilog`、`/var/lib/yukilog` 权限严格隔离且 `sudo` 需密码（安全起见不经对话传密码）。
+  - 编写 `ops/dev-local.sh`（支持 `pull-snapshot`、`start [--fg] [--backend-only]`、`stop`、`status`、`psql`、`create-admin`、`purge`），使用独立用户态 PostgreSQL (`127.0.0.1:54329`)，退出时自动停进程、停 PG 并清空 `.build-tmp/local-dev/`。
+  - 端到端实测 `start --backend-only` → `/health/ready` + `/api/public/site` + `/?ssr=1` → `stop` 全链路通过，零进程残留、零临时目录残留。
