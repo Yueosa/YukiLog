@@ -1,4 +1,4 @@
-use chrono::{DateTime, FixedOffset};
+use chrono::{DateTime, Duration, FixedOffset, Utc};
 use sea_orm::{ConnectionTrait, DatabaseBackend, DatabaseTransaction, Statement, prelude::Uuid};
 
 use crate::{
@@ -6,11 +6,28 @@ use crate::{
     error::AppError,
 };
 
+/// 批量发布防风暴静默窗口（秒）：默认 600 秒（10 分钟）。
+/// 连续发布多篇文章或动态时，所有尚未发出的 pending 通知自动滑动延迟至停手 10 分钟后由 mailer 合并发送。
+pub fn digest_delay_secs() -> i64 {
+    std::env::var("YUKILOG_MAIL_DIGEST_DELAY_SECS")
+        .ok()
+        .and_then(|v| v.parse::<i64>().ok())
+        .map(|secs| secs.clamp(0, 86_400))
+        .unwrap_or(600)
+}
+
+fn scheduled_attempt_at(publish_at: DateTime<FixedOffset>) -> DateTime<FixedOffset> {
+    let now = Utc::now().fixed_offset();
+    let base = if publish_at > now { publish_at } else { now };
+    base + Duration::seconds(digest_delay_secs())
+}
+
 pub async fn queue_article_published(
     tx: &DatabaseTransaction,
     article_id: Uuid,
     publish_at: DateTime<FixedOffset>,
 ) -> Result<(), AppError> {
+    let attempt_at = scheduled_attempt_at(publish_at);
     tx.execute(Statement::from_sql_and_values(
         DatabaseBackend::Postgres,
         r#"
@@ -30,12 +47,36 @@ WHERE email_deliveries.status IN ('cancelled', 'pending', 'failed')
         [
             DeliveryKind::ArticlePublished.as_str().into(),
             article_id.into(),
-            publish_at.into(),
+            attempt_at.into(),
             SubscriberStatus::Active.as_str().into(),
             DeliveryStatus::Pending.as_str().into(),
         ],
     ))
     .await?;
+
+    // 滑动推迟同订阅者未发出的 pending 通知，避免连续批量上传产生邮件风暴
+    if digest_delay_secs() > 0 {
+        tx.execute(Statement::from_sql_and_values(
+            DatabaseBackend::Postgres,
+            r#"
+UPDATE email_deliveries
+   SET next_attempt_at = GREATEST(next_attempt_at, $1)
+ WHERE status = $2
+   AND kind IN ($3, $4)
+   AND subscriber_id IN (
+       SELECT id FROM subscribers WHERE status = $5 AND subscribe_articles
+   )
+"#,
+            [
+                attempt_at.into(),
+                DeliveryStatus::Pending.as_str().into(),
+                DeliveryKind::ArticlePublished.as_str().into(),
+                DeliveryKind::DynamicPublished.as_str().into(),
+                SubscriberStatus::Active.as_str().into(),
+            ],
+        ))
+        .await?;
+    }
     Ok(())
 }
 
@@ -44,6 +85,7 @@ pub async fn queue_dynamic_published(
     dynamic_id: Uuid,
     publish_at: DateTime<FixedOffset>,
 ) -> Result<(), AppError> {
+    let attempt_at = scheduled_attempt_at(publish_at);
     tx.execute(Statement::from_sql_and_values(
         DatabaseBackend::Postgres,
         r#"
@@ -63,12 +105,35 @@ WHERE email_deliveries.status IN ('cancelled', 'pending', 'failed')
         [
             DeliveryKind::DynamicPublished.as_str().into(),
             dynamic_id.into(),
-            publish_at.into(),
+            attempt_at.into(),
             SubscriberStatus::Active.as_str().into(),
             DeliveryStatus::Pending.as_str().into(),
         ],
     ))
     .await?;
+
+    if digest_delay_secs() > 0 {
+        tx.execute(Statement::from_sql_and_values(
+            DatabaseBackend::Postgres,
+            r#"
+UPDATE email_deliveries
+   SET next_attempt_at = GREATEST(next_attempt_at, $1)
+ WHERE status = $2
+   AND kind IN ($3, $4)
+   AND subscriber_id IN (
+       SELECT id FROM subscribers WHERE status = $5 AND subscribe_dynamics
+   )
+"#,
+            [
+                attempt_at.into(),
+                DeliveryStatus::Pending.as_str().into(),
+                DeliveryKind::ArticlePublished.as_str().into(),
+                DeliveryKind::DynamicPublished.as_str().into(),
+                SubscriberStatus::Active.as_str().into(),
+            ],
+        ))
+        .await?;
+    }
     Ok(())
 }
 

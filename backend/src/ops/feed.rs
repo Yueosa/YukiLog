@@ -1,7 +1,7 @@
 //! RSS Feed HTTP 边界（聚合逻辑在 `service::feed`）。
 
 use axum::{
-    extract::State,
+    extract::{Path, State},
     http::{HeaderMap, HeaderValue, header},
 };
 
@@ -23,9 +23,25 @@ pub async fn dynamics(State(state): State<AppState>) -> Result<(HeaderMap, Strin
     respond(&state, FeedKind::Dynamics, "/feeds/dynamics.xml").await
 }
 
+pub async fn series_all(State(state): State<AppState>) -> Result<(HeaderMap, String), AppError> {
+    respond(&state, FeedKind::AllSeries, "/feeds/series.xml").await
+}
+
+pub async fn series_one(
+    State(state): State<AppState>,
+    Path(raw_slug): Path<String>,
+) -> Result<(HeaderMap, String), AppError> {
+    let slug = raw_slug.strip_suffix(".xml").unwrap_or(&raw_slug);
+    if slug.is_empty() {
+        return Err(AppError::NotFound);
+    }
+    let self_path = format!("/feeds/series/{slug}.xml");
+    respond(&state, FeedKind::Series(slug), &self_path).await
+}
+
 async fn respond(
     state: &AppState,
-    kind: FeedKind,
+    kind: FeedKind<'_>,
     self_path: &str,
 ) -> Result<(HeaderMap, String), AppError> {
     let xml =

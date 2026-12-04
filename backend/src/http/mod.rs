@@ -60,9 +60,12 @@ pub fn router(state: AppState) -> Router {
             post(crate::content::public::friend_apply_form),
         )
         .route("/search", get(crate::site::gateway::search_page))
+        .route("/favicon.ico", get(crate::site::gateway::favicon))
         .route("/feed.xml", get(crate::ops::feed::all))
         .route("/feeds/articles.xml", get(crate::ops::feed::articles))
         .route("/feeds/dynamics.xml", get(crate::ops::feed::dynamics))
+        .route("/feeds/series.xml", get(crate::ops::feed::series_all))
+        .route("/feeds/series/{slug}", get(crate::ops::feed::series_one))
         .route("/sitemap.xml", get(crate::ops::seo::sitemap))
         .route("/robots.txt", get(crate::ops::seo::robots))
         .route("/api/public/site", get(public_api::site))

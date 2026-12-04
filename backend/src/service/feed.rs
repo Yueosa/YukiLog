@@ -8,10 +8,12 @@ use crate::{error::AppError, markup, repo};
 const FEED_LIMIT: u64 = 50;
 
 #[derive(Clone, Copy)]
-pub enum FeedKind {
+pub enum FeedKind<'a> {
     All,
     Articles,
     Dynamics,
+    AllSeries,
+    Series(&'a str),
 }
 
 struct FeedItem {
@@ -25,7 +27,7 @@ struct FeedItem {
 pub async fn render_xml(
     db: &DatabaseConnection,
     origin: &str,
-    kind: FeedKind,
+    kind: FeedKind<'_>,
     self_path: &str,
 ) -> Result<String, AppError> {
     let settings = repo::settings::get_singleton(db)
@@ -33,6 +35,8 @@ pub async fn render_xml(
         .ok_or(AppError::NotConfigured)?;
     let now = Utc::now().fixed_offset();
     let mut items = Vec::new();
+    let mut custom_title: Option<String> = None;
+    let mut custom_desc: Option<String> = None;
 
     if matches!(kind, FeedKind::All | FeedKind::Articles) {
         let models = repo::articles::list_published_recent(db, now, Some(FEED_LIMIT)).await?;
@@ -90,16 +94,86 @@ pub async fn render_xml(
         }));
     }
 
+    if matches!(kind, FeedKind::AllSeries) {
+        let all_series = repo::series::list_all(db).await?;
+        let chapters = repo::public_query::list_published_articles_in_any_series(db).await?;
+        let mut latest_by_series: HashMap<sea_orm::prelude::Uuid, (usize, DateTime<FixedOffset>)> =
+            HashMap::new();
+        for ch in chapters {
+            let Some(series_id) = ch.series_id else {
+                continue;
+            };
+            let published_at = ch.published_at.unwrap_or(ch.created_at);
+            let entry = latest_by_series
+                .entry(series_id)
+                .or_insert((0, published_at));
+            entry.0 += 1;
+            if published_at > entry.1 {
+                entry.1 = published_at;
+            }
+        }
+        for s in all_series {
+            let (count, latest_at) = latest_by_series
+                .get(&s.id)
+                .copied()
+                .unwrap_or((0, s.created_at));
+            let desc = s
+                .description
+                .clone()
+                .unwrap_or_else(|| format!("连载系列（共 {count} 篇）"));
+            items.push(FeedItem {
+                title: format!("{}（共 {} 篇）", s.name, count),
+                link: format!("{origin}/series/{}", s.slug),
+                guid: format!("urn:yukilog:series:{}:{}", s.id, count),
+                description_html: desc,
+                published_at: latest_at,
+            });
+        }
+    }
+
+    if let FeedKind::Series(slug) = kind {
+        let model = repo::series::find_by_slug(db, slug)
+            .await?
+            .ok_or(AppError::NotFound)?;
+        custom_title = Some(format!("{} · 系列：{}", settings.site_title, model.name));
+        if let Some(desc) = &model.description {
+            custom_desc = Some(desc.clone());
+        }
+        let chapters = repo::public_query::list_published_series_chapters(db, model.id).await?;
+        for article in chapters {
+            let published_at = article
+                .published_at
+                .expect("published article has timestamp");
+            let title = article.series_title.unwrap_or(article.title);
+            items.push(FeedItem {
+                title,
+                link: format!("{origin}/articles/{}", article.slug),
+                guid: format!("urn:uuid:{}", article.id),
+                description_html: article
+                    .summary
+                    .unwrap_or_else(|| markup::render(&excerpt(&article.body_markdown, 500)).html),
+                published_at,
+            });
+        }
+    }
+
     items.sort_by(|left, right| right.published_at.cmp(&left.published_at));
     items.truncate(FEED_LIMIT as usize);
-    let title_suffix = match kind {
-        FeedKind::All => "",
-        FeedKind::Articles => " · 文章",
-        FeedKind::Dynamics => " · 动态",
-    };
-    let description = settings.site_description.unwrap_or_default();
+    let title = custom_title.unwrap_or_else(|| {
+        let suffix = match kind {
+            FeedKind::All => "",
+            FeedKind::Articles => " · 文章",
+            FeedKind::Dynamics => " · 动态",
+            FeedKind::AllSeries => " · 全部系列",
+            FeedKind::Series(_) => "",
+        };
+        format!("{}{suffix}", settings.site_title)
+    });
+    let description = custom_desc
+        .or(settings.site_description)
+        .unwrap_or_default();
     Ok(build_xml(
-        &format!("{}{title_suffix}", settings.site_title),
+        &title,
         &description,
         origin,
         &format!("{origin}{self_path}"),

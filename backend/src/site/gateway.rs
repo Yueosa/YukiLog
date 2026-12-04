@@ -66,6 +66,15 @@ impl ShellState {
     }
 }
 
+/// `/favicon.ico` 自动重定向至站点头像（本地优先 + 外链回退），方便浏览器与友链站点抓取。
+pub async fn favicon(State(state): State<AppState>) -> Result<Response, AppError> {
+    let site = load_site(&state).await?;
+    if site.favicon_url.is_empty() {
+        return Ok(axum::http::StatusCode::NO_CONTENT.into_response());
+    }
+    Ok(axum::response::Redirect::temporary(&site.favicon_url).into_response())
+}
+
 /// 纯原生管理端 HTML 壳：动态注入真实站点标题与 favicon，零构建工具依赖。
 pub async fn admin_page(State(state): State<AppState>) -> Result<Response, AppError> {
     if !state.shell.native_admin {

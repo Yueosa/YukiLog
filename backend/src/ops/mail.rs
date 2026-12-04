@@ -192,107 +192,194 @@ UPDATE admin_notifications
             return finalize_delivery(transaction, current, "cancelled", None).await;
         }
 
-        let content = match current.kind.as_str() {
-            "confirm_subscription" if subscriber.status == "pending" => {
-                let token = self.signer.token(
-                    subscriber.id,
-                    &subscriber.token_nonce,
-                    TokenPurpose::Confirm,
-                )?;
-                confirm_subscription_content(&self.public_origin, &token)
+        // 批量发布防风暴：当同一订阅者下同时有多条已到期的文章/动态待发时，自动合并为一封汇总邮件
+        let mut extra_deliveries: Vec<email_deliveries::Model> = Vec::new();
+        if subscriber.status == "active"
+            && matches!(
+                current.kind.as_str(),
+                "article_published" | "dynamic_published"
+            )
+        {
+            let siblings = email_deliveries::Model::find_by_statement(Statement::from_sql_and_values(
+                DatabaseBackend::Postgres,
+                r#"
+SELECT *
+  FROM email_deliveries
+ WHERE subscriber_id = $1
+   AND id <> $2
+   AND status = 'pending'
+   AND kind IN ('article_published', 'dynamic_published')
+   AND next_attempt_at <= now()
+ ORDER BY created_at ASC
+ FOR UPDATE SKIP LOCKED
+ LIMIT 30
+"#,
+                [subscriber.id.into(), current.id.into()],
+            ))
+            .all(&transaction)
+            .await?;
+            for item in siblings {
+                if delivery_is_allowed(&item, &subscriber) {
+                    extra_deliveries.push(item);
+                }
             }
-            "article_published" if subscriber.status == "active" => {
-                let Some(article_id) = current.article_id else {
-                    return finalize_delivery(transaction, current, "cancelled", None).await;
-                };
-                let article = articles::Entity::find_by_id(article_id)
-                    .one(&transaction)
-                    .await?;
-                let Some(article) = article else {
-                    return finalize_delivery(transaction, current, "cancelled", None).await;
-                };
-                let cover_url = match article.cover_media_id {
-                    Some(media_id) => media_assets::Entity::find_by_id(media_id)
+        }
+
+        let content = if !extra_deliveries.is_empty() {
+            let mut digest_articles: Vec<(String, String, String)> = Vec::new();
+            let mut digest_dynamics: Vec<(String, String)> = Vec::new();
+            for item in std::iter::once(&current).chain(extra_deliveries.iter()) {
+                match item.kind.as_str() {
+                    "article_published" => {
+                        if let Some(article_id) = item.article_id {
+                            if let Some(article) = articles::Entity::find_by_id(article_id)
+                                .one(&transaction)
+                                .await?
+                            {
+                                let link = format!("{}/articles/{}", self.public_origin, article.slug);
+                                let summary = article
+                                    .summary
+                                    .unwrap_or_else(|| excerpt(&article.body_markdown, 140));
+                                digest_articles.push((article.title, link, summary));
+                            }
+                        }
+                    }
+                    "dynamic_published" => {
+                        if let Some(dynamic_id) = item.dynamic_id {
+                            if let Some(dynamic) = dynamics::Entity::find_by_id(dynamic_id)
+                                .one(&transaction)
+                                .await?
+                            {
+                                let link = format!("{}/dynamics#dynamic-{}", self.public_origin, dynamic.id);
+                                digest_dynamics.push((excerpt(&dynamic.content_markdown, 160), link));
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            if digest_articles.is_empty() && digest_dynamics.is_empty() {
+                for extra in extra_deliveries {
+                    let mut active = extra.into_active_model();
+                    active.status = Set("cancelled".to_owned());
+                    active.locked_at = Set(None);
+                    active.update(&transaction).await?;
+                }
+                return finalize_delivery(transaction, current, "cancelled", None).await;
+            }
+            digest_published_content(
+                &self.unsubscribe_url(subscriber.id, &subscriber.token_nonce)?,
+                &self.public_origin,
+                &digest_articles,
+                &digest_dynamics,
+            )
+        } else {
+            match current.kind.as_str() {
+                "confirm_subscription" if subscriber.status == "pending" => {
+                    let token = self.signer.token(
+                        subscriber.id,
+                        &subscriber.token_nonce,
+                        TokenPurpose::Confirm,
+                    )?;
+                    confirm_subscription_content(&self.public_origin, &token)
+                }
+                "article_published" if subscriber.status == "active" => {
+                    let Some(article_id) = current.article_id else {
+                        return finalize_delivery(transaction, current, "cancelled", None).await;
+                    };
+                    let article = articles::Entity::find_by_id(article_id)
                         .one(&transaction)
-                        .await?
+                        .await?;
+                    let Some(article) = article else {
+                        return finalize_delivery(transaction, current, "cancelled", None).await;
+                    };
+                    let cover_url = match article.cover_media_id {
+                        Some(media_id) => media_assets::Entity::find_by_id(media_id)
+                            .one(&transaction)
+                            .await?
+                            .filter(|media| media.media_type.starts_with("image/"))
+                            .map(|media| {
+                                format!(
+                                    "{}{}",
+                                    self.public_origin,
+                                    crate::ops::media::card_or_original(&media)
+                                )
+                            }),
+                        None => None,
+                    };
+                    article_published_content(
+                        &self.unsubscribe_url(subscriber.id, &subscriber.token_nonce)?,
+                        &article.title,
+                        &format!("{}/articles/{}", self.public_origin, article.slug),
+                        article.summary.as_deref().unwrap_or("打开链接阅读全文。"),
+                        cover_url.as_deref(),
+                    )
+                }
+                "dynamic_published" if subscriber.status == "active" => {
+                    let Some(dynamic_id) = current.dynamic_id else {
+                        return finalize_delivery(transaction, current, "cancelled", None).await;
+                    };
+                    let dynamic = dynamics::Entity::find_by_id(dynamic_id)
+                        .one(&transaction)
+                        .await?;
+                    let Some(dynamic) = dynamic else {
+                        return finalize_delivery(transaction, current, "cancelled", None).await;
+                    };
+                    let attachments = dynamic_media::Entity::find()
+                        .filter(dynamic_media::Column::DynamicId.eq(dynamic.id))
+                        .order_by_asc(dynamic_media::Column::Position)
+                        .all(&transaction)
+                        .await?;
+                    let assets = if attachments.is_empty() {
+                        Vec::new()
+                    } else {
+                        media_assets::Entity::find()
+                            .filter(
+                                media_assets::Column::Id
+                                    .is_in(attachments.iter().map(|row| row.media_id)),
+                            )
+                            .all(&transaction)
+                            .await?
+                    };
+                    let image_urls = attachments
+                        .iter()
+                        .filter_map(|row| assets.iter().find(|media| media.id == row.media_id))
                         .filter(|media| media.media_type.starts_with("image/"))
+                        // 邮件里用 card 变体压体积，无变体回退原图
                         .map(|media| {
                             format!(
                                 "{}{}",
                                 self.public_origin,
-                                crate::ops::media::card_or_original(&media)
+                                crate::ops::media::card_or_original(media)
                             )
-                        }),
-                    None => None,
-                };                article_published_content(
-                    &self.unsubscribe_url(subscriber.id, &subscriber.token_nonce)?,
-                    &article.title,
-                    &format!("{}/articles/{}", self.public_origin, article.slug),
-                    article.summary.as_deref().unwrap_or("打开链接阅读全文。"),
-                    cover_url.as_deref(),
-                )
-            }
-            "dynamic_published" if subscriber.status == "active" => {
-                let Some(dynamic_id) = current.dynamic_id else {
+                        })
+                        .collect::<Vec<_>>();
+                    let link = format!("{}/dynamics#dynamic-{}", self.public_origin, dynamic.id);
+                    dynamic_published_content(
+                        &self.unsubscribe_url(subscriber.id, &subscriber.token_nonce)?,
+                        &link,
+                        &excerpt(&dynamic.content_markdown, 300),
+                        &markup::render(&dynamic.content_markdown).html,
+                        &image_urls,
+                    )
+                }
+                _ => {
                     return finalize_delivery(transaction, current, "cancelled", None).await;
-                };
-                let dynamic = dynamics::Entity::find_by_id(dynamic_id)
-                    .one(&transaction)
-                    .await?;
-                let Some(dynamic) = dynamic else {
-                    return finalize_delivery(transaction, current, "cancelled", None).await;
-                };
-                let attachments = dynamic_media::Entity::find()
-                    .filter(dynamic_media::Column::DynamicId.eq(dynamic.id))
-                    .order_by_asc(dynamic_media::Column::Position)
-                    .all(&transaction)
-                    .await?;
-                let assets = if attachments.is_empty() {
-                    Vec::new()
-                } else {
-                    media_assets::Entity::find()
-                        .filter(
-                            media_assets::Column::Id
-                                .is_in(attachments.iter().map(|row| row.media_id)),
-                        )
-                        .all(&transaction)
-                        .await?
-                };
-                let image_urls = attachments
-                    .iter()
-                    .filter_map(|row| assets.iter().find(|media| media.id == row.media_id))
-                    .filter(|media| media.media_type.starts_with("image/"))
-                    // 邮件里用 card 变体压体积，无变体回退原图
-                    .map(|media| {
-                        format!(
-                            "{}{}",
-                            self.public_origin,
-                            crate::ops::media::card_or_original(media)
-                        )
-                    })
-                    .collect::<Vec<_>>();
-                let link = format!("{}/dynamics#dynamic-{}", self.public_origin, dynamic.id);
-                dynamic_published_content(
-                    &self.unsubscribe_url(subscriber.id, &subscriber.token_nonce)?,
-                    &link,
-                    &excerpt(&dynamic.content_markdown, 300),
-                    &markup::render(&dynamic.content_markdown).html,
-                    &image_urls,
-                )
-            }
-            _ => {
-                return finalize_delivery(transaction, current, "cancelled", None).await;
+                }
             }
         };
         let recipient = match subscriber.email.parse::<Mailbox>() {
             Ok(recipient) => recipient,
             Err(error) => {
-                let mut active = current.into_active_model();
-                active.status = Set("failed".to_owned());
-                active.attempt_count = Set(MAX_ATTEMPTS);
-                active.locked_at = Set(None);
-                active.last_error = Set(Some(excerpt(&error.to_string(), 2000)));
-                active.update(&transaction).await?;
+                let err_msg = excerpt(&error.to_string(), 2000);
+                for item in std::iter::once(current).chain(extra_deliveries) {
+                    let mut active = item.into_active_model();
+                    active.status = Set("failed".to_owned());
+                    active.attempt_count = Set(MAX_ATTEMPTS);
+                    active.locked_at = Set(None);
+                    active.last_error = Set(Some(err_msg.clone()));
+                    active.update(&transaction).await?;
+                }
                 transaction.commit().await?;
                 return Ok(());
             }
@@ -301,15 +388,18 @@ UPDATE admin_notifications
         match self.transport.send(message).await {
             Ok(_) => {
                 let is_confirmation = current.kind == "confirm_subscription";
-                let mut active = current.into_active_model();
-                active.status = Set("sent".to_owned());
-                active.sent_at = Set(Some(chrono::Utc::now().fixed_offset()));
-                active.locked_at = Set(None);
-                active.last_error = Set(None);
-                active.update(&transaction).await?;
+                let sent_at = chrono::Utc::now().fixed_offset();
+                for item in std::iter::once(current).chain(extra_deliveries) {
+                    let mut active = item.into_active_model();
+                    active.status = Set("sent".to_owned());
+                    active.sent_at = Set(Some(sent_at));
+                    active.locked_at = Set(None);
+                    active.last_error = Set(None);
+                    active.update(&transaction).await?;
+                }
                 if is_confirmation {
                     let mut subscriber = subscriber.into_active_model();
-                    subscriber.confirmation_sent_at = Set(Some(chrono::Utc::now().fixed_offset()));
+                    subscriber.confirmation_sent_at = Set(Some(sent_at));
                     subscriber.update(&transaction).await?;
                 }
                 transaction.commit().await?;
@@ -317,24 +407,27 @@ UPDATE admin_notifications
             Err(error) => {
                 let disposition = smtp_failure_disposition(&error);
                 let detail = excerpt(&error.to_string(), 2000);
-                let mut active = current.into_active_model();
-                active.locked_at = Set(None);
-                active.last_error = Set(Some(detail));
-                match disposition {
-                    SmtpFailureDisposition::Retry => {
-                        active.status = Set("failed".to_owned());
-                        active.next_attempt_at = Set(chrono::Utc::now().fixed_offset()
-                            + chrono::Duration::seconds(retry_delay(delivery.attempt_count) as i64));
+                let retry_at = chrono::Utc::now().fixed_offset()
+                    + chrono::Duration::seconds(retry_delay(delivery.attempt_count) as i64);
+                for item in std::iter::once(current).chain(extra_deliveries) {
+                    let mut active = item.into_active_model();
+                    active.locked_at = Set(None);
+                    active.last_error = Set(Some(detail.clone()));
+                    match disposition {
+                        SmtpFailureDisposition::Retry => {
+                            active.status = Set("failed".to_owned());
+                            active.next_attempt_at = Set(retry_at);
+                        }
+                        SmtpFailureDisposition::Permanent => {
+                            active.status = Set("failed".to_owned());
+                            active.attempt_count = Set(MAX_ATTEMPTS);
+                        }
+                        SmtpFailureDisposition::Uncertain => {
+                            active.status = Set("uncertain".to_owned());
+                        }
                     }
-                    SmtpFailureDisposition::Permanent => {
-                        active.status = Set("failed".to_owned());
-                        active.attempt_count = Set(MAX_ATTEMPTS);
-                    }
-                    SmtpFailureDisposition::Uncertain => {
-                        active.status = Set("uncertain".to_owned());
-                    }
+                    active.update(&transaction).await?;
                 }
-                active.update(&transaction).await?;
                 transaction.commit().await?;
                 tracing::warn!(
                     delivery_id = %delivery.id,
@@ -840,6 +933,69 @@ fn article_published_content(
     }
 }
 
+/// 批量发布防风暴汇总邮件：将静默窗口内的多篇文章/动态整合进同一封邮件。
+fn digest_published_content(
+    unsubscribe_url: &str,
+    origin: &str,
+    article_items: &[(String, String, String)],
+    dynamic_items: &[(String, String)],
+) -> MailContent {
+    let mut subject_parts = Vec::new();
+    if !article_items.is_empty() {
+        subject_parts.push(format!("{} 篇新文章", article_items.len()));
+    }
+    if !dynamic_items.is_empty() {
+        subject_parts.push(format!("{} 条新动态", dynamic_items.len()));
+    }
+    let subject = format!("YukiLog 更新合集：{}", subject_parts.join(" · "));
+
+    let mut text = format!("YukiLog 近期发布了 {}：\n\n", subject_parts.join("、"));
+    let mut body = format!(
+        r#"<h1 style="margin:0 0 16px;font-size:20px;color:#20232a;">近期更新合集</h1><p style="margin:0 0 18px;font-size:14px;color:#667085;">本次为你合并整理了 {}，减少打扰。</p>"#,
+        escape_html(&subject_parts.join("与"))
+    );
+
+    if !article_items.is_empty() {
+        text.push_str("【新文章】\n");
+        body.push_str(r#"<h2 style="margin:18px 0 10px;font-size:15px;color:#3278d4;">新文章</h2>"#);
+        for (title, url, summary) in article_items {
+            text.push_str(&format!("- {title}\n  {summary}\n  {url}\n\n"));
+            body.push_str(&format!(
+                r#"<div style="margin:0 0 14px;padding:12px 14px;border:1px solid #e5eaf0;border-radius:10px;"><div style="font-size:15px;font-weight:700;margin-bottom:4px;"><a href="{}" style="color:#20232a;text-decoration:none;">{}</a></div><p style="margin:0;font-size:13px;color:#667085;line-height:1.65;">{}</p></div>"#,
+                escape_html(url),
+                escape_html(title),
+                escape_html(summary)
+            ));
+        }
+    }
+
+    if !dynamic_items.is_empty() {
+        text.push_str("【新动态】\n");
+        body.push_str(r#"<h2 style="margin:18px 0 10px;font-size:15px;color:#d57f95;">新动态</h2>"#);
+        for (summary, url) in dynamic_items {
+            text.push_str(&format!("- {summary}\n  {url}\n\n"));
+            body.push_str(&format!(
+                r#"<div style="margin:0 0 10px;padding:10px 14px;border-left:3px solid #e8a4b4;background:#fafbfd;border-radius:6px;"><p style="margin:0 0 4px;font-size:13px;color:#20232a;line-height:1.65;">{}</p><a href="{}" style="font-size:12px;color:{BRAND_COLOR};">查看动态 →</a></div>"#,
+                escape_html(summary),
+                escape_html(url)
+            ));
+        }
+    }
+
+    body.push_str(&button_html(origin, "前往 YukiLog 浏览"));
+    text.push_str(&format!("前往站点：{origin}\n不再接收邮件：{unsubscribe_url}"));
+
+    let footer = format!(
+        r#"你订阅了 YukiLog 的更新提醒。<a href="{}" style="color:{BRAND_COLOR};">不再接收邮件</a>"#,
+        escape_html(unsubscribe_url)
+    );
+    MailContent {
+        subject,
+        text,
+        html: brand_html("更新合集", &body, &footer),
+    }
+}
+
 fn dynamic_published_content(
     unsubscribe_url: &str,
     link: &str,
@@ -1310,6 +1466,35 @@ mod tests {
         assert_eq!(retry_delay(2), 120);
         assert_eq!(retry_delay(10), 15_360);
         assert!(retry_delay(20) <= 6 * 60 * 60);
+    }
+
+    #[test]
+    fn digest_content_combines_articles_and_dynamics() {
+        let content = digest_published_content(
+            "https://blog.example.com/subscriptions/unsubscribe/tok",
+            "https://blog.example.com",
+            &[
+                (
+                    "第一篇".into(),
+                    "https://blog.example.com/articles/a".into(),
+                    "摘要 A".into(),
+                ),
+                (
+                    "第二篇".into(),
+                    "https://blog.example.com/articles/b".into(),
+                    "摘要 B".into(),
+                ),
+            ],
+            &[(
+                "一条新动态".into(),
+                "https://blog.example.com/dynamics#dynamic-1".into(),
+            )],
+        );
+        assert_eq!(content.subject, "YukiLog 更新合集：2 篇新文章 · 1 条新动态");
+        assert!(content.html.contains("第一篇"));
+        assert!(content.html.contains("第二篇"));
+        assert!(content.html.contains("一条新动态"));
+        assert!(content.text.contains("不再接收邮件"));
     }
 
     #[tokio::test]
