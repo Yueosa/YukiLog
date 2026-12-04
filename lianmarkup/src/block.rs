@@ -1,11 +1,27 @@
 //! 块级解析: 先按行首扫描, 段落是默认语法
 
+use std::collections::HashSet;
+
 use crate::escape::escape_html;
+use crate::inline::inline_code_end;
 use crate::{Parser, plain_text};
 
-/// 列表项: (缩进层级, 是否有序, 任务勾选状态, 内容)
-/// (TAB 层数, 有序?, 任务态, 文本, 星号标记?)
-type ListEntry = (usize, bool, Option<bool>, String, bool);
+struct ListEntry<'a> {
+    depth: usize,
+    marker: ListMarker<'a>,
+    text: &'a str,
+}
+
+enum ListMarker<'a> {
+    Bullet { star: bool, checked: Option<bool> },
+    Number(&'a str),
+}
+
+impl ListMarker<'_> {
+    fn is_ordered(&self) -> bool {
+        matches!(self, Self::Number(_))
+    }
+}
 
 impl Parser {
     pub(crate) fn parse_blocks(&mut self, text: &str) -> String {
@@ -56,12 +72,8 @@ impl Parser {
                 i += 1;
             } else if list_item(line).is_some() {
                 i = self.parse_list(&lines, i, &mut out);
-            } else if line.starts_with('|')
-                && lines
-                    .get(i + 1)
-                    .is_some_and(|n| table_separator(n).is_some())
-            {
-                i = self.parse_table(&lines, i, &mut out);
+            } else if let Some(headers) = table_header(&lines, i) {
+                i = self.parse_table(&lines, i, headers, &mut out);
             } else {
                 i = self.parse_paragraph(&lines, i, &mut out);
             }
@@ -75,7 +87,7 @@ impl Parser {
         let mut body: Vec<&str> = Vec::new();
         let mut i = start + 1;
         while i < lines.len() {
-            if lines[i].trim() == "```" {
+            if Fence::Code.closes(lines[i]) {
                 i += 1;
                 break;
             }
@@ -108,7 +120,7 @@ impl Parser {
         let mut body: Vec<&str> = Vec::new();
         let mut i = start + 1;
         while i < lines.len() {
-            if lines[i].trim() == fence {
+            if Fence::Verbatim(fence).closes(lines[i]) {
                 i += 1;
                 break;
             }
@@ -136,43 +148,15 @@ impl Parser {
         if self.container_depth == u8::MAX {
             return None;
         }
-        let mut ends: Vec<&str> = Vec::new();
         let mut boundaries = vec![start + 1];
         let mut end = None;
-        for (index, &line) in lines.iter().enumerate().skip(start + 1) {
-            let token = line.trim_end();
-            if let Some(&closer) = ends.last() {
-                if token == closer
-                    || (closer == "```" && line.starts_with(closer))
-                    || ((closer.starts_with('~') || closer.starts_with('|') || closer == "$$")
-                        && line.trim() == closer)
-                {
-                    ends.pop();
-                    continue;
-                }
-                if closer != ":::" && !closer.starts_with('|') {
-                    continue;
-                }
-            } else if token == ":::" {
+        for (index, line) in direct_lines(lines, start, Fence::Cards) {
+            if Fence::Cards.closes(line) {
                 end = Some(index);
                 break;
-            } else if token == "===" {
-                boundaries.push(index + 1);
-                continue;
             }
-
-            if line.starts_with("```") {
-                ends.push("```");
-            } else if let Some(fence) = verbatim_fence(line) {
-                ends.push(fence);
-            } else if let Some((fence, _)) = columns_fence(line) {
-                if ends.last().is_none_or(|closer| !closer.starts_with('|') || fence.len() < closer.len()) {
-                    ends.push(fence);
-                }
-            } else if line.trim() == "$$" {
-                ends.push("$$");
-            } else if cards_header(line).is_some() {
-                ends.push(":::");
+            if line.trim_end() == "===" {
+                boundaries.push(index + 1);
             }
         }
         let end = end?;
@@ -215,51 +199,28 @@ impl Parser {
     /// 分栏块: `|||` 围栏, `===` 分栏, 栏数 = 段数, 布局归 CSS
     fn parse_cols(&mut self, lines: &[&str], start: usize, out: &mut String) -> usize {
         let (fence, first_title) = columns_fence(lines[start]).expect("column opener");
-        let mut fences = vec![fence];
-        let mut rows = vec![vec![(first_title, Vec::new())]];
-        let mut literal_end = None;
-        let mut i = start + 1;
-        while i < lines.len() {
-            let line = lines[i];
-            if let Some(end) = literal_end {
-                if line.trim() == end {
-                    literal_end = None;
-                }
-            } else if Some(line.trim()) == fences.last().copied() {
-                fences.pop();
-                if fences.is_empty() {
-                    i += 1;
-                    break;
-                }
-            } else if let Some((inner, _)) = columns_fence(line)
-                && inner.len() < fences.last().unwrap().len()
-            {
-                fences.push(inner);
-            } else if line.starts_with("```") {
-                literal_end = Some("```");
-            } else if let Some(fence) = verbatim_fence(line) {
-                literal_end = Some(fence);
-            } else if line.trim() == "$$" {
-                literal_end = Some("$$");
-            } else if fences.len() == 1 {
-                if let Some(title) = column_label(line, "+++") {
-                    rows.push(vec![(title, Vec::new())]);
-                    i += 1;
-                    continue;
-                }
-                if let Some(title) = column_label(line, "===") {
-                    rows.last_mut().unwrap().push((title, Vec::new()));
-                    i += 1;
-                    continue;
-                }
+        let outer = Fence::Columns(fence);
+        let mut rows: Vec<Vec<(&str, &[&str])>> = vec![vec![(first_title, &[])]];
+        let mut cell_start = start + 1;
+        let mut end = lines.len();
+        for (index, line) in direct_lines(lines, start, outer) {
+            if outer.closes(line) {
+                end = index;
+                break;
             }
-            rows.last_mut().unwrap()
-                .last_mut()
-                .expect("segments always non-empty")
-                .1
-                .push(line);
-            i += 1;
+            if let Some(title) = column_label(line, "+++") {
+                rows.last_mut().unwrap().last_mut().unwrap().1 = &lines[cell_start..index];
+                rows.push(vec![(title, &[])]);
+            } else if let Some(title) = column_label(line, "===") {
+                let row = rows.last_mut().unwrap();
+                row.last_mut().unwrap().1 = &lines[cell_start..index];
+                row.push((title, &[]));
+            } else {
+                continue;
+            }
+            cell_start = index + 1;
         }
+        rows.last_mut().unwrap().last_mut().unwrap().1 = &lines[cell_start..end];
         let multi_row = rows.len() > 1;
         let columns = rows.iter().map(Vec::len).max().unwrap_or(1);
         if multi_row {
@@ -292,7 +253,7 @@ impl Parser {
             }
         }
         out.push_str("</div>\n");
-        i
+        (end + 1).min(lines.len())
     }
 
     /// 块级公式: 原样保留 TeX (含 $$ 定界符), 交给浏览器端 KaTeX
@@ -300,7 +261,7 @@ impl Parser {
         let mut body: Vec<&str> = Vec::new();
         let mut i = start + 1;
         while i < lines.len() {
-            if lines[i].trim() == "$$" {
+            if Fence::Math.closes(lines[i]) {
                 i += 1;
                 break;
             }
@@ -313,7 +274,7 @@ impl Parser {
         i
     }
 
-    /// 折叠块: 模式在 `>>>` 处一次性判定 —— 下一行以 TAB 开头即缩进作用域模式
+    /// 折叠块: 下一行以一个 TAB 或四个空格开头即进入缩进模式
     fn parse_fold(
         &mut self,
         lines: &[&str],
@@ -322,18 +283,18 @@ impl Parser {
         summary: &str,
         out: &mut String,
     ) -> usize {
-        let indent_mode = lines.get(start + 1).is_some_and(|l| l.starts_with('\t'));
+        let indent_mode = fold_indent(lines, start).is_some();
         let mut content: Vec<&str> = Vec::new();
         let mut i = start + 1;
         if indent_mode {
             // 缩进作用域模式: `<<<` 永远只是文本, 缩进回退即结束
             while i < lines.len() {
                 let l = lines[i];
-                if let Some(c) = l.strip_prefix('\t') {
+                if let Some(c) = strip_indent(l) {
                     content.push(c);
                     i += 1;
                 } else if l.trim().is_empty()
-                    && lines.get(i + 1).is_some_and(|n| n.starts_with('\t'))
+                    && lines.get(i + 1).and_then(|line| strip_indent(line)).is_some()
                 {
                     // 块内的空行不影响归属
                     content.push("");
@@ -343,14 +304,11 @@ impl Parser {
                 }
             }
         } else {
-            // 显式配对模式: 只有行首的 `<<<` 是结束符
-            while i < lines.len() && !lines[i].starts_with("<<<") {
-                content.push(lines[i]);
-                i += 1;
-            }
-            if i < lines.len() {
-                i += 1;
-            }
+            let end = direct_lines(lines, start, Fence::Fold)
+                .find_map(|(index, line)| Fence::Fold.closes(line).then_some(index))
+                .unwrap_or(lines.len());
+            content.extend_from_slice(&lines[i..end]);
+            i = (end + 1).min(lines.len());
         }
         self.container_depth += 1;
         let inner = self.parse_blocks(&content.join("\n"));
@@ -457,82 +415,103 @@ impl Parser {
     }
 
     fn parse_list(&mut self, lines: &[&str], start: usize, out: &mut String) -> usize {
-        let mut items: Vec<ListEntry> = Vec::new();
+        let mut items = Vec::new();
         let mut i = start;
-        while i < lines.len() {
-            match list_item(lines[i]) {
-                Some(entry) => {
-                    items.push(entry);
-                    i += 1;
-                }
-                None => break,
-            }
+        while let Some(entry) = lines.get(i).and_then(|line| list_item(line)) {
+            items.push(entry);
+            i += 1;
         }
-        let base = items.first().map_or(0, |e| e.0);
-        let (html, _) = self.render_list_level(&items, 0, base);
-        out.push_str(&html);
+        let base = items.iter().map(|entry| entry.depth).min().unwrap_or(0);
+        self.render_list_level(&items, 0, base, out);
         i
     }
 
-    /// 渲染同一缩进层级的一段列表, 连续同类项归在同一个 <ul>/<ol> 里
+    /// 同级项目归在同一个列表中，跳级时用无标记的占位项保留缩进。
     fn render_list_level(
         &mut self,
-        items: &[ListEntry],
+        items: &[ListEntry<'_>],
         mut i: usize,
         depth: usize,
-    ) -> (String, usize) {
-        let mut html = String::new();
-        while i < items.len() && items[i].0 == depth {
-            let ordered = items[i].1;
-            let tag = if ordered { "ol" } else { "ul" };
-            html.push('<');
-            html.push_str(tag);
-            html.push('>');
-            while i < items.len() && items[i].0 == depth && items[i].1 == ordered {
-                let entry = items[i].clone();
-                i += 1;
-                html.push_str("<li");
-                let star = entry.4;
-                match entry.2 {
-                    Some(checked) => {
-                        html.push_str(" class=\"lm-task");
-                        if star {
-                            html.push_str(" lm-star");
-                        }
-                        html.push_str("\"><input type=\"checkbox\" disabled");
-                        if checked {
-                            html.push_str(" checked");
-                        }
-                        html.push_str("> ");
-                    }
-                    None => {
-                        if star {
-                            html.push_str(" class=\"lm-star\"");
-                        }
-                        html.push('>');
-                    }
+        out: &mut String,
+    ) -> usize {
+        while i < items.len() && items[i].depth >= depth {
+            let item_depth = items[i].depth;
+            if item_depth > depth {
+                for _ in depth..item_depth {
+                    out.push_str("<ul><li class=\"lm-list-gap\">");
                 }
-                html.push_str(&self.parse_inline(&entry.3));
-                if i < items.len() && items[i].0 > depth {
-                    let (sub, next) = self.render_list_level(items, i, items[i].0);
-                    html.push_str(&sub);
-                    i = next;
+                i = self.render_list_level(items, i, item_depth, out);
+                for _ in depth..item_depth {
+                    out.push_str("</li></ul>\n");
                 }
-                html.push_str("</li>");
+                continue;
             }
-            html.push_str("</");
-            html.push_str(tag);
-            html.push_str(">\n");
+            let ordered = items[i].marker.is_ordered();
+            out.push_str(if ordered { "<ol>" } else { "<ul>" });
+            let mut next_number = Some(1);
+            while i < items.len() && items[i].depth == depth && items[i].marker.is_ordered() == ordered {
+                let entry = &items[i];
+                match entry.marker {
+                    ListMarker::Bullet { star, checked } => match checked {
+                        Some(checked) => {
+                            out.push_str("<li class=\"lm-task");
+                            if star {
+                                out.push_str(" lm-star");
+                            }
+                            out.push_str("\"><input type=\"checkbox\" disabled");
+                            if checked {
+                                out.push_str(" checked");
+                            }
+                            out.push_str("> ");
+                        }
+                        None if star => out.push_str("<li class=\"lm-star\">"),
+                        None => out.push_str("<li>"),
+                    },
+                    ListMarker::Number(label) => {
+                        if let Some(number) = native_list_number(label) {
+                            if next_number == Some(number) {
+                                out.push_str("<li>");
+                            } else {
+                                out.push_str("<li value=\"");
+                                out.push_str(label.trim_end_matches('.'));
+                                out.push_str("\">");
+                            }
+                            next_number = number.checked_add(1);
+                        } else {
+                            out.push_str("<li class=\"lm-list-labeled\" data-list-label=\"");
+                            out.push_str(label);
+                            out.push_str("\">");
+                            next_number = next_number.and_then(|number| number.checked_add(1));
+                        }
+                    }
+                }
+                out.push_str(&self.parse_inline(entry.text));
+                i += 1;
+                if i < items.len() && items[i].depth > depth {
+                    i = self.render_list_level(items, i, depth + 1, out);
+                }
+                out.push_str("</li>");
+            }
+            out.push_str(if ordered { "</ol>\n" } else { "</ul>\n" });
         }
-        (html, i)
+        i
     }
 
-    fn parse_table(&mut self, lines: &[&str], start: usize, out: &mut String) -> usize {
-        let headers = split_row(lines[start]);
-        let mut rows: Vec<Vec<String>> = Vec::new();
+    fn parse_table(
+        &mut self,
+        lines: &[&str],
+        start: usize,
+        headers: Vec<String>,
+        out: &mut String,
+    ) -> usize {
+        let mut rows = Vec::new();
         let mut i = start + 2;
-        while i < lines.len() && lines[i].starts_with('|') && !lines[i].trim().is_empty() {
-            rows.push(split_row(lines[i]));
+        while i < lines.len() && is_table_line(lines[i]) {
+            let cells = split_row(lines[i]);
+            if cells.len() != headers.len() {
+                break;
+            }
+            rows.push(cells);
             i += 1;
         }
         out.push_str("<table><thead><tr>");
@@ -578,14 +557,117 @@ impl Parser {
     }
 }
 
+#[derive(Clone, Copy)]
+enum Fence<'a> {
+    Code,
+    Verbatim(&'a str),
+    Math,
+    Cards,
+    Columns(&'a str),
+    Fold,
+    IndentedFold,
+}
+
+impl<'a> Fence<'a> {
+    fn opens(lines: &[&'a str], index: usize, parent: Self) -> Option<Self> {
+        let line = lines[index];
+        if line.starts_with("```") {
+            Some(Self::Code)
+        } else if let Some(fence) = verbatim_fence(line) {
+            Some(Self::Verbatim(fence))
+        } else if Self::Math.closes(line) {
+            Some(Self::Math)
+        } else if let Some((fence, _)) = columns_fence(line) {
+            match parent {
+                Self::Columns(outer) if fence.len() >= outer.len() => None,
+                _ => Some(Self::Columns(fence)),
+            }
+        } else if cards_header(line).is_some() {
+            Some(Self::Cards)
+        } else if fold_header(line).is_some() {
+            Some(if fold_indent(lines, index).is_some() {
+                Self::IndentedFold
+            } else {
+                Self::Fold
+            })
+        } else {
+            None
+        }
+    }
+
+    fn closes(self, line: &str) -> bool {
+        match self {
+            Self::Code => line.trim() == "```",
+            Self::Verbatim(fence) | Self::Columns(fence) => line.trim() == fence,
+            Self::Math => line.trim() == "$$",
+            Self::Cards => line.trim_end() == ":::",
+            Self::Fold => line.starts_with("<<<"),
+            Self::IndentedFold => false,
+        }
+    }
+
+    fn is_literal(self) -> bool {
+        matches!(self, Self::Code | Self::Verbatim(_) | Self::Math)
+    }
+}
+
+/// 只交出当前容器层的行。子容器的结构符仍由子容器自行解析。
+fn direct_lines<'a>(
+    lines: &[&'a str],
+    start: usize,
+    outer: Fence<'a>,
+) -> impl Iterator<Item = (usize, &'a str)> {
+    let mut unclosed_cards = HashSet::new();
+    loop {
+        let mut direct = Vec::new();
+        let mut nested: Vec<(Fence<'a>, usize)> = Vec::new();
+        for (index, line) in lines.iter().copied().enumerate().skip(start + 1) {
+            if matches!(nested.last(), Some((Fence::IndentedFold, _))) {
+                if strip_indent(line).is_some()
+                    || (line.trim().is_empty() && fold_indent(lines, index).is_some())
+                {
+                    continue;
+                }
+                nested.pop();
+            }
+            let parent = nested.last().map_or(outer, |&(fence, _)| fence);
+            if parent.closes(line) {
+                if nested.pop().is_none() {
+                    direct.push((index, line));
+                    break;
+                }
+            } else if !parent.is_literal()
+                && !unclosed_cards.contains(&index)
+                && let Some(open) = Fence::opens(lines, index, parent)
+            {
+                nested.push((open, index));
+            } else if nested.is_empty() {
+                direct.push((index, line));
+            }
+        }
+        let previous_count = unclosed_cards.len();
+        // 卡片组缺少闭合时按正文处理，外层分隔符仍应可见。
+        unclosed_cards.extend(nested.iter().filter_map(|(fence, index)| {
+            matches!(fence, Fence::Cards).then_some(*index)
+        }));
+        if unclosed_cards.len() == previous_count {
+            return direct.into_iter();
+        }
+    }
+}
+
+fn marker_run(line: &str, marker: u8) -> usize {
+    line.bytes().take_while(|&byte| byte == marker).count()
+}
+
 fn verbatim_fence(line: &str) -> Option<&str> {
-    let len = line.bytes().take_while(|&byte| byte == b'~').count();
+    let len = marker_run(line, b'~');
     (len >= 3).then(|| &line[..len])
 }
 
 fn columns_fence(line: &str) -> Option<(&str, &str)> {
     let line = line.trim();
-    let length = line.bytes().take_while(|&byte| byte == b'|').count();
+    let length = marker_run(line, b'|');
     if length < 3 {
         return None;
     }
@@ -683,30 +765,50 @@ fn split_custom_id(text: &str) -> (&str, Option<String>) {
     (t, None)
 }
 
-/// 列表项: `-` / `1.` / `- [ ]` / `- [x]`, 每级一个 Tab 或四个空格
-fn list_item(line: &str) -> Option<ListEntry> {
-    let mut level = 0;
+fn fold_indent<'a>(lines: &[&'a str], opener: usize) -> Option<&'a str> {
+    lines.get(opener + 1).and_then(|line| strip_indent(line))
+}
+
+fn strip_indent(line: &str) -> Option<&str> {
+    line.strip_prefix('\t').or_else(|| line.strip_prefix("    "))
+}
+
+/// 有序列表标记采用数字点分段，如 `2.`、`1.2` 或 `1.2.`。
+fn list_item(line: &str) -> Option<ListEntry<'_>> {
+    let mut depth = 0;
     let mut rest = line;
-    while let Some(unindented) = rest.strip_prefix('\t').or_else(|| rest.strip_prefix("    ")) {
-        level += 1;
+    while let Some(unindented) = strip_indent(rest) {
+        depth += 1;
         rest = unindented;
     }
     for (prefix, star) in [("- ", false), ("* ", true)] {
-        if let Some(r) = rest.strip_prefix(prefix) {
-            if let Some(t) = r.strip_prefix("[ ] ") {
-                return Some((level, false, Some(false), t.to_string(), star));
-            }
-            if let Some(t) = r.strip_prefix("[x] ").or_else(|| r.strip_prefix("[X] ")) {
-                return Some((level, false, Some(true), t.to_string(), star));
-            }
-            return Some((level, false, None, r.to_string(), star));
+        if let Some(text) = rest.strip_prefix(prefix) {
+            let (checked, text) = if let Some(text) = text.strip_prefix("[ ] ") {
+                (Some(false), text)
+            } else if let Some(text) = text.strip_prefix("[x] ").or_else(|| text.strip_prefix("[X] ")) {
+                (Some(true), text)
+            } else {
+                (None, text)
+            };
+            return Some(ListEntry { depth, marker: ListMarker::Bullet { star, checked }, text });
         }
     }
-    let digits = rest.bytes().take_while(|b| b.is_ascii_digit()).count();
-    if digits > 0 && rest[digits..].starts_with(". ") {
-        return Some((level, true, None, rest[digits + 2..].to_string(), false));
+    let (label, text) = rest.split_once(' ')?;
+    let number = label.strip_suffix('.').unwrap_or(label);
+    if !label.contains('.') || !number.split('.').all(|part| {
+        !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit())
+    }) {
+        return None;
     }
-    None
+    Some(ListEntry { depth, marker: ListMarker::Number(label), text })
+}
+
+fn native_list_number(label: &str) -> Option<i32> {
+    let digits = label.strip_suffix('.')?;
+    if digits.len() > 1 && digits.starts_with('0') {
+        return None;
+    }
+    digits.parse().ok()
 }
 
 fn is_toc_directive(line: &str) -> bool {
@@ -718,53 +820,48 @@ fn toc_directive_depth(line: &str) -> Option<u8> {
         .find_map(|tok| tok.strip_prefix("depth=")?.parse().ok())
 }
 
-/// 表格分隔行, 如 `|-|-|`, 返回列数
-fn table_separator(line: &str) -> Option<usize> {
-    let cells = split_row(line);
-    if cells.is_empty() {
-        return None;
-    }
-    if cells
-        .iter()
-        .all(|c| c.contains('-') && c.chars().all(|ch| ch == '-' || ch == ':'))
-    {
-        Some(cells.len())
-    } else {
-        None
-    }
+fn is_table_line(line: &str) -> bool {
+    marker_run(line, b'|') == 1
 }
 
-/// 表格行切分：行内代码 `` ` `` 里的 `|` 与转义的 `\|` 都不是分隔符
+fn table_header(lines: &[&str], index: usize) -> Option<Vec<String>> {
+    let line = lines[index];
+    let separator = lines.get(index + 1)?;
+    if !is_table_line(line) || marker_run(separator.trim_start(), b'|') > 1 {
+        return None;
+    }
+    let columns = split_row(separator);
+    if !columns.iter().all(|cell| {
+        cell.contains('-') && cell.chars().all(|ch| ch == '-' || ch == ':')
+    }) {
+        return None;
+    }
+    let headers = split_row(line);
+    (headers.len() == columns.len()).then_some(headers)
+}
+
+/// 只有成对的行内代码定界符和转义能保护单元格中的竖线。
 fn split_row(line: &str) -> Vec<String> {
-    let t = line.trim();
-    let t = t.strip_prefix('|').unwrap_or(t);
-    let t = t.strip_suffix('|').unwrap_or(t);
+    let line = line.trim().strip_prefix('|').unwrap_or(line.trim());
+    let chars: Vec<_> = line.chars().collect();
     let mut cells = Vec::new();
-    let mut current = String::new();
-    let mut in_code = false;
-    let mut chars = t.chars().peekable();
-    while let Some(c) = chars.next() {
-        match c {
-            '\\' if !in_code => {
-                // 转义序列原样保留（交行内解析）；紧随的 | 不当分隔符
-                current.push('\\');
-                if let Some(&next) = chars.peek() {
-                    current.push(next);
-                    chars.next();
-                }
+    let mut start = 0;
+    let mut i = 0;
+    while i < chars.len() {
+        match chars[i] {
+            '\\' if i + 1 < chars.len() => i += 2,
+            '`' => i = inline_code_end(&chars, i).unwrap_or(i) + 1,
+            '|' => {
+                cells.push(chars[start..i].iter().collect::<String>().trim().to_owned());
+                i += 1;
+                start = i;
             }
-            '`' => {
-                in_code = !in_code;
-                current.push('`');
-            }
-            '|' if !in_code => {
-                cells.push(current.trim().to_owned());
-                current = String::new();
-            }
-            _ => current.push(c),
+            _ => i += 1,
         }
     }
-    cells.push(current.trim().to_owned());
+    if start < chars.len() || cells.is_empty() {
+        cells.push(chars[start..].iter().collect::<String>().trim().to_owned());
+    }
     cells
 }
 
@@ -785,8 +882,5 @@ fn is_block_start(lines: &[&str], i: usize) -> bool {
         || line.trim_end() == "___"
         || is_toc_directive(line)
         || list_item(line).is_some()
-        || (line.starts_with('|')
-            && lines
-                .get(i + 1)
-                .is_some_and(|n| table_separator(n).is_some()))
+        || table_header(lines, i).is_some()
 }

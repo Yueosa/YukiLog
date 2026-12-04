@@ -387,7 +387,7 @@ fn find_close_bracket(chars: &[char], from: usize) -> Option<usize> {
     None
 }
 
-fn inline_code_end(chars: &[char], start: usize) -> Option<usize> {
+pub(crate) fn inline_code_end(chars: &[char], start: usize) -> Option<usize> {
     let offset = chars[start + 1..].iter().position(|&character| character == '`')?;
     (offset > 0).then_some(start + 1 + offset)
 }
@@ -401,7 +401,7 @@ fn is_syntax_char(c: char) -> bool {
     matches!(
         c,
         '\\' | '`' | '*' | '~' | '=' | '[' | ']' | '(' | ')' | '!' | '|' | '$' | '{' | '}' | '#'
-            | '>' | '/'
+            | '>' | '/' | '.'
     )
 }
 

@@ -284,6 +284,15 @@ fn fold_indent_mode_blank_line_inside() {
 }
 
 #[test]
+fn fold_indent_mode_accepts_four_spaces_and_preserves_nested_indentation() {
+    let spaced = html(">>> 展开\n    第一段。\n\n    - 列表\n        - 子项\n\t- 混用 TAB\n外面。\n");
+    let tabbed = html(">>> 展开\n\t第一段。\n\n\t- 列表\n\t\t- 子项\n\t- 混用 TAB\n外面。\n");
+    assert_eq!(spaced, tabbed);
+    assert!(spaced.contains("<li>列表<ul><li>子项</li></ul>"));
+    assert!(spaced.contains("</details>\n<p>外面。</p>"));
+}
+
+#[test]
 fn fold_open_by_default() {
     let out = html(">>>+ 默认展开\n<<<\n");
     assert!(out.contains("<details class=\"lm-fold\" open>"));
@@ -777,4 +786,85 @@ fn typed_media_has_native_controls_and_keeps_descriptions() {
 fn conflicting_color_classes_render_the_entire_span_literally() {
     let source = "[**文字**]{.shake .color .gradient color=red from=red to=blue}";
     assert_eq!(html(source), format!("<p>{source}</p>\n"));
+}
+
+#[test]
+fn list_dedent_to_skipped_level_preserves_remaining_items() {
+    let out = html("- 零层\n        - 第二层\n    - 第一层\n- 另一个零层");
+    assert!(out.contains("<li>零层<ul><li class=\"lm-list-gap\"><ul><li>第二层</li></ul>"));
+    assert!(out.contains("</li></ul>\n<ul><li>第一层</li></ul>"));
+    assert!(out.contains("<li>另一个零层</li>"));
+}
+
+#[test]
+fn explicit_fold_keeps_markers_in_literal_blocks_and_nested_folds() {
+    let out = html(">>> 外\n```text\n<<<\n```\n~~~\n<<<\n~~~\n>>> 内\n内文\n<<<\n折叠内\n<<<\n折叠外");
+    assert!(out.contains("<code class=\"language-text\">&lt;&lt;&lt;</code>"));
+    assert!(out.contains("<pre class=\"lm-verbatim\">&lt;&lt;&lt;</pre>"));
+    assert!(out.contains("</details>\n<p>折叠内</p>\n</details>\n<p>折叠外</p>"));
+}
+
+#[test]
+fn table_does_not_consume_columns_or_spoilers() {
+    for follow in ["||| 左栏\n左\n=== 右栏\n右\n|||", "||剧透||"] {
+        let out = html(&format!("| 1 | 2 |\n|-|-|\n| 2 | 3 |\n{follow}"));
+        assert!(out.contains("<tbody><tr><td>2</td><td>3</td></tr></tbody></table>"));
+        assert!(out.contains(if follow.starts_with("|||") { "lm-cols" } else { "lm-spoiler" }));
+    }
+}
+
+#[test]
+fn table_width_comes_from_separator() {
+    let out = html("| 1 | 2 |\n|-|-|\n| 2 | 3 |`");
+    assert!(out.contains("<tbody></tbody></table>"));
+    assert!(out.contains("<p>| 2 | 3 |`</p>"));
+    assert!(!html("| 1 | 2 | 3 |\n|-|-|\n| a | b |").contains("<table>"));
+}
+
+#[test]
+fn unmatched_and_escaped_backticks_do_not_mask_table_separators() {
+    let out = html("| 1 | 2 |\n|-|-|\n| `2 | 3 |\n| \\`2 | 3 |\n| `2 | 3 |` | 3");
+    assert_eq!(out.matches("<tr><td>`2</td><td>3</td></tr>").count(), 2);
+    assert!(out.contains("<tr><td><code>2 | 3 |</code></td><td>3</td></tr>"));
+}
+
+#[test]
+fn columns_keep_card_separators_inside_cards() {
+    let out = html("||| 左栏\n::: cards\n第一张\n===\n第二张\n:::\n=== 右栏\n右侧正文\n|||");
+    assert_eq!(out.matches("class=\"lm-col\"").count(), 2);
+    assert_eq!(out.matches("class=\"lm-card\"").count(), 2);
+    assert!(out.contains("右侧正文"));
+}
+
+#[test]
+fn cards_use_the_same_code_fence_closer_as_code_blocks() {
+    let out = html("::: cards\n```text\n```literal\n===\n:::\n  ```\n===\n第二张\n:::");
+    assert_eq!(out.matches("class=\"lm-card\"").count(), 2);
+    assert!(out.contains("<code class=\"language-text\">```literal\n===\n:::</code>"));
+}
+
+#[test]
+fn indented_folds_shield_separators_until_dedent() {
+    let out = html("||| 左栏\n>>> 折叠\n    ```text\n    ===\n    ```\n=== 右栏\n右侧\n|||");
+    assert_eq!(out.matches("class=\"lm-col\"").count(), 2);
+    assert!(out.contains("<code class=\"language-text\">===</code>"));
+    assert!(out.contains("</details>\n</div><div class=\"lm-col\">"));
+}
+
+#[test]
+fn unclosed_cards_do_not_hide_outer_column_boundary() {
+    let out = html("||| 左\n::: cards\n正文\n=== 右\n右侧\n|||\n\n外部");
+    assert_eq!(out.matches("class=\"lm-col\"").count(), 2);
+    assert!(out.contains("<p>::: cards\n正文</p>"));
+    assert!(out.contains("</div></div>\n<p>外部</p>"));
+}
+
+#[test]
+fn ordered_list_preserves_explicit_numbering() {
+    let out = html("1. 顶层\n    2. 第二\n    1.2 自订编号\n    7. 第七\n    07. 前导零");
+    assert!(out.contains("<ol><li>顶层<ol><li value=\"2\">第二</li>"));
+    assert!(out.contains("<li class=\"lm-list-labeled\" data-list-label=\"1.2\">自订编号</li>"));
+    assert!(out.contains("<li value=\"7\">第七</li>"));
+    assert!(out.contains("<li class=\"lm-list-labeled\" data-list-label=\"07.\">前导零</li>"));
+    assert_eq!(html("1.2倍\nv1.2 版本\n1..2 正文\n1\\.2 正文"), "<p>1.2倍\nv1.2 版本\n1..2 正文\n1.2 正文</p>\n");
 }
