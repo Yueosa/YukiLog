@@ -36,18 +36,70 @@ pub(crate) struct ShellAssets {
 
 #[derive(Clone)]
 pub(crate) struct ShellState {
+    web_dir: std::path::PathBuf,
     assets: Option<ShellAssets>,
+    native_admin: bool,
 }
 
 impl ShellState {
     pub(crate) fn from_env() -> Self {
         let dir = std::env::var("YUKILOG_WEB_DIR").unwrap_or_else(|_| "admin".to_owned());
-        let assets = load_assets(Path::new(&dir));
+        let web_dir = std::path::PathBuf::from(&dir);
+        let assets = load_assets(&web_dir);
+        let native_admin = web_dir.join("admin/app.js").is_file();
         if assets.is_none() {
             tracing::warn!(dir, "visitor SPA entry not found; all visitors get SSR");
         }
-        Self { assets }
+        Self {
+            web_dir,
+            assets,
+            native_admin,
+        }
     }
+
+    pub(crate) fn web_dir(&self) -> &Path {
+        &self.web_dir
+    }
+
+    pub(crate) fn has_native_static(&self) -> bool {
+        self.web_dir.join("public/app.js").is_file() || self.native_admin
+    }
+}
+
+/// 纯原生管理端 HTML 壳：动态注入真实站点标题与 favicon，零构建工具依赖。
+pub async fn admin_page(State(state): State<AppState>) -> Result<Response, AppError> {
+    if !state.shell.native_admin {
+        return Err(AppError::NotFound);
+    }
+    let site = load_site(&state).await?;
+    let favicon = if site.favicon_url.is_empty() {
+        String::new()
+    } else {
+        format!(
+            r#"<link rel="icon" href="{}">"#,
+            escape_html(&site.favicon_url)
+        )
+    };
+    let html = format!(
+        r#"<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  {favicon}
+  <title>管理台 · {}</title>
+  <link rel="stylesheet" href="/static/shared/tokens/tokens.css">
+  <link rel="stylesheet" href="/static/admin/styles.css">
+  <script type="module" src="/static/admin/app.js"></script>
+</head>
+<body>
+  <yukilog-admin></yukilog-admin>
+</body>
+</html>"#,
+        escape_html(&site.title),
+    );
+    Ok(Html(html).into_response())
 }
 
 pub async fn home_page(

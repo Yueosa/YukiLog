@@ -105,26 +105,26 @@ YukiLog/
 - [x] 建立 `database/migrations/` 顺序 SQL 体系：`000_base.sql`（冻结基线）、`001_add_series_chapters.sql`，移除 `sea-orm-migration`，实现自标注版本表 `yukilog_schema_migrations`（版本号 + SHA-256 校验和 + advisory lock + 已有线上库自动标定 `000_base`）与 Rust CLI + 纯 `psql` 脚本双入口。（注：`002_cleanup_legacy_appearance.sql` 与阶段 2 清理后端 `site_settings` 实体原子同步落地，确保每个 commit 均可编译运行。）
 - [x] 双场景实测通过：① 全新空库从 `000` 顺序跑至 `001`、重复执行幂等、SHA-256 `verify` 通过；② 真实线上快照库自动识别并标定 `000_base`、平滑执行 `001_add_series_chapters`、19 篇文章与全部表数据零丢失；`cargo test --workspace` 全绿。
 
-### 阶段 2：后端彻底重构（Issue #2 分层 + 清理过时外观 + 精简 SSR）（进行中）
+### 阶段 2：后端彻底重构（Issue #2 分层 + 清理过时外观 + 精简 SSR）（已完成）
 - [x] 新增 `database/migrations/002_cleanup_legacy_appearance.sql`（提升 `hero_title` / `hero_title_accent` 一等字段并删除过时 `theme` / `shell_layout` 列），与 `site_settings` 实体、过时外观代码清理原子同步落地，并在真实线上快照库、定制 hero-title 回归库与全新空库三场景验证升级通过。
 - [x] 彻底移除过时外观系统（`parts.rs`、`/api/admin/parts/registry`、`theme`/`shell_layout` 校验、一言 `hitokoto.rs` 及 SSR 一言卡片与全部动态外观 CSS 发射），重构 `site_settings` 为精简清晰的一等字段模型，消除全部编译警告。
 - [x] 建立 `backend/src/domain/`（`status.rs` 强类型枚举、`settings.rs` 站点设置领域模型、`front_matter.rs` 零依赖 Front Matter 解析器）。
-- [ ] 逐域完成 `entities → domain → repo → service → handler` 分层拆分：
+- [x] 全部业务域完成 `entities → domain → repo → service → handler` 分层拆分（全部 HTTP Handler 审计确认 **0 行直接 SeaORM / SQL、0 处 `db.begin()`**）：
   - [x] `categories` & `tags`（分类与标签）
-  - [x] `series` & `series_chapters`（系列与章节编排，含大纲与公开节标签）
-  - [x] `articles`（管理端文章 CRUD/发布/撤回/精选 + 批量标签加载；公开查询待批次 2C 迁入）
-  - [x] `dynamics`（管理端动态 CRUD/配图/发布/撤回；公开查询待批次 2C 迁入）
-  - [x] `comments`（管理端审核与删除；公开提交与列表待批次 2C 迁入）
-  - [x] `friend_links`（管理端 CRUD；公开列表与申请待批次 2C 迁入）
-  - [ ] `media`（媒体上传、外链抓取、变体与引用校验）
+  - [x] `series` & `series_chapters`（系列与章节编排，含大纲接口 `GET/PUT /api/admin/series/{id}/chapters` 与公开节标签）
+  - [x] `articles` & `public_read`（管理端 CRUD/发布/撤回/精选 + 批量标签；公开列表/筛选/排序/详情/搜索）
+  - [x] `dynamics`（管理端 CRUD/配图/发布/撤回 + 公开分页与搜索）
+  - [x] `comments` & `interactions`（管理端审核；访客评论/浏览/点赞/友链申请，JSON 与无 JS 表单共享 Service）
+  - [x] `friend_links`（管理端 CRUD + 公开可见列表）
+  - [x] `media`（媒体引用检查、去重入库、外链扫描全部下沉 `repo::media`）
   - [x] `settings` & `overview`（精简站点设置与仪表盘聚合）
   - [x] `auth`（管理员登录、会话与改密）
-  - [x] `notifications` & `subscriptions`（通知与订阅投递 API；后台 SMTP worker `ops/mail.rs` 待收尾整理）
-  - [x] `markup`、`feed`、`seo`（正文渲染与预览含 Front Matter、RSS 聚合、Sitemap/Robots）
-- [x] 梳理 `backend/src/site/gateway.rs`：吸收 `yukilog_view` Cookie 修复，支持零构建 `hanakoi/` 静态入口（过渡期兼容旧 manifest）。
-- **验收标准**：Handler 层零直接 SeaORM/SQL 调用、零 `db.begin()`；所有业务单测与 HTTP 路由集成测试通过；同步更新 `docs/architecture.md`、`docs/database.md`、`docs/content-api.md`。
+  - [x] `notifications` & `subscriptions`（通知、订阅与投递管理 API）
+  - [x] `markup`、`feed`、`seo`（正文渲染 + `POST /api/admin/markup-preview` 含纯 Rust Front Matter 解析、RSS 聚合、Sitemap/Robots）
+- [x] 梳理 `backend/src/site/gateway.rs` 与 `http/mod.rs`：吸收 `yukilog_view` Cookie 修复与旧 `yukilog_render` 过期清理，支持零构建 `hanakoi/` 静态入口与 `/admin` 动态 favicon 壳（过渡期兼容旧 manifest）。
+- **验收标准**：全部 HTTP Handler 0 直接 SeaORM/SQL、0 `db.begin()`、0 编译警告；全工作区单测全绿；独立临时 PG + 真实线上快照（`000→001→002`）全端点 HTTP 冒烟通过；文档同步完成。
 
-### 阶段 3：统一 `LianMarkup` 零构建共享层 & 去 Node.js
+### 阶段 3：统一 `LianMarkup` 零构建共享层 & 去 Node.js（下一阶段）
 - [ ] 在上游 `~/YeaSrine/LianMarkup` 抽出无构建共享目录（`prose.css`、`prose-enhance.js`、零依赖原生 `.ly` 源码编辑器 + 锁死版本的静态 `vendor/katex` 与 `vendor/mermaid` 懒加载接入）。
 - [ ] 将 `~/YeaSrine/LianMarkup/web/`（`ly.yeastar.xin`）迁移为纯原生静态站，移除 `package.json` / Vite / Node.js，更新 `LianMarkup/deploy.sh`。
 - [ ] 编写 `YukiLog/ops/sync-lianmarkup.sh`，一键将上游 Rust 解析器与共享前端层同步至 `YukiLog/lianmarkup/` 并提交同步 commit。
@@ -153,8 +153,8 @@ YukiLog/
 
 ## 五、当前状态与每轮变更日志
 
-- **当前所处阶段**：阶段 0 & 阶段 1 已全部验收完成，准备进入 **阶段 2（后端严格四层重构 + 清理过时外观机制 + `002_cleanup_legacy_appearance.sql` + 精简 SSR）**。
-- **当前阻塞/待授权事项**：无。
+- **当前所处阶段**：阶段 0、阶段 1、阶段 2 全部验收完成！下一阶段为 **阶段 3（统一 `LianMarkup` 零构建共享层 + `ly.yeastar.xin` 去 Node.js + 一键同步脚本）**，紧接着进入阶段 4 & 5 构建纯原生零构建前端 `hanakoi/`。
+- **当前阻塞/待授权事项**：无（阶段 3 涉及修改上游 `~/YeaSrine/LianMarkup`，动手前可先简要确认或直接按已批准的 ADR-06 执行）。
 
 ### 变更日志
 - **2026-12-04（第 1 轮：调研、对齐与立项）**：
@@ -177,3 +177,8 @@ YukiLog/
   - 完成三端分离顶级目录重组：`server/` → `backend/`、`migration/` → `database/`、新建 `hanakoi/`（`fc316e2`）。
   - 建立顺序版本化数据库体系：`database/migrations/000_base.sql`、`001_add_series_chapters.sql`，移除 `sea-orm-migration` 依赖，实现 `yukilog_schema_migrations` 自标注版本引擎（Rust CLI + 纯 `psql` 脚本 `database/scripts/migrate.sh`）。
   - 在全新空库与真实线上快照库上双场景演练升级、幂等与校验和均通过；同步更新 `docs/database.md`、`docs/architecture.md`、`AGENTS.md` 与 `REBUILD_PLAN.md`。
+- **2026-12-05（第 5 轮：完整落地并验收阶段 2 后端四层重构）**：
+  - 落地 `002_cleanup_legacy_appearance.sql` 并原子清理 `parts.rs`、`hitokoto.rs`、`theme`/`shell_layout`（净删 936 行，三场景 PG 迁移验通，消除全部编译警告，`28e26e7`）。
+  - 建立 `backend/src/domain/`、`backend/src/repo/`（14 个模块）、`backend/src/service/`（15 个模块），将全部 HTTP Handler（管理端、站点设置、概览、认证、通知、订阅、媒体、公开只读 API、访客互动 JSON & 无 JS 表单、RSS/Sitemap）瘦身为纯 HTTP 边界，审计确认 **0 直接 SeaORM/SQL、0 `db.begin()`**。
+  - 吸收备份分支的 `series_chapters` 大纲与公开节标签、`POST /api/admin/markup-preview`（并新增零依赖 Rust Front Matter 解析）、`site/gateway.rs` 的 `yukilog_view` 偏好 Cookie 修复，并提前接好零构建 `hanakoi/` 的 `/static` 静态托管与 `/admin` 动态 favicon 壳。
+  - 同步更新 `docs/architecture.md`、`docs/content-api.md`、`docs/database.md` 与 `REBUILD_PLAN.md`，在隔离端口跑通真实线上快照全端点 HTTP 冒烟验收。

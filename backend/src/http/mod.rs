@@ -24,7 +24,7 @@ pub fn router(state: AppState) -> Router {
         ))
         .service(ServeDir::new(state.media.public_dir()));
 
-    Router::new()
+    let router = Router::new()
         .route("/", get(crate::site::gateway::home_page))
         .route("/articles", get(crate::site::gateway::article_list_page))
         .route(
@@ -286,7 +286,19 @@ pub fn router(state: AppState) -> Router {
             "/api/dynamics/{id}/like",
             post(public::like_dynamic).delete(public::unlike_dynamic),
         )
-        .nest_service("/media", media_files)
+        .nest_service("/media", media_files);
+
+    let router = if state.shell.has_native_static() {
+        let static_files = ServeDir::new(state.shell.web_dir());
+        router
+            .route("/admin", get(crate::site::gateway::admin_page))
+            .route("/admin/", get(crate::site::gateway::admin_page))
+            .nest_service("/static", static_files)
+    } else {
+        router
+    };
+
+    router
         .layer(DefaultBodyLimit::max(256 * 1024))
         .layer(CompressionLayer::new())
         .layer(SetResponseHeaderLayer::if_not_present(

@@ -11,6 +11,7 @@ pub mod friend_links;
 pub mod media;
 pub mod notifications;
 pub mod overview;
+pub mod public_query;
 pub mod series;
 pub mod settings;
 pub mod subscriptions;

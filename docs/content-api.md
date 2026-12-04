@@ -132,9 +132,11 @@ GET 撞 429 会自动等待 0.9 秒重试一次）。错误响应
   `latestAt` 只计已发布且到点章节；排序为精选系列在前，其余按 `latestAt` 倒序
   （无章节排最后）；
 - `GET /api/public/series/{slug}` → `{ slug, name, description | null,
-  coverUrl | null, chapters: [{ slug, title, seriesTitle | null, summary | null,
-  coverUrl | null, seriesOrder | null, publishedAt }] }`；`chapters` 只含已发布章节，
-  按 `seriesOrder` 升序（未排序成员排最后，平局按发布时间次序）；不存在返回 404；
+  coverUrl | null, chapters: [{ chapterLabel | null, sectionNumber | null, slug,
+  title, seriesTitle | null, summary | null, coverUrl | null, seriesOrder | null,
+  publishedAt }] }`；`chapters` 只含已发布章节，按 `seriesOrder` 升序（未排序成员
+  排最后，平局按发布时间次序）；已编排章/节时附带 `chapterLabel`（如 `第 1 章 · ...`）
+  与 `sectionNumber`；不存在返回 404；
 - `GET /api/public/articles/{slug}/comments` → `{ items: [CommentItem], total }`，
   只含 visible、按时间升序；`CommentItem = { id, parentId | null, displayName,
   avatarUrl, website | null, contentHtml, createdAt }`，`contentHtml` 是转义后

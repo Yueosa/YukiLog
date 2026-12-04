@@ -39,23 +39,16 @@ Browser
 - `lianmarkup/`：上游 `../LianMarkup` 只读同步副本；
 - `ops/`：本地隔离开发脚本、构建发布与部署运维脚本。
 
-`backend/src/` 当前按职责分层（正按 Issue #2 推进重构为严格 `Handler → Service → Repo → Entities` 分层）：
+`backend/src/` 严格按 **`Handler / Site → Service → Repo → Entities (ORM)`** 单向分层（辅以 `domain/` 强类型枚举与值对象，彻底消除魔法字符串，Handler 层零直接 SeaORM/SQL 调用与事务操作）：
 
-- 根部：`main.rs`/`lib.rs`/`config.rs`/`error.rs`/`database.rs`，以及单文件
-  `auth.rs`；
-- `entities/`：SeaORM 实体；
-- `http/`：路由注册、中间件与健康检查；
-- `markup/`：LianMarkup(.ly) 正文渲染（含 syntect 代码高亮、ammonia 白名单）
-  与 User-Agent 短标签解析；
-- `content/`：内容与互动的 API handler（`public`/`public_api`/`admin`/
-  `settings`，以及仪表盘聚合 `overview`）；`public_api` 是访客 SPA 的只读 JSON
-  数据源，`public` 是评论/点赞/浏览等互动端点；
-- `site/`：公开 SSR 与 UA 分流——`gateway.rs` 按 User-Agent 与 `?ssr=1` 在 SPA 壳
-  和 SSR 之间分流并解析 vite manifest，`mod.rs` 是页面外壳（PageTemplate/共享
-  loader/共享卡片模型），`home.rs` 首页与排序，`article.rs` 文章详情与评论区，
-  `lists.rs` 归档/动态/友链/搜索列表页，`components.rs` 首页固定布局渲染与组件模板；
-- `ops/`：站点运营链路——`feed`（RSS）、`mail`
-  （SMTP worker）、`notifications`、`subscriptions`、`media`（上传与存储）。
+- 根部：`main.rs`/`lib.rs`/`config.rs`/`error.rs`/`database.rs`；
+- `entities/`：SeaORM 实体映射（与 `database/migrations/` 严格一致）；
+- `domain/`：领域强类型枚举（`ContentStatus`/`CommentStatus`/`SubscriberStatus`/`DeliveryKind`/`DeliveryStatus`/`NotificationFrequency`/`ArticleSort`）、站点配置模型与零依赖 Front Matter 解析器；
+- `repo/`：纯数据访问层（`articles`/`auth`/`categories`/`comments`/`deliveries`/`dynamics`/`friend_links`/`media`/`notifications`/`overview`/`public_query`/`series`/`settings`/`subscriptions`/`tags`），所有函数接收 `&impl ConnectionTrait` 以自由参与事务；
+- `service/`：细腰核心业务层（对应各域用例编排、规则校验、事务边界与 `feed`/`seo`/`markup`/`interactions`/`public_read`），零 HTTP 依赖；
+- `http/`、`auth.rs`、`content/`、`ops/`：薄 HTTP Handler 边界（鉴权、Origin/CSRF、限流、参数提取、调用 Service 并组装响应）及后台 SMTP worker（`ops/mail.rs`）；
+- `markup/`：LianMarkup(`.ly`) 正文渲染（含 syntect 代码高亮、ammonia 白名单）与 User-Agent 短标签解析；
+- `site/`：公开 `?ssr=1` 书简版与分流网关——`gateway.rs` 按 `?ssr=1/0`、`yukilog_view` 显式偏好 Cookie 与爬虫 UA 分流，支持零构建 `hanakoi/` 静态入口直出（过渡期兼容旧 manifest），并动态注入站点标题与 favicon。
 
 ## 新代码规则
 

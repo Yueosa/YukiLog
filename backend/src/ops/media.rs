@@ -14,10 +14,7 @@ use axum::{
 };
 use axum_extra::extract::cookie::CookieJar;
 use rand::{RngCore, rngs::OsRng};
-use sea_orm::{
-    ActiveModelTrait, ActiveValue::NotSet, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter,
-    Set, prelude::Uuid,
-};
+use sea_orm::{ConnectionTrait, prelude::Uuid};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use tokio::{
@@ -25,11 +22,9 @@ use tokio::{
     io::AsyncWriteExt,
 };
 
-use crate::{
-    AppState, auth,
-    entities::{articles, dynamic_media, dynamics, friend_links, media_assets, site_settings},
-    error::AppError,
-};
+pub use crate::repo::media::MediaReference;
+
+use crate::{AppState, auth, entities::media_assets, error::AppError, repo};
 
 pub const MAX_UPLOAD_BYTES: usize = 200 * 1024 * 1024;
 const MAX_IMAGE_BYTES: u64 = 20 * 1024 * 1024;
@@ -84,13 +79,6 @@ pub struct MediaResponse {
 }
 
 #[derive(Debug, Serialize)]
-pub struct MediaReference {
-    kind: &'static str,
-    id: Option<Uuid>,
-    label: String,
-}
-
-#[derive(Debug, Serialize)]
 struct MediaDeleteConflict {
     code: &'static str,
     message: &'static str,
@@ -104,68 +92,11 @@ pub async fn delete(
     jar: CookieJar,
 ) -> Result<Response, AppError> {
     auth::authorize_write(&state, &headers, &jar).await?;
-    let media = media_assets::Entity::find_by_id(id)
-        .one(&state.database)
+    let media = repo::media::find_by_id(&state.database, id)
         .await?
         .ok_or(AppError::NotFound)?;
 
-    let mut references = Vec::new();
-    let covering = articles::Entity::find()
-        .filter(articles::Column::CoverMediaId.eq(id))
-        .all(&state.database)
-        .await?;
-    references.extend(covering.into_iter().map(|article| MediaReference {
-        kind: "article_cover",
-        id: Some(article.id),
-        label: article.title,
-    }));
-    let attachments = dynamic_media::Entity::find()
-        .filter(dynamic_media::Column::MediaId.eq(id))
-        .all(&state.database)
-        .await?;
-    if !attachments.is_empty() {
-        let attached = dynamics::Entity::find()
-            .filter(
-                dynamics::Column::Id
-                    .is_in(attachments.iter().map(|row| row.dynamic_id).collect::<Vec<_>>()),
-            )
-            .all(&state.database)
-            .await?;
-        references.extend(attached.into_iter().map(|dynamic| MediaReference {
-            kind: "dynamic_media",
-            id: Some(dynamic.id),
-            label: dynamic.content_markdown.chars().take(40).collect(),
-        }));
-    }
-    let settings = site_settings::Entity::find_by_id(true)
-        .one(&state.database)
-        .await?;
-    if let Some(row) = settings {
-        if row.avatar_media_id == Some(id) {
-            references.push(MediaReference {
-                kind: "site_avatar",
-                id: None,
-                label: "站点头像".to_owned(),
-            });
-        }
-        if row.masthead_media_id == Some(id) {
-            references.push(MediaReference {
-                kind: "site_masthead",
-                id: None,
-                label: "刊头背景".to_owned(),
-            });
-        }
-    }
-    let linked = friend_links::Entity::find()
-        .filter(friend_links::Column::AvatarMediaId.eq(id))
-        .all(&state.database)
-        .await?;
-    references.extend(linked.into_iter().map(|friend| MediaReference {
-        kind: "friend_link_avatar",
-        id: Some(friend.id),
-        label: friend.name,
-    }));
-
+    let references = repo::media::find_references(&state.database, id).await?;
     if !references.is_empty() {
         return Ok((
             StatusCode::CONFLICT,
@@ -178,9 +109,7 @@ pub async fn delete(
             .into_response());
     }
 
-    media_assets::Entity::delete_by_id(id)
-        .exec(&state.database)
-        .await?;
+    repo::media::delete_by_id(&state.database, id).await?;
     remove_media_file(&state.media.public_dir, &media.storage_key).await;
     // 变体文件与原图同目录，一并清理
     for key in [&media.card_key, &media.thumb_key].into_iter().flatten() {
@@ -303,11 +232,7 @@ async fn persist_staged(
         tracing::warn!(path = %staging_path.display(), %error, "failed to remove media staging file");
     }
 
-    if let Some(existing) = media_assets::Entity::find()
-        .filter(media_assets::Column::Sha256.eq(sha256.to_vec()))
-        .one(&state.database)
-        .await?
-    {
+    if let Some(existing) = repo::media::find_by_sha256(&state.database, &sha256).await? {
         return Ok(existing);
     }
 
@@ -327,34 +252,29 @@ async fn persist_staged(
     let (width, height) = dimensions
         .map(|(width, height)| (Some(width), Some(height)))
         .unwrap_or((None, None));
-    let model = media_assets::ActiveModel {
-        id: NotSet,
-        storage_key: Set(storage_key),
-        original_name: Set(original_name),
-        media_type: Set(kind.mime.to_owned()),
-        byte_size: Set(
-            i64::try_from(byte_size).map_err(|_| AppError::Internal("media size overflow"))?
-        ),
-        sha256: Set(sha256.to_vec()),
-        width: Set(width),
-        height: Set(height),
-        card_key: Set(card_key.clone()),
-        thumb_key: Set(thumb_key.clone()),
-        origin: Set(origin.to_owned()),
-        source_url: Set(source_url),
-        created_at: NotSet,
-    }
-    .insert(&state.database)
+    let model = repo::media::insert(
+        &state.database,
+        repo::media::InsertMediaAsset {
+            storage_key,
+            original_name,
+            media_type: kind.mime.to_owned(),
+            byte_size: i64::try_from(byte_size)
+                .map_err(|_| AppError::Internal("media size overflow"))?,
+            sha256: sha256.to_vec(),
+            width,
+            height,
+            card_key: card_key.clone(),
+            thumb_key: thumb_key.clone(),
+            origin: origin.to_owned(),
+            source_url,
+        },
+    )
     .await;
 
     match model {
         Ok(model) => Ok(model),
         Err(error) => {
-            if let Some(existing) = media_assets::Entity::find()
-                .filter(media_assets::Column::Sha256.eq(sha256.to_vec()))
-                .one(&state.database)
-                .await?
-            {
+            if let Some(existing) = repo::media::find_by_sha256(&state.database, &sha256).await? {
                 return Ok(existing);
             }
             if created_file {
@@ -594,9 +514,7 @@ pub(crate) async fn hero_background_urls<C: ConnectionTrait>(
         return Vec::new();
     }
     let ids: Vec<Uuid> = items.iter().map(|item| item.media_id()).collect();
-    let assets = media_assets::Entity::find()
-        .filter(media_assets::Column::Id.is_in(ids.iter().copied()))
-        .all(connection)
+    let assets = repo::media::find_by_ids(connection, &ids)
         .await
         .unwrap_or_default();
     items
@@ -985,9 +903,7 @@ pub async fn external_media_refs(
 ) -> Result<Json<Vec<ExternalRefResponse>>, AppError> {
     auth::authorize_read(&state, &jar).await?;
     let mut refs: Vec<ExternalRefResponse> = Vec::new();
-    let article_rows = articles::Entity::find()
-        .all(&state.database)
-        .await?;
+    let article_rows = repo::articles::list_all(&state.database).await?;
     for article in article_rows {
         for url in scan_external_images(&article.body_markdown) {
             push_external_ref(
@@ -1001,7 +917,7 @@ pub async fn external_media_refs(
             );
         }
     }
-    let dynamic_rows = dynamics::Entity::find().all(&state.database).await?;
+    let dynamic_rows = repo::dynamics::list_all(&state.database).await?;
     for dynamic in dynamic_rows {
         let label: String = dynamic.content_markdown.chars().take(24).collect();
         for url in scan_external_images(&dynamic.content_markdown) {

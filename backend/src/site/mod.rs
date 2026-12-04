@@ -19,10 +19,10 @@ use sea_orm::{
 
 use crate::{
     AppState,
-    content::settings::{SiteSettingsWrite, SocialLink},
+    content::settings::SocialLink,
     entities::{
         article_metrics, article_tags, articles, categories, comments, dynamic_media,
-        dynamic_metrics, dynamics, friend_links, media_assets, site_settings, tags,
+        dynamic_metrics, dynamics, friend_links, media_assets, tags,
     },
     error::AppError,
     markup,
@@ -846,29 +846,9 @@ fn page(site: &SiteView, meta: &PageMeta, content: &str) -> Result<Html<String>,
 }
 
 async fn load_site(state: &AppState) -> Result<SiteView, AppError> {
-    let model = site_settings::Entity::find_by_id(true)
-        .one(&state.database)
+    let settings = crate::service::settings::get_public_required(&state.database)
         .await?
-        .ok_or(AppError::NotConfigured)?;
-    let settings = SiteSettingsWrite {
-        site_title: model.site_title,
-        site_description: model.site_description,
-        owner_name: model.owner_name,
-        owner_bio: model.owner_bio,
-        avatar_media_id: model.avatar_media_id,
-        avatar_external_url: model.avatar_external_url,
-        masthead_media_id: model.masthead_media_id,
-        hero_background_media_ids: serde_json::from_value(model.hero_background_media_ids)
-            .map_err(|_| AppError::Internal("stored hero backgrounds do not match schema"))?,
-        hero_title: model.hero_title,
-        hero_title_accent: model.hero_title_accent,
-        hero_quote: model.hero_quote,
-        social_links: serde_json::from_value(model.social_links)
-            .map_err(|_| AppError::Internal("decode social links"))?,
-    };
-    settings
-        .validate()
-        .map_err(|_| AppError::Internal("stored site settings failed validation"))?;
+        .fields;
     let hero_backgrounds =
         crate::ops::media::hero_background_urls(&state.database, &settings.hero_background_media_ids)
             .await;

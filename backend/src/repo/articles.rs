@@ -2,14 +2,14 @@ use std::collections::HashMap;
 
 use chrono::{DateTime, FixedOffset};
 use sea_orm::{
-    ActiveModelTrait, ActiveValue::NotSet, ColumnTrait, ConnectionTrait, DatabaseTransaction,
-    EntityTrait, IntoActiveModel, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, Set,
-    prelude::Uuid,
+    ActiveModelTrait, ActiveValue::NotSet, ColumnTrait, ConnectionTrait, DatabaseBackend,
+    DatabaseTransaction, EntityTrait, IntoActiveModel, PaginatorTrait, QueryFilter, QueryOrder,
+    QuerySelect, Set, Statement, prelude::Uuid, sea_query::Expr,
 };
 
 use crate::{
     domain::status::ContentStatus,
-    entities::{article_metrics, article_tags, articles},
+    entities::{article_likes, article_metrics, article_tags, articles},
     error::AppError,
 };
 
@@ -51,6 +51,16 @@ pub async fn find_by_id(
     id: Uuid,
 ) -> Result<Option<articles::Model>, AppError> {
     Ok(articles::Entity::find_by_id(id).one(db).await?)
+}
+
+pub async fn find_by_slug(
+    db: &impl ConnectionTrait,
+    slug: &str,
+) -> Result<Option<articles::Model>, AppError> {
+    Ok(articles::Entity::find()
+        .filter(articles::Column::Slug.eq(slug))
+        .one(db)
+        .await?)
 }
 
 pub async fn find_by_ids(
@@ -248,4 +258,73 @@ pub async fn total_views(db: &impl ConnectionTrait) -> Result<i64, AppError> {
         .iter()
         .map(|metric| metric.view_count)
         .sum())
+}
+
+pub async fn increment_view_count(
+    db: &impl ConnectionTrait,
+    article_id: Uuid,
+) -> Result<(), AppError> {
+    article_metrics::Entity::update_many()
+        .filter(article_metrics::Column::ArticleId.eq(article_id))
+        .col_expr(
+            article_metrics::Column::ViewCount,
+            Expr::col(article_metrics::Column::ViewCount).add(1),
+        )
+        .exec(db)
+        .await?;
+    Ok(())
+}
+
+pub async fn find_metrics(
+    db: &impl ConnectionTrait,
+    article_id: Uuid,
+) -> Result<Option<article_metrics::Model>, AppError> {
+    Ok(article_metrics::Entity::find_by_id(article_id).one(db).await?)
+}
+
+pub async fn has_visitor_liked(
+    db: &impl ConnectionTrait,
+    article_id: Uuid,
+    visitor_hash: Vec<u8>,
+) -> Result<bool, AppError> {
+    Ok(article_likes::Entity::find()
+        .filter(article_likes::Column::ArticleId.eq(article_id))
+        .filter(article_likes::Column::VisitorTokenHash.eq(visitor_hash))
+        .one(db)
+        .await?
+        .is_some())
+}
+
+pub async fn insert_like(
+    db: &impl ConnectionTrait,
+    article_id: Uuid,
+    visitor_hash: Vec<u8>,
+) -> Result<bool, AppError> {
+    let hit = db
+        .query_one(Statement::from_sql_and_values(
+            DatabaseBackend::Postgres,
+            r#"
+INSERT INTO article_likes (article_id, visitor_token_hash)
+VALUES ($1, $2)
+ON CONFLICT (article_id, visitor_token_hash) DO NOTHING
+RETURNING article_id
+"#,
+            [article_id.into(), visitor_hash.into()],
+        ))
+        .await?
+        .is_some();
+    Ok(hit)
+}
+
+pub async fn delete_like(
+    db: &impl ConnectionTrait,
+    article_id: Uuid,
+    visitor_hash: Vec<u8>,
+) -> Result<(), AppError> {
+    article_likes::Entity::delete_many()
+        .filter(article_likes::Column::ArticleId.eq(article_id))
+        .filter(article_likes::Column::VisitorTokenHash.eq(visitor_hash))
+        .exec(db)
+        .await?;
+    Ok(())
 }

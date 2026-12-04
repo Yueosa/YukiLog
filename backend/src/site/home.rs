@@ -3,14 +3,9 @@ use axum::{
     response::Html,
 };
 use chrono::Utc;
-use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter};
 use serde::Deserialize;
 
-use crate::{
-    AppState,
-    entities::{article_metrics, articles, dynamics, friend_links},
-    error::AppError,
-};
+use crate::{AppState, error::AppError, repo};
 
 use super::{
     ArticleFilter, ArticleSort, HOME_ARTICLE_LIMIT, HOME_DYNAMIC_LIMIT, HomeStats, PageMeta,
@@ -59,30 +54,10 @@ pub async fn home(
 
 async fn load_home_stats(state: &AppState) -> Result<HomeStats, AppError> {
     let now = Utc::now().fixed_offset();
-    let articles = articles::Entity::find()
-        .filter(articles::Column::Status.eq("published"))
-        .filter(articles::Column::PublishedAt.lte(now))
-        .count(&state.database)
-        .await?;
-    let dynamics = dynamics::Entity::find()
-        .filter(dynamics::Column::Status.eq("published"))
-        .filter(dynamics::Column::PublishedAt.lte(now))
-        .count(&state.database)
-        .await?;
-    let friends = friend_links::Entity::find()
-        .filter(friend_links::Column::IsVisible.eq(true))
-        .count(&state.database)
-        .await?;
-    let views = article_metrics::Entity::find()
-        .all(&state.database)
-        .await?
-        .iter()
-        .map(|metric| metric.view_count)
-        .sum();
     Ok(HomeStats {
-        articles: articles as i64,
-        dynamics: dynamics as i64,
-        friends: friends as i64,
-        views,
+        articles: repo::articles::count_published(&state.database, now).await?,
+        dynamics: repo::dynamics::count_published(&state.database, now).await?,
+        friends: repo::friend_links::count_visible(&state.database).await?,
+        views: repo::articles::total_views(&state.database).await?,
     })
 }

@@ -2,14 +2,14 @@ use std::collections::HashMap;
 
 use chrono::{DateTime, FixedOffset};
 use sea_orm::{
-    ActiveModelTrait, ActiveValue::NotSet, ColumnTrait, ConnectionTrait, DatabaseTransaction,
-    EntityTrait, IntoActiveModel, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, Set,
-    prelude::Uuid,
+    ActiveModelTrait, ActiveValue::NotSet, ColumnTrait, ConnectionTrait, DatabaseBackend,
+    DatabaseTransaction, EntityTrait, IntoActiveModel, PaginatorTrait, QueryFilter, QueryOrder,
+    QuerySelect, Set, Statement, prelude::Uuid,
 };
 
 use crate::{
     domain::status::ContentStatus,
-    entities::{dynamic_media, dynamics, media_assets},
+    entities::{dynamic_likes, dynamic_media, dynamic_metrics, dynamics, media_assets},
     error::AppError,
 };
 
@@ -200,4 +200,55 @@ pub async fn count_published(
         .filter(dynamics::Column::PublishedAt.lte(now))
         .count(db)
         .await? as i64)
+}
+
+pub async fn find_metrics(
+    db: &impl ConnectionTrait,
+    dynamic_id: Uuid,
+) -> Result<Option<dynamic_metrics::Model>, AppError> {
+    Ok(dynamic_metrics::Entity::find_by_id(dynamic_id).one(db).await?)
+}
+
+pub async fn has_visitor_liked(
+    db: &impl ConnectionTrait,
+    dynamic_id: Uuid,
+    visitor_hash: Vec<u8>,
+) -> Result<bool, AppError> {
+    Ok(dynamic_likes::Entity::find()
+        .filter(dynamic_likes::Column::DynamicId.eq(dynamic_id))
+        .filter(dynamic_likes::Column::VisitorTokenHash.eq(visitor_hash))
+        .one(db)
+        .await?
+        .is_some())
+}
+
+pub async fn insert_like(
+    db: &impl ConnectionTrait,
+    dynamic_id: Uuid,
+    visitor_hash: Vec<u8>,
+) -> Result<(), AppError> {
+    db.execute(Statement::from_sql_and_values(
+        DatabaseBackend::Postgres,
+        r#"
+INSERT INTO dynamic_likes (dynamic_id, visitor_token_hash)
+VALUES ($1, $2)
+ON CONFLICT (dynamic_id, visitor_token_hash) DO NOTHING
+"#,
+        [dynamic_id.into(), visitor_hash.into()],
+    ))
+    .await?;
+    Ok(())
+}
+
+pub async fn delete_like(
+    db: &impl ConnectionTrait,
+    dynamic_id: Uuid,
+    visitor_hash: Vec<u8>,
+) -> Result<(), AppError> {
+    dynamic_likes::Entity::delete_many()
+        .filter(dynamic_likes::Column::DynamicId.eq(dynamic_id))
+        .filter(dynamic_likes::Column::VisitorTokenHash.eq(visitor_hash))
+        .exec(db)
+        .await?;
+    Ok(())
 }
