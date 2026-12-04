@@ -390,7 +390,6 @@ fn resolve_assets(manifest: &str) -> Option<ShellAssets> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use super::super::{ArticleSort, FeedFields};
 
     fn headers(user_agent: &str) -> HeaderMap {
         let mut headers = HeaderMap::new();
@@ -403,52 +402,19 @@ mod tests {
     fn site_view() -> SiteView {
         SiteView {
             title: "YukiLog".to_owned(),
-            brand_text: "YukiLog".to_owned(),
-            hero_title: crate::content::parts::DEFAULT_HERO_TITLE.to_owned(),
-            hero_accent: crate::content::parts::DEFAULT_HERO_ACCENT.to_owned(),
-            part_vars: String::new(),
-            identity_traits: crate::content::parts::DEFAULT_IDENTITY_TRAITS.to_owned(),
-            default_sort: ArticleSort::Featured,
-            feed_fields: FeedFields {
-                cover: true,
-                category: true,
-                date: true,
-                summary: true,
-                tags: true,
-                views: true,
-                likes: true,
-            },
             description: "夜航西飞".to_owned(),
             owner_name: "Sakurine".to_owned(),
             owner_bio: String::new(),
             avatar_url: String::new(),
             masthead_url: String::new(),
             hero_backgrounds: Vec::new(),
+            hero_title: crate::content::settings::DEFAULT_HERO_TITLE.to_owned(),
+            hero_accent: crate::content::settings::DEFAULT_HERO_TITLE_ACCENT.to_owned(),
             hero_quote: String::new(),
             favicon_url: "/media/ab/favicon.png".to_owned(),
             origin: "https://blog.example.com".to_owned(),
             social_links: Vec::new(),
-            navigation_class: "topbar",
-            navigation_options: String::new(),
-            nav_corners_class: "",
-            enter_class: "",
-            page_width_class: "width-wide",
-            show_search: true,
             mail_enabled: false,
-            font_class: "font-system",
-            background: "#ffffff".to_owned(),
-            surface: "#ffffff".to_owned(),
-            surface_muted: "#f2f4f8".to_owned(),
-            text: "#20232a".to_owned(),
-            text_muted: "#667085".to_owned(),
-            primary: "#3278d4".to_owned(),
-            secondary: "#ef78ac".to_owned(),
-            border: "#dfe3ea".to_owned(),
-            radius: 16,
-            scale: 1.0,
-            masthead_tint: 58,
-            masthead_position: "center".to_owned(),
-            masthead_fit: "cover".to_owned(),
         }
     }
 

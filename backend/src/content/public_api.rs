@@ -55,9 +55,9 @@ pub struct PublicSiteResponse {
     friend_count: i64,
     total_views: i64,
     hero_backgrounds: Vec<HeroBackgroundJson>,
+    hero_title: String,
+    hero_title_accent: String,
     hero_quote: Option<String>,
-    theme: serde_json::Value,
-    shell_layout: serde_json::Value,
 }
 
 #[derive(Debug, Serialize)]
@@ -334,13 +334,11 @@ pub async fn site(State(state): State<AppState>) -> Result<Json<PublicSiteRespon
         masthead_media_id: model.masthead_media_id,
         hero_background_media_ids: serde_json::from_value(model.hero_background_media_ids)
             .map_err(|_| AppError::Internal("stored hero backgrounds do not match schema"))?,
+        hero_title: model.hero_title,
+        hero_title_accent: model.hero_title_accent,
         hero_quote: model.hero_quote,
         social_links: serde_json::from_value(model.social_links)
             .map_err(|_| AppError::Internal("decode social links"))?,
-        theme: serde_json::from_value(model.theme)
-            .map_err(|_| AppError::Internal("decode theme"))?,
-        shell_layout: serde_json::from_value(model.shell_layout)
-            .map_err(|_| AppError::Internal("decode shell layout"))?,
     };
     settings
         .validate()
@@ -396,11 +394,9 @@ pub async fn site(State(state): State<AppState>) -> Result<Json<PublicSiteRespon
         friend_count,
         total_views,
         hero_backgrounds,
+        hero_title: settings.hero_title,
+        hero_title_accent: settings.hero_title_accent,
         hero_quote: settings.hero_quote,
-        theme: serde_json::to_value(&settings.theme)
-            .map_err(|_| AppError::Internal("serialize theme"))?,
-        shell_layout: serde_json::to_value(&settings.shell_layout)
-            .map_err(|_| AppError::Internal("serialize shell layout"))?,
     }))
 }
 

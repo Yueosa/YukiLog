@@ -88,7 +88,6 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/public/pulse", get(public_api::pulse))
         .route("/api/public/search", get(public_api::search))
-        .route("/api/hitokoto", get(crate::ops::hitokoto::hitokoto))
         .route(
             "/api/friend-link-applications",
             post(public::apply_friend_link),
@@ -222,10 +221,6 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/admin/settings",
             get(settings::get_settings).put(settings::put_settings),
-        )
-        .route(
-            "/api/admin/parts/registry",
-            get(crate::content::parts::registry),
         )
         .route(
             "/api/admin/subscribers",

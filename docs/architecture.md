@@ -54,7 +54,7 @@ Browser
   和 SSR 之间分流并解析 vite manifest，`mod.rs` 是页面外壳（PageTemplate/共享
   loader/共享卡片模型），`home.rs` 首页与排序，`article.rs` 文章详情与评论区，
   `lists.rs` 归档/动态/友链/搜索列表页，`components.rs` 首页固定布局渲染与组件模板；
-- `ops/`：站点运营链路——`feed`（RSS）、`hitokoto`（一言代理与兜底）、`mail`
+- `ops/`：站点运营链路——`feed`（RSS）、`mail`
   （SMTP worker）、`notifications`、`subscriptions`、`media`（上传与存储）。
 
 ## 新代码规则

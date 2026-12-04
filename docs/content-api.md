@@ -100,15 +100,15 @@ GET 撞 429 会自动等待 0.9 秒重试一次）。错误响应
 - `GET /api/public/site` → `{ siteTitle, siteDescription, ownerName, ownerBio,
   avatarUrl, mastheadUrl, socialLinks: [{ label, url }], mailEnabled,
   articleCount, dynamicCount, friendCount, totalViews,
-  heroBackgrounds: [{ url, position, size }], heroQuote | null, theme,
-  shellLayout }`。`avatarUrl` 本地头像媒体优先、为空回退外部头像 URL；
-  `theme`/`shellLayout` 与 `GET /api/admin/settings` 同形；
+  heroBackgrounds: [{ url, position, size }], heroTitle, heroTitleAccent,
+  heroQuote | null }`。`avatarUrl` 本地头像媒体优先、为空回退外部头像 URL；
   `articleCount`/`dynamicCount` 只计已发布且到点内容、`friendCount` 只计
   可见友链、`totalViews` 是 `article_metrics.view_count` 合计，四格口径与
   SSR 首页统计卡一致；`heroBackgrounds` 按配置顺序、只含存在的 `image/*`，
   `url` 保持 `/media/...` 相对路径；`position` 为框选焦点（`"x% y%"`，无则
   null），`size` 为可选 background-size 百分比（`"w% h%"` 局部放大，无则
-  null）；`heroQuote` 为首屏语录，为空时前端回退站点说明；
+  null）；`heroTitle` / `heroTitleAccent` 为首屏大标题及高亮字符；`heroQuote`
+  为首屏语录，为空时前端回退站点说明；
 - `GET /api/public/articles?sort=featured|popular|recent&category=<slug>&tag=<slug>&page=N&pageSize=M`：
   默认 `sort=featured`、`page=1`、`pageSize=10`；`pageSize` 上限 20、`page` 上限
   10000；非法 `sort` 返回 422；只返回已发布文章。排序口径与 SSR 一致：featured
@@ -155,12 +155,7 @@ GET 撞 429 会自动等待 0.9 秒重试一次）。错误响应
   最近 3 条可见友链按时间混排取前 6（首页 free-panel2 数据源）；
 - `GET /api/public/search?q=&page=N` → `{ articles: { items, total }, dynamics:
   { items, total } }`；关键词 trim 后最多 100 字符，文章匹配标题/摘要/正文、动态
-  匹配正文，两组各自按发布时间倒序、每页 10 条；
-- `GET /api/hitokoto[?fresh=1]` → `{ text, from }`。服务器代理 `https://v1.hitokoto.cn`
-  （3 秒超时、内存缓存 60 秒，`?fresh=1` 跳过缓存——前台"换一句"按钮走它；
-  源地址可用 free-panel `source-url` 旋钮覆盖，自定义源需返回同款
-  `{"hitokoto","from"}` JSON）；超时、非 2xx、非法响应一律回退内置句库并返回
-  200，绝不向前端返回 5xx。
+  匹配正文，两组各自按发布时间倒序、每页 10 条。
 
 页面壳契约：`/`、`/articles`、`/articles/{slug}`、`/dynamics`、`/series`、
 `/series/{slug}`、`/friends`、`/search` 对人类 UA 返回 SPA 壳 HTML（`<yuki-app>` 挂载点 +

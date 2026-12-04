@@ -461,10 +461,10 @@ pub mod site_settings {
         pub avatar_external_url: Option<String>,
         pub masthead_media_id: Option<Uuid>,
         pub hero_background_media_ids: Json,
+        pub hero_title: String,
+        pub hero_title_accent: String,
         pub hero_quote: Option<String>,
         pub social_links: Json,
-        pub theme: Json,
-        pub shell_layout: Json,
         pub updated_at: DateTimeWithTimeZone,
     }
 

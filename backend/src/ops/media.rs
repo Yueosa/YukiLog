@@ -615,27 +615,6 @@ pub(crate) async fn hero_background_urls<C: ConnectionTrait>(
         .collect()
 }
 
-/// Resolve media ids to public `/media/{storage_key}` URLs, keeping id order and
-/// skipping ids that are missing or not images.
-pub(crate) async fn image_media_urls<C: ConnectionTrait>(
-    connection: &C,
-    ids: &[Uuid],
-) -> Result<Vec<String>, AppError> {
-    if ids.is_empty() {
-        return Ok(Vec::new());
-    }
-    let assets = media_assets::Entity::find()
-        .filter(media_assets::Column::Id.is_in(ids.iter().copied()))
-        .all(connection)
-        .await?;
-    Ok(ids
-        .iter()
-        .filter_map(|id| assets.iter().find(|media| &media.id == id))
-        .filter(|media| media.media_type.starts_with("image/"))
-        .map(|media| format!("/media/{}", media.storage_key))
-        .collect())
-}
-
 fn hex_lower(bytes: &[u8]) -> String {
     use std::fmt::Write;
 

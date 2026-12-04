@@ -52,6 +52,11 @@ pub const MIGRATIONS: &[MigrationSpec] = &[
         name: "001_add_series_chapters",
         sql: include_str!("../migrations/001_add_series_chapters.sql"),
     },
+    MigrationSpec {
+        version: "002",
+        name: "002_cleanup_legacy_appearance",
+        sql: include_str!("../migrations/002_cleanup_legacy_appearance.sql"),
+    },
 ];
 
 #[derive(Clone, Debug)]
@@ -379,6 +384,17 @@ mod tests {
         assert!(sql.contains("ADD CONSTRAINT articles_section_number_unique"));
         assert!(sql.contains("CREATE TRIGGER articles_clear_chapter"));
         // 事务边界由迁移引擎统一管理，避免脚本内嵌套 BEGIN/COMMIT
+        assert!(!sql.contains("BEGIN;"));
+        assert!(!sql.contains("COMMIT;"));
+    }
+
+    #[test]
+    fn appearance_cleanup_migration_promotes_hero_title_and_drops_legacy_columns() {
+        let sql = MIGRATIONS[2].sql;
+        assert!(sql.contains("ADD COLUMN hero_title varchar(40)"));
+        assert!(sql.contains("ADD COLUMN hero_title_accent varchar(8)"));
+        assert!(sql.contains("DROP COLUMN theme"));
+        assert!(sql.contains("DROP COLUMN shell_layout"));
         assert!(!sql.contains("BEGIN;"));
         assert!(!sql.contains("COMMIT;"));
     }

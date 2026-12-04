@@ -12,12 +12,11 @@ use super::{ArticleCard, ArticleSort, DynamicCard, HomeStats, PulseCard, SiteVie
 /// 固定布局常量（与 Lit 端 home-layout.ts 保持一致）。
 const HOME_CONTENT_ID: &str = "nf-identity";
 const HERO_LEAD: &str = "这里分享她所热爱的技术、思考，以及情绪、挣扎";
+const IDENTITY_TRAITS: &str = "灵魂 · 夜航 · 记忆";
 const IDENTITY_STATUS: &str = "system.log\n这不是你亲手开启的故事吗？\n[2024-06-09 08:48:29]\n";
 const AVATAR_LABEL: &str = "恋的头像";
 const MASTHEAD_KICKER: &str = "01";
 const MASTHEAD_LEAD: &str = "ARCHIVE / 6";
-const QUOTE_TEXT: &str = "把每一个今天过得比昨天好一点，这样就够了。";
-const QUOTE_ATTRIBUTION: &str = "—— 《比宇宙更远的地方》";
 const DYNAMIC_STRIP_LIMIT: usize = 4;
 
 pub(super) struct RenderContext<'a> {
@@ -93,22 +92,17 @@ pub(super) fn render_home(context: &RenderContext<'_>) -> Result<String, AppErro
     let feed = ArticleFeedTemplate {
         articles: context.articles,
         variant: "alternating",
-        show_cover: context.site.feed_fields.cover,
-        show_summary: context.site.feed_fields.summary,
-        show_date: context.site.feed_fields.date,
-        show_category: context.site.feed_fields.category,
-        show_tags: context.site.feed_fields.tags,
-        show_views: context.site.feed_fields.views,
-        show_likes: context.site.feed_fields.likes,
+        show_cover: true,
+        show_summary: true,
+        show_date: true,
+        show_category: true,
+        show_tags: true,
+        show_views: true,
+        show_likes: true,
     }
     .render()
     .map_err(|_| AppError::Internal("render article feed"))?;
     let stats = render_stats(context.stats);
-    let quote = format!(
-        r#"<aside class="quote-card" data-part="free-panel" data-reveal>{}<cite>{}</cite></aside>"#,
-        escape_html(QUOTE_TEXT),
-        escape_html(QUOTE_ATTRIBUTION)
-    );
     let strip_items = context
         .dynamics
         .iter()
@@ -158,7 +152,7 @@ pub(super) fn render_home(context: &RenderContext<'_>) -> Result<String, AppErro
         )
     };
     Ok(format!(
-        r#"<section id="nf-root" class="layout-stack gap-none" data-reveal>{hero}<section id="nf-identity" class="layout-grid gap-lg grid-identity" data-part="identity-band" data-reveal>{identity}</section><section id="nf-stage" class="layout-grid gap-xl grid-feed-rail" data-reveal><section id="nf-main" class="layout-stack gap-xl" data-reveal>{masthead}{feed}</section><section id="nf-rail" class="layout-stack gap-lg is-sticky" data-reveal>{stats}{quote}{strip}{pulse}</section></section></section>"#
+        r#"<section id="nf-root" class="layout-stack gap-none" data-reveal>{hero}<section id="nf-identity" class="layout-grid gap-lg grid-identity" data-part="identity-band" data-reveal>{identity}</section><section id="nf-stage" class="layout-grid gap-xl grid-feed-rail" data-reveal><section id="nf-main" class="layout-stack gap-xl" data-reveal>{masthead}{feed}</section><section id="nf-rail" class="layout-stack gap-lg is-sticky" data-reveal>{stats}{strip}{pulse}</section></section></section>"#
     ))
 }
 
@@ -182,7 +176,7 @@ fn render_identity_band(context: &RenderContext<'_>) -> String {
         r#"{avatar}<section id="nf-who" class="layout-stack gap-sm" data-reveal><div class="primitive-text text-heading text-left" data-reveal>{}</div><div class="primitive-text text-body text-left" data-reveal>{}</div><div class="primitive-text text-caption text-left" data-reveal>{}</div></section><pre class="profile-log" data-reveal>{}</pre>"#,
         escape_html(&site.owner_name),
         escape_html(&site.owner_bio),
-        escape_html(&site.identity_traits),
+        escape_html(IDENTITY_TRAITS),
         escape_html(IDENTITY_STATUS)
     )
 }
@@ -302,9 +296,8 @@ fn render_hero(context: &RenderContext<'_>) -> String {
         HERO_LEAD
     };
     format!(
-        r#"<section id="nf-hero" class="hero hero-cinematic overlay-medium{}{}" data-part="hero">{background}<div class="hero-inner"><h1 data-part="hero-title">{title_characters}</h1><div class="hero-info"><div class="welcome-quote" data-part="hero-quote-card"><span class="quote-text">{}</span>{socials}</div></div></div>{waves}{enter}</section>"#,
+        r#"<section id="nf-hero" class="hero hero-cinematic overlay-medium{}" data-part="hero">{background}<div class="hero-inner"><h1 data-part="hero-title">{title_characters}</h1><div class="hero-info"><div class="welcome-quote" data-part="hero-quote-card"><span class="quote-text">{}</span>{socials}</div></div></div>{waves}{enter}</section>"#,
         media_class,
-        context.site.enter_class,
         escape_html(quote),
     )
 }
@@ -343,57 +336,24 @@ fn hero_social_icon(label: &str, index: usize) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::site::{FeedFields, HomeStats};
+    use crate::site::HomeStats;
 
     fn site_view() -> SiteView {
         SiteView {
             title: "YukiLog".to_owned(),
-            brand_text: "YukiLog".to_owned(),
-            hero_title: crate::content::parts::DEFAULT_HERO_TITLE.to_owned(),
-            hero_accent: crate::content::parts::DEFAULT_HERO_ACCENT.to_owned(),
-            part_vars: String::new(),
-            identity_traits: crate::content::parts::DEFAULT_IDENTITY_TRAITS.to_owned(),
-            default_sort: ArticleSort::Featured,
-            feed_fields: FeedFields {
-                cover: true,
-                category: true,
-                date: true,
-                summary: true,
-                tags: true,
-                views: true,
-                likes: true,
-            },
             description: "站点说明".to_owned(),
             owner_name: "Sakurine".to_owned(),
             owner_bio: String::new(),
             avatar_url: String::new(),
             masthead_url: String::new(),
             hero_backgrounds: Vec::new(),
+            hero_title: crate::content::settings::DEFAULT_HERO_TITLE.to_owned(),
+            hero_accent: crate::content::settings::DEFAULT_HERO_TITLE_ACCENT.to_owned(),
             hero_quote: String::new(),
             favicon_url: String::new(),
             origin: "https://blog.example.com".to_owned(),
             social_links: Vec::new(),
-            navigation_class: "topbar",
-            navigation_options: String::new(),
-            nav_corners_class: "",
-            enter_class: "",
-            page_width_class: "width-wide",
-            show_search: true,
             mail_enabled: false,
-            font_class: "font-system",
-            background: "#ffffff".to_owned(),
-            surface: "#ffffff".to_owned(),
-            surface_muted: "#f2f4f8".to_owned(),
-            text: "#20232a".to_owned(),
-            text_muted: "#667085".to_owned(),
-            primary: "#3278d4".to_owned(),
-            secondary: "#ef78ac".to_owned(),
-            border: "#dfe3ea".to_owned(),
-            radius: 16,
-            scale: 1.0,
-            masthead_tint: 0,
-            masthead_position: "center".to_owned(),
-            masthead_fit: "cover".to_owned(),
         }
     }
 
@@ -468,11 +428,11 @@ mod tests {
             r#"data-part="masthead""#,
             r#"data-part="article-feed""#,
             r#"data-part="stats-panel""#,
-            r#"data-part="free-panel""#,
             r#"data-part="dynamic-strip""#,
             r##"href="#nf-identity""##,
         ] {
             assert!(html.contains(needle), "missing {needle}");
         }
+        assert!(!html.contains(r#"data-part="free-panel""#));
     }
 }

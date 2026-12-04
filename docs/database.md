@@ -264,14 +264,13 @@ Slug 历史表。部分索引 `articles_featured_idx` 只覆盖已发布且带�
 | `avatar_external_url` | 可选外部头像链接；仅允许 `http(s)`、最长 512 字符。本地上传头像存在时优先，否则公开页与 favicon 使用此外部链接。 |
 | `masthead_media_id` | 可选刊头背景图片媒体；设置后 Lit 沉浸版各列表页刊头以暗色遮罩背景图渲染，SSR 书简版不渲染刊头背景（保持纸面干净）。 |
 | `hero_background_media_ids` | 首屏背景轮换图列表（jsonb 数组，最多 12 张，CHECK 约束限定数组类型与长度）。元素为媒体 UUID 字符串（非焦点图恒定 contain 完整显示 + 模糊填充），或焦点对象 `{mediaId, position, size?}`：`position` 为 `"x% y%"` 框选焦点（该图按 cover 渲染并脱离视差超幅，精确还原框选窗口），可选 `size` 为 `"w% h%"` background-size 百分比（框选器滚轮局部放大）。访客每次冷进入随机抽一张；顺序轮换与定时间隔属前端行为，不存后端。 |
+| `hero_title` | 首屏欢迎大标题（1–40 字，默认「欢迎来看恋的博客」）。 |
+| `hero_title_accent` | 首屏大标题高亮字符（0–8 字，默认「恋」）。 |
 | `hero_quote` | 可选首屏语录卡文本，最长 120 字；为空时前端回退到站点说明。 |
 | `social_links` | 社交链接 JSON 数组。 |
-| `theme` | 当前颜色、字体和视觉 token JSON 对象；含可选 `parts` 子对象（部件 token：`{ 部件 id: { 旋钮 key: string | number | boolean } }`，白名单在服务端 `content/parts.rs`，写入逐键校验）。 |
-| `shell_layout` | 全局导航、页宽和外壳组件 JSON 对象。 |
 | `updated_at` | 最近配置时间；触发器维护。 |
 
-JSONB 只承载变化快且整体读取的界面配置。数据库检查顶层类型，后端按字段
-白名单与格式约束校验内部结构，不允许保存脚本。
+过时的 `theme` 与 `shell_layout` 列已在迁移 `002_cleanup_legacy_appearance.sql` 中移除；视觉配色与布局由前端统一 Token 与组件库管理。
 
 ### `subscribers`
 
@@ -352,7 +351,8 @@ URL 协议与 SSRF、JSON 组件 schema、限流及把约束错误转换为可�
 
 - `000_base.sql`：完整初始基线与默认种子（冻结不改）；
 - `001_add_series_chapters.sql`：系列章/节表 `series_chapters` 与 `articles.chapter_id` / `articles.section_number` 复合外键、延迟唯一约束及触发器；
-- 后续所有改动一律追加 `002_xxx.sql`、`003_xxx.sql`……禁止修改已发布版本 SQL。
+- `002_cleanup_legacy_appearance.sql`：将 `hero_title` / `hero_title_accent` 提升为一等字段（兼容从旧 `theme.parts` 无损迁移），移除废弃的 `theme` 与 `shell_layout` 列；
+- 后续所有改动一律追加 `003_xxx.sql`……禁止修改已发布版本 SQL。
 
 版本元数据自标注于 `yukilog_schema_migrations (version, name, checksum, applied_at)`。
 迁移执行器（`yukilog-migration up|status|verify` 与纯 `psql` 入口 `database/scripts/migrate.sh`）

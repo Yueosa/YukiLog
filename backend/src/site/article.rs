@@ -46,7 +46,6 @@ struct ArticleDetailTemplate<'a> {
     comments: &'a [CommentCard],
     slug: &'a str,
     comment_sent: bool,
-    compose_avatar: &'a str,
     /// 系列章节导航（上一章/下一章静态链接；非系列文章为空串）
     series_nav: &'a str,
 }
@@ -158,7 +157,6 @@ pub async fn article_detail(
         comment_sent: query
             .as_deref()
             .is_some_and(|q| q.split('&').any(|pair| pair == "comment=sent")),
-        compose_avatar: avatar_fallback("来访者"),
         series_nav: &series_nav,
     }
     .render()

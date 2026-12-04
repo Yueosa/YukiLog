@@ -105,10 +105,10 @@ YukiLog/
 - [x] 建立 `database/migrations/` 顺序 SQL 体系：`000_base.sql`（冻结基线）、`001_add_series_chapters.sql`，移除 `sea-orm-migration`，实现自标注版本表 `yukilog_schema_migrations`（版本号 + SHA-256 校验和 + advisory lock + 已有线上库自动标定 `000_base`）与 Rust CLI + 纯 `psql` 脚本双入口。（注：`002_cleanup_legacy_appearance.sql` 与阶段 2 清理后端 `site_settings` 实体原子同步落地，确保每个 commit 均可编译运行。）
 - [x] 双场景实测通过：① 全新空库从 `000` 顺序跑至 `001`、重复执行幂等、SHA-256 `verify` 通过；② 真实线上快照库自动识别并标定 `000_base`、平滑执行 `001_add_series_chapters`、19 篇文章与全部表数据零丢失；`cargo test --workspace` 全绿。
 
-### 阶段 2：后端彻底重构（Issue #2 分层 + 清理过时外观 + 精简 SSR）（下一阶段）
-- [ ] 新增 `database/migrations/002_cleanup_legacy_appearance.sql`（提升 `hero_title` / `hero_title_accent` 一等字段并删除过时 `theme` / `shell_layout` 列），与 `site_settings` 实体、过时外观代码清理原子同步落地并在真实线上快照库上验证升级。
+### 阶段 2：后端彻底重构（Issue #2 分层 + 清理过时外观 + 精简 SSR）（进行中）
+- [x] 新增 `database/migrations/002_cleanup_legacy_appearance.sql`（提升 `hero_title` / `hero_title_accent` 一等字段并删除过时 `theme` / `shell_layout` 列），与 `site_settings` 实体、过时外观代码清理原子同步落地，并在真实线上快照库、定制 hero-title 回归库与全新空库三场景验证升级通过。
+- [x] 彻底移除过时外观系统（`parts.rs`、`/api/admin/parts/registry`、`theme`/`shell_layout` 校验、一言 `hitokoto.rs` 及 SSR 一言卡片与全部动态外观 CSS 发射），重构 `site_settings` 为精简清晰的一等字段模型，消除全部编译警告。
 - [ ] 建立 `backend/src/domain/`（文章/动态/评论/订阅/投递/通知等强类型状态枚举与值对象）。
-- [ ] 彻底移除过时外观系统（`parts.rs`、`/api/admin/parts/registry`、`theme`/`shell_layout` 校验、一言 `hitokoto.rs` 及所有动态外观 CSS 发射），重构 `site_settings` 为精简清晰的一等字段模型。
 - [ ] 逐域完成 `entities → domain → repo → service → handler` 分层拆分：
   - [ ] `categories` & `tags`（分类与标签）
   - [ ] `series` & `series_chapters`（系列与章节，吸收备份增量）

@@ -19,9 +19,7 @@ use sea_orm::{
 
 use crate::{
     AppState,
-    content::settings::{
-        BrandPosition, NavigationVariant, ShellWidth, SiteSettingsWrite, SocialLink,
-    },
+    content::settings::{SiteSettingsWrite, SocialLink},
     entities::{
         article_metrics, article_tags, articles, categories, comments, dynamic_media,
         dynamic_metrics, dynamics, friend_links, media_assets, site_settings, tags,
@@ -46,64 +44,19 @@ const COVER_CLASSES: [&str; 6] = [
 #[derive(Clone)]
 struct SiteView {
     title: String,
-    /// 品牌旋钮覆盖后的导航品牌文字（默认 = title）
-    brand_text: String,
-    /// hero-title 旋钮覆盖后的首屏大文字（默认 = parts::DEFAULT_HERO_TITLE）
-    hero_title: String,
-    /// hero-title accent 旋钮覆盖后的高亮字符（默认 = parts::DEFAULT_HERO_ACCENT）
-    hero_accent: String,
-    /// 部件旋钮落成的 `--part-*` 声明串（已按白名单+CSS 消毒）
-    part_vars: String,
-    /// identity-band traits 旋钮覆盖后的标签行（默认 = parts::DEFAULT_IDENTITY_TRAITS）
-    identity_traits: String,
-    /// masthead default-sort 旋钮：首页无 ?sort= 参数时的排序（默认精选）
-    default_sort: ArticleSort,
-    /// article-feed 字段开关（默认全 true）
-    feed_fields: FeedFields,
     description: String,
     owner_name: String,
     owner_bio: String,
     avatar_url: String,
     masthead_url: String,
     hero_backgrounds: Vec<(String, Option<String>, Option<String>)>,
+    hero_title: String,
+    hero_accent: String,
     hero_quote: String,
     favicon_url: String,
     origin: String,
     social_links: Vec<SocialLink>,
-    navigation_class: &'static str,
-    navigation_options: String,
-    nav_corners_class: &'static str,
-    /// hero-enter style 旋钮挂到 hero 容器的类（"" / " enter-wave" / " enter-none"）
-    enter_class: &'static str,
-    page_width_class: &'static str,
-    show_search: bool,
     mail_enabled: bool,
-    font_class: &'static str,
-    background: String,
-    surface: String,
-    surface_muted: String,
-    text: String,
-    text_muted: String,
-    primary: String,
-    secondary: String,
-    border: String,
-    radius: u8,
-    scale: f32,
-    masthead_tint: u8,
-    masthead_position: String,
-    masthead_fit: String,
-}
-
-/// article-feed 部件的字段开关（article-feed.* 旋钮，未设置 = 全显示）。
-#[derive(Clone)]
-struct FeedFields {
-    cover: bool,
-    category: bool,
-    date: bool,
-    summary: bool,
-    tags: bool,
-    views: bool,
-    likes: bool,
 }
 
 #[derive(Clone)]
@@ -799,19 +752,19 @@ struct HomeStats {
     }
   </style>
 </head>
-<body class="{{ site.font_class }} shell-{{ site.navigation_class }}{% if immersive_home %} immersive-home{% endif %}">
-  {% if immersive_home %}<div class="nav-corners{{ site.nav_corners_class }}" id="nav-corners"><a class="brand" href="/">{{ site.brand_text }}</a><div class="nav-links"><a class="nav-item{% if current_section == "home" %} active{% endif %}" href="/"><span class="nav-label">首页</span></a><a class="nav-item{% if current_section == "articles" %} active{% endif %}" href="/articles"><span class="nav-label">文章</span></a><a class="nav-item{% if current_section == "dynamics" %} active{% endif %}" href="/dynamics"><span class="nav-label">动态</span></a><a class="nav-item{% if current_section == "friends" %} active{% endif %}" href="/friends"><span class="nav-label">友链</span></a></div><div class="nav-actions">{% if site.show_search %}<a class="nav-action" href="/search" aria-label="搜索"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg></a>{% endif %}</div></div>{% endif %}
-  <nav id="site-nav" class="site-nav nav-{{ site.navigation_class }} {{ site.navigation_options }}{% if immersive_home %}{% else %} nav-sticky{% endif %}" aria-label="主导航">
-    <a class="brand" href="/">{{ site.brand_text }}</a>
+<body class="font-system shell-topbar{% if immersive_home %} immersive-home{% endif %}">
+  {% if immersive_home %}<div class="nav-corners" id="nav-corners"><a class="brand" href="/">{{ site.title }}</a><div class="nav-links"><a class="nav-item{% if current_section == "home" %} active{% endif %}" href="/"><span class="nav-label">首页</span></a><a class="nav-item{% if current_section == "articles" %} active{% endif %}" href="/articles"><span class="nav-label">文章</span></a><a class="nav-item{% if current_section == "dynamics" %} active{% endif %}" href="/dynamics"><span class="nav-label">动态</span></a><a class="nav-item{% if current_section == "friends" %} active{% endif %}" href="/friends"><span class="nav-label">友链</span></a></div><div class="nav-actions"><a class="nav-action" href="/search" aria-label="搜索"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg></a></div></div>{% endif %}
+  <nav id="site-nav" class="site-nav nav-topbar nav-translucent{% if immersive_home %}{% else %} nav-sticky{% endif %}" aria-label="主导航">
+    <a class="brand" href="/">{{ site.title }}</a>
     <div class="nav-links">
       <a class="nav-item{% if current_section == "home" %} active{% endif %}" href="/"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5v8a1.5 1.5 0 0 1-1.5 1.5h-5v-6h-5v6h-5A1.5 1.5 0 0 1 3 19.5z"/></svg></span><span class="nav-label">首页</span></a>
       <a class="nav-item{% if current_section == "articles" %} active{% endif %}" href="/articles"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l3 3v15H6zM9 10h6M9 14h6M9 18h4M15 3v4h4"/></svg></span><span class="nav-label">文章</span></a>
       <a class="nav-item{% if current_section == "dynamics" %} active{% endif %}" href="/dynamics"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H8l-4 4zM8 9h8M8 13h5"/></svg></span><span class="nav-label">动态</span></a>
       <a class="nav-item{% if current_section == "friends" %} active{% endif %}" href="/friends"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="9" r="3"/><circle cx="17" cy="10" r="2.5"/><path d="M3.5 20c.6-3.3 2.4-5 5.5-5s4.9 1.7 5.5 5M14 15.5c3.7-.8 5.8.7 6.5 3.5"/></svg></span><span class="nav-label">友链</span></a>
     </div>
-    <div class="nav-inner-actions"><div class="nav-actions">{% if site.show_search %}<a class="nav-action" href="/search" aria-label="搜索"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg></a>{% endif %}</div></div>
+    <div class="nav-inner-actions"><div class="nav-actions"><a class="nav-action" href="/search" aria-label="搜索"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg></a></div></div>
   </nav>
-  <main><div class="page {{ site.page_width_class }}">{{ content|safe }}</div></main>
+  <main><div class="page width-wide">{{ content|safe }}</div></main>
   {% if site.mail_enabled %}<section class="subscribe" id="subscribe"><form method="post" action="/subscriptions"><strong>订阅更新</strong><input type="email" name="email" required maxlength="254" autocomplete="email" placeholder="you@example.com"><label><input type="checkbox" name="articles" checked>文章</label><label><input type="checkbox" name="dynamics">动态</label><button type="submit">订阅</button></form></section>{% endif %}
   <footer class="site-footer"><span>© {{ site.owner_name }} · YukiLog</span><span><a href="?ssr=0">沉浸版</a> · <a href="/feed.xml">RSS</a>{% if site.mail_enabled %} · <a href="#subscribe">MAIL</a>{% endif %}</span></footer>
 </body>
@@ -907,13 +860,11 @@ async fn load_site(state: &AppState) -> Result<SiteView, AppError> {
         masthead_media_id: model.masthead_media_id,
         hero_background_media_ids: serde_json::from_value(model.hero_background_media_ids)
             .map_err(|_| AppError::Internal("stored hero backgrounds do not match schema"))?,
+        hero_title: model.hero_title,
+        hero_title_accent: model.hero_title_accent,
         hero_quote: model.hero_quote,
         social_links: serde_json::from_value(model.social_links)
             .map_err(|_| AppError::Internal("decode social links"))?,
-        theme: serde_json::from_value(model.theme)
-            .map_err(|_| AppError::Internal("decode theme"))?,
-        shell_layout: serde_json::from_value(model.shell_layout)
-            .map_err(|_| AppError::Internal("decode shell layout"))?,
     };
     settings
         .validate()
@@ -933,91 +884,9 @@ async fn load_site(state: &AppState) -> Result<SiteView, AppError> {
     } else {
         avatar_external_url
     };
-    // 书简版不渲染刊头背景图：装饰性背景只属于沉浸版（Lit）
+    // 书简版不渲染刊头背景图：装饰性背景只属于沉浸版
     let masthead_url = String::new();
-    let navigation_class = match settings.shell_layout.navigation {
-        NavigationVariant::Topbar => "topbar",
-        NavigationVariant::Sidebar => "sidebar",
-        NavigationVariant::FloatingDock => "floating-dock",
-    };
-    let navigation_options = {
-        let mut options = match (
-            settings.shell_layout.brand_position,
-            settings.shell_layout.translucent,
-        ) {
-            (BrandPosition::Center, true) => "brand-center nav-translucent".to_owned(),
-            (BrandPosition::Center, false) => "brand-center".to_owned(),
-            (BrandPosition::Start, true) => "nav-translucent".to_owned(),
-            (BrandPosition::Start, false) => String::new(),
-        };
-        // topnav display 旋钮：SSR 内页顶栏有图标，角导航没有（始终保留文字）
-        match crate::content::parts::part_text(&settings.theme.parts, "topnav", "display") {
-            Some("icons") => options.push_str(" topnav-icons"),
-            Some("text") => options.push_str(" topnav-text"),
-            Some("both") => options.push_str(" topnav-both"),
-            _ => {}
-        }
-        options
-    };
-    // topnav align 旋钮：角导航对齐（居中 = 现状空串）
-    let nav_corners_class = match crate::content::parts::part_text(&settings.theme.parts, "topnav", "align") {
-        Some("start") => " topnav-align-start",
-        Some("end") => " topnav-align-end",
-        _ => "",
-    };
-    // hero-enter style 旋钮：白雾（默认）/ 波浪 / 无背景
-    let enter_class = match crate::content::parts::part_text(&settings.theme.parts, "hero-enter", "style") {
-        Some("wave") => " enter-wave",
-        Some("none") => " enter-none",
-        _ => "",
-    };
-    let page_width_class = match settings.shell_layout.max_width {
-        ShellWidth::Content => "width-content",
-        ShellWidth::Wide => "width-wide",
-        ShellWidth::Full => "width-full",
-    };
-    let font_class = match settings.theme.typography.body {
-        crate::content::settings::FontFamily::System => "font-system",
-        crate::content::settings::FontFamily::Serif => "font-serif",
-        crate::content::settings::FontFamily::Rounded => "font-rounded",
-        crate::content::settings::FontFamily::Mono => "font-mono",
-    };
     Ok(SiteView {
-        brand_text: crate::content::parts::part_text(&settings.theme.parts, "brand", "text")
-            .unwrap_or(&settings.site_title)
-            .to_owned(),
-        hero_title: crate::content::parts::part_text(&settings.theme.parts, "hero-title", "text")
-            .unwrap_or(crate::content::parts::DEFAULT_HERO_TITLE)
-            .to_owned(),
-        hero_accent: crate::content::parts::part_text(&settings.theme.parts, "hero-title", "accent")
-            .unwrap_or(crate::content::parts::DEFAULT_HERO_ACCENT)
-            .to_owned(),
-        part_vars: crate::content::parts::part_vars_css(&settings.theme.parts),
-        identity_traits: crate::content::parts::part_text(
-            &settings.theme.parts,
-            "identity-band",
-            "traits",
-        )
-        .unwrap_or(crate::content::parts::DEFAULT_IDENTITY_TRAITS)
-        .to_owned(),
-        default_sort: match crate::content::parts::part_text(
-            &settings.theme.parts,
-            "masthead",
-            "default-sort",
-        ) {
-            Some("popular") => ArticleSort::Popular,
-            Some("recent") => ArticleSort::Recent,
-            _ => ArticleSort::Featured,
-        },
-        feed_fields: FeedFields {
-            cover: crate::content::parts::part_bool(&settings.theme.parts, "article-feed", "cover", true),
-            category: crate::content::parts::part_bool(&settings.theme.parts, "article-feed", "category", true),
-            date: crate::content::parts::part_bool(&settings.theme.parts, "article-feed", "date", true),
-            summary: crate::content::parts::part_bool(&settings.theme.parts, "article-feed", "summary", true),
-            tags: crate::content::parts::part_bool(&settings.theme.parts, "article-feed", "tags", true),
-            views: crate::content::parts::part_bool(&settings.theme.parts, "article-feed", "views", true),
-            likes: crate::content::parts::part_bool(&settings.theme.parts, "article-feed", "likes", true),
-        },
         title: settings.site_title,
         description: settings.site_description.unwrap_or_default(),
         owner_name: settings.owner_name,
@@ -1025,38 +894,13 @@ async fn load_site(state: &AppState) -> Result<SiteView, AppError> {
         avatar_url,
         masthead_url,
         hero_backgrounds,
+        hero_title: settings.hero_title,
+        hero_accent: settings.hero_title_accent,
         hero_quote: settings.hero_quote.unwrap_or_default(),
         favicon_url,
         origin: state.auth.public_origin().to_owned(),
         social_links: settings.social_links,
-        navigation_class,
-        navigation_options,
-        nav_corners_class,
-        enter_class,
-        page_width_class,
-        show_search: settings.shell_layout.show_search,
         mail_enabled: crate::ops::subscriptions::mail_enabled(),
-        font_class,
-        background: settings.theme.colors.background,
-        surface: settings.theme.colors.surface,
-        surface_muted: settings.theme.colors.surface_muted,
-        text: settings.theme.colors.text,
-        text_muted: settings.theme.colors.text_muted,
-        primary: settings.theme.colors.primary,
-        secondary: settings.theme.colors.secondary,
-        border: settings.theme.colors.border,
-        radius: settings.theme.shape.radius,
-        scale: settings.theme.typography.scale,
-        masthead_tint: (settings.theme.masthead_overlay.unwrap_or(0.0) * 100.0).round() as u8,
-        masthead_position: settings
-            .theme
-            .masthead_position
-            .unwrap_or_else(|| "center".to_owned()),
-        masthead_fit: match settings.theme.masthead_fit.as_deref() {
-            Some("contain") => "contain".to_owned(),
-            Some("stretch") => "100% 100%".to_owned(),
-            _ => "cover".to_owned(),
-        },
     })
 }
 
@@ -1570,52 +1414,19 @@ mod tests {
     fn test_site() -> SiteView {
         SiteView {
             title: "YukiLog".to_owned(),
-            brand_text: "YukiLog".to_owned(),
-            hero_title: crate::content::parts::DEFAULT_HERO_TITLE.to_owned(),
-            hero_accent: crate::content::parts::DEFAULT_HERO_ACCENT.to_owned(),
-            part_vars: String::new(),
-            identity_traits: crate::content::parts::DEFAULT_IDENTITY_TRAITS.to_owned(),
-            default_sort: ArticleSort::Featured,
-            feed_fields: FeedFields {
-                cover: true,
-                category: true,
-                date: true,
-                summary: true,
-                tags: true,
-                views: true,
-                likes: true,
-            },
             description: "夜航西飞".to_owned(),
             owner_name: "Sakurine".to_owned(),
             owner_bio: String::new(),
             avatar_url: "/media/ab/avatar.png".to_owned(),
             masthead_url: String::new(),
             hero_backgrounds: Vec::new(),
+            hero_title: crate::content::settings::DEFAULT_HERO_TITLE.to_owned(),
+            hero_accent: crate::content::settings::DEFAULT_HERO_TITLE_ACCENT.to_owned(),
             hero_quote: String::new(),
             favicon_url: String::new(),
             origin: "https://blog.example.com".to_owned(),
             social_links: Vec::new(),
-            navigation_class: "topbar",
-            navigation_options: String::new(),
-            nav_corners_class: "",
-            enter_class: "",
-            page_width_class: "width-wide",
-            show_search: true,
             mail_enabled: false,
-            font_class: "font-system",
-            background: "#ffffff".to_owned(),
-            surface: "#ffffff".to_owned(),
-            surface_muted: "#f2f4f8".to_owned(),
-            text: "#20232a".to_owned(),
-            text_muted: "#667085".to_owned(),
-            primary: "#3278d4".to_owned(),
-            secondary: "#ef78ac".to_owned(),
-            border: "#dfe3ea".to_owned(),
-            radius: 16,
-            scale: 1.0,
-            masthead_tint: 58,
-            masthead_position: "center".to_owned(),
-            masthead_fit: "cover".to_owned(),
         }
     }
 
