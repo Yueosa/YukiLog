@@ -1,0 +1,358 @@
+use chrono::{DateTime, Duration, FixedOffset, Utc};
+use sea_orm::{ConnectionTrait, DatabaseConnection, TransactionTrait, prelude::Uuid};
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    domain::status::NotificationFrequency,
+    entities::{admin_accounts, admin_notifications},
+    error::AppError,
+    repo,
+    service::subscriptions::mail_enabled,
+};
+
+#[derive(Clone, Copy)]
+pub enum NotificationKind {
+    Comment,
+    FriendLinkApplication,
+    ArticleLike,
+}
+
+impl NotificationKind {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Comment => "comment",
+            Self::FriendLinkApplication => "friend_link_application",
+            Self::ArticleLike => "article_like",
+        }
+    }
+}
+
+pub struct NewNotification {
+    pub kind: NotificationKind,
+    pub article_id: Option<Uuid>,
+    pub comment_id: Option<Uuid>,
+    pub friend_link_id: Option<Uuid>,
+    pub title: String,
+    pub message: String,
+    pub target_url: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct NotificationDto {
+    pub id: Uuid,
+    pub kind: String,
+    pub article_id: Option<Uuid>,
+    pub comment_id: Option<Uuid>,
+    pub friend_link_id: Option<Uuid>,
+    pub title: String,
+    pub message: String,
+    pub target_url: String,
+    pub event_count: i32,
+    pub read_at: Option<DateTime<FixedOffset>>,
+    pub email_status: String,
+    pub email_attempt_count: i16,
+    pub email_last_error: Option<String>,
+    pub emailed_event_count: i32,
+    pub email_sent_at: Option<DateTime<FixedOffset>>,
+    pub created_at: DateTime<FixedOffset>,
+    pub updated_at: DateTime<FixedOffset>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct NotificationSettingsWrite {
+    pub notification_email: Option<String>,
+    pub email_notifications_enabled: bool,
+    pub notify_on_comments: bool,
+    pub notify_on_friend_links: bool,
+    pub notify_on_likes: bool,
+    pub notification_frequency: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct NotificationSettingsDto {
+    pub notification_email: Option<String>,
+    pub email_notifications_enabled: bool,
+    pub notify_on_comments: bool,
+    pub notify_on_friend_links: bool,
+    pub notify_on_likes: bool,
+    pub notification_frequency: String,
+}
+
+impl From<admin_notifications::Model> for NotificationDto {
+    fn from(model: admin_notifications::Model) -> Self {
+        Self {
+            id: model.id,
+            kind: model.kind,
+            article_id: model.article_id,
+            comment_id: model.comment_id,
+            friend_link_id: model.friend_link_id,
+            title: model.title,
+            message: model.message,
+            target_url: model.target_url,
+            event_count: model.event_count,
+            read_at: model.read_at,
+            email_status: model.email_status,
+            email_attempt_count: model.email_attempt_count,
+            email_last_error: model.email_last_error,
+            emailed_event_count: model.emailed_event_count,
+            email_sent_at: model.email_sent_at,
+            created_at: model.created_at,
+            updated_at: model.updated_at,
+        }
+    }
+}
+
+impl From<admin_accounts::Model> for NotificationSettingsDto {
+    fn from(model: admin_accounts::Model) -> Self {
+        Self {
+            notification_email: model.notification_email,
+            email_notifications_enabled: model.email_notifications_enabled,
+            notify_on_comments: model.notify_on_comments,
+            notify_on_friend_links: model.notify_on_friend_links,
+            notify_on_likes: model.notify_on_likes,
+            notification_frequency: model.notification_frequency,
+        }
+    }
+}
+
+pub async fn create<C: ConnectionTrait>(
+    connection: &C,
+    input: NewNotification,
+) -> Result<(), AppError> {
+    let accounts = repo::notifications::list_active_admins(connection).await?;
+    let now = Utc::now().fixed_offset();
+    for account in accounts {
+        let (email_status, email_due_at) = email_plan(&account, input.kind, now);
+        repo::notifications::insert(
+            connection,
+            repo::notifications::InsertNotification {
+                account_id: account.id,
+                kind: input.kind.as_str().to_owned(),
+                article_id: input.article_id,
+                comment_id: input.comment_id,
+                friend_link_id: input.friend_link_id,
+                title: bounded(&input.title, 200),
+                message: bounded(&input.message, 500),
+                target_url: bounded(&input.target_url, 500),
+                email_status,
+                email_due_at,
+            },
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+pub async fn create_article_like<C: ConnectionTrait>(
+    connection: &C,
+    article_id: Uuid,
+    article_slug: &str,
+    article_title: &str,
+) -> Result<(), AppError> {
+    let accounts = repo::notifications::list_active_admins(connection).await?;
+    let now = Utc::now().fixed_offset();
+    for account in accounts {
+        let (email_status, email_due_at) = email_plan(&account, NotificationKind::ArticleLike, now);
+        repo::notifications::upsert_article_like(
+            connection,
+            repo::notifications::UpsertArticleLikeNotification {
+                account_id: account.id,
+                article_id,
+                title: bounded(&format!("文章收到新的点赞：{article_title}"), 200),
+                message: "有访客喜欢了这篇文章。".to_owned(),
+                target_url: format!("/articles/{article_slug}"),
+                aggregation_key: format!("article-like:{article_id}"),
+                email_status,
+                email_due_at,
+            },
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+pub async fn list(
+    db: &DatabaseConnection,
+    account_id: Uuid,
+    unread_only: bool,
+) -> Result<Vec<NotificationDto>, AppError> {
+    let rows = repo::notifications::list_for_account(db, account_id, unread_only, 100).await?;
+    Ok(rows.into_iter().map(Into::into).collect())
+}
+
+pub async fn mark_read(
+    db: &DatabaseConnection,
+    id: Uuid,
+    account_id: Uuid,
+) -> Result<(), AppError> {
+    if repo::notifications::mark_read(db, id, account_id, Utc::now().fixed_offset()).await? == 0 {
+        return Err(AppError::NotFound);
+    }
+    Ok(())
+}
+
+pub async fn mark_all_read(db: &DatabaseConnection, account_id: Uuid) -> Result<(), AppError> {
+    repo::notifications::mark_all_read(db, account_id, Utc::now().fixed_offset()).await
+}
+
+pub async fn retry_email(
+    db: &DatabaseConnection,
+    id: Uuid,
+    account_id: Uuid,
+) -> Result<(), AppError> {
+    let tx = db.begin().await?;
+    let model = repo::notifications::lock_for_account(&tx, id, account_id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    if matches!(model.email_status.as_str(), "sending" | "sent") {
+        return Err(AppError::InvalidRequest(
+            "正在发送或已经发送的通知邮件不能重试",
+        ));
+    }
+    repo::notifications::reset_email_for_retry(&tx, model, Utc::now().fixed_offset()).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+pub async fn cancel_email(
+    db: &DatabaseConnection,
+    id: Uuid,
+    account_id: Uuid,
+) -> Result<(), AppError> {
+    if repo::notifications::cancel_email(db, id, account_id).await? == 0 {
+        return Err(AppError::NotFound);
+    }
+    Ok(())
+}
+
+pub async fn get_settings(
+    db: &DatabaseConnection,
+    account_id: Uuid,
+) -> Result<NotificationSettingsDto, AppError> {
+    let account = repo::auth::find_account_by_id(db, account_id)
+        .await?
+        .ok_or(AppError::Unauthorized)?;
+    Ok(account.into())
+}
+
+pub async fn update_settings(
+    db: &DatabaseConnection,
+    account_id: Uuid,
+    input: NotificationSettingsWrite,
+) -> Result<NotificationSettingsDto, AppError> {
+    let frequency = NotificationFrequency::try_from(input.notification_frequency.as_str())
+        .map_err(|_| AppError::InvalidRequest("通知频率无效"))?;
+    let notification_email = input
+        .notification_email
+        .map(|email| email.trim().to_lowercase())
+        .filter(|email| !email.is_empty());
+    if let Some(email) = &notification_email {
+        if !(3..=254).contains(&email.chars().count())
+            || email.find('@').is_none_or(|position| position <= 1)
+        {
+            return Err(AppError::InvalidRequest("通知邮箱格式不正确"));
+        }
+    }
+    if input.email_notifications_enabled && notification_email.is_none() {
+        return Err(AppError::InvalidRequest("开启邮件通知前请先填写通知邮箱"));
+    }
+    let account = repo::auth::find_account_by_id(db, account_id)
+        .await?
+        .ok_or(AppError::Unauthorized)?;
+    let updated = repo::notifications::update_account_settings(
+        db,
+        account,
+        repo::notifications::UpdateNotificationSettings {
+            notification_email,
+            email_notifications_enabled: input.email_notifications_enabled,
+            notify_on_comments: input.notify_on_comments,
+            notify_on_friend_links: input.notify_on_friend_links,
+            notify_on_likes: input.notify_on_likes,
+            notification_frequency: frequency.as_str().to_owned(),
+        },
+    )
+    .await?;
+    Ok(updated.into())
+}
+
+fn bounded(value: &str, maximum: usize) -> String {
+    if value.chars().count() <= maximum {
+        return value.to_owned();
+    }
+    let mut output = value
+        .chars()
+        .take(maximum.saturating_sub(1))
+        .collect::<String>();
+    output.push('…');
+    output
+}
+
+fn email_plan(
+    account: &admin_accounts::Model,
+    kind: NotificationKind,
+    now: DateTime<FixedOffset>,
+) -> (String, Option<DateTime<FixedOffset>>) {
+    let kind_enabled = match kind {
+        NotificationKind::Comment => account.notify_on_comments,
+        NotificationKind::FriendLinkApplication => account.notify_on_friend_links,
+        NotificationKind::ArticleLike => account.notify_on_likes,
+    };
+    email_plan_for(
+        mail_enabled(),
+        account.email_notifications_enabled,
+        account.notification_email.is_some(),
+        kind_enabled,
+        &account.notification_frequency,
+        now,
+    )
+}
+
+fn email_plan_for(
+    globally_enabled: bool,
+    enabled: bool,
+    has_email: bool,
+    kind_enabled: bool,
+    frequency: &str,
+    now: DateTime<FixedOffset>,
+) -> (String, Option<DateTime<FixedOffset>>) {
+    if !globally_enabled || !enabled || !has_email || !kind_enabled {
+        return ("suppressed".to_owned(), None);
+    }
+    let due_at = match frequency {
+        "immediate" => now,
+        "hourly" => now + Duration::hours(1),
+        "daily" => now + Duration::days(1),
+        _ => return ("suppressed".to_owned(), None),
+    };
+    ("pending".to_owned(), Some(due_at))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn email_plan_requires_all_switches_and_applies_frequency() {
+        let now = Utc::now().fixed_offset();
+        assert_eq!(
+            email_plan_for(true, false, true, true, "immediate", now),
+            ("suppressed".to_owned(), None)
+        );
+        assert_eq!(
+            email_plan_for(true, true, true, false, "immediate", now),
+            ("suppressed".to_owned(), None)
+        );
+        assert_eq!(
+            email_plan_for(true, true, true, true, "hourly", now),
+            ("pending".to_owned(), Some(now + Duration::hours(1)))
+        );
+        assert_eq!(
+            email_plan_for(true, true, true, true, "daily", now),
+            ("pending".to_owned(), Some(now + Duration::days(1)))
+        );
+        assert_eq!(
+            email_plan_for(false, true, true, true, "immediate", now),
+            ("suppressed".to_owned(), None)
+        );
+    }
+}

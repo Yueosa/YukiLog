@@ -8,10 +8,12 @@ pub mod dynamics;
 pub mod feed;
 pub mod friend_links;
 pub mod markup;
+pub mod notifications;
 pub mod overview;
 pub mod seo;
 pub mod series;
 pub mod settings;
+pub mod subscriptions;
 pub mod tags;
 
 use sea_orm::{ConnectionTrait, prelude::Uuid};

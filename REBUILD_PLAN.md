@@ -119,7 +119,7 @@ YukiLog/
   - [ ] `media`（媒体上传、外链抓取、变体与引用校验）
   - [x] `settings` & `overview`（精简站点设置与仪表盘聚合）
   - [x] `auth`（管理员登录、会话与改密）
-  - [ ] `notifications` & `subscriptions` & `mail`（通知、订阅、投递队列）
+  - [x] `notifications` & `subscriptions`（通知与订阅投递 API；后台 SMTP worker `ops/mail.rs` 待收尾整理）
   - [x] `markup`、`feed`、`seo`（正文渲染与预览含 Front Matter、RSS 聚合、Sitemap/Robots）
 - [x] 梳理 `backend/src/site/gateway.rs`：吸收 `yukilog_view` Cookie 修复，支持零构建 `hanakoi/` 静态入口（过渡期兼容旧 manifest）。
 - **验收标准**：Handler 层零直接 SeaORM/SQL 调用、零 `db.begin()`；所有业务单测与 HTTP 路由集成测试通过；同步更新 `docs/architecture.md`、`docs/database.md`、`docs/content-api.md`。
