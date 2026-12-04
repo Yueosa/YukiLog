@@ -1,0 +1,113 @@
+/* YukiLog 全站唯一设计 Token 定义（单套「夜航」配色语言，不做亮暗双主题切换）
+ * 任何颜色、字号、间距、圆角、阴影、层级、动效时长一律在此定义，组件与页面只引用变量。 */
+
+:root {
+  /* ===== 色彩语义 Token ===== */
+  --yk-color-page: #f7f8f7;
+  --yk-color-surface: #ffffff;
+  --yk-color-surface-muted: #eef2f5;
+  --yk-color-surface-subtle: #f4f7f9;
+  --yk-color-surface-glass: rgb(255 255 255 / 82%);
+  --yk-color-backdrop: rgb(16 22 29 / 68%);
+  --yk-color-backdrop-strong: rgb(16 22 29 / 88%);
+
+  --yk-color-ink: #1c2733;
+  --yk-color-ink-muted: #6d7f90;
+  --yk-color-ink-faint: #98a8b7;
+  --yk-color-ink-inverse: #f4f7fa;
+
+  --yk-color-border: #dde5ec;
+  --yk-color-border-strong: #c5d3df;
+
+  --yk-color-primary: #7eb6d9;
+  --yk-color-primary-strong: #4a93c2;
+  --yk-color-primary-soft: #eaf4fb;
+  --yk-color-on-primary: #0f2130;
+
+  --yk-color-secondary: #e8a4b4;
+  --yk-color-secondary-strong: #d57f95;
+  --yk-color-secondary-soft: #fdf1f4;
+
+  --yk-color-success: #469661;
+  --yk-color-success-soft: #eaf7ef;
+  --yk-color-warn: #cc7a32;
+  --yk-color-warn-soft: #fdf4ea;
+  --yk-color-danger: #c94a4a;
+  --yk-color-danger-soft: #fceeee;
+
+  --yk-color-code-bg: #2b303b;
+  --yk-color-code-ink: #dde5ec;
+  --yk-color-code-muted: #93a7b8;
+
+  --yk-color-sidebar-bg: #182330;
+  --yk-color-sidebar-surface: rgb(255 255 255 / 9%);
+  --yk-color-sidebar-border: rgb(255 255 255 / 11%);
+  --yk-color-sidebar-ink: #e9eff5;
+  --yk-color-sidebar-muted: #9eb0c2;
+
+  /* ===== 字体与字号 Token ===== */
+  --yk-font-sans: 'Noto Sans CJK SC', 'Noto Sans CJK HK', 'PingFang SC', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
+  --yk-font-serif: 'LXGW WenKai GB', 'Noto Serif SC', 'Songti SC', Georgia, serif;
+  --yk-font-mono: ui-monospace, 'SFMono-Regular', 'Cascadia Code', Consolas, monospace;
+
+  --yk-text-xs: 11.5px;
+  --yk-text-sm: 13px;
+  --yk-text-md: 14.5px;
+  --yk-text-base: 16px;
+  --yk-text-lg: 18px;
+  --yk-text-xl: 22px;
+  --yk-text-2xl: 28px;
+  --yk-text-hero: clamp(32px, 5.4vw, 56px);
+
+  --yk-leading-tight: 1.3;
+  --yk-leading-normal: 1.65;
+  --yk-leading-prose: 2;
+
+  /* ===== 间距阶梯 Token ===== */
+  --yk-space-1: 4px;
+  --yk-space-2: 8px;
+  --yk-space-3: 12px;
+  --yk-space-4: 16px;
+  --yk-space-5: 20px;
+  --yk-space-6: 24px;
+  --yk-space-8: 32px;
+  --yk-space-10: 40px;
+  --yk-space-12: 48px;
+  --yk-space-16: 64px;
+
+  /* ===== 圆角与阴影 Token ===== */
+  --yk-radius-xs: 6px;
+  --yk-radius-sm: 8px;
+  --yk-radius-md: 12px;
+  --yk-radius-card: 14px;
+  --yk-radius-lg: 18px;
+  --yk-radius-pill: 999px;
+
+  --yk-shadow-xs: 0 2px 8px rgb(28 39 51 / 5%);
+  --yk-shadow-sm: 0 6px 18px rgb(28 39 51 / 7%);
+  --yk-shadow-md: 0 12px 32px rgb(28 39 51 / 11%);
+  --yk-shadow-lg: 0 24px 64px rgb(16 22 29 / 24%);
+  --yk-shadow-hero-text: 0 3px 18px rgb(0 0 0 / 32%);
+
+  /* ===== 布局与层级 Token ===== */
+  --yk-container-narrow: 780px;
+  --yk-container-main: 1120px;
+  --yk-container-wide: 1320px;
+  --yk-nav-height: 68px;
+  --yk-sidebar-width: 228px;
+
+  --yk-z-base: 1;
+  --yk-z-sticky: 30;
+  --yk-z-nav: 60;
+  --yk-z-dropdown: 120;
+  --yk-z-modal: 300;
+  --yk-z-lightbox: 400;
+  --yk-z-toast: 500;
+
+  /* ===== 动效 Token ===== */
+  --yk-dur-fast: 150ms;
+  --yk-dur-normal: 240ms;
+  --yk-dur-slow: 420ms;
+  --yk-ease-out: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --yk-ease-spring: cubic-bezier(0.2, 0.75, 0.3, 1);
+}

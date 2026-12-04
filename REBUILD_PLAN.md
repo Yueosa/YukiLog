@@ -129,17 +129,16 @@ YukiLog/
 - [x] 将 `~/YeaSrine/LianMarkup/web/`（`ly.yeastar.xin`）彻底迁移为纯原生静态站 + `lianmarkup.wasm`，删除 `package.json`、`package-lock.json`、`vite.config.js`、`node_modules/` 与旧重复渲染代码，更新 `LianMarkup/deploy.sh` 与 `web/build-wasm.sh`（零 Node.js，`wasm32` 编译 + 纯静态组装验收通过）。
 - [x] 编写 `YukiLog/ops/sync-lianmarkup.sh` 并完成上游 `4896f2b` 单向同步（同步 Rust crate、共享正文/编辑器层至 `lianmarkup/` & `hanakoi/shared/lianmarkup/`，同步静态 `vendor/{katex,mermaid}` 至 `hanakoi/vendor/`，记录 `UPSTREAM_REV` 并验证测试全绿）。
 
-### 阶段 4：`hanakoi/` 纯原生前端设计系统与 `<yukilog-*>` 组件库基建（下一阶段）
-- [ ] 建立 `hanakoi/shared/`：
-  - [ ] `tokens/`：全站单套配色、字体字号、间距、圆角、阴影、层级、动效 CSS 变量。
-  - [ ] `copy/`：全站共享/管理端/公开端统一 UI 文案字典。
-  - [ ] `core/`：轻量 `YukilogElement` 基类、安全 HTML 模板工具、API 客户端、路由/事件工具。
-  - [ ] `assets/`：全部 UI 与社交 SVG 图标（彻底消灭 JS 手写 `<svg>` 字符串）。
-  - [ ] `components/`：统一 `<yukilog-*>` 基础与复合组件库（`button`, `input`, `textarea`, `select`, `checkbox`, `toggle`, `card`, `panel`, `modal`, `tabs`, `tag-input`, `segmented`, `toast`, `empty`, `skeleton`, `list-panel`, `image-viewer`, `media-picker`, `focal-picker`, `prose`, `editor` 等）。
-- [ ] 彻底移除旧 `web/`、根目录 `pnpm-lock.yaml` 与全部 Node.js 构建依赖。
-- **验收标准**：组件均自带封装样式且全部引用 `--yk-*` Token；零 `adm-*`/`yuki-*` 遗留；零散装原生表单/按钮 CSS。
+### 阶段 4：`hanakoi/` 纯原生前端设计系统与 `<yukilog-*>` 组件库基建（设计系统与组件库已完成；旧 `web/` 待阶段 5 上线后整目录移除）
+- [x] 建立 `hanakoi/shared/`：
+  - [x] `tokens/`：全站单套配色、字体字号、间距、圆角、阴影、层级、动效 CSS 变量（`tokens.css` + `base.css`）。
+  - [x] `copy/`：全站共享/公开端/管理端统一 UI 文案字典（`common.js` / `public.js` / `admin.js`）。
+  - [x] `core/`：轻量 `YukilogElement` 基类（Shadow DOM + `adoptedStyleSheets` 缓存）、安全 `html` 标签模板、`http.js`（自动 CSRF + 429 重试）、`router.js`、`format.js`。
+  - [x] `assets/icons/`：32 个静态 SVG 图标文件 + 声明式社交图标映射表 `resolveSocialIcon()`（彻底消灭 JS 手写 `<svg>` 字符串）。
+  - [x] `components/`：21 个统一 `<yukilog-*>` 基础与复合组件（`icon`, `button`, `input`, `textarea`, `select`, `toggle`, `checkbox`, `segmented`, `badge`, `card`, `panel`, `modal`, `toast`, `empty`, `skeleton`, `tag-input`, `tabs`, `image-viewer`, `prose`, `editor`, `media-picker`, `focal-picker`）。
+- [ ] 待阶段 5 页面完成并真机验收后，整目录移除旧 `web/`、`pnpm-lock.yaml` 与全部 Node.js 构建依赖。
 
-### 阶段 5：`hanakoi/` 业务页面重构（管理端 + 公开站）与全链路验收
+### 阶段 5：`hanakoi/` 业务页面重构（管理端 + 公开站）与全链路验收（下一阶段）
 - [ ] **管理端（`hanakoi/admin/`）**：独立 `api/`、`state/`、`pages/`，完成登录、概览、文章列表、文章写作工作台（接入共享原生 `.ly` 编辑器 + 后端预览与 Front Matter 差异导入）、系列与章节编排、动态管理与编辑、分类与标签、评论审核、媒体库、友链、消息通知、订阅与投递、以及**精简后的站点设置页**（完全无外观工作区）。
 - [ ] **公开站（`hanakoi/public/`）**：独立 `api/`、`state/`、`pages/`、`reading/`，重构首页（沉浸式首屏轮换背景 + 焦点裁剪 + `hero_title` + `hero_quote` + 个人卡 + 精选/最热/最近文章流 + 精选系列）、文章列表与筛选、文章阅读页（复用共享正文渲染 + YukiLog 专属阅读进度条、联动目录、桌面侧栏旁注、灯箱、系列上下文、评论树、点赞、订阅）、系列列表与详情、动态时间线、友链与申请、搜索页。
 - [ ] **全链路验收**：
@@ -152,7 +151,7 @@ YukiLog/
 
 ## 五、当前状态与每轮变更日志
 
-- **当前所处阶段**：阶段 0、1、2、3 全部验收完成！即将进入 **阶段 4（`hanakoi/` 纯原生零构建设计系统、Token、文案字典、静态 SVG 图标与 `<yukilog-*>` 全套组件库）**。
+- **当前所处阶段**：阶段 0–4 设计系统与组件库基建已全部完成！即将进入 **阶段 5（`hanakoi/admin/` 管理端页面 + `hanakoi/public/` 公开站页面 + 移除旧 `web/` 与 Node.js + 全链路实机验收）**。
 - **当前阻塞/待授权事项**：无。
 
 ### 变更日志
@@ -187,3 +186,6 @@ YukiLog/
 - **2026-12-05（第 7 轮：完成阶段 3 跨仓库统一 LianMarkup 零构建共享层 & 去 Node.js）**：
   - 在上游 `~/YeaSrine/LianMarkup`（commit `4896f2b`）建立零构建共享层 `shared/{prose.css,prose-enhance.js,editor.css,editor.js}` 与锁版本静态 `vendor/{katex,mermaid,dompurify}`，彻底去除 `LianMarkup/web/` 的 Node.js/Vite/CodeMirror/yaml 依赖，重构 `web/build-wasm.sh` 与 `deploy.sh` 并实测 `cargo test` (110 项) + `wasm32` 编译通过。
   - 在 `YukiLog` 编写一键单向同步脚本 `ops/sync-lianmarkup.sh` 并完成上游 `4896f2b` 同步提交，从此双仓库彻底共享同一份正文渲染与原生 `.ly` 编辑器内核。
+- **2026-12-05（第 7 轮续：完成阶段 4 `hanakoi/shared/` 设计系统与 `<yukilog-*>` 全套组件库基建）**：
+  - 建立 `hanakoi/shared/tokens/{tokens.css,base.css}`（全站单套配色、字号、间距、圆角、阴影、层级、动效变量）、`hanakoi/shared/copy/{common,public,admin}.js` 文案字典、`hanakoi/shared/assets/icons/` 32 个静态 SVG 资源。
+  - 编写零依赖核心框架层 `hanakoi/shared/core/{element,html,http,router,format}.js` 与 21 个 `<yukilog-*>` 组件（含自定义下拉 `<yukilog-select>`、标签搜索创建 `<yukilog-tag-input>`、灯箱 `<yukilog-image-viewer>`、媒体/焦点选择器以及对接上游的 `<yukilog-prose>` / `<yukilog-editor>`），全部 29 个 JS 模块语法校验通过。
