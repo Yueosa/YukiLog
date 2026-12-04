@@ -5,6 +5,7 @@ import { enhanceProse } from '../lianmarkup/prose-enhance.js';
 import { openImageViewer } from './image-viewer.js';
 
 let proseCssLoaded = null;
+let katexCssLoaded = null;
 
 function ensureProseStyleSheet() {
   proseCssLoaded ??= fetch('/static/shared/lianmarkup/prose.css')
@@ -15,6 +16,17 @@ function ensureProseStyleSheet() {
       return sheet;
     });
   return proseCssLoaded;
+}
+
+function ensureKatexStyleSheet() {
+  katexCssLoaded ??= fetch('/static/vendor/katex/katex.min.css')
+    .then((res) => (res.ok ? res.text() : ''))
+    .then((css) => {
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(css.replace(/url\(fonts\//g, 'url(/static/vendor/katex/fonts/'));
+      return sheet;
+    });
+  return katexCssLoaded;
 }
 
 export class YukilogProse extends YukilogElement {
@@ -68,6 +80,15 @@ export class YukilogProse extends YukilogElement {
     }
 
     this.root.replaceChildren(article);
+
+    if (article.querySelector('.lm-math')) {
+      void ensureKatexStyleSheet().then((sheet) => {
+        if (!this.isConnected) return;
+        if (!this.root.adoptedStyleSheets.includes(sheet)) {
+          this.root.adoptedStyleSheets = [...this.root.adoptedStyleSheets, sheet];
+        }
+      });
+    }
 
     const { stripLayouts } = await enhanceProse(article, {
       vendorBase: '/static/vendor',

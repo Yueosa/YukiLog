@@ -43,7 +43,7 @@ pub(crate) struct ShellState {
 
 impl ShellState {
     pub(crate) fn from_env() -> Self {
-        let dir = std::env::var("YUKILOG_WEB_DIR").unwrap_or_else(|_| "admin".to_owned());
+        let dir = std::env::var("YUKILOG_WEB_DIR").unwrap_or_else(|_| "hanakoi".to_owned());
         let web_dir = std::path::PathBuf::from(&dir);
         let assets = load_assets(&web_dir);
         let native_admin = web_dir.join("admin/app.js").is_file();
@@ -447,46 +447,37 @@ fn render_shell(site: &SiteView, assets: &ShellAssets, current: &str) -> String 
     )
 }
 
-/// 优先检测零构建纯原生 `hanakoi/` 入口（无需 manifest）；过渡期兼容旧 `.vite/manifest.json`。
+/// 检测零构建纯原生 `hanakoi/` 入口（无需构建工具与 manifest）。
 fn load_assets(dir: &Path) -> Option<ShellAssets> {
-    if dir.join("public/app.js").is_file() {
-        let mut css = Vec::new();
-        if dir.join("shared/tokens/tokens.css").is_file() {
-            css.push("/static/shared/tokens/tokens.css".to_owned());
-        }
-        if dir.join("public/styles.css").is_file() {
-            css.push("/static/public/styles.css".to_owned());
-        }
-        return Some(ShellAssets {
-            script: "/static/public/app.js".to_owned(),
-            css,
-            root_tag: "yukilog-app",
-        });
+    if !dir.join("public/app.js").is_file() {
+        return None;
     }
-    let manifest = std::fs::read_to_string(dir.join(".vite/manifest.json")).ok()?;
-    resolve_assets(&manifest)
+    let mut css = Vec::new();
+    if dir.join("shared/tokens/tokens.css").is_file() {
+        css.push("/static/shared/tokens/tokens.css".to_owned());
+    }
+    if dir.join("public/styles.css").is_file() {
+        css.push("/static/public/styles.css".to_owned());
+    }
+    Some(ShellAssets {
+        script: "/static/public/app.js".to_owned(),
+        css,
+        root_tag: "yukilog-app",
+    })
 }
 
 static ENHANCE_URL: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
 
-/// 正文增强包（KaTeX/mermaid）的入口 URL；优先零构建静态模块，过渡期回退旧 manifest。
+/// 正文增强模块（KaTeX/Mermaid/卡片/代码复制）的静态入口 URL。
 fn enhance_url() -> Option<&'static str> {
     ENHANCE_URL
         .get_or_init(|| {
-            let dir = std::env::var("YUKILOG_WEB_DIR").unwrap_or_else(|_| "admin".to_owned());
+            let dir = std::env::var("YUKILOG_WEB_DIR").unwrap_or_else(|_| "hanakoi".to_owned());
             let base = Path::new(&dir);
-            if base.join("shared/prose/enhance.js").is_file() {
-                return Some("/static/shared/prose/enhance.js".to_owned());
+            if base.join("shared/lianmarkup/prose-enhance.js").is_file() {
+                return Some("/static/shared/lianmarkup/prose-enhance.js".to_owned());
             }
-            let manifest = std::fs::read_to_string(base.join(".vite/manifest.json")).ok()?;
-            let manifest: serde_json::Value = serde_json::from_str(&manifest).ok()?;
-            let entry = manifest.as_object()?.values().find(|entry| {
-                entry.get("name").and_then(serde_json::Value::as_str) == Some("enhance")
-                    || entry.get("src").and_then(serde_json::Value::as_str)
-                        == Some("src/ui/enhance.ts")
-            })?;
-            let file = entry.get("file").and_then(serde_json::Value::as_str)?;
-            Some(format!("/admin/{file}"))
+            None
         })
         .as_deref()
 }
@@ -513,30 +504,6 @@ pub(crate) fn inject_enhance(content: &mut String) {
             r#"<script type="module">import("{url}").then((m)=>m.enhanceProse(document))</script>"#
         ));
     }
-}
-
-fn resolve_assets(manifest: &str) -> Option<ShellAssets> {
-    let manifest: serde_json::Value = serde_json::from_str(manifest).ok()?;
-    let entry = manifest.as_object()?.values().find(|entry| {
-        entry.get("name").and_then(serde_json::Value::as_str) == Some("yuki-app")
-            || entry.get("src").and_then(serde_json::Value::as_str) == Some("src/ui/yuki-app.ts")
-    })?;
-    let file = entry.get("file").and_then(serde_json::Value::as_str)?;
-    let css = entry
-        .get("css")
-        .and_then(serde_json::Value::as_array)
-        .map(|list| {
-            list.iter()
-                .filter_map(serde_json::Value::as_str)
-                .map(|file| format!("/admin/{file}"))
-                .collect()
-        })
-        .unwrap_or_default();
-    Some(ShellAssets {
-        script: format!("/admin/{file}"),
-        css,
-        root_tag: "yuki-app",
-    })
 }
 
 #[cfg(test)]
@@ -674,28 +641,33 @@ mod tests {
     }
 
     #[test]
-    fn resolves_yuki_app_chunk_from_manifest() {
-        let manifest = r#"{
-            "index.html": {"file": "assets/index-AAA.js", "src": "index.html", "isEntry": true},
-            "src/ui/yuki-app.ts": {
-                "file": "assets/yuki-app-BBB.js",
-                "name": "yuki-app",
-                "src": "src/ui/yuki-app.ts",
-                "isEntry": true,
-                "css": ["assets/yuki-app-BBB.css"]
-            }
-        }"#;
-        let assets = resolve_assets(manifest).unwrap();
+    fn loads_native_hanakoi_assets_from_directory() {
+        let dir = std::env::temp_dir().join(format!(
+            "yukilog-gateway-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("public")).unwrap();
+        std::fs::create_dir_all(dir.join("shared/tokens")).unwrap();
+        assert!(load_assets(&dir).is_none());
+
+        std::fs::write(dir.join("public/app.js"), "// entry").unwrap();
+        std::fs::write(dir.join("shared/tokens/tokens.css"), ":root{}").unwrap();
+        std::fs::write(dir.join("public/styles.css"), "body{}").unwrap();
+
+        let assets = load_assets(&dir).unwrap();
         assert_eq!(
             assets,
             ShellAssets {
-                script: "/admin/assets/yuki-app-BBB.js".to_owned(),
-                css: vec!["/admin/assets/yuki-app-BBB.css".to_owned()],
-                root_tag: "yuki-app",
+                script: "/static/public/app.js".to_owned(),
+                css: vec![
+                    "/static/shared/tokens/tokens.css".to_owned(),
+                    "/static/public/styles.css".to_owned(),
+                ],
+                root_tag: "yukilog-app",
             }
         );
-        assert!(resolve_assets("{}").is_none());
-        assert!(resolve_assets("not json").is_none());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

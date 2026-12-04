@@ -2,6 +2,7 @@
 
 import { YukilogElement, defineElement } from '../core/element.js';
 import { html } from '../core/html.js';
+import { navigatePath } from '../core/router.js';
 
 const STYLES = `
 :host {
@@ -153,6 +154,18 @@ export class YukilogButton extends YukilogElement {
   }
 
   onRendered() {
+    const link = this.$('a');
+    if (link && this.hasAttribute('data-spa')) {
+      link.addEventListener(
+        'click',
+        (event) => {
+          if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+          event.preventDefault();
+          navigatePath(link.getAttribute('href'));
+        },
+        { signal: this.signal },
+      );
+    }
     const btn = this.$('button');
     if (btn && this.getAttribute('type') === 'submit') {
       btn.addEventListener(
