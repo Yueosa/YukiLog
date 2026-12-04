@@ -1,7 +1,7 @@
 /**
- * <yukilog-prelude>：自研「夜航启幕」开屏动画兼首图加载屏。
+ * <yukilog-prelude await-hero>：自研「夜航启幕」开屏动画兼首图加载屏。
+ * - 支持首页冷进入（带 await-hero：保底 1500ms 并等首图解码就绪）与任意页从书简版切回沉浸版（保底 1250ms）；
  * - 使用全局 window.__yukilogPreludeState 状态机，避免任何重绘误触或导致首屏卡死；
- * - 时长保底 1500ms（完整走完星轨描边、标题与进度轨），同步等待首图解码就绪（最长 5500ms 兜底）；
  * - 任意点击或按 Esc/Space/Enter 即刻丝滑退场。
  */
 
@@ -12,6 +12,7 @@ const sheet = await loadStyleSheet(new URL('./prelude.css', import.meta.url));
 
 export class YukilogPrelude extends YukilogElement {
   static styles = [sheet];
+  static observedAttributes = ['await-hero'];
 
   #leaving = false;
   #done = false;
@@ -29,8 +30,9 @@ export class YukilogPrelude extends YukilogElement {
     }
 
     window.__yukilogPreludeState = 'playing';
+    const awaitHero = this.hasAttribute('await-hero');
 
-    if (window.__yukilogHeroReady) {
+    if (!awaitHero || window.__yukilogHeroReady) {
       this.#heroReady = true;
     } else {
       window.addEventListener(
@@ -53,13 +55,12 @@ export class YukilogPrelude extends YukilogElement {
       { signal: this.signal },
     );
 
-    // 时长保底 1500ms：让星轨雪晶描边与标题渐显完整播放
+    const minDuration = awaitHero ? 1500 : 1250;
     this.#minTimer = setTimeout(() => {
       this.#minElapsed = true;
       if (this.#heroReady) this.#dismiss();
-    }, 1500);
+    }, minDuration);
 
-    // 弱网硬兜底 5500ms，绝不无限卡屏
     this.#maxTimer = setTimeout(() => {
       this.#dismiss();
     }, 5500);
@@ -87,7 +88,7 @@ export class YukilogPrelude extends YukilogElement {
   template() {
     if (this.#done) return '';
     return html`
-      <div class="prelude ${this.#leaving ? 'is-leaving' : ''}" role="status" aria-label="正在展开首屏">
+      <div class="prelude ${this.#leaving ? 'is-leaving' : ''}" role="status" aria-label="正在展开页面">
         <span class="orb orb-blue" aria-hidden="true"></span>
         <span class="orb orb-pink" aria-hidden="true"></span>
 

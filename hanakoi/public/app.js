@@ -287,9 +287,18 @@ export class YukilogApp extends YukilogElement {
     const active = this.#activeNavKey();
     const siteTitle = this.#site?.siteTitle || COMMON_COPY.brand;
     const owner = this.#site?.ownerName || '恋';
+    const url = new URL(window.location.href);
+    const fromSsrSwitch = url.searchParams.get('render_preference') === 'spa';
+    if (fromSsrSwitch) {
+      url.searchParams.delete('render_preference');
+      const clean = `${url.pathname}${url.search}${url.hash}`;
+      window.history.replaceState(null, '', clean);
+    }
+    const showPrelude = this.#route.name === 'home' || fromSsrSwitch;
+    const awaitHero = this.#route.name === 'home';
 
     return html`
-      ${this.#route.name === 'home' ? html`<yukilog-prelude></yukilog-prelude>` : ''}
+      ${showPrelude ? html`<yukilog-prelude ${awaitHero ? 'await-hero' : ''}></yukilog-prelude>` : ''}
 
       <div class="nav-corners ${this.#pastHero ? 'hidden' : ''}">
         <a class="brand" href="/" data-spa>${siteTitle}</a>
