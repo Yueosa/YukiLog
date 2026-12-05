@@ -32,7 +32,7 @@ struct FriendCard {
 
 #[derive(Template)]
 #[template(
-    source = r#"{% if dynamics.is_empty() %}<p class="empty">这里还没有公开动态。</p>{% else %}<div class="timeline">{% for item in dynamics %}<div class="moment" data-reveal id="dynamic-{{ item.id }}"><div class="moment-card"><header class="moment-head">{% if owner_avatar != "" %}<span class="comment-avatar moment-avatar has-img"><img src="{{ owner_avatar }}" alt="" loading="lazy" onerror="this.classList.add('is-broken')">{{ owner_fallback|safe }}</span>{% else %}<span class="comment-avatar moment-avatar">{{ owner_fallback|safe }}</span>{% endif %}<div class="moment-who"><span class="moment-author">{{ owner_name }}</span><time datetime="{{ item.time_iso }}" title="{{ item.time_iso }}">{{ item.rel }}</time></div>{% if let Some(mood) = item.mood %}<span class="moment-mood">{{ mood }}</span>{% endif %}</header><div class="prose moment-text">{{ item.content_html|safe }}</div>{% if item.media.len() == 1 %}<div class="m-single"><img src="{{ item.media[0].url }}" alt="{{ item.media[0].alt }}"{% if let Some(width) = item.media[0].width %} width="{{ width }}"{% endif %}{% if let Some(height) = item.media[0].height %} height="{{ height }}"{% endif %} loading="lazy"></div>{% else if item.media.len() > 1 %}<div class="m-grid count-{{ item.media.len() }}">{% for media in item.media %}<img src="{{ media.url }}" alt="{{ media.alt }}" loading="lazy">{% endfor %}</div>{% endif %}<div class="mfoot"><form class="m-like" method="post" action="/dynamics/{{ item.id }}/like"><button class="heart-button" type="submit" aria-label="喜欢"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.3C7.2 16.9 3.5 13.6 3.5 9.9 3.5 7.2 5.6 5 8.3 5c1.5 0 2.9.7 3.7 1.9C12.8 5.7 14.2 5 15.7 5c2.7 0 4.8 2.2 4.8 4.9 0 3.7-3.7 7-8.5 10.4Z"/></svg><span class="heart-count">{{ item.likes }}</span></button></form><span class="m-count"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-8 8H4l2.3-2.9A8 8 0 1 1 21 12Z"/></svg>{{ item.comment_count }}</span></div>{% if item.comment_count > 0 || item.allow_comments %}<div class="m-comments">{{ item.comments_html|safe }}{% if item.allow_comments %}<form class="m-reply" method="post" action="/dynamics/{{ item.id }}/comments"><input name="content" type="text" maxlength="5000" placeholder="说点什么…" aria-label="评论这条动态" autocomplete="off" required><div class="m-reply-more"><input name="display_name" type="text" maxlength="80" placeholder="昵称（必填）" aria-label="昵称" autocomplete="nickname" required><input name="email" type="email" maxlength="254" placeholder="邮箱（选填，会公开）" aria-label="邮箱" autocomplete="email"><input name="website" type="url" maxlength="2048" placeholder="网站（选填）" aria-label="网站" autocomplete="url"></div><button type="submit">发送</button></form>{% endif %}</div>{% endif %}</div></div>{% endfor %}</div>{% endif %}"#,
+    source = r#"{% if dynamics.is_empty() %}<p class="empty">这里还没有公开动态。</p>{% else %}<div class="timeline">{% for item in dynamics %}<div class="moment" id="dynamic-{{ item.id }}"><div class="moment-card"><header class="moment-head">{% if owner_avatar != "" %}<span class="comment-avatar moment-avatar has-img"><img src="{{ owner_avatar }}" alt="" loading="lazy" onerror="this.classList.add('is-broken')">{{ owner_fallback|safe }}</span>{% else %}<span class="comment-avatar moment-avatar">{{ owner_fallback|safe }}</span>{% endif %}<div class="moment-who"><span class="moment-author">{{ owner_name }}</span><time datetime="{{ item.time_iso }}" title="{{ item.time_iso }}">{{ item.rel }}</time></div>{% if let Some(mood) = item.mood %}<span class="moment-mood">{{ mood }}</span>{% endif %}</header><div class="prose lm-prose moment-text">{{ item.content_html|safe }}</div>{% if item.media.len() == 1 %}<div class="m-single"><img src="{{ item.media[0].url }}" alt="{{ item.media[0].alt }}"{% if let Some(width) = item.media[0].width %} width="{{ width }}"{% endif %}{% if let Some(height) = item.media[0].height %} height="{{ height }}"{% endif %} loading="lazy"></div>{% else if item.media.len() > 1 %}<div class="m-grid count-{{ item.media.len() }}">{% for media in item.media %}<img src="{{ media.url }}" alt="{{ media.alt }}" loading="lazy">{% endfor %}</div>{% endif %}<div class="mfoot"><form class="m-like" method="post" action="/dynamics/{{ item.id }}/like"><button class="heart-button" type="submit" aria-label="喜欢"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.3C7.2 16.9 3.5 13.6 3.5 9.9 3.5 7.2 5.6 5 8.3 5c1.5 0 2.9.7 3.7 1.9C12.8 5.7 14.2 5 15.7 5c2.7 0 4.8 2.2 4.8 4.9 0 3.7-3.7 7-8.5 10.4Z"/></svg><span class="heart-count">{{ item.likes }}</span></button></form><span class="m-count"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-8 8H4l2.3-2.9A8 8 0 1 1 21 12Z"/></svg>{{ item.comment_count }}</span></div>{% if item.comment_count > 0 || item.allow_comments %}<div class="m-comments">{{ item.comments_html|safe }}{% if item.allow_comments %}<details class="ssr-compose"><summary>写一条评论…</summary><div class="ssr-compose-body"><form class="m-reply" method="post" action="/dynamics/{{ item.id }}/comments"><input name="content" type="text" maxlength="5000" placeholder="说点什么…" aria-label="评论这条动态" autocomplete="off" required><div class="m-reply-more"><input name="display_name" type="text" maxlength="80" placeholder="昵称（必填）" aria-label="昵称" autocomplete="nickname" required><input name="email" type="email" maxlength="254" placeholder="邮箱（选填，会公开）" aria-label="邮箱" autocomplete="email"><input name="website" type="url" maxlength="2048" placeholder="网站（选填）" aria-label="网站" autocomplete="url"></div><button type="submit">发送</button></form></div></details>{% endif %}</div>{% endif %}</div></div>{% endfor %}</div>{% endif %}"#,
     ext = "html"
 )]
 struct DynamicListTemplate<'a> {
@@ -44,12 +44,11 @@ struct DynamicListTemplate<'a> {
 
 #[derive(Template)]
 #[template(
-    source = r#"<header class="page-head{% if masthead_url != "" %} has-bg{% endif %}" data-reveal>{% if masthead_url != "" %}<div class="masthead-bg" aria-hidden="true" style="background-image:url({{ masthead_url }})"></div>{% endif %}<p class="kicker caps">YukiLog — Friends</p><h1>友链</h1><p class="inner-lede">互联网很大，但总有一些站点值得互相留一盏灯。</p></header>{% if friends.is_empty() %}<p class="empty">暂时还没有公开友链。</p>{% else %}<div class="friends-grid">{% for friend in friends %}<a class="friend" data-reveal href="{{ friend.url }}" target="_blank" rel="friend noopener"><span class="friend-avatar {{ friend.cover_class }}">{{ friend.initial }}{% if friend.avatar_url != "" %}<img src="{{ friend.avatar_url }}" alt="" loading="lazy" onerror="this.remove()">{% endif %}</span><div><h3>{{ friend.name }}</h3><span class="furl">{{ friend.host }}</span><p>{{ friend.description }}</p></div></a>{% endfor %}</div>{% endif %}<section class="friend-apply" data-reveal><p class="kicker caps">Link Exchange</p><h2>交换友链</h2><p class="friend-apply-lede">互联网很大，但总有一些站点值得互相留一盏灯。留下你的站点，通过审核后就会出现在这里。</p><form class="friend-apply-form" method="post" action="/friends/apply"><div class="friend-apply-grid"><label>名称<input name="name" required maxlength="100" placeholder="站点名称" autocomplete="off"></label><label>站点 URL<input name="url" type="url" required maxlength="2048" placeholder="https://" autocomplete="url"></label><label>邮箱<input name="email" type="email" required maxlength="254" placeholder="you@example.com" autocomplete="email"></label><label>图标 URL（选填）<input name="avatar_url" type="url" maxlength="2048" placeholder="https://…/favicon.ico" autocomplete="off"></label></div><label class="friend-apply-desc">简介（选填）<textarea name="description" rows="3" maxlength="300" placeholder="一句话介绍你的站点"></textarea></label><div class="friend-apply-foot"><p class="friend-apply-note" role="status">{% if friend_applied %}申请已提交，通过审核后会出现在这里。{% endif %}</p><button type="submit">提交申请</button></div></form>"#,
+    source = r#"<header class="page-head"><p class="kicker caps">YukiLog — Friends</p><h1>友链</h1><p class="inner-lede">互联网很大，但总有一些站点值得互相留一盏灯。</p></header>{% if friends.is_empty() %}<p class="empty">暂时还没有公开友链。</p>{% else %}<div class="friends-grid">{% for friend in friends %}<a class="friend" href="{{ friend.url }}" target="_blank" rel="friend noopener"><span class="friend-avatar {{ friend.cover_class }}">{{ friend.initial }}{% if friend.avatar_url != "" %}<img src="{{ friend.avatar_url }}" alt="" loading="lazy" onerror="this.remove()">{% endif %}</span><div><h3>{{ friend.name }}</h3><span class="furl">{{ friend.host }}</span><p>{{ friend.description }}</p></div></a>{% endfor %}</div>{% endif %}<details id="apply" class="ssr-apply"{% if friend_applied %} open{% endif %}><summary>申请交换友链</summary><div class="ssr-apply-body"><p class="comment-note">互联网很大，但总有一些站点值得互相留一盏灯。留下你的站点，通过审核后就会出现在这里。</p>{% if friend_applied %}<p class="comment-submitted">申请已提交，通过审核后会出现在这里。</p>{% endif %}<form class="friend-apply-form" method="post" action="/friends/apply"><div class="friend-apply-grid"><label>名称<input name="name" required maxlength="100" placeholder="站点名称" autocomplete="off"></label><label>站点 URL<input name="url" type="url" required maxlength="2048" placeholder="https://" autocomplete="url"></label><label>邮箱<input name="email" type="email" required maxlength="254" placeholder="you@example.com" autocomplete="email"></label><label>图标 URL（选填）<input name="avatar_url" type="url" maxlength="2048" placeholder="https://…/favicon.ico" autocomplete="off"></label></div><label class="friend-apply-desc">简介（选填）<textarea name="description" rows="3" maxlength="300" placeholder="一句话介绍你的站点"></textarea></label><div class="friend-apply-foot"><p class="friend-apply-note">审核通过后公开展示，联系邮箱不会公开。</p><button type="submit">提交申请</button></div></form></div></details>"#,
     ext = "html"
 )]
 struct FriendListTemplate<'a> {
     friends: &'a [FriendCard],
-    masthead_url: &'a str,
     friend_applied: bool,
 }
 
@@ -247,7 +246,6 @@ pub async fn friend_list(
     }
     let content = FriendListTemplate {
         friends: &friends,
-        masthead_url: &site.masthead_url,
         friend_applied,
     }
     .render()
@@ -268,33 +266,20 @@ pub async fn search(
     let site = load_site(&state).await?;
     let term_owned: String = query.q.trim().chars().take(100).collect();
     let term = term_owned.as_str();
-    let articles = if term.is_empty() {
-        Vec::new()
-    } else {
-        load_articles(
-            &state,
-            SEARCH_ARTICLE_LIMIT,
-            0,
-            Some(term),
-            &ArticleFilter::default(),
-            ArticleSort::Recent,
-        )
-        .await?
-    };
     let mut content = page_head(
         &site,
         "YukiLog — Search",
         "搜索",
-        "在文章、动态与随记里，找一段你还记得的话。",
-        true,
+        "检索公开文章、连载系列与日常动态（不含评论与友链）。",
+        false,
     );
     let hint_tags = tags::Entity::find()
         .order_by_asc(tags::Column::Name)
-        .limit(3)
+        .limit(4)
         .all(&state.database)
         .await?;
     let placeholder = if hint_tags.is_empty() {
-        "输入关键词，回车搜索".to_owned()
+        "输入关键词，回车搜索（支持空格多词）".to_owned()
     } else {
         let words = hint_tags
             .iter()
@@ -304,28 +289,95 @@ pub async fn search(
         format!("试着搜搜：{words}……")
     };
     content.push_str(&format!(
-        r#"<form class="search-box" method="get" action="/search"><input name="q" value="{}" maxlength="100" aria-label="搜索关键词" placeholder="{}"><button type="submit">搜索</button></form><p class="search-hint">ENTER 搜索 · 支持标题 / 正文 / 标签</p>"#,
+        r#"<form class="search-box" method="get" action="/search"><input name="q" value="{}" maxlength="100" aria-label="搜索关键词" placeholder="{}"><button type="submit">搜索</button></form><p class="search-hint">回车搜索 · 支持多词空格组合，范围覆盖文章 / 系列 / 动态</p>"#,
         escape_html(term),
         escape_html(&placeholder)
     ));
     if !term.is_empty() {
-        if articles.is_empty() {
-            content.push_str(r#"<p class="search-hint">没有符合这些条件的文章。</p>"#);
+        let resp = crate::service::public_read::search(
+            &state.database,
+            crate::service::public_read::SearchQueryInput {
+                query: Some(term),
+                page_size: Some(SEARCH_ARTICLE_LIMIT),
+                ..Default::default()
+            },
+        )
+        .await?;
+        let total = resp.articles.total + resp.series.total + resp.dynamics.total;
+        if total == 0 {
+            content.push_str(r#"<p class="empty">没有找到匹配的内容。</p>"#);
         } else {
             content.push_str(&format!(
-                r#"<div class="results"><p class="cap" data-reveal>「{}」· {} 条结果</p>"#,
+                r#"<div class="results"><p class="cap">「{}」· 共 {} 条结果</p>"#,
                 escape_html(term),
-                articles.len()
+                total
             ));
-            for article in &articles {
+            if !resp.series.items.is_empty() {
                 content.push_str(&format!(
-                    r#"<a class="result" data-reveal href="/articles/{}"><div class="meta"><span class="cat">{}</span><time>{}</time></div><h3>{}</h3><p>{}</p></a>"#,
-                    escape_html(&article.slug),
-                    escape_html(&article.category),
-                    escape_html(&article.published),
-                    highlight(&article.title, term),
-                    highlight(&article.summary, term)
+                    r#"<p class="cap">系列（{}）</p>"#,
+                    resp.series.total
                 ));
+                for hit in &resp.series.items {
+                    content.push_str(&format!(
+                        r#"<a class="result" href="/series/{}"><div class="meta"><span class="cat">系列</span><span>{} 篇</span></div><h3>{}</h3><p>{}</p></a>"#,
+                        escape_html(&hit.series.slug),
+                        hit.series.article_count,
+                        highlight(&hit.series.name, term),
+                        highlight(&hit.snippet, term)
+                    ));
+                }
+            }
+            if !resp.articles.items.is_empty() {
+                content.push_str(&format!(
+                    r#"<p class="cap">文章（{}）</p>"#,
+                    resp.articles.total
+                ));
+                for hit in &resp.articles.items {
+                    let cat_name = hit
+                        .article
+                        .category
+                        .as_ref()
+                        .map(|c| c.name.as_str())
+                        .unwrap_or("文章");
+                    let published = hit
+                        .article
+                        .published_at
+                        .get(..10)
+                        .unwrap_or(&hit.article.published_at);
+                    let hash = hit
+                        .match_heading_id
+                        .as_deref()
+                        .map(|id| format!("#{}", escape_html(id)))
+                        .unwrap_or_default();
+                    content.push_str(&format!(
+                        r#"<a class="result" href="/articles/{}{}"><div class="meta"><span class="cat">{}</span><time>{}</time></div><h3>{}</h3><p>{}</p></a>"#,
+                        escape_html(&hit.article.slug),
+                        hash,
+                        escape_html(cat_name),
+                        escape_html(published),
+                        highlight(&hit.article.title, term),
+                        highlight(&hit.snippet, term)
+                    ));
+                }
+            }
+            if !resp.dynamics.items.is_empty() {
+                content.push_str(&format!(
+                    r#"<p class="cap">动态（{}）</p>"#,
+                    resp.dynamics.total
+                ));
+                for hit in &resp.dynamics.items {
+                    let created = hit
+                        .dynamic
+                        .created_at
+                        .get(..10)
+                        .unwrap_or(&hit.dynamic.created_at);
+                    content.push_str(&format!(
+                        r#"<a class="result" href="/dynamics#dynamic-{}"><div class="meta"><span class="cat">动态</span><time>{}</time></div><p>{}</p></a>"#,
+                        hit.dynamic.id,
+                        escape_html(created),
+                        highlight(&hit.snippet, term)
+                    ));
+                }
             }
             content.push_str("</div>");
         }

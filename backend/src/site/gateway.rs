@@ -510,7 +510,7 @@ pub(crate) fn inject_enhance(content: &mut String) {
     }
     if let Some(url) = enhance_url() {
         content.push_str(&format!(
-            r#"<script type="module">import("{url}").then((m)=>m.enhanceProse(document))</script>"#
+            r#"<script type="module">import("{url}").then((m)=>{{m.enhanceProse(document,{{bindWheel:false}});m.bindProseWheel(document.body);}})</script>"#
         ));
     }
 }

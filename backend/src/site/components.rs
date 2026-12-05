@@ -9,10 +9,10 @@ use crate::error::AppError;
 
 use super::{ArticleCard, ArticleSort, DynamicCard, HomeStats, PulseCard, SiteView, escape_html};
 
-/// 固定布局常量（与 Lit 端 home-layout.ts 保持一致）。
+/// 固定布局常量（书简版纯内容宣纸视图）。
 const HOME_CONTENT_ID: &str = "nf-identity";
 const HERO_LEAD: &str = "这里分享她所热爱的技术、思考，以及情绪、挣扎";
-const IDENTITY_TRAITS: &str = "灵魂 · 夜航 · 记忆";
+const IDENTITY_TRAITS: &str = "重构 · 叙事 · 幻想";
 const AVATAR_LABEL: &str = "恋的头像";
 const MASTHEAD_KICKER: &str = "01";
 const MASTHEAD_LEAD: &str = "ARCHIVE / 6";
@@ -29,7 +29,7 @@ pub(super) struct RenderContext<'a> {
 
 #[derive(Template)]
 #[template(
-    source = r#"<header class="masthead masthead-{{ variant }}{% if masthead_url != "" %} has-bg{% endif %}" data-part="masthead" data-reveal>{% if masthead_url != "" %}<div class="masthead-bg" aria-hidden="true" style="background-image:url({{ masthead_url }})"></div>{% endif %}<p class="kicker">{{ kicker }}</p><h1>{{ title }}</h1>{% if show_tabs %}<div class="sort-tabs" role="group" aria-label="文章排序"><a href="/?sort=featured"{% if sort == "featured" %} class="active" aria-pressed="true"{% endif %}>精选</a><a href="/?sort=popular"{% if sort == "popular" %} class="active" aria-pressed="true"{% endif %}>最热</a><a href="/?sort=recent"{% if sort == "recent" %} class="active" aria-pressed="true"{% endif %}>最近</a></div>{% else %}<p class="lead">{{ lead }}</p>{% endif %}</header>"#,
+    source = r#"<header class="masthead masthead-{{ variant }}{% if masthead_url != "" %} has-bg{% endif %}" id="home-articles" data-part="masthead">{% if masthead_url != "" %}<div class="masthead-bg" aria-hidden="true" style="background-image:url({{ masthead_url }})"></div>{% endif %}<p class="kicker">{{ kicker }}</p><h1>{{ title }}</h1>{% if show_tabs %}<div class="sort-tabs" role="group" aria-label="文章排序"><a href="/?sort=featured#home-articles"{% if sort == "featured" %} class="active" aria-pressed="true"{% endif %}>精选</a><a href="/?sort=popular#home-articles"{% if sort == "popular" %} class="active" aria-pressed="true"{% endif %}>最热</a><a href="/?sort=recent#home-articles"{% if sort == "recent" %} class="active" aria-pressed="true"{% endif %}>最近</a></div>{% else %}<p class="lead">{{ lead }}</p>{% endif %}</header>"#,
     ext = "html"
 )]
 struct MastheadTemplate<'a> {
@@ -59,18 +59,63 @@ struct ArticleFeedTemplate<'a> {
     show_likes: bool,
 }
 
-struct DynamicStripItem<'a> {
-    date: &'a str,
-    content_html: &'a str,
+struct DynamicStripItem {
+    date: String,
+    excerpt: String,
+    id: String,
 }
 
 #[derive(Template)]
 #[template(
-    source = r#"<section class="dynamic-strip" data-part="dynamic-strip" data-reveal><p class="component-kicker">最近动态<a class="strip-more" href="/dynamics" aria-label="查看全部动态" title="全部动态">›</a></p>{% for item in items %}<div class="dynamic-item"><time>{{ item.date }}</time><span>{{ item.content_html|safe }}</span></div>{% endfor %}</section>"#,
+    source = r#"<section class="dynamic-strip" data-part="dynamic-strip"><p class="component-kicker">最近动态<a class="strip-more" href="/dynamics" aria-label="查看全部动态">全部 ›</a></p>{% for item in items %}<div class="dynamic-item"><time>{{ item.date }}</time><a href="/dynamics#dynamic-{{ item.id }}">{{ item.excerpt }}</a></div>{% endfor %}</section>"#,
     ext = "html"
 )]
 struct DynamicStripTemplate<'a> {
-    items: &'a [DynamicStripItem<'a>],
+    items: &'a [DynamicStripItem],
+}
+
+fn plain_excerpt(html: &str, max_chars: usize) -> String {
+    let mut out = String::new();
+    let mut in_tag = false;
+    let mut prev_space = true;
+    for ch in html.chars() {
+        match ch {
+            '<' => in_tag = true,
+            '>' => {
+                in_tag = false;
+                if !prev_space {
+                    out.push(' ');
+                    prev_space = true;
+                }
+            }
+            _ if !in_tag => {
+                if ch.is_whitespace() {
+                    if !prev_space {
+                        out.push(' ');
+                        prev_space = true;
+                    }
+                } else {
+                    out.push(ch);
+                    prev_space = false;
+                }
+            }
+            _ => {}
+        }
+    }
+    let decoded = out
+        .trim()
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'");
+    if decoded.chars().count() <= max_chars {
+        decoded
+    } else {
+        let mut s: String = decoded.chars().take(max_chars).collect();
+        s.push('…');
+        s
+    }
 }
 
 /// 首页固定结构：hero → 个人信息带 → 文章流 + 侧栏。
@@ -107,8 +152,9 @@ pub(super) fn render_home(context: &RenderContext<'_>) -> Result<String, AppErro
         .iter()
         .take(DYNAMIC_STRIP_LIMIT)
         .map(|item| DynamicStripItem {
-            date: item.published.get(5..10).unwrap_or(&item.published),
-            content_html: &item.content_html,
+            date: item.published.get(5..10).unwrap_or(&item.published).to_owned(),
+            excerpt: plain_excerpt(&item.content_html, 68),
+            id: item.id.to_string(),
         })
         .collect::<Vec<_>>();
     let strip = DynamicStripTemplate { items: &strip_items }
@@ -305,7 +351,7 @@ fn hero_social_icon(label: &str, index: usize) -> &'static str {
         return r#"<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.884 18.653c-.3-.2-.558-.455-.86-.816a51 51 0 0 1-.466-.579c-.463-.575-.755-.841-1.056-.95a1 1 0 1 1 .675-1.882c.752.27 1.261.735 1.947 1.588c-.094-.117.34.427.433.539c.19.227.33.365.44.438c.204.137.588.196 1.15.14c.024-.382.094-.753.202-1.095c-2.968-.726-4.648-2.64-4.648-6.396c0-1.24.37-2.356 1.058-3.292c-.218-.894-.185-1.975.302-3.192a1 1 0 0 1 .63-.582c.081-.024.127-.035.208-.047c.803-.124 1.937.17 3.415 1.096a11.7 11.7 0 0 1 2.687-.308c.912 0 1.819.104 2.684.308c1.477-.933 2.614-1.227 3.422-1.096q.128.02.218.05a1 1 0 0 1 .616.58c.487 1.216.52 2.296.302 3.19c.691.936 1.058 2.045 1.058 3.293c0 3.757-1.674 5.665-4.642 6.392c.125.415.19.878.19 1.38c0 .665-.002 1.299-.007 2.01c0 .19-.002.394-.005.706a1 1 0 0 1-.018 1.958c-1.14.227-1.984-.532-1.984-1.525l.002-.447l.005-.705c.005-.707.008-1.337.008-1.997c0-.697-.184-1.152-.426-1.361c-.661-.57-.326-1.654.541-1.751c2.966-.333 4.336-1.482 4.336-4.66c0-.955-.312-1.744-.913-2.404A1 1 0 0 1 17.2 6.19c.166-.414.236-.957.095-1.614l-.01.003c-.491.139-1.11.44-1.858.949a1 1 0 0 1-.833.135a9.6 9.6 0 0 0-2.592-.349c-.89 0-1.772.118-2.592.35a1 1 0 0 1-.829-.134c-.753-.507-1.374-.807-1.87-.947c-.143.653-.072 1.194.093 1.607a1 1 0 0 1-.189 1.045c-.597.655-.913 1.458-.913 2.404c0 3.172 1.371 4.328 4.322 4.66c.865.097 1.202 1.177.545 1.748c-.193.168-.43.732-.43 1.364v3.15c0 .985-.834 1.725-1.96 1.528a1 1 0 0 1-.04-1.962v-.99c-.91.061-1.661-.088-2.254-.485"/></svg>"#;
     }
     if label.contains("qq") {
-        return r#"<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m17.536 12.514l-.696-1.796c0-.021.01-.375.01-.558C16.85 7.088 15.447 4 12 4s-4.848 3.088-4.848 6.16c0.183.009.537.01.557l-.696 1.797c-.19.515-.38 1.05-.517 1.51c-.657 2.189-.444 3.095-.282 3.115c.348.043 1.354-1.648 1.354-1.648c0 .98.487 2.258 1.542 3.18c-.394.127-.878.32-1.188.557c-.28.214-.245.431-.194.52c.22.385 3.79.245 4.82.125c1.03.12 4.599.26 4.82-.126c.05-.088.085-.305-.194-.519c-.311-.237-.795-.43-1.19-.556c1.055-.923 1.542-2.202 1.542-3.181c0 0 1.007 1.691 1.355 1.648c.162-.02.378-.928-.283-3.116a27 27 0 0 0-.516-1.509m1.021 8.227c-.373.652-.833.892-1.438 1.057a5 5 0 0 1-.794.138c-.44.045-.986.065-1.613.064a33 33 0 0 1-2.71-.116c-.692.065-1.785.114-2.71.116a16 16 0 0 1-1.614-.064a5 5 0 0 1-.793-.138c-.605-.164-1.065-.405-1.44-1.059a2.27 2.27 0 0 1-.239-1.652c-.592-.132-1.001-.482-1.279-.911a2.4 2.4 0 0 1-.309-.71a4 4 0 0 1-.116-1.106c.013-.785.187-1.762.532-2.912c.14-.466.327-1.008.567-1.655l.554-1.43l-.002-.203C5.153 5.605 7.589 2 12 2c4.413 0 6.848 3.605 6.848 8.16l-.001.203l.553 1.43l.01.026c.225.606.413 1.153.556 1.626c.348 1.15.522 2.128.535 2.916q.012.61-.118 1.108c-.066.246-.161.48-.31.708c-.276.427-.684.776-1.277.91c.13.554.055 1.14-.24 1.654"/></svg>"#;
+        return r#"<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m17.536 12.514l-.696-1.796c0-.021.01-.375.01-.558C16.85 7.088 15.447 4 12 4s-4.848 3.088-4.848 6.16c0 .183.009.537.01.557l-.696 1.797c-.19.515-.38 1.05-.517 1.51c-.657 2.189-.444 3.095-.282 3.115c.348.043 1.354-1.648 1.354-1.648c0 .98.487 2.258 1.542 3.18c-.394.127-.878.32-1.188.557c-.28.214-.245.431-.194.52c.22.385 3.79.245 4.82.125c1.03.12 4.599.26 4.82-.126c.05-.088.085-.305-.194-.519c-.311-.237-.795-.43-1.19-.556c1.055-.923 1.542-2.202 1.542-3.181c0 0 1.007 1.691 1.355 1.648c.162-.02.378-.928-.283-3.116a27 27 0 0 0-.516-1.509m1.021 8.227c-.373.652-.833.892-1.438 1.057a5 5 0 0 1-.794.138c-.44.045-.986.065-1.613.064a33 33 0 0 1-2.71-.116c-.692.065-1.785.114-2.71.116a16 16 0 0 1-1.614-.064a5 5 0 0 1-.793-.138c-.605-.164-1.065-.405-1.44-1.059a2.27 2.27 0 0 1-.239-1.652c-.592-.132-1.001-.482-1.279-.911a2.4 2.4 0 0 1-.309-.71a4 4 0 0 1-.116-1.106c.013-.785.187-1.762.532-2.912c.14-.466.327-1.008.567-1.655l.554-1.43l-.002-.203C5.153 5.605 7.589 2 12 2c4.413 0 6.848 3.605 6.848 8.16l-.001.203l.553 1.43l.01.026c.225.606.413 1.153.556 1.626c.348 1.15.522 2.128.535 2.916q.012.61-.118 1.108c-.066.246-.161.48-.31.708c-.276.427-.684.776-1.277.91c.13.554.055 1.14-.24 1.654"/></svg>"#;
     }
     if label.contains("bili") || label.contains("视频") {
         return r#"<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.172 2.757L10.414 6h3.171l3.243-3.242a1 1 0 1 1 1.415 1.415L16.414 6H18.5A3.5 3.5 0 0 1 22 9.5v8a3.5 3.5 0 0 1-3.5 3.5h-13A3.5 3.5 0 0 1 2 17.5v-8A3.5 3.5 0 0 1 5.5 6h2.085L5.757 4.171a1 1 0 0 1 1.415-1.415M18.5 8h-13a1.5 1.5 0 0 0-1.493 1.356L4 9.5v8a1.5 1.5 0 0 0 1.356 1.493L5.5 19h13a1.5 1.5 0 0 0 1.493-1.355L20 17.5v-8A1.5 1.5 0 0 0 18.5 8M8 11a1 1 0 0 1 1 1v2a1 1 0 1 1-2 0v-2a1 1 0 0 1 1-1m8 0a1 1 0 0 1 1 1v2a1 1 0 1 1-2 0v-2a1 1 0 0 1 1-1"/></svg>"#;

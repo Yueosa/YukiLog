@@ -149,12 +149,9 @@ pub async fn series_detail(
     } else {
         description.clone()
     };
-    let mut content = page_head(
-        &site,
-        "YukiLog — Series",
-        &model.name,
-        &lede,
-        false,
+    let mut content = format!(
+        r#"<a class="post-back" href="/series">← 返回系列</a>{}"#,
+        page_head(&site, "YukiLog — Series", &model.name, &lede, false)
     );
     if chapters.is_empty() {
         content.push_str(r#"<p class="empty">这个系列还没有公开章节。</p>"#);
@@ -169,7 +166,10 @@ pub async fn series_detail(
         let label = labels.get(&chapter.id);
         let group = label.map(|(name, _)| name.as_str()).unwrap_or("未分章");
         if !labels.is_empty() && previous != Some(group) {
-            content.push_str(&format!("<h2>{}</h2>", escape_html(group)));
+            content.push_str(&format!(
+                r#"<h2 class="series-chapter-heading">{}</h2>"#,
+                escape_html(group)
+            ));
             previous = Some(group);
         }
         let chapter_label = label

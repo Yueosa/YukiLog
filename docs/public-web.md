@@ -37,7 +37,7 @@
 
 - 服务端用 `lianmarkup` crate 解析 `.ly` 正文，`syntect` 高亮代码块，`ammonia` 严格消毒；
 - 互动版 `<yukilog-prose>` 与 SSR 书简版共用从上游 `~/YeaSrine/LianMarkup` 单向同步的 `hanakoi/shared/lianmarkup/prose.css` 与 `prose-enhance.js`（列表编号、多栏网格、卡片组、同组图片平铺带、音视频混排组、代码复制角标，并仅在页面存在公式或图表时从 `/static/vendor/{katex,mermaid}` 按需懒加载 KaTeX 与 Mermaid）；
-- `?ssr=1` 文章页与含多媒体/公式的动态页由后端按需注入 `<script type="module">import("/static/shared/lianmarkup/prose-enhance.js").then((m)=>m.enhanceProse(document))</script>`，无脚本时 HTML 本身仍完整可读。
+- `?ssr=1` 书简版采用「渐进增强纯内容纸面架构」：彻底移除了 Rust 模板中 460+ 行陈旧内联 CSS，直接复用 `/static/shared/tokens/tokens.css`、`/static/shared/lianmarkup/prose.css` 与外置 `/static/shared/ssr/paper.css`；顶栏齐全（含「系列」与显眼的「沉浸版 ↗」切换），交互全面使用原生 `<details>` 与锚点重定向 `<form>`（无 JS 与 AI 爬虫 100% 可读可操作、绝不跳顶），并仅在正文含多媒体/公式/卡片/代码时按需渐进注入共享 `prose-enhance.js` 与 `bindProseWheel`。
 
 ## SEO 与 Feed
 
