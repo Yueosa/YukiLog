@@ -217,6 +217,21 @@ class AdminStore extends EventTarget {
     this.notify({ kind: 'notification-settings', settings: updated });
   }
 
+  /** 原地移除单个订阅者并静默刷新概览。 */
+  removeSubscriber(id) {
+    this.subscribers = this.subscribers.filter((s) => s.id !== id);
+    this.notify({ kind: 'subscriber-remove', id });
+    void this.refreshOverviewQuiet();
+  }
+
+  /** 原地更新单条邮件投递记录并静默刷新概览。 */
+  patchDelivery(updated) {
+    if (!updated?.id) return;
+    this.deliveries = this.deliveries.map((d) => (d.id === updated.id ? updated : d));
+    this.notify({ kind: 'delivery-patch', delivery: updated });
+    void this.refreshOverviewQuiet();
+  }
+
   async refreshOverviewQuiet() {
     try {
       this.overview = await adminApi.overview();

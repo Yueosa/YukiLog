@@ -338,6 +338,7 @@ export class YukilogAdmin extends YukilogElement {
         this.#route.name === 'comments' ||
         this.#route.name === 'friends' ||
         this.#route.name === 'notifications' ||
+        this.#route.name === 'subscriptions' ||
         this.#route.name === 'media';
       main.classList.toggle('is-editor', isEditor);
       main.classList.toggle('is-showcase', isShowcase);
@@ -591,7 +592,7 @@ export class YukilogAdmin extends YukilogElement {
 
         <div id="mobile-drawer-host"></div>
 
-        <main class="admin-main ${this.#route.name === 'article-edit' || this.#route.name === 'series-edit' || this.#route.name === 'dynamic-edit' ? 'is-editor' : ''} ${this.#route.name === 'articles' || this.#route.name === 'series' || this.#route.name === 'dynamics' || this.#route.name === 'comments' || this.#route.name === 'friends' || this.#route.name === 'notifications' || this.#route.name === 'media' ? 'is-showcase' : ''}">
+        <main class="admin-main ${this.#route.name === 'article-edit' || this.#route.name === 'series-edit' || this.#route.name === 'dynamic-edit' ? 'is-editor' : ''} ${this.#route.name === 'articles' || this.#route.name === 'series' || this.#route.name === 'dynamics' || this.#route.name === 'comments' || this.#route.name === 'friends' || this.#route.name === 'notifications' || this.#route.name === 'subscriptions' || this.#route.name === 'media' ? 'is-showcase' : ''}">
           <div class="admin-stage" id="admin-stage"></div>
         </main>
       </div>
