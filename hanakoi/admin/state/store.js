@@ -180,6 +180,21 @@ class AdminStore extends EventTarget {
     this.notify({ kind: 'friend-remove', id });
   }
 
+  /** 原地更新单条评论状态并静默刷新概览。 */
+  patchComment(updated) {
+    if (!updated?.id) return;
+    this.comments = this.comments.map((c) => (c.id === updated.id ? updated : c));
+    this.notify({ kind: 'comment-patch', comment: updated });
+    void this.refreshOverviewQuiet();
+  }
+
+  /** 原地移除单条评论（含其子回复）并静默刷新概览。 */
+  removeComment(id) {
+    this.comments = this.comments.filter((c) => c.id !== id && c.parent_id !== id);
+    this.notify({ kind: 'comment-remove', id });
+    void this.refreshOverviewQuiet();
+  }
+
   async refreshOverviewQuiet() {
     try {
       this.overview = await adminApi.overview();
