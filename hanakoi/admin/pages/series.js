@@ -1,304 +1,499 @@
-/** 管理端系列与章节编排页：<yukilog-admin-series> */
+/**
+ * 管理端系列列表页：<yukilog-admin-series>
+ * - 单栏紧凑控制条（搜索 / 精选分段 / 排序 / 重置 / 新建系列），持久化不丢焦；
+ * - 桌面端 100dvh 零滚动 4×2 封面展柜（每页 8 个，共享 <yukilog-pager> 与键盘 ←/→ 翻页）；
+ * - 切换精选走单卡原地 DOM 更新，点击进入独立编辑与可视化分章编排工作台（#/series/:id）。
+ */
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
-import { html } from '../../shared/core/html.js';
-import { slugify } from '../../shared/core/format.js';
+import { html, renderInto } from '../../shared/core/html.js';
+import { animateStagger } from '../../shared/core/motion.js';
+import { navigateHash } from '../../shared/core/router.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
-import { toast } from '../../shared/components/toast.js';
 import { adminApi } from '../api/client.js';
 import { adminStore } from '../state/store.js';
-import { classifyMediaList } from '../state/media-usage.js';
+
+const PAGE_SIZE = 8;
 
 const sheet = await loadStyleSheet(new URL('./series.css', import.meta.url));
 
 export class YukilogAdminSeries extends YukilogElement {
   static styles = [sheet];
 
-  #editing = null; // null | series draft
-  #managing = null; // null | series object
-  #chapters = []; // [{ article_id, title, series_order }]
-  #removedIds = [];
-  #addArticleId = '';
+  #mounted = false;
+  #filter = 'all'; // all | featured | normal
+  #sort = 'count_desc'; // count_desc | name_asc | featured_first
+  #query = '';
+  #page = 1;
+  #totalPages = 1;
+  #pendingDelete = null;
 
   onConnect() {
-    adminStore.addEventListener('change', () => this.requestRender(), { signal: this.signal });
-  }
-
-  #openEdit(series = null) {
-    this.#editing = series
-      ? {
-          id: series.id,
-          name: series.name,
-          slug: series.slug,
-          description: series.description || '',
-          cover_media_id: series.cover_media_id || null,
-          featured: Boolean(series.featured),
+    adminStore.addEventListener(
+      'change',
+      (event) => {
+        const kind = event?.detail?.kind;
+        if (kind === 'busy' || kind === 'overview' || kind === 'identity') return;
+        if (!this.#mounted) {
+          this.requestRender();
+          return;
         }
-      : { id: null, name: '', slug: '', description: '', cover_media_id: null, featured: false };
-    this.requestRender();
+        if (kind === 'series-patch') {
+          this.#handleSeriesPatch(event.detail.series);
+          return;
+        }
+        this.#syncControls();
+        this.#renderContent(0, false);
+      },
+      { signal: this.signal },
+    );
+
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.metaKey || e.ctrlKey || e.altKey) return;
+        if (this.$('#series-delete-modal')?.open) return;
+        const target = e.composedPath?.()[0];
+        const tag = target?.tagName || '';
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || target?.isContentEditable) return;
+        if (e.key === 'ArrowLeft' && this.#page > 1) {
+          e.preventDefault();
+          this.#goPage(this.#page - 1);
+        } else if (e.key === 'ArrowRight' && this.#page < this.#totalPages) {
+          e.preventDefault();
+          this.#goPage(this.#page + 1);
+        }
+      },
+      { signal: this.signal },
+    );
   }
 
-  #openManage(series) {
-    this.#managing = series;
-    this.#removedIds = [];
-    this.#addArticleId = '';
-    const members = adminStore.articles
-      .filter((a) => a.series_id === series.id)
-      .sort((a, b) => (a.series_order ?? 9999) - (b.series_order ?? 9999));
-    this.#chapters = members.map((a, idx) => ({
-      article_id: a.id,
-      title: a.title,
-      series_order: a.series_order ?? idx,
-    }));
-    this.requestRender();
+  #goPage(next) {
+    const clamped = Math.max(1, Math.min(this.#totalPages, next));
+    if (clamped === this.#page) return;
+    const dir = clamped > this.#page ? 1 : -1;
+    this.#page = clamped;
+    this.#renderContent(dir, true);
   }
 
-  async #saveSeries() {
-    const d = this.#editing;
-    if (!d?.name.trim()) return toast.error('请填写系列名称');
-    const payload = {
-      name: d.name.trim(),
-      slug: (d.slug.trim() || slugify(d.name)) || `series-${Date.now()}`,
-      description: d.description.trim() || null,
-      cover_media_id: d.cover_media_id || null,
-      featured: d.featured,
-    };
-    await adminStore.run(async () => {
-      if (d.id) await adminApi.updateSeries(d.id, payload);
-      else await adminApi.createSeries(payload);
-      this.#editing = null;
-      await adminStore.refreshAll();
-    }, COMMON_COPY.status.saved);
+  #matchesFilters(s) {
+    if (this.#filter === 'featured' && !s.featured) return false;
+    if (this.#filter === 'normal' && s.featured) return false;
+    const q = this.#query.trim().toLowerCase();
+    if (q && !`${s.name} ${s.slug} ${s.description || ''}`.toLowerCase().includes(q)) return false;
+    return true;
   }
 
-  async #saveChapters() {
-    if (!this.#managing) return;
-    const payload = {
-      chapters: this.#chapters.map((item, index) => ({
-        article_id: item.article_id,
-        series_order: index,
-      })),
-      remove: this.#removedIds,
-    };
-    await adminStore.run(async () => {
-      await adminApi.saveSeriesChapters(this.#managing.id, payload);
-      this.#managing = null;
-      await adminStore.refreshAll();
-    }, '系列编排已保存');
+  #hasActiveFilters() {
+    return Boolean(this.#query.trim() || this.#filter !== 'all' || this.#sort !== 'count_desc');
+  }
+
+  #filteredSorted() {
+    const list = adminStore.series.filter((s) => this.#matchesFilters(s));
+    const sorted = [...list];
+    switch (this.#sort) {
+      case 'name_asc':
+        sorted.sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'zh-CN'));
+        break;
+      case 'featured_first':
+        sorted.sort((a, b) => (b.featured ? 1 : 0) - (a.featured ? 1 : 0) || (b.chapter_count || 0) - (a.chapter_count || 0));
+        break;
+      case 'count_desc':
+      default:
+        sorted.sort((a, b) => (b.chapter_count || 0) - (a.chapter_count || 0) || String(a.name || '').localeCompare(String(b.name || ''), 'zh-CN'));
+        break;
+    }
+    return sorted;
+  }
+
+  #handleSeriesPatch(s) {
+    this.#syncControls();
+    const card = this.$(`article.series-card[data-series-id="${s.id}"]`);
+    if (card && this.#matchesFilters(s)) {
+      this.#patchCardDom(card, s);
+      return;
+    }
+    this.#renderContent(0, false);
+  }
+
+  #renderCardBadges(s) {
+    const c = ADMIN_COPY.series;
+    return html`
+      <span class="meta-pill">${c.chapterCount(s.chapter_count ?? 0)}</span>
+      ${s.featured ? html`<span class="meta-pill is-featured">${c.filterFeatured}</span>` : ''}
+    `;
+  }
+
+  #renderCardOps(s) {
+    const c = ADMIN_COPY.series;
+    return html`
+      <yukilog-button size="sm" tone="secondary" data-open="${s.id}">
+        ${c.manageChapters}
+      </yukilog-button>
+      <div class="card-ops-right">
+        <yukilog-button
+          size="sm"
+          tone="${s.featured ? 'primary' : 'ghost'}"
+          data-feature="${s.id}"
+          data-val="${s.featured ? '0' : '1'}"
+        >
+          ${s.featured ? c.unfeature : c.feature}
+        </yukilog-button>
+        <button
+          class="icon-del-btn"
+          type="button"
+          data-del="${s.id}"
+          data-name="${s.name}"
+          data-tip="${COMMON_COPY.actions.delete}"
+          aria-label="${COMMON_COPY.actions.delete}"
+        >
+          <yukilog-icon name="trash" size="14"></yukilog-icon>
+        </button>
+      </div>
+    `;
+  }
+
+  #patchCardDom(card, s) {
+    const badges = card.querySelector('.cover-badges');
+    if (badges) renderInto(badges, this.#renderCardBadges(s));
+
+    const ops = card.querySelector('.card-ops');
+    if (ops) {
+      renderInto(ops, this.#renderCardOps(s));
+      this.#bindOpsEvents(ops);
+    }
+  }
+
+  #syncControls() {
+    const c = ADMIN_COPY.series;
+    const all = adminStore.series;
+
+    const seg = this.$('#series-filter');
+    if (seg) {
+      const featuredCount = all.filter((s) => Boolean(s.featured)).length;
+      seg.options = [
+        { value: 'all', label: c.filterAll, count: all.length },
+        { value: 'featured', label: c.filterFeatured, count: featuredCount },
+        { value: 'normal', label: c.filterNormal, count: all.length - featuredCount },
+      ];
+      seg.value = this.#filter;
+    }
+
+    const sortSel = this.$('#series-sort');
+    if (sortSel) {
+      sortSel.options = [
+        { value: 'count_desc', label: c.sortCountDesc },
+        { value: 'featured_first', label: c.sortFeaturedFirst },
+        { value: 'name_asc', label: c.sortNameAsc },
+      ];
+      sortSel.value = this.#sort;
+    }
+
+    const search = this.$('#series-search');
+    if (search && search.value !== this.#query) search.value = this.#query;
+
+    const resetBtn = this.$('#series-reset');
+    if (resetBtn) resetBtn.classList.toggle('is-hidden', !this.#hasActiveFilters());
+  }
+
+  #openDeleteModal(id, name) {
+    this.#pendingDelete = { id, name };
+    const modal = this.$('#series-delete-modal');
+    const msg = this.$('#series-delete-msg');
+    if (msg) msg.textContent = ADMIN_COPY.series.deleteConfirm(name);
+    if (modal) modal.open = true;
+  }
+
+  #bindOpsEvents(scope) {
+    const c = ADMIN_COPY.series;
+
+    for (const el of scope.querySelectorAll('[data-open]')) {
+      el.addEventListener('click', () => navigateHash(`#/series/${el.dataset.open}`));
+    }
+
+    for (const el of scope.querySelectorAll('[data-feature]')) {
+      el.addEventListener('click', () => {
+        const s = adminStore.series.find((item) => item.id === el.dataset.feature);
+        if (!s) return;
+        const nextFeatured = el.dataset.val === '1';
+        el.setAttribute('loading', '');
+        void adminStore
+          .runQuiet(async () => {
+            const updated = await adminApi.updateSeries(s.id, {
+              name: s.name,
+              slug: s.slug,
+              description: s.description || null,
+              cover_media_id: s.cover_media_id || null,
+              featured: nextFeatured,
+            });
+            adminStore.patchSeries(updated);
+          }, nextFeatured ? c.featuredToast : c.unfeaturedToast)
+          .catch(() => el.removeAttribute('loading'));
+      });
+    }
+
+    for (const el of scope.querySelectorAll('[data-del]')) {
+      el.addEventListener('click', () => {
+        this.#openDeleteModal(el.dataset.del, el.dataset.name || '');
+      });
+    }
+  }
+
+  #renderContent(direction = 0, animate = true) {
+    const gridHost = this.$('#series-grid-host');
+    const footHost = this.$('#series-foot-host');
+    if (!gridHost || !footHost) return;
+
+    const c = ADMIN_COPY.series;
+    const filtered = this.#filteredSorted();
+    const total = filtered.length;
+    const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    this.#totalPages = totalPages;
+    if (this.#page > totalPages) this.#page = totalPages;
+
+    const resetBtn = this.$('#series-reset');
+    if (resetBtn) resetBtn.classList.toggle('is-hidden', !this.#hasActiveFilters());
+
+    if (!total) {
+      renderInto(
+        gridHost,
+        html`
+          <div class="empty-box">
+            <yukilog-empty text="${this.#hasActiveFilters() ? c.emptyFiltered : COMMON_COPY.status.empty}"></yukilog-empty>
+            ${this.#hasActiveFilters()
+              ? html`<yukilog-button size="sm" pill data-act="empty-reset">${c.resetFilters}</yukilog-button>`
+              : html`<yukilog-button tone="ink" size="sm" pill data-act="empty-new">
+                  <yukilog-icon name="plus" size="14"></yukilog-icon>
+                  ${c.newSeries}
+                </yukilog-button>`}
+          </div>
+        `,
+      );
+      renderInto(footHost, html`<span class="foot-count">${c.resultSummary(0, 1, 1)}</span>`);
+      gridHost.querySelector('[data-act="empty-reset"]')?.addEventListener('click', () => this.#resetFilters());
+      gridHost.querySelector('[data-act="empty-new"]')?.addEventListener('click', () => navigateHash('#/series/new'));
+      return;
+    }
+
+    const start = (this.#page - 1) * PAGE_SIZE;
+    const pageItems = filtered.slice(start, start + PAGE_SIZE);
+    const mediaMap = new Map(adminStore.media.map((m) => [m.id, m]));
+
+    renderInto(
+      gridHost,
+      html`
+        <div class="card-grid">
+          ${pageItems.map((s) => {
+            const media = s.cover_media_id ? mediaMap.get(s.cover_media_id) : null;
+            const coverUrl = media ? (media.card_url || media.url || '') : '';
+            return html`
+              <article class="series-card" data-series-id="${s.id}">
+                <div class="card-cover" data-open="${s.id}">
+                  <div class="cover-media-clip">
+                    <yukilog-cover
+                      fill
+                      src="${coverUrl}"
+                      alt="${s.name}"
+                      ratio="16 / 10"
+                      seed="${s.slug || s.id}"
+                    ></yukilog-cover>
+                    ${!coverUrl
+                      ? html`<span class="cover-placeholder" aria-hidden="true">
+                          <yukilog-icon name="series" size="20"></yukilog-icon>
+                          <span>${c.noCover}</span>
+                        </span>`
+                      : ''}
+                  </div>
+
+                  <div class="cover-badges">${this.#renderCardBadges(s)}</div>
+
+                  <a
+                    class="cover-public-link"
+                    href="/series/${s.slug}"
+                    target="_blank"
+                    rel="noopener"
+                    data-tip="${c.viewPublic}"
+                    data-tip-pos="bottom"
+                    data-stop
+                    aria-label="${c.viewPublic}"
+                  >
+                    <yukilog-icon name="arrow-up-right" size="14"></yukilog-icon>
+                  </a>
+                </div>
+
+                <div class="card-body">
+                  <h3 class="card-title" data-open="${s.id}">${s.name}</h3>
+                  <p class="card-desc ${s.description ? '' : 'is-empty'}">${s.description || c.noDesc}</p>
+                  <div class="card-slug">/series/${s.slug}</div>
+                </div>
+
+                <footer class="card-foot">
+                  <div class="card-ops">${this.#renderCardOps(s)}</div>
+                </footer>
+              </article>
+            `;
+          })}
+        </div>
+      `,
+    );
+
+    renderInto(
+      footHost,
+      html`
+        <span class="foot-count">${c.resultSummary(total, this.#page, totalPages)}</span>
+        ${totalPages > 1
+          ? html`<yukilog-pager scope="admin-series" page="${this.#page}" total-pages="${totalPages}"></yukilog-pager>`
+          : ''}
+        <span class="foot-spacer" aria-hidden="true"></span>
+      `,
+    );
+
+    for (const el of gridHost.querySelectorAll('[data-stop]')) {
+      el.addEventListener('click', (e) => e.stopPropagation());
+    }
+    for (const el of gridHost.querySelectorAll('.card-cover[data-open], .card-title[data-open]')) {
+      el.addEventListener('click', () => navigateHash(`#/series/${el.dataset.open}`));
+    }
+    for (const ops of gridHost.querySelectorAll('.card-ops')) {
+      this.#bindOpsEvents(ops);
+    }
+    footHost.querySelector('yukilog-pager')?.addEventListener('page-change', (e) => {
+      this.#goPage(Number(e.detail?.page) || 1);
+    });
+
+    if (animate) {
+      animateStagger(gridHost.querySelectorAll('.series-card'), { direction, stagger: 22, distance: 12, duration: 240 });
+    }
+  }
+
+  #resetFilters() {
+    this.#query = '';
+    this.#filter = 'all';
+    this.#sort = 'count_desc';
+    this.#page = 1;
+    this.#syncControls();
+    this.#renderContent(0, true);
   }
 
   template() {
+    if (this.#mounted) return null;
+    this.#mounted = true;
     const c = ADMIN_COPY.series;
-    const mediaMap = new Map(adminStore.media.map((m) => [m.id, m]));
-    const availableArticles = this.#managing
-      ? adminStore.articles.filter(
-          (a) => !this.#chapters.some((ch) => ch.article_id === a.id),
-        )
-      : [];
 
     return html`
-      <div class="bar">
-        <yukilog-badge tone="primary">共 ${adminStore.series.length} 个系列</yukilog-badge>
-        <yukilog-button tone="primary" data-act="new">
-          <yukilog-icon name="plus" size="15"></yukilog-icon>
-          ${c.newSeries}
-        </yukilog-button>
-      </div>
+      <section class="toolbar-row">
+        <yukilog-input
+          class="ctrl-search"
+          id="series-search"
+          placeholder="${c.searchPlaceholder}"
+          value="${this.#query}"
+        ></yukilog-input>
 
-      ${adminStore.series.length
-        ? html`<div class="grid">
-            ${adminStore.series.map((s) => {
-              const cover = s.cover_media_id ? mediaMap.get(s.cover_media_id) : null;
-              return html`
-                <yukilog-card padding="md">
-                  ${cover ? html`<img class="cover" src="${cover.card_url || cover.url}" alt="">` : ''}
-                  <div class="head-row">
-                    <h3 class="name">${s.name}</h3>
-                    <div class="ops">
-                      ${s.featured ? html`<yukilog-badge tone="secondary">精选</yukilog-badge>` : ''}
-                      <yukilog-badge>${s.chapter_count} 篇</yukilog-badge>
-                    </div>
-                  </div>
-                  <p class="desc">${s.description || '暂无系列简介'}</p>
-                  <div class="ops">
-                    <yukilog-button size="sm" tone="primary" data-manage="${s.id}">${c.manageChapters}</yukilog-button>
-                    <yukilog-button size="sm" data-edit="${s.id}">${COMMON_COPY.actions.edit}</yukilog-button>
-                    <yukilog-button size="sm" tone="danger" data-del="${s.id}" data-name="${s.name}">${COMMON_COPY.actions.delete}</yukilog-button>
-                  </div>
-                </yukilog-card>
-              `;
-            })}
-          </div>`
-        : html`<yukilog-empty text="${COMMON_COPY.status.empty}"></yukilog-empty>`}
+        <yukilog-segmented
+          class="ctrl-filter"
+          id="series-filter"
+          value="${this.#filter}"
+          memory-key="admin:series-filter"
+        ></yukilog-segmented>
 
-      <yukilog-modal title="${this.#editing?.id ? c.editSeries : c.newSeries}" ${this.#editing ? 'open' : ''} data-modal="edit">
-        ${this.#editing
-          ? html`<div class="form-stack">
-              <yukilog-input label="${c.fieldName}" data-ef="name" value="${this.#editing.name}"></yukilog-input>
-              <yukilog-input label="${c.fieldSlug}" data-ef="slug" value="${this.#editing.slug}"></yukilog-input>
-              <yukilog-textarea label="${c.fieldDesc}" rows="3" data-ef="description" value="${this.#editing.description}"></yukilog-textarea>
-              <div class="ops">
-                <yukilog-button size="sm" data-act="pick-cover">${this.#editing.cover_media_id ? '更换封面' : '选择封面'}</yukilog-button>
-                ${this.#editing.cover_media_id ? html`<yukilog-button size="sm" tone="ghost" data-act="clear-cover">清除</yukilog-button>` : ''}
-              </div>
-              <yukilog-toggle label="${c.fieldFeatured}" ${this.#editing.featured ? 'checked' : ''}></yukilog-toggle>
-            </div>`
-          : ''}
-        <div slot="footer">
-          <yukilog-button tone="secondary" data-act="close-edit">${COMMON_COPY.actions.cancel}</yukilog-button>
-          <yukilog-button tone="primary" data-act="save-series">${COMMON_COPY.actions.save}</yukilog-button>
+        <yukilog-select
+          class="ctrl-sort"
+          id="series-sort"
+          placeholder="${c.sortCountDesc}"
+        ></yukilog-select>
+
+        <div class="ctrl-right">
+          <button
+            class="reset-icon-btn is-hidden"
+            id="series-reset"
+            type="button"
+            data-tip="${c.resetFilters}"
+            data-tip-pos="bottom"
+            aria-label="${c.resetFilters}"
+          >
+            <yukilog-icon name="close" size="14"></yukilog-icon>
+          </button>
+          <yukilog-button tone="ink" pill data-act="new">
+            <yukilog-icon name="plus" size="14"></yukilog-icon>
+            ${c.newSeries}
+          </yukilog-button>
+        </div>
+      </section>
+
+      <div class="stage-host" id="series-grid-host"></div>
+      <footer class="showcase-foot" id="series-foot-host"></footer>
+
+      <yukilog-modal id="series-delete-modal" size="sm" title="${c.deleteTitle}">
+        <p class="delete-msg" id="series-delete-msg"></p>
+        <div slot="footer" class="modal-ops">
+          <yukilog-button tone="ghost" data-act="cancel-delete">${COMMON_COPY.actions.cancel}</yukilog-button>
+          <yukilog-button tone="danger" data-act="confirm-delete">${COMMON_COPY.actions.delete}</yukilog-button>
         </div>
       </yukilog-modal>
-
-      <yukilog-modal title="${this.#managing ? `${c.manageChapters} · ${this.#managing.name}` : ''}" size="lg" ${this.#managing ? 'open' : ''} data-modal="manage">
-        ${this.#managing
-          ? html`<div class="form-stack">
-              <div class="ops">
-                <yukilog-select placeholder="选择要加入系列的文章" class="add-select" data-role="add-article"></yukilog-select>
-                <yukilog-button tone="primary" data-act="add-article">${c.addArticle}</yukilog-button>
-              </div>
-              ${this.#chapters.length
-                ? html`<div class="chapter-list">
-                    ${this.#chapters.map(
-                      (ch, i) => html`
-                        <div class="chapter-row">
-                          <span class="chapter-idx">#${i + 1}</span>
-                          <span>${ch.title}</span>
-                          <div class="ops">
-                            <yukilog-button size="sm" data-move="${i}" data-dir="-1" ${i === 0 ? 'disabled' : ''}>↑</yukilog-button>
-                            <yukilog-button size="sm" data-move="${i}" data-dir="1" ${i === this.#chapters.length - 1 ? 'disabled' : ''}>↓</yukilog-button>
-                            <yukilog-button size="sm" tone="danger" data-remove="${i}">移出</yukilog-button>
-                          </div>
-                        </div>
-                      `,
-                    )}
-                  </div>`
-                : html`<yukilog-empty text="这个系列还没有收录文章"></yukilog-empty>`}
-            </div>`
-          : ''}
-        <div slot="footer">
-          <yukilog-button tone="secondary" data-act="close-manage">${COMMON_COPY.actions.cancel}</yukilog-button>
-          <yukilog-button tone="primary" data-act="save-chapters">${c.saveOutline}</yukilog-button>
-        </div>
-      </yukilog-modal>
-
-      <yukilog-media-picker images-only title="选择系列封面"></yukilog-media-picker>
     `;
   }
 
   onRendered() {
-    this.$('[data-act="new"]')?.addEventListener('click', () => this.#openEdit(null), { signal: this.signal });
-    for (const btn of this.$$('[data-edit]')) {
-      btn.addEventListener(
-        'click',
-        () => this.#openEdit(adminStore.series.find((s) => s.id === btn.dataset.edit)),
-        { signal: this.signal },
-      );
-    }
-    for (const btn of this.$$('[data-manage]')) {
-      btn.addEventListener(
-        'click',
-        () => this.#openManage(adminStore.series.find((s) => s.id === btn.dataset.manage)),
-        { signal: this.signal },
-      );
-    }
-    for (const btn of this.$$('[data-del]')) {
-      btn.addEventListener(
-        'click',
-        () => {
-          if (!confirm(ADMIN_COPY.series.deleteConfirm(btn.dataset.name))) return;
-          void adminStore.run(async () => {
-            await adminApi.deleteSeries(btn.dataset.del);
-            await adminStore.refreshAll();
-          }, COMMON_COPY.status.deleted);
-        },
-        { signal: this.signal },
-      );
-    }
+    this.#syncControls();
+    this.#renderContent(0, true);
 
-    this.$('[data-modal="edit"]')?.addEventListener('close', () => { this.#editing = null; this.requestRender(); }, { signal: this.signal });
-    this.$('[data-act="close-edit"]')?.addEventListener('click', () => { this.#editing = null; this.requestRender(); }, { signal: this.signal });
-    this.$('[data-act="save-series"]')?.addEventListener('click', () => void this.#saveSeries(), { signal: this.signal });
-
-    this.$('[data-ef="name"]')?.addEventListener('input', (e) => { if (this.#editing) this.#editing.name = e.detail.value; }, { signal: this.signal });
-    this.$('[data-ef="slug"]')?.addEventListener('input', (e) => { if (this.#editing) this.#editing.slug = e.detail.value; }, { signal: this.signal });
-    this.$('[data-ef="description"]')?.addEventListener('input', (e) => { if (this.#editing) this.#editing.description = e.detail.value; }, { signal: this.signal });
-    this.$('yukilog-toggle')?.addEventListener('change', (e) => { if (this.#editing) this.#editing.featured = e.detail.checked; }, { signal: this.signal });
-
-    const picker = this.$('yukilog-media-picker');
-    if (picker) {
-      picker.media = classifyMediaList(adminStore.media, adminStore);
-      picker.addEventListener(
-        'pick',
-        (e) => {
-          if (this.#editing) this.#editing.cover_media_id = e.detail.media?.id || null;
-          this.requestRender();
-        },
-        { signal: this.signal },
-      );
-    }
-    this.$('[data-act="pick-cover"]')?.addEventListener('click', () => {
-      picker.setSelected(this.#editing?.cover_media_id);
-      picker.open = true;
-    }, { signal: this.signal });
-    this.$('[data-act="clear-cover"]')?.addEventListener('click', () => {
-      if (this.#editing) this.#editing.cover_media_id = null;
-      this.requestRender();
-    }, { signal: this.signal });
-
-    this.$('[data-modal="manage"]')?.addEventListener('close', () => { this.#managing = null; this.requestRender(); }, { signal: this.signal });
-    this.$('[data-act="close-manage"]')?.addEventListener('click', () => { this.#managing = null; this.requestRender(); }, { signal: this.signal });
-    this.$('[data-act="save-chapters"]')?.addEventListener('click', () => void this.#saveChapters(), { signal: this.signal });
-
-    const addSel = this.$('[data-role="add-article"]');
-    if (addSel && this.#managing) {
-      const avail = adminStore.articles.filter((a) => !this.#chapters.some((ch) => ch.article_id === a.id));
-      addSel.options = avail.map((a) => ({ value: a.id, label: a.title }));
-      addSel.value = this.#addArticleId;
-      addSel.addEventListener('change', (e) => { this.#addArticleId = e.detail.value; }, { signal: this.signal });
-    }
-    this.$('[data-act="add-article"]')?.addEventListener(
-      'click',
-      () => {
-        const art = adminStore.articles.find((a) => a.id === this.#addArticleId);
-        if (!art) return;
-        this.#removedIds = this.#removedIds.filter((id) => id !== art.id);
-        this.#chapters = [...this.#chapters, { article_id: art.id, title: art.title, series_order: this.#chapters.length }];
-        this.#addArticleId = '';
-        this.requestRender();
+    this.$('#series-search')?.addEventListener(
+      'input',
+      (e) => {
+        this.#query = e.detail?.value ?? '';
+        this.#page = 1;
+        this.#renderContent(0, false);
       },
       { signal: this.signal },
     );
-    for (const btn of this.$$('[data-move]')) {
-      btn.addEventListener(
-        'click',
-        () => {
-          const i = Number(btn.dataset.move);
-          const j = i + Number(btn.dataset.dir);
-          if (j < 0 || j >= this.#chapters.length) return;
-          const next = [...this.#chapters];
-          [next[i], next[j]] = [next[j], next[i]];
-          this.#chapters = next;
-          this.requestRender();
-        },
-        { signal: this.signal },
-      );
-    }
-    for (const btn of this.$$('[data-remove]')) {
-      btn.addEventListener(
-        'click',
-        () => {
-          const i = Number(btn.dataset.remove);
-          const target = this.#chapters[i];
-          if (!target) return;
-          this.#chapters = this.#chapters.filter((_, idx) => idx !== i);
-          if (!this.#removedIds.includes(target.article_id)) this.#removedIds.push(target.article_id);
-          this.requestRender();
-        },
-        { signal: this.signal },
-      );
-    }
+
+    this.$('#series-filter')?.addEventListener(
+      'change',
+      (e) => {
+        this.#filter = e.detail?.value || 'all';
+        this.#page = 1;
+        this.#renderContent(0, true);
+      },
+      { signal: this.signal },
+    );
+
+    this.$('#series-sort')?.addEventListener(
+      'change',
+      (e) => {
+        this.#sort = e.detail?.value || 'count_desc';
+        this.#page = 1;
+        this.#renderContent(0, true);
+      },
+      { signal: this.signal },
+    );
+
+    this.$('#series-reset')?.addEventListener('click', () => this.#resetFilters(), { signal: this.signal });
+    this.$('[data-act="new"]')?.addEventListener('click', () => navigateHash('#/series/new'), { signal: this.signal });
+
+    const modal = this.$('#series-delete-modal');
+    this.$('[data-act="cancel-delete"]')?.addEventListener(
+      'click',
+      () => {
+        this.#pendingDelete = null;
+        if (modal) modal.open = false;
+      },
+      { signal: this.signal },
+    );
+    this.$('[data-act="confirm-delete"]')?.addEventListener(
+      'click',
+      () => {
+        const target = this.#pendingDelete;
+        this.#pendingDelete = null;
+        if (modal) modal.open = false;
+        if (!target) return;
+        void adminStore.runQuiet(async () => {
+          await adminApi.deleteSeries(target.id);
+          adminStore.removeSeries(target.id);
+        }, COMMON_COPY.status.deleted);
+      },
+      { signal: this.signal },
+    );
   }
 }
 

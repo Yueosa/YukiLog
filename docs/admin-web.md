@@ -14,11 +14,12 @@
 - `api/client.js`：完整封装全部 `/api/admin/*` 与登录态所需的 `/api/public/site`；
 - `state/store.js`：独立会话、站点信息与未读通知计数状态仓库；
 - `styles.css`：引入 `hanakoi/shared/tokens/base.css` 与 `tokens.css`（采用自然窗口滚动配合顶部悬浮三胶囊）；
-- `pages/`（12 个模块）：
+- `pages/`（13 个模块）：
   - `dashboard.js`（`#/`）：工作室时段问候条与待办提醒、写新文章/发新动态快捷入口、可交互 6 宫格 KPI 晶卡、2×2 内容画布（热门文章阅读/点赞分段排行 + 相对进度条直达编辑、最新消息、热门动态、最新评论）；
   - `articles.js`（`#/articles`）：文章卡片展柜工作台（单栏紧凑控制条：搜索、状态分段、分类/系列筛选、5 档时间/标题排序与重置；桌面端 `100dvh` 零滚动 `4×2` 封面小卡片展柜支持键盘 `←/→` 与共享 `<yukilog-pager>` 翻页；精选/发布/撤回走单卡原地 DOM 更新，零整页重绘与封面闪烁，删除使用 `<yukilog-modal>`）；
   - `article-edit.js`（`#/articles/new`、`#/articles/:id`）：7:3 一屏 `100dvh` 持久化写作工作台，顶栏左上复用全站共享 `<yukilog-back-pill>` 自动显示真实来源（如「返回正文外链扫描」「返回概览」「返回文章列表」）并无损回退；左侧 `<yukilog-editor>` 与 `<yukilog-prose>` 实时预览并存切换（不丢光标与撤销栈，支持 `Ctrl+S` 保存与 Front Matter 一键回填），右侧以「紧凑封面状态横条 + 一屏双列元数据面板（分类/系列并排 + 聚焦浮出下拉的 `<yukilog-tag-input>` + 摘要与评论开关）」完整收纳全部字段，无需滚动；
-  - `series.js`（`#/series`）：系列列表与章节大纲编排（支持 `GET/PUT /api/admin/series/{id}/chapters` 管理章/节结构与顺序）；
+  - `series.js`（`#/series`）：系列卡片展柜（单栏控制条支持搜索、精选分段、3 档排序与重置；桌面 `100dvh` 零滚动 `4×2` 封面卡片 + 共享 `<yukilog-pager>` 与键盘 `←/→` 翻页；切换精选原地更新零重绘，删除使用 `<yukilog-modal>`）；
+  - `series-edit.js`（`#/series/new`、`#/series/:id`）：独立系列编辑与可视化分章大纲工作台（顶栏复用 `<yukilog-back-pill>` 来源感知返回与 `Ctrl+S` 一键保存；左栏紧凑封面横条 + 系列基础信息；右栏支持新建/改名/上下排序/解散分章、批量多选收录文章弹窗、跨章/未分章转移、原位编辑 `series_title` 短标题与直达文章编辑，完整对接 `GET/PUT /api/admin/series/{id}/chapters` 双形态结构）；
   - `dynamics.js`（`#/dynamics`）：动态列表与多图/心情编发工作台；
   - `taxonomy.js`（`#/taxonomy`）：分类与标签 CRUD；
   - `comments.js`（`#/comments`）：评论状态筛选、通过/隐藏/垃圾标记与删除；

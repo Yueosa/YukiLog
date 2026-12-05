@@ -38,7 +38,7 @@ export function describeHashOrigin(rawHash = window.location.hash) {
     case 'articles':
       return second ? '返回文章编辑' : '返回文章列表';
     case 'series':
-      return '返回系列';
+      return second ? '返回系列编排' : '返回系列列表';
     case 'dynamics':
       return '返回动态';
     case 'taxonomy':

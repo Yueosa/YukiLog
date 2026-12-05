@@ -106,6 +106,34 @@ class AdminStore extends EventTarget {
     void this.refreshOverviewQuiet();
   }
 
+  /** 原地更新或新增单个系列。 */
+  patchSeries(updated) {
+    if (!updated?.id) return;
+    const idx = this.series.findIndex((s) => s.id === updated.id);
+    if (idx >= 0) {
+      this.series = [
+        ...this.series.slice(0, idx),
+        updated,
+        ...this.series.slice(idx + 1),
+      ];
+    } else {
+      this.series = [updated, ...this.series];
+    }
+    this.notify({ kind: 'series-patch', series: updated });
+  }
+
+  /** 原地移除单个系列，并同步清空本地缓存文章中对应的 series_id。 */
+  removeSeries(id) {
+    this.series = this.series.filter((s) => s.id !== id);
+    this.articles = this.articles.map((a) =>
+      a.series_id === id
+        ? { ...a, series_id: null, series_order: null, series_title: null, chapter_id: null, section_number: null }
+        : a,
+    );
+    this.articlesVersion += 1;
+    this.notify({ kind: 'series-remove', id });
+  }
+
   async refreshOverviewQuiet() {
     try {
       this.overview = await adminApi.overview();
