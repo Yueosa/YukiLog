@@ -34,6 +34,7 @@ export class YukilogEditor extends YukilogElement {
   onConnect() {
     const host = document.createElement('div');
     host.className = 'mount';
+    host.addEventListener('input', (e) => e.stopPropagation(), { signal: this.signal });
     this.root.replaceChildren(host);
     this.#instance = mountLianMarkupEditor(host, {
       value: this.#value,

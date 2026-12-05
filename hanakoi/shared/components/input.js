@@ -85,7 +85,8 @@ export class YukilogInput extends YukilogElement {
     input.value = this.#value;
     input.addEventListener(
       'input',
-      () => {
+      (event) => {
+        event.stopPropagation();
         this.#value = input.value;
         this.#updateCounter();
         this.emit('input', { value: this.#value });
@@ -94,7 +95,8 @@ export class YukilogInput extends YukilogElement {
     );
     input.addEventListener(
       'change',
-      () => {
+      (event) => {
+        event.stopPropagation();
         this.#value = input.value;
         this.emit('change', { value: this.#value });
       },

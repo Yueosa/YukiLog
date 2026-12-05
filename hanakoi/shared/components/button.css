@@ -1,6 +1,10 @@
 :host {
   display: inline-flex;
 }
+:host([full]) {
+  display: flex;
+  width: 100%;
+}
 .btn {
   display: inline-flex;
   align-items: center;

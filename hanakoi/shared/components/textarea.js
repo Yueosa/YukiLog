@@ -76,7 +76,8 @@ export class YukilogTextarea extends YukilogElement {
     el.value = this.#value;
     el.addEventListener(
       'input',
-      () => {
+      (event) => {
+        event.stopPropagation();
         this.#value = el.value;
         this.#updateCounter();
         this.emit('input', { value: this.#value });
@@ -85,7 +86,8 @@ export class YukilogTextarea extends YukilogElement {
     );
     el.addEventListener(
       'change',
-      () => {
+      (event) => {
+        event.stopPropagation();
         this.#value = el.value;
         this.emit('change', { value: this.#value });
       },

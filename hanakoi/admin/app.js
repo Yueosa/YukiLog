@@ -321,17 +321,21 @@ export class YukilogAdmin extends YukilogElement {
       this.#syncLoginStage();
       const userInput = this.$('yukilog-input[name="username"]');
       const passInput = this.$('yukilog-input[name="password"]');
-      userInput?.addEventListener('input', (e) => { this.#loginUser = e.detail.value; }, { signal: this.signal });
-      passInput?.addEventListener('input', (e) => { this.#loginPass = e.detail.value; }, { signal: this.signal });
+      userInput?.addEventListener('input', (e) => { this.#loginUser = e.detail?.value ?? userInput.value; }, { signal: this.signal });
+      passInput?.addEventListener('input', (e) => { this.#loginPass = e.detail?.value ?? passInput.value; }, { signal: this.signal });
       form.addEventListener(
         'submit',
         (event) => {
           event.preventDefault();
+          const username = String(userInput?.value ?? this.#loginUser ?? '').trim();
+          const password = String(passInput?.value ?? this.#loginPass ?? '');
+          this.#loginUser = username;
+          this.#loginPass = password;
           this.#loginError = '';
           this.#syncLoginStage();
           void adminStore.run(async () => {
             try {
-              await adminStore.login(this.#loginUser.trim(), this.#loginPass);
+              await adminStore.login(username, password);
               this.#loginPass = '';
             } catch (err) {
               this.#loginError = err?.message || ADMIN_COPY.auth.loginFailed;
