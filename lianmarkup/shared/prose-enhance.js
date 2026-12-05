@@ -14,6 +14,59 @@ const KATEX_STYLE_ATTR = 'data-lm-katex-css';
 
 export const wheelCards = new WeakMap();
 
+/**
+ * 统一鼠标滚轮劫持：
+ * - 悬停在可横向滚动的代码块 / 分栏 / 表格 / 数学块上时，滚轮平滑转为横向滚动，滚到尽头归还页面纵向滚动；
+ * - 悬停在多张卡片组 `.lm-cards` 上时，滚轮直接切换卡片，到首/尾卡片后归还页面纵向滚动。
+ */
+export function bindProseWheel(container, { signal, ignore } = {}) {
+  if (!container) return;
+  container.addEventListener(
+    'wheel',
+    (event) => {
+      if (
+        !event.cancelable ||
+        event.defaultPrevented ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        !event.deltaY ||
+        Math.abs(event.deltaX) >= Math.abs(event.deltaY)
+      ) {
+        return;
+      }
+      if (ignore && ignore(event)) return;
+      const direction = Math.sign(event.deltaY);
+      const startNode = event.composedPath?.()[0] ?? event.target;
+      for (
+        let node = startNode instanceof Element ? startNode : startNode?.parentElement;
+        node && node !== container;
+        node = node.parentElement
+      ) {
+        if (!(node instanceof HTMLElement)) continue;
+        if (wheelCards.get(node)?.(direction)) {
+          event.preventDefault();
+          return;
+        }
+        if (
+          !node.matches('pre, .lm-cols, .lm-cols-grid, .table-scroll, .lm-math') ||
+          !['auto', 'scroll'].includes(getComputedStyle(node).overflowX)
+        ) {
+          continue;
+        }
+        const limit = node.scrollWidth - node.clientWidth;
+        if (limit < 1 || (direction > 0 ? node.scrollLeft >= limit - 1 : node.scrollLeft <= 0)) {
+          continue;
+        }
+        const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? node.clientWidth : 1;
+        node.scrollLeft += event.deltaY * unit;
+        event.preventDefault();
+        return;
+      }
+    },
+    signal ? { passive: false, signal } : { passive: false },
+  );
+}
+
 let katexLoader = null;
 let katexCssTextLoader = null;
 let mermaidLoader = null;
@@ -751,6 +804,7 @@ export async function enhanceProse(root, options = {}) {
     sanitizeSvg,
     buildStrips = true,
     frameMedia: shouldFrameMedia = true,
+    bindWheel = true,
   } = options;
 
   alignOrderedLists(root);
@@ -814,6 +868,9 @@ export async function enhanceProse(root, options = {}) {
   }
   if (shouldFrameMedia) frameStandaloneMedia(root);
   enhanceCards(root, signal);
+  if (bindWheel && (root instanceof Element || root instanceof ShadowRoot)) {
+    bindProseWheel(root, { signal });
+  }
 
   const maths = [...root.querySelectorAll('.lm-math:not([data-lm-done])')];
   const mermaids = [...root.querySelectorAll('pre.lm-mermaid:not([data-lm-done])')];
