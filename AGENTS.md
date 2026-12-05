@@ -2,6 +2,20 @@
 
 个人博客系统（blog.yeastar.xin）：Rust 后端 + 纯原生零构建前端（`hanakoi/` 公开站 & 管理端 SPA） + 渐进增强 SSR 书简版，PostgreSQL 存储，自研标记语言 LianMarkup 渲染正文。
 
+## 按需文档导航（接手会话 / 压缩后恢复记忆必看）
+
+- **新会话或上下文压缩后**：先读 `REBUILD_PLAN.md` 末尾（最新几轮进度、管理端待打磨清单、生产库上线数据同步清单），第一时间接住当前战线，避免失忆返工。
+- **动手改对应模块前，只按需读相关权威文档**：
+  - 前端共享组件 / 样式 Token / `core/` 工具：`hanakoi/README.md`
+  - 公开站 SPA 与 `?ssr=1` 书简版：`docs/public-web.md`
+  - 管理后台 12 页与会话安全：`docs/admin-web.md`
+  - 公开与管理 REST API 契约：`docs/content-api.md`
+  - 表结构与增量 SQL 迁移：`docs/database.md`、`database/README.md`
+  - 全局架构 / 鉴权 / 媒体 / 订阅 / 邮件：`docs/architecture.md`、`docs/authentication.md`、`docs/media.md`、`docs/subscriptions.md`、`docs/mail-testing.md`
+  - 构建、本地联调与云端部署：`ops/README.md`
+  - `.ly` 语法、渲染器与共享编辑器：上游 `../LianMarkup/README.md`、`../LianMarkup/skills/lianmarkup/references/syntax.md`
+- **历史文档提示**：`docs/layout-system.md`、`docs/frontend-handoff.md`、`docs/deployment-rehearsal-20261004.md` 含早期 Lit 时代记录，仅作背景参考，**现行规范一律以 `AGENTS.md` 与上述现行文档为准**。
+
 ## 双仓库规则（最重要）
 
 - **上游 `../LianMarkup`**：语法、解析器与共享正文/编辑器层的**唯一修改点**（`src/` `tests/` `examples/` `docs/` `shared/` `vendor/`）
