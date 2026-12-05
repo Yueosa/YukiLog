@@ -1,4 +1,4 @@
 katex: 0.16 (katex.min.js + katex.min.css + woff2 fonts)
 mermaid: 12.1.0 (mermaid.min.js standalone UMD, lazy-loaded on demand)
-dompurify: 3.x (purify.es.mjs native ESM, browser WASM sanitizer)
+dompurify: 3.x (purify.es.js native ESM, browser WASM sanitizer)
 codemirror: 6.0.2 (@codemirror/view 6.44.2, @codemirror/state 6.7.6, @codemirror/language 6.13.1, @codemirror/commands 6.11.2, @codemirror/legacy-modes 6.5.5, @lezer/highlight 1.2.5; single-file ESM bundle lianmarkup-cm6.esm.js)
