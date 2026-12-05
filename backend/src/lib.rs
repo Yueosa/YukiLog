@@ -23,6 +23,7 @@ pub struct AppState {
     pub(crate) media: ops::media::MediaStorage,
     pub(crate) subscriptions: ops::subscriptions::SubscriptionState,
     pub(crate) shell: site::gateway::ShellState,
+    pub(crate) events: ops::events::AdminEventBus,
 }
 
 impl AppState {
@@ -42,7 +43,12 @@ impl AppState {
             media,
             subscriptions,
             shell: site::gateway::ShellState::from_env(),
+            events: ops::events::AdminEventBus::default(),
         })
+    }
+
+    pub fn events(&self) -> ops::events::AdminEventBus {
+        self.events.clone()
     }
 
     #[cfg(test)]
@@ -57,6 +63,7 @@ impl AppState {
             )
             .unwrap(),
             shell: site::gateway::ShellState::from_env(),
+            events: ops::events::AdminEventBus::default(),
         }
     }
 }

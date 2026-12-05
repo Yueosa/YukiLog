@@ -115,6 +115,9 @@ pub async fn delete(
     for key in [&media.card_key, &media.thumb_key].into_iter().flatten() {
         remove_media_file(&state.media.public_dir, key).await;
     }
+    state
+        .events
+        .publish(crate::ops::events::AdminEvent::content_changed("media"));
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
@@ -272,7 +275,12 @@ async fn persist_staged(
     .await;
 
     match model {
-        Ok(model) => Ok(model),
+        Ok(model) => {
+            state
+                .events
+                .publish(crate::ops::events::AdminEvent::content_changed("media"));
+            Ok(model)
+        }
         Err(error) => {
             if let Some(existing) = repo::media::find_by_sha256(&state.database, &sha256).await? {
                 return Ok(existing);

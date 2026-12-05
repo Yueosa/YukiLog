@@ -501,7 +501,7 @@ export class YukilogAdminSettings extends YukilogElement {
       await adminStore.runQuiet(async () => {
         const updated = await adminApi.putSettings(body);
         this.#draft = structuredClone(updated);
-        adminStore.settings = updated;
+        adminStore.setSettings(updated);
         await adminStore.loadPublicIdentity();
         this.#syncAllViews();
       }, ADMIN_COPY.settings.savedToast);

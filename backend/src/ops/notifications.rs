@@ -41,7 +41,11 @@ pub async fn mark_read(
     jar: CookieJar,
 ) -> Result<(), AppError> {
     let account_id = auth::authorize_write(&state, &headers, &jar).await?;
-    notifications::mark_read(&state.database, id, account_id).await
+    notifications::mark_read(&state.database, id, account_id).await?;
+    state
+        .events
+        .publish(crate::ops::events::AdminEvent::content_changed("notifications"));
+    Ok(())
 }
 
 pub async fn mark_all_read(
@@ -50,7 +54,11 @@ pub async fn mark_all_read(
     jar: CookieJar,
 ) -> Result<(), AppError> {
     let account_id = auth::authorize_write(&state, &headers, &jar).await?;
-    notifications::mark_all_read(&state.database, account_id).await
+    notifications::mark_all_read(&state.database, account_id).await?;
+    state
+        .events
+        .publish(crate::ops::events::AdminEvent::content_changed("notifications"));
+    Ok(())
 }
 
 pub async fn retry_email(
@@ -60,7 +68,11 @@ pub async fn retry_email(
     jar: CookieJar,
 ) -> Result<(), AppError> {
     let account_id = auth::authorize_write(&state, &headers, &jar).await?;
-    notifications::retry_email(&state.database, id, account_id).await
+    notifications::retry_email(&state.database, id, account_id).await?;
+    state
+        .events
+        .publish(crate::ops::events::AdminEvent::content_changed("notifications"));
+    Ok(())
 }
 
 pub async fn cancel_email(
@@ -70,7 +82,11 @@ pub async fn cancel_email(
     jar: CookieJar,
 ) -> Result<(), AppError> {
     let account_id = auth::authorize_write(&state, &headers, &jar).await?;
-    notifications::cancel_email(&state.database, id, account_id).await
+    notifications::cancel_email(&state.database, id, account_id).await?;
+    state
+        .events
+        .publish(crate::ops::events::AdminEvent::content_changed("notifications"));
+    Ok(())
 }
 
 pub async fn get_settings(

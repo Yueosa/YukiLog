@@ -1,7 +1,16 @@
-/** 管理端共享响应式数据仓库（轻量 EventTarget，支持单条原地局部同步避免整页重绘）。 */
+/**
+ * 管理端共享响应式数据仓库（轻量 EventTarget）。
+ * - 支持单条原地局部更新（patch* / remove*）与自激抑制，避免无意义整页重绘；
+ * - 内置 SSE 实时事件客户端（EventSource '/api/admin/events'）+ 切回标签页（visibilitychange）静默兜底同步：
+ *   访客新评论/友链申请/点赞/后台友链巡检以及多端管理台操作均可毫秒级按作用域精准增量同步，绝不打断编辑页草稿。
+ */
 
 import { adminApi } from '../api/client.js';
 import { toast } from '../../shared/components/toast.js';
+
+const LOCAL_ECHO_WINDOW_MS = 1800;
+const VISIBILITY_MIN_INTERVAL_MS = 10_000;
+const EVENT_DEBOUNCE_MS = 240;
 
 class AdminStore extends EventTarget {
   admin = null;
@@ -23,12 +32,29 @@ class AdminStore extends EventTarget {
   busy = false;
   articlesVersion = 0;
 
+  #eventSource = null;
+  #pendingScopes = new Set();
+  #flushTimer = 0;
+  #localMutationAt = new Map();
+  #lastSyncAt = 0;
+  #visibilityBound = false;
+
   notify(detail = { kind: 'full' }) {
     this.dispatchEvent(new CustomEvent('change', { detail }));
   }
 
   get unreadNotifications() {
     return this.notifications.filter((n) => !n.read_at).length;
+  }
+
+  #markLocal(scope) {
+    this.#localMutationAt.set(scope, Date.now());
+  }
+
+  #isRecentLocal(scope) {
+    if (!scope) return false;
+    const at = this.#localMutationAt.get(scope) || 0;
+    return Date.now() - at < LOCAL_ECHO_WINDOW_MS;
   }
 
   async run(task, successMessage = '') {
@@ -62,16 +88,14 @@ class AdminStore extends EventTarget {
     }
   }
 
-  /** 原地更新或插入单篇文章，并后台静默同步概览统计（不触发全量重拉与卡片重建）。 */
+  // ===== 单条原地局部更新（顺手标记本端写操作防 SSE 自激回声） =====
+
   patchArticle(updated) {
     if (!updated?.id) return;
+    this.#markLocal('articles');
     const idx = this.articles.findIndex((a) => a.id === updated.id);
     if (idx >= 0) {
-      this.articles = [
-        ...this.articles.slice(0, idx),
-        updated,
-        ...this.articles.slice(idx + 1),
-      ];
+      this.articles = [...this.articles.slice(0, idx), updated, ...this.articles.slice(idx + 1)];
     } else {
       this.articles = [updated, ...this.articles];
     }
@@ -80,50 +104,44 @@ class AdminStore extends EventTarget {
     void this.refreshOverviewQuiet();
   }
 
-  /** 原地移除单篇文章，并后台静默同步概览统计。 */
   removeArticle(id) {
+    this.#markLocal('articles');
     this.articles = this.articles.filter((a) => a.id !== id);
     this.articlesVersion += 1;
     this.notify({ kind: 'article-remove', id });
     void this.refreshOverviewQuiet();
   }
 
-  /** 原地新增或置顶单条媒体，并后台静默同步概览统计。 */
   addMedia(item) {
     if (!item?.id) return;
+    this.#markLocal('media');
     const exists = this.media.some((m) => m.id === item.id);
-    this.media = exists
-      ? this.media.map((m) => (m.id === item.id ? item : m))
-      : [item, ...this.media];
+    this.media = exists ? this.media.map((m) => (m.id === item.id ? item : m)) : [item, ...this.media];
     this.notify({ kind: 'media-patch', media: item });
     void this.refreshOverviewQuiet();
   }
 
-  /** 原地移除单条媒体，并后台静默同步概览统计。 */
   removeMedia(id) {
+    this.#markLocal('media');
     this.media = this.media.filter((m) => m.id !== id);
     this.notify({ kind: 'media-remove', id });
     void this.refreshOverviewQuiet();
   }
 
-  /** 原地更新或新增单个系列。 */
   patchSeries(updated) {
     if (!updated?.id) return;
+    this.#markLocal('series');
     const idx = this.series.findIndex((s) => s.id === updated.id);
     if (idx >= 0) {
-      this.series = [
-        ...this.series.slice(0, idx),
-        updated,
-        ...this.series.slice(idx + 1),
-      ];
+      this.series = [...this.series.slice(0, idx), updated, ...this.series.slice(idx + 1)];
     } else {
       this.series = [updated, ...this.series];
     }
     this.notify({ kind: 'series-patch', series: updated });
   }
 
-  /** 原地移除单个系列，并同步清空本地缓存文章中对应的 series_id。 */
   removeSeries(id) {
+    this.#markLocal('series');
     this.series = this.series.filter((s) => s.id !== id);
     this.articles = this.articles.map((a) =>
       a.series_id === id
@@ -134,16 +152,12 @@ class AdminStore extends EventTarget {
     this.notify({ kind: 'series-remove', id });
   }
 
-  /** 原地更新或插入单条动态，并后台静默刷新概览。 */
   patchDynamic(updated) {
     if (!updated?.id) return;
+    this.#markLocal('dynamics');
     const idx = this.dynamics.findIndex((d) => d.id === updated.id);
     if (idx >= 0) {
-      this.dynamics = [
-        ...this.dynamics.slice(0, idx),
-        updated,
-        ...this.dynamics.slice(idx + 1),
-      ];
+      this.dynamics = [...this.dynamics.slice(0, idx), updated, ...this.dynamics.slice(idx + 1)];
     } else {
       this.dynamics = [updated, ...this.dynamics];
     }
@@ -151,127 +165,121 @@ class AdminStore extends EventTarget {
     void this.refreshOverviewQuiet();
   }
 
-  /** 原地移除单条动态，并后台静默刷新概览。 */
   removeDynamic(id) {
+    this.#markLocal('dynamics');
     this.dynamics = this.dynamics.filter((d) => d.id !== id);
     this.notify({ kind: 'dynamic-remove', id });
     void this.refreshOverviewQuiet();
   }
 
-  /** 原地更新或插入单条友链。 */
   patchFriend(updated) {
     if (!updated?.id) return;
+    this.#markLocal('friends');
     const idx = this.friends.findIndex((f) => f.id === updated.id);
     if (idx >= 0) {
-      this.friends = [
-        ...this.friends.slice(0, idx),
-        updated,
-        ...this.friends.slice(idx + 1),
-      ];
+      this.friends = [...this.friends.slice(0, idx), updated, ...this.friends.slice(idx + 1)];
     } else {
       this.friends = [...this.friends, updated];
     }
     this.notify({ kind: 'friend-patch', friend: updated });
   }
 
-  /** 原地移除单条友链。 */
   removeFriend(id) {
+    this.#markLocal('friends');
     this.friends = this.friends.filter((f) => f.id !== id);
     this.notify({ kind: 'friend-remove', id });
   }
 
-  /** 原地更新单条评论状态并静默刷新概览。 */
   patchComment(updated) {
     if (!updated?.id) return;
+    this.#markLocal('comments');
     this.comments = this.comments.map((c) => (c.id === updated.id ? updated : c));
     this.notify({ kind: 'comment-patch', comment: updated });
     void this.refreshOverviewQuiet();
   }
 
-  /** 原地移除单条评论（含其子回复）并静默刷新概览。 */
   removeComment(id) {
+    this.#markLocal('comments');
     this.comments = this.comments.filter((c) => c.id !== id && c.parent_id !== id);
     this.notify({ kind: 'comment-remove', id });
     void this.refreshOverviewQuiet();
   }
 
-  /** 原地更新单条通知（已读/邮件重发/取消发信）并静默同步概览。 */
   patchNotification(updated) {
     if (!updated?.id) return;
+    this.#markLocal('notifications');
     this.notifications = this.notifications.map((n) => (n.id === updated.id ? updated : n));
     this.notify({ kind: 'notification-patch', notification: updated });
     void this.refreshOverviewQuiet();
   }
 
-  /** 原地将全部通知标记为已读并静默同步概览。 */
   markAllNotificationsReadLocal() {
+    this.#markLocal('notifications');
     const now = new Date().toISOString();
     this.notifications = this.notifications.map((n) => (n.read_at ? n : { ...n, read_at: now }));
     this.notify({ kind: 'notification-all-read' });
     void this.refreshOverviewQuiet();
   }
 
-  /** 静默更新通知邮件设置。 */
   setNotificationSettings(updated) {
+    this.#markLocal('notifications');
     this.notificationSettings = updated;
     this.notify({ kind: 'notification-settings', settings: updated });
   }
 
-  /** 原地移除单个订阅者并静默刷新概览。 */
+  setSettings(updated) {
+    this.#markLocal('settings');
+    this.settings = updated;
+    this.notify({ kind: 'settings', settings: updated });
+  }
+
   removeSubscriber(id) {
+    this.#markLocal('subscriptions');
     this.subscribers = this.subscribers.filter((s) => s.id !== id);
     this.notify({ kind: 'subscriber-remove', id });
     void this.refreshOverviewQuiet();
   }
 
-  /** 原地更新单条邮件投递记录并静默刷新概览。 */
   patchDelivery(updated) {
     if (!updated?.id) return;
+    this.#markLocal('subscriptions');
     this.deliveries = this.deliveries.map((d) => (d.id === updated.id ? updated : d));
     this.notify({ kind: 'delivery-patch', delivery: updated });
     void this.refreshOverviewQuiet();
   }
 
-  /** 原地更新或新增单个分类。 */
   patchCategory(updated) {
     if (!updated?.id) return;
+    this.#markLocal('categories');
     const idx = this.categories.findIndex((c) => c.id === updated.id);
     if (idx >= 0) {
-      this.categories = [
-        ...this.categories.slice(0, idx),
-        updated,
-        ...this.categories.slice(idx + 1),
-      ];
+      this.categories = [...this.categories.slice(0, idx), updated, ...this.categories.slice(idx + 1)];
     } else {
       this.categories = [...this.categories, updated];
     }
     this.notify({ kind: 'category-patch', category: updated });
   }
 
-  /** 原地移除单个分类。 */
   removeCategory(id) {
+    this.#markLocal('categories');
     this.categories = this.categories.filter((c) => c.id !== id);
     this.notify({ kind: 'category-remove', id });
   }
 
-  /** 原地更新或新增单个标签。 */
   patchTag(updated) {
     if (!updated?.id) return;
+    this.#markLocal('tags');
     const idx = this.tags.findIndex((t) => t.id === updated.id);
     if (idx >= 0) {
-      this.tags = [
-        ...this.tags.slice(0, idx),
-        updated,
-        ...this.tags.slice(idx + 1),
-      ];
+      this.tags = [...this.tags.slice(0, idx), updated, ...this.tags.slice(idx + 1)];
     } else {
       this.tags = [...this.tags, updated];
     }
     this.notify({ kind: 'tag-patch', tag: updated });
   }
 
-  /** 原地移除一个或多个标签。 */
   removeTags(ids) {
+    this.#markLocal('tags');
     const set = new Set(Array.isArray(ids) ? ids : [ids]);
     this.tags = this.tags.filter((t) => !set.has(t.id));
     this.notify({ kind: 'tag-remove', ids: [...set] });
@@ -286,6 +294,154 @@ class AdminStore extends EventTarget {
     }
   }
 
+  // ===== SSE 实时事件流 & 切回标签页静默同步 =====
+
+  connectEvents() {
+    if (!this.admin || typeof EventSource !== 'function') return;
+    this.#bindVisibilitySync();
+    if (this.#eventSource && this.#eventSource.readyState !== EventSource.CLOSED) return;
+
+    const es = new EventSource('/api/admin/events');
+    this.#eventSource = es;
+
+    es.addEventListener('admin_event', (event) => {
+      let payload;
+      try {
+        payload = JSON.parse(event.data || '{}');
+      } catch {
+        return;
+      }
+      this.#handleServerEvent(payload);
+    });
+  }
+
+  disconnectEvents() {
+    if (this.#flushTimer) {
+      clearTimeout(this.#flushTimer);
+      this.#flushTimer = 0;
+    }
+    this.#pendingScopes.clear();
+    if (this.#eventSource) {
+      this.#eventSource.close();
+      this.#eventSource = null;
+    }
+  }
+
+  #bindVisibilitySync() {
+    if (this.#visibilityBound || typeof document === 'undefined') return;
+    this.#visibilityBound = true;
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible' || !this.admin) return;
+      if (!this.#eventSource || this.#eventSource.readyState === EventSource.CLOSED) {
+        this.connectEvents();
+      }
+      if (Date.now() - this.#lastSyncAt >= VISIBILITY_MIN_INTERVAL_MS) {
+        this.#queueScopes(['overview', 'notifications', 'deliveries']);
+      }
+    });
+  }
+
+  #handleServerEvent(payload) {
+    const topic = payload?.topic || '';
+    const scope = payload?.scope || '';
+
+    if (topic === 'comment_created') {
+      if (payload.summary) toast.info(payload.summary);
+      this.#queueScopes(['comments', 'notifications', 'overview']);
+      return;
+    }
+    if (topic === 'friend_applied') {
+      if (payload.summary) toast.info(payload.summary);
+      this.#queueScopes(['friends', 'notifications', 'overview']);
+      return;
+    }
+    if (topic === 'friend_health') {
+      this.#queueScopes(['friends', 'notifications', 'overview']);
+      return;
+    }
+    if (topic === 'like_changed') {
+      this.#queueScopes(['notifications', 'overview']);
+      return;
+    }
+    if (topic === 'subscriber_changed') {
+      this.#queueScopes(['subscriptions', 'overview']);
+      return;
+    }
+    if (topic === 'sync') {
+      this.#queueScopes(['all']);
+      return;
+    }
+    if (topic === 'content_changed' && scope) {
+      // 本标签页自己刚刚提交的写操作已完成原地更新，跳过自激回声
+      if (this.#isRecentLocal(scope)) return;
+      if (scope === 'articles') this.#queueScopes(['articles', 'series', 'overview']);
+      else if (scope === 'series') this.#queueScopes(['series', 'articles']);
+      else if (scope === 'dynamics') this.#queueScopes(['dynamics', 'overview']);
+      else if (scope === 'media') this.#queueScopes(['media', 'overview']);
+      else if (scope === 'notifications') this.#queueScopes(['notifications', 'overview']);
+      else this.#queueScopes([scope, 'overview']);
+    }
+  }
+
+  #queueScopes(scopes) {
+    for (const s of scopes) this.#pendingScopes.add(s);
+    if (this.#flushTimer) return;
+    this.#flushTimer = setTimeout(() => {
+      this.#flushTimer = 0;
+      const batch = new Set(this.#pendingScopes);
+      this.#pendingScopes.clear();
+      void this.#syncScopes(batch);
+    }, EVENT_DEBOUNCE_MS);
+  }
+
+  async #syncScopes(scopes) {
+    if (!this.admin || !scopes.size) return;
+    this.#lastSyncAt = Date.now();
+    if (scopes.has('all')) {
+      try {
+        await this.refreshAll();
+      } catch {
+        // 静默容错
+      }
+      return;
+    }
+
+    const tasks = [];
+    const need = (k) => scopes.has(k);
+
+    if (need('overview')) tasks.push(adminApi.overview().then((v) => { this.overview = v; }));
+    if (need('articles')) {
+      tasks.push(adminApi.listArticles().then((v) => {
+        this.articles = v;
+        this.articlesVersion += 1;
+      }));
+    }
+    if (need('series')) tasks.push(adminApi.listSeries().then((v) => { this.series = v; }));
+    if (need('dynamics')) tasks.push(adminApi.listDynamics().then((v) => { this.dynamics = v; }));
+    if (need('categories')) tasks.push(adminApi.listCategories().then((v) => { this.categories = v; }));
+    if (need('tags')) tasks.push(adminApi.listTags().then((v) => { this.tags = v; }));
+    if (need('comments')) tasks.push(adminApi.listComments().then((v) => { this.comments = v; }));
+    if (need('media')) tasks.push(adminApi.listMedia().then((v) => { this.media = v; }));
+    if (need('friends')) tasks.push(adminApi.listFriends().then((v) => { this.friends = v; }));
+    if (need('notifications')) tasks.push(adminApi.listNotifications().then((v) => { this.notifications = v; }));
+    if (need('subscriptions')) {
+      tasks.push(adminApi.listSubscribers().then((v) => { this.subscribers = v; }));
+      tasks.push(adminApi.listDeliveries().then((v) => { this.deliveries = v; }));
+    } else if (need('deliveries')) {
+      tasks.push(adminApi.listDeliveries().then((v) => { this.deliveries = v; }));
+    }
+    if (need('settings')) {
+      tasks.push(adminApi.getSettings().then((v) => { this.settings = v; }));
+      tasks.push(this.loadPublicIdentity());
+    }
+
+    if (!tasks.length) return;
+    await Promise.allSettled(tasks);
+    this.notify({ kind: 'sse-sync', scopes: [...scopes] });
+  }
+
+  // ===== 会话与全量加载 =====
+
   async loadPublicIdentity() {
     try {
       this.publicSite = await adminApi.publicSite();
@@ -299,8 +455,10 @@ class AdminStore extends EventTarget {
     try {
       this.admin = await adminApi.session();
       await this.refreshAll();
+      this.connectEvents();
     } catch {
       this.admin = null;
+      this.disconnectEvents();
     }
     this.notify({ kind: 'session' });
   }
@@ -308,10 +466,12 @@ class AdminStore extends EventTarget {
   async login(username, password) {
     this.admin = await adminApi.login(username, password);
     await this.refreshAll();
+    this.connectEvents();
     this.notify({ kind: 'session' });
   }
 
   async logout() {
+    this.disconnectEvents();
     try {
       await adminApi.logout();
     } finally {
@@ -368,6 +528,7 @@ class AdminStore extends EventTarget {
     this.deliveries = deliveries;
     this.settings = settings;
     this.articlesVersion += 1;
+    this.#lastSyncAt = Date.now();
     this.notify({ kind: 'full' });
   }
 }

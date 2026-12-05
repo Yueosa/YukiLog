@@ -26,6 +26,7 @@ use crate::{
     AppState, auth,
     content::client_ip,
     error::AppError,
+    ops::events::AdminEvent,
     service::interactions,
 };
 
@@ -68,7 +69,11 @@ pub async fn apply_friend_link(
     auth::verify_public_origin(&state.auth, &headers)?;
     interactions::validate_friend_link_application(&input.url, input.avatar_url.as_deref())?;
     enforce_friend_link_limit(&state, &headers, peer, &input.url).await?;
+    let applicant = input.name.clone();
     interactions::submit_friend_link_application(&state.database, input).await?;
+    state
+        .events
+        .publish(AdminEvent::friend_applied(format!("收到来自「{applicant}」的友链申请")));
     Ok(Json(FriendLinkApplicationResponse { status: "pending" }))
 }
 
@@ -92,6 +97,7 @@ pub async fn create_article_comment(
     interactions::validate_comment_input(&input)?;
     let article = interactions::ensure_article_published(&state.database, article_id, true).await?;
     enforce_comment_limit(&state, &headers, peer, article_id).await?;
+    let author = input.display_name.trim().to_owned();
     let submitted = interactions::create_article_comment(
         &state.database,
         &article,
@@ -99,6 +105,10 @@ pub async fn create_article_comment(
         capture_user_agent(&headers),
     )
     .await?;
+    state.events.publish(AdminEvent::comment_created(format!(
+        "文章《{}》收到来自 {} 的新评论",
+        article.title, author
+    )));
     Ok(Json(submitted))
 }
 
@@ -122,6 +132,7 @@ pub async fn create_dynamic_comment(
     interactions::validate_comment_input(&input)?;
     interactions::ensure_dynamic_published(&state.database, dynamic_id, true).await?;
     enforce_comment_limit(&state, &headers, peer, dynamic_id).await?;
+    let author = input.display_name.trim().to_owned();
     let submitted = interactions::create_dynamic_comment(
         &state.database,
         dynamic_id,
@@ -129,6 +140,9 @@ pub async fn create_dynamic_comment(
         capture_user_agent(&headers),
     )
     .await?;
+    state
+        .events
+        .publish(AdminEvent::comment_created(format!("动态收到来自 {author} 的新评论")));
     Ok(Json(submitted))
 }
 
@@ -174,6 +188,7 @@ pub async fn like_article(
     enforce_like_limit(&state, &headers, peer, article_id).await?;
     let (jar, visitor_hash) = visitor_identity(&state, jar);
     let metrics = interactions::like_article(&state.database, &article, visitor_hash).await?;
+    state.events.publish(AdminEvent::like_changed());
     Ok((jar, Json(metrics)))
 }
 
@@ -186,6 +201,7 @@ pub async fn unlike_article(
     auth::verify_public_origin(&state.auth, &headers)?;
     let (jar, visitor_hash) = visitor_identity(&state, jar);
     let metrics = interactions::unlike_article(&state.database, article_id, visitor_hash).await?;
+    state.events.publish(AdminEvent::like_changed());
     Ok((jar, Json(metrics)))
 }
 
@@ -212,6 +228,7 @@ pub async fn like_dynamic(
     enforce_like_limit(&state, &headers, peer, dynamic_id).await?;
     let (jar, visitor_hash) = visitor_identity(&state, jar);
     let metrics = interactions::like_dynamic(&state.database, dynamic_id, visitor_hash).await?;
+    state.events.publish(AdminEvent::like_changed());
     Ok((jar, Json(metrics)))
 }
 
@@ -224,6 +241,7 @@ pub async fn unlike_dynamic(
     auth::verify_public_origin(&state.auth, &headers)?;
     let (jar, visitor_hash) = visitor_identity(&state, jar);
     let metrics = interactions::unlike_dynamic(&state.database, dynamic_id, visitor_hash).await?;
+    state.events.publish(AdminEvent::like_changed());
     Ok((jar, Json(metrics)))
 }
 
@@ -247,6 +265,7 @@ pub async fn article_comment_form(
     interactions::validate_comment_input(&write)?;
     let article = interactions::find_published_article_by_slug(&state.database, &slug, true).await?;
     enforce_comment_limit(&state, &headers, peer, article.id).await?;
+    let author = write.display_name.trim().to_owned();
     interactions::create_article_comment(
         &state.database,
         &article,
@@ -254,6 +273,10 @@ pub async fn article_comment_form(
         capture_user_agent(&headers),
     )
     .await?;
+    state.events.publish(AdminEvent::comment_created(format!(
+        "文章《{}》收到来自 {} 的新评论",
+        article.title, author
+    )));
     Ok(Redirect::to(&format!(
         "/articles/{slug}?comment=sent#comments"
     )))
@@ -277,6 +300,7 @@ pub async fn dynamic_comment_form(
     interactions::validate_comment_input(&write)?;
     interactions::ensure_dynamic_published(&state.database, dynamic_id, true).await?;
     enforce_comment_limit(&state, &headers, peer, dynamic_id).await?;
+    let author = write.display_name.trim().to_owned();
     interactions::create_dynamic_comment(
         &state.database,
         dynamic_id,
@@ -284,6 +308,9 @@ pub async fn dynamic_comment_form(
         capture_user_agent(&headers),
     )
     .await?;
+    state
+        .events
+        .publish(AdminEvent::comment_created(format!("动态收到来自 {author} 的新评论")));
     Ok(Redirect::to(&format!(
         "/dynamics?comment=sent#dynamic-{dynamic_id}"
     )))
@@ -328,6 +355,7 @@ pub async fn friend_apply_form(
     auth::verify_public_origin(&state.auth, &headers)?;
     interactions::validate_friend_link_application(&input.url, input.avatar_url.as_deref())?;
     enforce_friend_link_limit(&state, &headers, peer, &input.url).await?;
+    let applicant = input.name.clone();
     interactions::submit_friend_link_application(
         &state.database,
         FriendLinkApplication {
@@ -339,6 +367,9 @@ pub async fn friend_apply_form(
         },
     )
     .await?;
+    state
+        .events
+        .publish(AdminEvent::friend_applied(format!("收到来自「{applicant}」的友链申请")));
     Ok(Redirect::to("/friends?applied=1#apply"))
 }
 

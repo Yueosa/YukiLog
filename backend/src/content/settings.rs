@@ -25,5 +25,9 @@ pub async fn put_settings(
     Json(settings): Json<SiteSettingsWrite>,
 ) -> Result<Json<SiteSettingsResponse>, AppError> {
     auth::authorize_write(&state, &headers, &jar).await?;
-    Ok(Json(service::settings::update(&state.database, settings).await?))
+    let updated = service::settings::update(&state.database, settings).await?;
+    state
+        .events
+        .publish(crate::ops::events::AdminEvent::content_changed("settings"));
+    Ok(Json(updated))
 }

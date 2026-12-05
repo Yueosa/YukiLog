@@ -12,7 +12,10 @@ use sea_orm::prelude::Uuid;
 use crate::{
     AppState, auth,
     error::AppError,
-    ops::media::{self, MediaResponse},
+    ops::{
+        events::AdminEvent,
+        media::{self, MediaResponse},
+    },
     service::{
         articles::{self, ArticleDto, ArticleWrite, FeaturedWrite, PublishWrite},
         categories::{self, CategoryDto, CategoryWrite},
@@ -25,6 +28,10 @@ use crate::{
         tags::{self, TagDto, TagWrite},
     },
 };
+
+fn notify(state: &AppState, scope: &'static str) {
+    state.events.publish(AdminEvent::content_changed(scope));
+}
 
 // ===== 分类 =====
 
@@ -43,7 +50,9 @@ pub async fn create_category(
     Json(input): Json<CategoryWrite>,
 ) -> Result<Json<CategoryDto>, AppError> {
     auth::authorize_write(&state, &headers, &jar).await?;
-    Ok(Json(categories::create(&state.database, input).await?))
+    let created = categories::create(&state.database, input).await?;
+    notify(&state, "categories");
+    Ok(Json(created))
 }
 
 pub async fn update_category(
@@ -54,7 +63,9 @@ pub async fn update_category(
     Json(input): Json<CategoryWrite>,
 ) -> Result<Json<CategoryDto>, AppError> {
     auth::authorize_write(&state, &headers, &jar).await?;
-    Ok(Json(categories::update(&state.database, id, input).await?))
+    let updated = categories::update(&state.database, id, input).await?;
+    notify(&state, "categories");
+    Ok(Json(updated))
 }
 
 pub async fn delete_category(
@@ -64,7 +75,9 @@ pub async fn delete_category(
     jar: CookieJar,
 ) -> Result<(), AppError> {
     auth::authorize_write(&state, &headers, &jar).await?;
-    categories::delete(&state.database, id).await
+    categories::delete(&state.database, id).await?;
+    notify(&state, "categories");
+    Ok(())
 }
 
 // ===== 标签 =====
@@ -84,7 +97,9 @@ pub async fn create_tag(
     Json(input): Json<TagWrite>,
 ) -> Result<Json<TagDto>, AppError> {
     auth::authorize_write(&state, &headers, &jar).await?;
-    Ok(Json(tags::create(&state.database, input).await?))
+    let created = tags::create(&state.database, input).await?;
+    notify(&state, "tags");
+    Ok(Json(created))
 }
 
 pub async fn update_tag(
@@ -95,7 +110,9 @@ pub async fn update_tag(
     Json(input): Json<TagWrite>,
 ) -> Result<Json<TagDto>, AppError> {
     auth::authorize_write(&state, &headers, &jar).await?;
-    Ok(Json(tags::update(&state.database, id, input).await?))
+    let updated = tags::update(&state.database, id, input).await?;
+    notify(&state, "tags");
+    Ok(Json(updated))
 }
 
 pub async fn delete_tag(
@@ -105,7 +122,9 @@ pub async fn delete_tag(
     jar: CookieJar,
 ) -> Result<(), AppError> {
     auth::authorize_write(&state, &headers, &jar).await?;
-    tags::delete(&state.database, id).await
+    tags::delete(&state.database, id).await?;
+    notify(&state, "tags");
+    Ok(())
 }
 
 // ===== 系列与章节 =====
@@ -125,7 +144,9 @@ pub async fn create_series(
     Json(input): Json<SeriesWrite>,
 ) -> Result<Json<SeriesDto>, AppError> {
     auth::authorize_write(&state, &headers, &jar).await?;
-    Ok(Json(series::create(&state.database, input).await?))
+    let created = series::create(&state.database, input).await?;
+    notify(&state, "series");
+    Ok(Json(created))
 }
 
 pub async fn update_series(
@@ -136,7 +157,9 @@ pub async fn update_series(
     Json(input): Json<SeriesWrite>,
 ) -> Result<Json<SeriesDto>, AppError> {
     auth::authorize_write(&state, &headers, &jar).await?;
-    Ok(Json(series::update(&state.database, id, input).await?))
+    let updated = series::update(&state.database, id, input).await?;
+    notify(&state, "series");
+    Ok(Json(updated))
 }
 
 pub async fn delete_series(
@@ -146,7 +169,9 @@ pub async fn delete_series(
     jar: CookieJar,
 ) -> Result<(), AppError> {
     auth::authorize_write(&state, &headers, &jar).await?;
-    series::delete(&state.database, id).await
+    series::delete(&state.database, id).await?;
+    notify(&state, "series");
+    Ok(())
 }
 
 pub async fn series_outline(
@@ -166,7 +191,9 @@ pub async fn update_series_chapters(
     Json(input): Json<SeriesChaptersWrite>,
 ) -> Result<Json<SeriesDto>, AppError> {
     auth::authorize_write(&state, &headers, &jar).await?;
-    Ok(Json(series::replace_chapters(&state.database, id, input).await?))
+    let updated = series::replace_chapters(&state.database, id, input).await?;
+    notify(&state, "series");
+    Ok(Json(updated))
 }
 
 // ===== 文章 =====
@@ -195,7 +222,9 @@ pub async fn create_article(
     Json(input): Json<ArticleWrite>,
 ) -> Result<Json<ArticleDto>, AppError> {
     auth::authorize_write(&state, &headers, &jar).await?;
-    Ok(Json(articles::create(&state.database, input).await?))
+    let created = articles::create(&state.database, input).await?;
+    notify(&state, "articles");
+    Ok(Json(created))
 }
 
 pub async fn update_article(
@@ -206,7 +235,9 @@ pub async fn update_article(
     Json(input): Json<ArticleWrite>,
 ) -> Result<Json<ArticleDto>, AppError> {
     auth::authorize_write(&state, &headers, &jar).await?;
-    Ok(Json(articles::update(&state.database, id, input).await?))
+    let updated = articles::update(&state.database, id, input).await?;
+    notify(&state, "articles");
+    Ok(Json(updated))
 }
 
 pub async fn delete_article(
@@ -216,7 +247,9 @@ pub async fn delete_article(
     jar: CookieJar,
 ) -> Result<(), AppError> {
     auth::authorize_write(&state, &headers, &jar).await?;
-    articles::delete(&state.database, id).await
+    articles::delete(&state.database, id).await?;
+    notify(&state, "articles");
+    Ok(())
 }
 
 pub async fn publish_article(
@@ -227,9 +260,9 @@ pub async fn publish_article(
     input: Option<Json<PublishWrite>>,
 ) -> Result<Json<ArticleDto>, AppError> {
     auth::authorize_write(&state, &headers, &jar).await?;
-    Ok(Json(
-        articles::publish(&state.database, id, input.map(|Json(v)| v)).await?,
-    ))
+    let published = articles::publish(&state.database, id, input.map(|Json(v)| v)).await?;
+    notify(&state, "articles");
+    Ok(Json(published))
 }
 
 pub async fn withdraw_article(
@@ -239,7 +272,9 @@ pub async fn withdraw_article(
     jar: CookieJar,
 ) -> Result<Json<ArticleDto>, AppError> {
     auth::authorize_write(&state, &headers, &jar).await?;
-    Ok(Json(articles::withdraw(&state.database, id).await?))
+    let withdrawn = articles::withdraw(&state.database, id).await?;
+    notify(&state, "articles");
+    Ok(Json(withdrawn))
 }
 
 pub async fn set_article_featured(
@@ -250,9 +285,9 @@ pub async fn set_article_featured(
     Json(input): Json<FeaturedWrite>,
 ) -> Result<Json<ArticleDto>, AppError> {
     auth::authorize_write(&state, &headers, &jar).await?;
-    Ok(Json(
-        articles::set_featured(&state.database, id, input.featured).await?,
-    ))
+    let updated = articles::set_featured(&state.database, id, input.featured).await?;
+    notify(&state, "articles");
+    Ok(Json(updated))
 }
 
 // ===== 动态 =====
@@ -281,7 +316,9 @@ pub async fn create_dynamic(
     Json(input): Json<DynamicWrite>,
 ) -> Result<Json<DynamicDto>, AppError> {
     auth::authorize_write(&state, &headers, &jar).await?;
-    Ok(Json(dynamics::create(&state.database, input).await?))
+    let created = dynamics::create(&state.database, input).await?;
+    notify(&state, "dynamics");
+    Ok(Json(created))
 }
 
 pub async fn update_dynamic(
@@ -292,7 +329,9 @@ pub async fn update_dynamic(
     Json(input): Json<DynamicWrite>,
 ) -> Result<Json<DynamicDto>, AppError> {
     auth::authorize_write(&state, &headers, &jar).await?;
-    Ok(Json(dynamics::update(&state.database, id, input).await?))
+    let updated = dynamics::update(&state.database, id, input).await?;
+    notify(&state, "dynamics");
+    Ok(Json(updated))
 }
 
 pub async fn delete_dynamic(
@@ -302,7 +341,9 @@ pub async fn delete_dynamic(
     jar: CookieJar,
 ) -> Result<(), AppError> {
     auth::authorize_write(&state, &headers, &jar).await?;
-    dynamics::delete(&state.database, id).await
+    dynamics::delete(&state.database, id).await?;
+    notify(&state, "dynamics");
+    Ok(())
 }
 
 pub async fn publish_dynamic(
@@ -313,9 +354,9 @@ pub async fn publish_dynamic(
     input: Option<Json<PublishWrite>>,
 ) -> Result<Json<DynamicDto>, AppError> {
     auth::authorize_write(&state, &headers, &jar).await?;
-    Ok(Json(
-        dynamics::publish(&state.database, id, input.map(|Json(v)| v)).await?,
-    ))
+    let published = dynamics::publish(&state.database, id, input.map(|Json(v)| v)).await?;
+    notify(&state, "dynamics");
+    Ok(Json(published))
 }
 
 pub async fn withdraw_dynamic(
@@ -325,7 +366,9 @@ pub async fn withdraw_dynamic(
     jar: CookieJar,
 ) -> Result<Json<DynamicDto>, AppError> {
     auth::authorize_write(&state, &headers, &jar).await?;
-    Ok(Json(dynamics::withdraw(&state.database, id).await?))
+    let withdrawn = dynamics::withdraw(&state.database, id).await?;
+    notify(&state, "dynamics");
+    Ok(Json(withdrawn))
 }
 
 // ===== 评论 =====
@@ -346,9 +389,9 @@ pub async fn update_comment_status(
     Json(input): Json<CommentStatusWrite>,
 ) -> Result<Json<CommentDto>, AppError> {
     auth::authorize_write(&state, &headers, &jar).await?;
-    Ok(Json(
-        comments::update_status(&state.database, id, &input.status).await?,
-    ))
+    let updated = comments::update_status(&state.database, id, &input.status).await?;
+    notify(&state, "comments");
+    Ok(Json(updated))
 }
 
 pub async fn delete_comment(
@@ -358,7 +401,9 @@ pub async fn delete_comment(
     jar: CookieJar,
 ) -> Result<(), AppError> {
     auth::authorize_write(&state, &headers, &jar).await?;
-    comments::delete(&state.database, id).await
+    comments::delete(&state.database, id).await?;
+    notify(&state, "comments");
+    Ok(())
 }
 
 // ===== 友链 =====
@@ -378,7 +423,9 @@ pub async fn create_friend_link(
     Json(input): Json<FriendLinkWrite>,
 ) -> Result<Json<FriendLinkDto>, AppError> {
     auth::authorize_write(&state, &headers, &jar).await?;
-    Ok(Json(friend_links::create(&state.database, input).await?))
+    let created = friend_links::create(&state.database, input).await?;
+    notify(&state, "friends");
+    Ok(Json(created))
 }
 
 pub async fn update_friend_link(
@@ -389,7 +436,9 @@ pub async fn update_friend_link(
     Json(input): Json<FriendLinkWrite>,
 ) -> Result<Json<FriendLinkDto>, AppError> {
     auth::authorize_write(&state, &headers, &jar).await?;
-    Ok(Json(friend_links::update(&state.database, id, input).await?))
+    let updated = friend_links::update(&state.database, id, input).await?;
+    notify(&state, "friends");
+    Ok(Json(updated))
 }
 
 pub async fn delete_friend_link(
@@ -399,7 +448,9 @@ pub async fn delete_friend_link(
     jar: CookieJar,
 ) -> Result<(), AppError> {
     auth::authorize_write(&state, &headers, &jar).await?;
-    friend_links::delete(&state.database, id).await
+    friend_links::delete(&state.database, id).await?;
+    notify(&state, "friends");
+    Ok(())
 }
 
 pub async fn check_friend_link(
@@ -409,7 +460,9 @@ pub async fn check_friend_link(
     jar: CookieJar,
 ) -> Result<Json<FriendLinkDto>, AppError> {
     auth::authorize_write(&state, &headers, &jar).await?;
-    Ok(Json(friend_health::probe_one(&state.database, id).await?))
+    let checked = friend_health::probe_one(&state.database, id).await?;
+    notify(&state, "friends");
+    Ok(Json(checked))
 }
 
 // ===== 媒体列表与正文预览 =====

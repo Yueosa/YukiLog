@@ -272,6 +272,7 @@ pub fn router(state: AppState) -> Router {
             "/api/admin/notification-settings",
             get(crate::ops::notifications::get_settings).put(crate::ops::notifications::put_settings),
         )
+        .route("/api/admin/events", get(crate::ops::events::stream))
         .route(
             "/api/articles/{id}/comments",
             get(public::list_article_comments).post(public::create_article_comment),

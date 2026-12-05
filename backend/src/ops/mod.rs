@@ -1,3 +1,4 @@
+pub mod events;
 pub mod feed;
 pub mod mail;
 pub mod media;

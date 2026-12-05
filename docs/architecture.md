@@ -40,7 +40,7 @@ Browser
 - `domain/`：领域强类型枚举（`ContentStatus` / `CommentStatus` / `SubscriberStatus` / `DeliveryKind` / `DeliveryStatus` / `NotificationFrequency` / `ArticleSort`）、站点配置模型与零依赖 Front Matter 解析器；
 - `repo/`：纯数据访问层（14 个模块），所有函数接收 `&impl ConnectionTrait` 以自由参与事务；
 - `service/`：细腰核心业务层（16 个模块，含 `feed`/`seo`/`markup`/`interactions`/`public_read`/`friend_health`/`search_snippet`），零 HTTP 依赖；
-- `http/`、`auth.rs`、`content/`、`ops/`：薄 HTTP Handler 边界（鉴权、Origin/CSRF、限流、参数提取、调用 Service 并组装响应）及后台 SMTP worker / 媒体与文件操作（`ops/`）；
+- `http/`、`auth.rs`、`content/`、`ops/`：薄 HTTP Handler 边界（鉴权、Origin/CSRF、限流、参数提取、调用 Service 并组装响应）及后台 SMTP worker / 媒体操作 / 管理台 SSE 事件总线（`ops/events.rs`，`GET /api/admin/events`）；
 - `markup/`：LianMarkup（`.ly`）正文渲染（含 syntect 代码高亮、ammonia 白名单）与 User-Agent 短标签解析；
 - `site/`：公开 `?ssr=1` 书简版（只读渲染，保留部分直接 `entities/` 只读查询待后续按需收口至 `repo::public_query`）与分流网关 `gateway.rs`（动态注入站点标题、描述与 favicon，零 manifest 直出纯原生壳）。
 

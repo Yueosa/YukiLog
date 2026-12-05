@@ -23,7 +23,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     )
     .await?;
     let listener = tokio::net::TcpListener::bind(listen_addr).await?;
-    yukilog_server::service::friend_health::spawn_background_checker(database.clone());
+    yukilog_server::service::friend_health::spawn_background_checker(
+        database.clone(),
+        state.events(),
+    );
 
     tracing::info!(address = %listen_addr, "YukiLog server started");
     axum::serve(

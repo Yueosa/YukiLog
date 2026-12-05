@@ -65,7 +65,10 @@ pub async fn run_due_checks(db: &DatabaseConnection) -> Result<usize, AppError> 
 }
 
 /// 启动后台定期友链巡检协程（默认开启，设 `YUKILOG_FRIEND_CHECK_ENABLED=false` 可关闭）。
-pub fn spawn_background_checker(db: DatabaseConnection) {
+pub fn spawn_background_checker(
+    db: DatabaseConnection,
+    events: crate::ops::events::AdminEventBus,
+) {
     if !health_check_enabled() {
         tracing::info!("friend link background health checker disabled by env");
         return;
@@ -76,6 +79,7 @@ pub fn spawn_background_checker(db: DatabaseConnection) {
             match run_due_checks(&db).await {
                 Ok(count) if count > 0 => {
                     tracing::info!(checked = count, "friend link health check round completed");
+                    events.publish(crate::ops::events::AdminEvent::friend_health());
                 }
                 Ok(_) => {}
                 Err(error) => {

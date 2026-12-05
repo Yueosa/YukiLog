@@ -127,7 +127,11 @@ async fn subscribe_inner(
         input.subscribe_dynamics,
         input.subscribe_series,
     )
-    .await
+    .await?;
+    state
+        .events
+        .publish(crate::ops::events::AdminEvent::subscriber_changed());
+    Ok(())
 }
 
 pub async fn confirm(
@@ -135,6 +139,9 @@ pub async fn confirm(
     Path(token): Path<String>,
 ) -> Result<Html<&'static str>, AppError> {
     sub_service::confirm(&state.database, &state.subscriptions, &token).await?;
+    state
+        .events
+        .publish(crate::ops::events::AdminEvent::subscriber_changed());
     Ok(Html(
         "<!doctype html><meta charset=\"utf-8\"><title>订阅已确认</title><p>订阅已确认，可以关闭此页面。</p>",
     ))
@@ -147,6 +154,9 @@ pub async fn unsubscribe(
 ) -> Result<Json<SubscriptionResponse>, AppError> {
     auth::verify_public_origin(&state.auth, &headers)?;
     sub_service::unsubscribe(&state.database, &state.subscriptions, &input.token).await?;
+    state
+        .events
+        .publish(crate::ops::events::AdminEvent::subscriber_changed());
     Ok(Json(SubscriptionResponse {
         status: "unsubscribed",
     }))
@@ -171,6 +181,9 @@ pub async fn unsubscribe_form(
     Path(token): Path<String>,
 ) -> Result<Html<&'static str>, AppError> {
     sub_service::unsubscribe(&state.database, &state.subscriptions, &token).await?;
+    state
+        .events
+        .publish(crate::ops::events::AdminEvent::subscriber_changed());
     Ok(Html(
         "<!doctype html><meta charset=\"utf-8\"><title>已经退订</title><p>已经退订，可以关闭此页面。</p>",
     ))
@@ -191,7 +204,11 @@ pub async fn admin_delete_subscriber(
     jar: CookieJar,
 ) -> Result<(), AppError> {
     auth::authorize_write(&state, &headers, &jar).await?;
-    sub_service::delete_subscriber(&state.database, id).await
+    sub_service::delete_subscriber(&state.database, id).await?;
+    state
+        .events
+        .publish(crate::ops::events::AdminEvent::subscriber_changed());
+    Ok(())
 }
 
 pub async fn admin_list_deliveries(
@@ -209,7 +226,11 @@ pub async fn admin_retry_delivery(
     jar: CookieJar,
 ) -> Result<Json<AdminDeliveryResponse>, AppError> {
     auth::authorize_write(&state, &headers, &jar).await?;
-    Ok(Json(sub_service::retry_delivery(&state.database, id).await?))
+    let updated = sub_service::retry_delivery(&state.database, id).await?;
+    state
+        .events
+        .publish(crate::ops::events::AdminEvent::subscriber_changed());
+    Ok(Json(updated))
 }
 
 pub async fn admin_cancel_delivery(
@@ -219,5 +240,9 @@ pub async fn admin_cancel_delivery(
     jar: CookieJar,
 ) -> Result<Json<AdminDeliveryResponse>, AppError> {
     auth::authorize_write(&state, &headers, &jar).await?;
-    Ok(Json(sub_service::cancel_delivery(&state.database, id).await?))
+    let updated = sub_service::cancel_delivery(&state.database, id).await?;
+    state
+        .events
+        .publish(crate::ops::events::AdminEvent::subscriber_changed());
+    Ok(Json(updated))
 }
