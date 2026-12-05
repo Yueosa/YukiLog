@@ -6,6 +6,10 @@
 /design-reference/
 /docs/deployment-rehearsal-20261004.md
 /docs/frontend-handoff.md
+/AGENTS.md
+/REBUILD_PLAN.md
+/.claude/
+/.cursor/
 node_modules/
 /.pnpm-store/
 /.env

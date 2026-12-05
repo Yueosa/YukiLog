@@ -508,7 +508,7 @@ fn random_suffix() -> String {
 /// list order and skipping entries whose media is missing or not an image.
 pub(crate) async fn hero_background_urls<C: ConnectionTrait>(
     connection: &C,
-    items: &[crate::content::settings::HeroBackground],
+    items: &[crate::domain::settings::HeroBackground],
 ) -> Vec<(String, Option<String>, Option<String>)> {
     if items.is_empty() {
         return Vec::new();

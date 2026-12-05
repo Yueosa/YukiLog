@@ -33,16 +33,16 @@ Browser
 - `lianmarkup/`：上游 `../LianMarkup` 只读同步副本（Rust 解析器 crate + 通过 `ops/sync-lianmarkup.sh` 同步至 `hanakoi/shared/lianmarkup/` 与 `hanakoi/vendor/`）；
 - `ops/`：本地隔离开发脚本（`dev-local.sh`）、零 Node 发布打包（`build-release.sh`）、云端一键安装/平滑更新（`deploy-from-git.sh`）、原子发布与回滚（`yukilog-deploy`）、备份恢复与 nspawn 隔离演练。
 
-`backend/src/` 严格按 **`Handler / Site → Service → Repo → Entities (ORM)`** 单向分层（辅以 `domain/` 强类型枚举与值对象，彻底消除魔法字符串，Handler 层零直接 SeaORM/SQL 调用与事务操作）：
+`backend/src/` 的 API 链路严格按 **`Handler (content/http) → Service → Repo → Entities (ORM)`** 单向分层（辅以 `domain/` 强类型枚举与值对象，API Handler 层零直接 SeaORM/SQL 调用、零事务操作、零跨层 `repo::` 引用；`ops/` 基础设施仅依赖 `domain/`、`repo/` 与 `service/`，不反向依赖 `content/`）：
 
 - 根部：`main.rs` / `lib.rs` / `config.rs` / `error.rs` / `database.rs`；
 - `entities/`：SeaORM 实体映射（与 `database/migrations/` 严格一致）；
 - `domain/`：领域强类型枚举（`ContentStatus` / `CommentStatus` / `SubscriberStatus` / `DeliveryKind` / `DeliveryStatus` / `NotificationFrequency` / `ArticleSort`）、站点配置模型与零依赖 Front Matter 解析器；
 - `repo/`：纯数据访问层（14 个模块），所有函数接收 `&impl ConnectionTrait` 以自由参与事务；
-- `service/`：细腰核心业务层（15 个模块，含 `feed`/`seo`/`markup`/`interactions`/`public_read`），零 HTTP 依赖；
-- `http/`、`auth.rs`、`content/`、`ops/`：薄 HTTP Handler 边界（鉴权、Origin/CSRF、限流、参数提取、调用 Service 并组装响应）及后台 SMTP worker（`ops/mail.rs`）；
+- `service/`：细腰核心业务层（16 个模块，含 `feed`/`seo`/`markup`/`interactions`/`public_read`/`friend_health`/`search_snippet`），零 HTTP 依赖；
+- `http/`、`auth.rs`、`content/`、`ops/`：薄 HTTP Handler 边界（鉴权、Origin/CSRF、限流、参数提取、调用 Service 并组装响应）及后台 SMTP worker / 媒体与文件操作（`ops/`）；
 - `markup/`：LianMarkup（`.ly`）正文渲染（含 syntect 代码高亮、ammonia 白名单）与 User-Agent 短标签解析；
-- `site/`：公开 `?ssr=1` 书简版与分流网关 `gateway.rs`（动态注入站点标题、描述与 favicon，零 manifest 直出纯原生壳）。
+- `site/`：公开 `?ssr=1` 书简版（只读渲染，保留部分直接 `entities/` 只读查询待后续按需收口至 `repo::public_query`）与分流网关 `gateway.rs`（动态注入站点标题、描述与 favicon，零 manifest 直出纯原生壳）。
 
 ## 核心工程纪律
 

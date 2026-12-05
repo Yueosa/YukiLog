@@ -11,8 +11,8 @@
   isolation: isolate;
   background:
     radial-gradient(circle at 70% 18%, rgb(74 147 194 / 24%), transparent 46%),
-    linear-gradient(180deg, #122539, #0e1d30);
-  color: #eef3f8;
+    linear-gradient(180deg, var(--yk-color-hero-bg-top), var(--yk-color-hero-bg-bottom));
+  color: var(--yk-color-ink-inverse);
 }
 
 .hero::before {

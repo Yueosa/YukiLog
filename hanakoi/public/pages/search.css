@@ -676,7 +676,7 @@
 mark.hit {
   padding: 0 3px;
   border-radius: 4px;
-  background: color-mix(in srgb, var(--yk-color-secondary) 28%, #fff1b8);
+  background: color-mix(in srgb, var(--yk-color-secondary) 28%, var(--yk-color-highlight));
   color: var(--yk-color-ink);
   font-weight: 600;
 }

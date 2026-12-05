@@ -7,12 +7,11 @@ use serde::{Deserialize, Serialize};
 use crate::{
     entities::series,
     error::AppError,
-    repo::{
-        self,
-        series::{ChapterGroup, SeriesArticleAssignment},
-    },
+    repo::{self, series::SeriesArticleAssignment},
     service::{ensure_image_media, normalize_optional_text},
 };
+
+pub use crate::repo::series::ChapterGroup;
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]

@@ -13,7 +13,6 @@ use crate::{
     AppState, auth,
     error::AppError,
     ops::media::{self, MediaResponse},
-    repo::series::ChapterGroup,
     service::{
         articles::{self, ArticleDto, ArticleWrite, FeaturedWrite, PublishWrite},
         categories::{self, CategoryDto, CategoryWrite},
@@ -22,7 +21,7 @@ use crate::{
         friend_health,
         friend_links::{self, FriendLinkDto, FriendLinkWrite},
         markup::{self, PreviewRequest, PreviewResponse},
-        series::{self, SeriesChaptersWrite, SeriesDto, SeriesWrite},
+        series::{self, ChapterGroup, SeriesChaptersWrite, SeriesDto, SeriesWrite},
         tags::{self, TagDto, TagWrite},
     },
 };

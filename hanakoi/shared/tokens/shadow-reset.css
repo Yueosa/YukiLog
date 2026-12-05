@@ -157,7 +157,7 @@ img {
 .yk-search-hit {
   padding: 1px 4px;
   border-radius: 5px;
-  background: color-mix(in srgb, var(--yk-color-secondary) 28%, #fff3c4);
+  background: color-mix(in srgb, var(--yk-color-secondary) 28%, var(--yk-color-highlight));
   color: inherit;
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;

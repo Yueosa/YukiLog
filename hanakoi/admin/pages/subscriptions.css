@@ -205,13 +205,13 @@
 }
 
 .chan-pill.is-indigo {
-  background: color-mix(in srgb, #5c7cfa 14%, #ffffff);
-  color: #4263eb;
+  background: var(--yk-color-accent-soft);
+  color: var(--yk-color-accent-strong);
 }
 
 .chan-pill.is-indigo:hover,
 .chan-pill.is-indigo.is-active {
-  background: #4263eb;
+  background: var(--yk-color-accent-strong);
   color: #ffffff;
 }
 

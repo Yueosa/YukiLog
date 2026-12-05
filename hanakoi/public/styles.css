@@ -7,7 +7,7 @@ html {
 }
 
 body {
-  background-color: #f3f6f9;
+  background-color: var(--yk-color-page);
   background-image:
     radial-gradient(62% 48% at 10% 0%, rgb(126 182 217 / 13%) 0%, transparent 72%),
     radial-gradient(56% 44% at 92% 10%, rgb(232 164 180 / 11%) 0%, transparent 72%),

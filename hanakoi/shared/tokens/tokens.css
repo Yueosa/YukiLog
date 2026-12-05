@@ -96,6 +96,14 @@
   --yk-color-secondary-strong: #d57f95;
   --yk-color-secondary-soft: #fdf1f4;
 
+  --yk-color-accent: #5c7cfa;
+  --yk-color-accent-strong: #4263eb;
+  --yk-color-accent-soft: #eef2ff;
+  --yk-color-highlight: #fff3c4;
+
+  --yk-color-hero-bg-top: #122539;
+  --yk-color-hero-bg-bottom: #0e1d30;
+
   --yk-color-success: #469661;
   --yk-color-success-soft: #eaf7ef;
   --yk-color-warn: #cc7a32;

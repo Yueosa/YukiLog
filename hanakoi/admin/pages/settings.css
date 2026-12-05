@@ -234,7 +234,7 @@
   border-radius: var(--yk-radius-md);
   overflow: hidden;
   border: 1px solid var(--yk-color-border);
-  background: linear-gradient(145deg, #1b2838, #324a63);
+  background: linear-gradient(145deg, var(--yk-color-hero-bg-top), var(--yk-color-sidebar-bg));
   background-repeat: no-repeat;
   display: grid;
   place-items: center;
