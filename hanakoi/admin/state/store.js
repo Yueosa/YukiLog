@@ -158,6 +158,28 @@ class AdminStore extends EventTarget {
     void this.refreshOverviewQuiet();
   }
 
+  /** 原地更新或插入单条友链。 */
+  patchFriend(updated) {
+    if (!updated?.id) return;
+    const idx = this.friends.findIndex((f) => f.id === updated.id);
+    if (idx >= 0) {
+      this.friends = [
+        ...this.friends.slice(0, idx),
+        updated,
+        ...this.friends.slice(idx + 1),
+      ];
+    } else {
+      this.friends = [...this.friends, updated];
+    }
+    this.notify({ kind: 'friend-patch', friend: updated });
+  }
+
+  /** 原地移除单条友链。 */
+  removeFriend(id) {
+    this.friends = this.friends.filter((f) => f.id !== id);
+    this.notify({ kind: 'friend-remove', id });
+  }
+
   async refreshOverviewQuiet() {
     try {
       this.overview = await adminApi.overview();

@@ -1,27 +1,594 @@
-/** 管理端友链管理页：<yukilog-admin-friends> */
+/**
+ * 管理端友链管理页：<yukilog-admin-friends>
+ * - 单栏控制条：实时搜索 + 状态分段（全部 / 已上架 / 待审核 / 异常下架）+ 一键探测全部 + 添加友链；
+ * - 桌面端 100dvh 零滚动 2×4 双列卡片展柜（每页 8 个，共享 <yukilog-pager> 与键盘 ←/→ 翻页）；
+ * - 每张友链卡展示真实圆形头像（本地媒体优先 + 外链回退 + 首字渐变兜底）、24h 健康状态、待审申请邮箱、一键通过上架/暂隐与单卡原地无闪烁探测；
+ * - 编辑弹窗支持本地媒体库选头像与外链 URL 实时预览，新建自动递增展示顺位。
+ */
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
-import { html } from '../../shared/core/html.js';
+import { html, renderInto } from '../../shared/core/html.js';
 import { formatDate } from '../../shared/core/format.js';
+import { animateStagger } from '../../shared/core/motion.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
 import { toast } from '../../shared/components/toast.js';
+import { openImageViewer } from '../../shared/components/image-viewer.js';
+import { paletteFor } from '../../shared/components/cover.js';
 import { adminApi } from '../api/client.js';
 import { adminStore } from '../state/store.js';
+import { classifyMediaList } from '../state/media-usage.js';
+
+const PAGE_SIZE = 8;
 
 const sheet = await loadStyleSheet(new URL('./friends.css', import.meta.url));
+
+function isPendingApplication(item) {
+  return !item.is_visible && !item.auto_hidden && Boolean(item.application_email);
+}
+
+function isAbnormal(item) {
+  return Boolean(item.auto_hidden || item.consecutive_failures > 0 || (!item.is_visible && !item.application_email));
+}
+
+function resolveAvatarUrl(item, mediaMap) {
+  if (item.avatar_media_id) {
+    const m = mediaMap.get(item.avatar_media_id);
+    if (m) return m.thumb_url || m.card_url || m.url || '';
+  }
+  return item.avatar_url || '';
+}
+
+function resolveFullAvatarUrl(item, mediaMap) {
+  if (item.avatar_media_id) {
+    const m = mediaMap.get(item.avatar_media_id);
+    if (m) return m.url || '';
+  }
+  return item.avatar_url || '';
+}
 
 export class YukilogAdminFriends extends YukilogElement {
   static styles = [sheet];
 
+  #mounted = false;
+  #filter = 'all'; // all | visible | pending | abnormal
+  #query = '';
+  #page = 1;
+  #totalPages = 1;
+  #checkingIds = new Set();
+  #batchProgress = null; // null | { done, total }
   #editing = null;
-  #checkingId = null;
+  #savingEdit = false;
+  #pendingDelete = null;
 
   onConnect() {
-    adminStore.addEventListener('change', () => this.requestRender(), { signal: this.signal });
+    adminStore.addEventListener(
+      'change',
+      (event) => {
+        const kind = event?.detail?.kind;
+        if (kind === 'busy' || kind === 'overview' || kind === 'identity') return;
+        if (!this.#mounted) {
+          this.requestRender();
+          return;
+        }
+        if (kind === 'friend-patch') {
+          this.#handleFriendPatch(event.detail.friend);
+          return;
+        }
+        this.#syncControls();
+        this.#renderContent(0, false);
+      },
+      { signal: this.signal },
+    );
+
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.metaKey || e.ctrlKey || e.altKey) return;
+        if (this.$('#friend-edit-modal')?.open || this.$('#friend-delete-modal')?.open) return;
+        const target = e.composedPath?.()[0];
+        const tag = target?.tagName || '';
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || target?.isContentEditable) return;
+        if (e.key === 'ArrowLeft' && this.#page > 1) {
+          e.preventDefault();
+          this.#goPage(this.#page - 1);
+        } else if (e.key === 'ArrowRight' && this.#page < this.#totalPages) {
+          e.preventDefault();
+          this.#goPage(this.#page + 1);
+        }
+      },
+      { signal: this.signal },
+    );
   }
 
-  #openEdit(item = null) {
+  #goPage(next) {
+    const clamped = Math.max(1, Math.min(this.#totalPages, next));
+    if (clamped === this.#page) return;
+    const dir = clamped > this.#page ? 1 : -1;
+    this.#page = clamped;
+    this.#renderContent(dir, true);
+  }
+
+  #matchesFilters(item) {
+    if (this.#filter === 'visible' && !item.is_visible) return false;
+    if (this.#filter === 'pending' && !isPendingApplication(item)) return false;
+    if (this.#filter === 'abnormal' && !isAbnormal(item)) return false;
+    const q = this.#query.trim().toLowerCase();
+    if (q) {
+      const hay = `${item.name || ''} ${item.url || ''} ${item.description || ''} ${item.application_email || ''}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  }
+
+  #hasActiveFilters() {
+    return Boolean(this.#query.trim() || this.#filter !== 'all');
+  }
+
+  #filteredSorted() {
+    const list = adminStore.friends.filter((item) => this.#matchesFilters(item));
+    // 待审核申请自动置顶提醒站长，其次按展示顺位（升序）与名称排
+    return [...list].sort((a, b) => {
+      const pa = isPendingApplication(a) ? 0 : 1;
+      const pb = isPendingApplication(b) ? 0 : 1;
+      if (pa !== pb) return pa - pb;
+      if ((a.sort_order ?? 0) !== (b.sort_order ?? 0)) return (a.sort_order ?? 0) - (b.sort_order ?? 0);
+      return String(a.name || '').localeCompare(String(b.name || ''), 'zh-CN');
+    });
+  }
+
+  #renderStatusBadges(item) {
+    const c = ADMIN_COPY.friends;
+    const pending = isPendingApplication(item);
+
+    let visBadge;
+    if (item.auto_hidden) {
+      visBadge = html`<span class="f-badge is-danger">${c.statusAutoHidden}</span>`;
+    } else if (pending) {
+      visBadge = html`<span class="f-badge is-pending">${c.statusPending}</span>`;
+    } else if (item.is_visible) {
+      visBadge = html`<span class="f-badge is-pub">${c.statusVisible}</span>`;
+    } else {
+      visBadge = html`<span class="f-badge is-muted">${c.statusHidden}</span>`;
+    }
+
+    let healthBadge = '';
+    if (!item.auto_hidden) {
+      if (!item.last_checked_at) {
+        healthBadge = html`<span class="f-badge is-muted">${c.healthPending}</span>`;
+      } else if (item.consecutive_failures > 0) {
+        healthBadge = html`<span class="f-badge is-warn">${c.healthFail(item.consecutive_failures, item.last_check_error)}</span>`;
+      } else {
+        healthBadge = html`<span class="f-badge is-ok">${c.healthOk(item.last_check_status)}</span>`;
+      }
+    }
+
+    const orderBadge =
+      item.sort_order > 0
+        ? html`<span class="f-badge is-order" data-tip="${c.orderTip}">${c.orderBadge(item.sort_order)}</span>`
+        : '';
+
+    return html`${visBadge}${healthBadge}${orderBadge}`;
+  }
+
+  #renderCardOps(item) {
+    const c = ADMIN_COPY.friends;
+    const checking = this.#checkingIds.has(item.id);
+    const pending = isPendingApplication(item);
+
+    return html`
+      <yukilog-button
+        size="sm"
+        tone="secondary"
+        data-check="${item.id}"
+        ${checking ? 'loading' : ''}
+      >${checking ? c.checking : c.checkNow}</yukilog-button>
+
+      ${item.is_visible
+        ? html`<yukilog-button size="sm" tone="ghost" data-toggle-vis="${item.id}" data-vis="0">${c.hideNow}</yukilog-button>`
+        : html`<yukilog-button size="sm" tone="primary" data-toggle-vis="${item.id}" data-vis="1">${pending ? c.approveShow : c.showNow}</yukilog-button>`}
+
+      <yukilog-button size="sm" tone="ghost" data-edit="${item.id}">${COMMON_COPY.actions.edit}</yukilog-button>
+
+      <button
+        class="icon-del-btn"
+        type="button"
+        data-del="${item.id}"
+        data-name="${item.name}"
+        data-tip="${COMMON_COPY.actions.delete}"
+        aria-label="${COMMON_COPY.actions.delete}"
+      >
+        <yukilog-icon name="trash" size="14"></yukilog-icon>
+      </button>
+    `;
+  }
+
+  #handleFriendPatch(item) {
+    this.#syncControls();
+    const card = this.$(`article.friend-card[data-friend-id="${item.id}"]`);
+    if (card && this.#matchesFilters(item)) {
+      this.#patchCardDom(card, item);
+      return;
+    }
+    this.#renderContent(0, false);
+  }
+
+  #patchCardDom(card, item) {
+    const c = ADMIN_COPY.friends;
+    const mediaMap = new Map(adminStore.media.map((m) => [m.id, m]));
+    card.classList.toggle('is-pending', isPendingApplication(item));
+    card.classList.toggle('is-hidden-item', !item.is_visible && !isPendingApplication(item));
+
+    const avatarHost = card.querySelector('.avatar-slot');
+    if (avatarHost) {
+      const avatarUrl = resolveAvatarUrl(item, mediaMap);
+      const fullUrl = resolveFullAvatarUrl(item, mediaMap);
+      renderInto(avatarHost, this.#renderAvatar(item, avatarUrl, fullUrl));
+      this.#bindAvatarFallback(avatarHost);
+    }
+
+    const nameEl = card.querySelector('.friend-name');
+    if (nameEl) nameEl.textContent = item.name;
+
+    const badgesHost = card.querySelector('.friend-badges');
+    if (badgesHost) renderInto(badgesHost, this.#renderStatusBadges(item));
+
+    const urlLink = card.querySelector('.friend-url');
+    if (urlLink) {
+      urlLink.textContent = item.url;
+      urlLink.setAttribute('href', item.url);
+    }
+
+    const checkedEl = card.querySelector('.friend-checked');
+    if (checkedEl) {
+      checkedEl.textContent = item.last_checked_at
+        ? c.lastChecked(formatDate(item.last_checked_at, { withTime: true }))
+        : '';
+      checkedEl.classList.toggle('is-hidden', !item.last_checked_at);
+    }
+
+    const descEl = card.querySelector('.friend-desc');
+    if (descEl) {
+      descEl.textContent = item.description || '暂无简介';
+      descEl.classList.toggle('is-empty', !item.description);
+    }
+
+    const opsHost = card.querySelector('.friend-ops');
+    if (opsHost) {
+      renderInto(opsHost, this.#renderCardOps(item));
+      this.#bindOpsEvents(opsHost);
+    }
+  }
+
+  #renderAvatar(item, avatarUrl, fullUrl) {
+    const initial = String(item.name || '?').trim().slice(0, 1).toUpperCase();
+    const bg = paletteFor(item.url || item.name);
+    if (!avatarUrl) {
+      return html`<span class="friend-avatar is-fallback" style="background:${bg}">${initial}</span>`;
+    }
+    return html`
+      <button
+        class="friend-avatar-btn"
+        type="button"
+        data-avatar-zoom="${fullUrl || avatarUrl}"
+        data-avatar-alt="${item.name}"
+        aria-label="查看大图头像"
+      >
+        <img
+          class="friend-avatar"
+          src="${avatarUrl}"
+          alt="${item.name}"
+          referrerpolicy="no-referrer"
+          loading="lazy"
+          data-fallback-initial="${initial}"
+          data-fallback-bg="${bg}"
+        >
+      </button>
+    `;
+  }
+
+  #bindAvatarFallback(scope) {
+    for (const img of scope.querySelectorAll('img.friend-avatar')) {
+      img.addEventListener('error', () => {
+        const btn = img.closest('.friend-avatar-btn');
+        const initial = img.dataset.fallbackInitial || '?';
+        const bg = img.dataset.fallbackBg || paletteFor(initial);
+        const span = document.createElement('span');
+        span.className = 'friend-avatar is-fallback';
+        span.style.background = bg;
+        span.textContent = initial;
+        if (btn) btn.replaceWith(span);
+        else img.replaceWith(span);
+      });
+    }
+    for (const btn of scope.querySelectorAll('[data-avatar-zoom]')) {
+      btn.addEventListener('click', () => {
+        openImageViewer([{ src: btn.dataset.avatarZoom, alt: btn.dataset.avatarAlt || '' }], 0);
+      });
+    }
+  }
+
+  #syncCheckAllButton() {
+    const btn = this.$('#btn-check-all');
+    if (!btn) return;
+    const c = ADMIN_COPY.friends;
+    if (this.#batchProgress) {
+      btn.textContent = c.checkingAll(this.#batchProgress.done, this.#batchProgress.total);
+      btn.setAttribute('loading', '');
+    } else {
+      btn.textContent = c.checkAll;
+      btn.removeAttribute('loading');
+    }
+  }
+
+  #syncControls() {
+    const c = ADMIN_COPY.friends;
+    const all = adminStore.friends;
+
+    const seg = this.$('#friend-filter');
+    if (seg) {
+      seg.options = [
+        { value: 'all', label: c.filterAll, count: all.length },
+        { value: 'visible', label: c.filterVisible, count: all.filter((f) => f.is_visible).length },
+        { value: 'pending', label: c.filterPending, count: all.filter(isPendingApplication).length },
+        { value: 'abnormal', label: c.filterAbnormal, count: all.filter(isAbnormal).length },
+      ];
+      seg.value = this.#filter;
+    }
+
+    const search = this.$('#friend-search');
+    if (search && search.value !== this.#query) search.value = this.#query;
+
+    const resetBtn = this.$('#friend-reset');
+    if (resetBtn) resetBtn.classList.toggle('is-hidden', !this.#hasActiveFilters());
+
+    this.#syncCheckAllButton();
+  }
+
+  async #checkSingle(item, silent = false) {
+    if (!item || this.#checkingIds.has(item.id)) return null;
+    const c = ADMIN_COPY.friends;
+    this.#checkingIds.add(item.id);
+    const card = this.$(`article.friend-card[data-friend-id="${item.id}"]`);
+    if (card) {
+      const ops = card.querySelector('.friend-ops');
+      if (ops) {
+        renderInto(ops, this.#renderCardOps(item));
+        this.#bindOpsEvents(ops);
+      }
+    }
+
+    try {
+      const updated = await adminApi.checkFriend(item.id);
+      this.#checkingIds.delete(item.id);
+      adminStore.patchFriend(updated);
+      if (!silent) {
+        if (updated.consecutive_failures === 0) {
+          toast.success(c.checkedOk(updated.name, updated.last_check_status));
+        } else {
+          toast.error(c.checkedFail(updated.name, updated.last_check_error));
+        }
+      }
+      return updated;
+    } catch (err) {
+      this.#checkingIds.delete(item.id);
+      if (card) this.#patchCardDom(card, item);
+      if (!silent) toast.error(err?.message || COMMON_COPY.status.unknownError);
+      return null;
+    }
+  }
+
+  async #checkAllFiltered() {
+    if (this.#batchProgress) return;
+    const targets = this.#filteredSorted();
+    if (!targets.length) return;
+
+    const c = ADMIN_COPY.friends;
+    let done = 0;
+    let ok = 0;
+    let fail = 0;
+    this.#batchProgress = { done: 0, total: targets.length };
+    this.#syncCheckAllButton();
+
+    const queue = [...targets];
+    const worker = async () => {
+      while (queue.length) {
+        const next = queue.shift();
+        if (!next) break;
+        const res = await this.#checkSingle(next, true);
+        done += 1;
+        if (res && res.consecutive_failures === 0) ok += 1;
+        else fail += 1;
+        this.#batchProgress = { done, total: targets.length };
+        this.#syncCheckAllButton();
+      }
+    };
+
+    try {
+      await Promise.all([worker(), worker()]);
+      if (fail) toast.error(c.checkedAllToast(ok, fail));
+      else toast.success(c.checkedAllToast(ok, fail));
+    } finally {
+      this.#batchProgress = null;
+      this.#syncCheckAllButton();
+    }
+  }
+
+  async #toggleVisible(item, nextVisible, btn) {
+    if (!item) return;
+    const c = ADMIN_COPY.friends;
+    const wasPending = isPendingApplication(item);
+    btn?.setAttribute('loading', '');
+    try {
+      await adminStore.runQuiet(async () => {
+        const updated = await adminApi.updateFriend(item.id, {
+          avatar_media_id: item.avatar_media_id || null,
+          avatar_url: item.avatar_url || null,
+          name: item.name,
+          url: item.url,
+          description: item.description || null,
+          sort_order: Number(item.sort_order) || 0,
+          is_visible: nextVisible,
+        });
+        adminStore.patchFriend(updated);
+      }, nextVisible ? (wasPending ? c.approvedToast(item.name) : c.shownToast(item.name)) : c.hiddenToast(item.name));
+    } catch {
+      btn?.removeAttribute('loading');
+    }
+  }
+
+  #bindOpsEvents(scope) {
+    for (const btn of scope.querySelectorAll('[data-check]')) {
+      btn.addEventListener('click', () => {
+        const item = adminStore.friends.find((f) => f.id === btn.dataset.check);
+        void this.#checkSingle(item, false);
+      });
+    }
+    for (const btn of scope.querySelectorAll('[data-toggle-vis]')) {
+      btn.addEventListener('click', () => {
+        const item = adminStore.friends.find((f) => f.id === btn.dataset.toggleVis);
+        void this.#toggleVisible(item, btn.dataset.vis === '1', btn);
+      });
+    }
+    for (const btn of scope.querySelectorAll('[data-edit]')) {
+      btn.addEventListener('click', () => {
+        const item = adminStore.friends.find((f) => f.id === btn.dataset.edit);
+        if (item) this.#openEditModal(item);
+      });
+    }
+    for (const btn of scope.querySelectorAll('[data-del]')) {
+      btn.addEventListener('click', () => {
+        this.#openDeleteModal(btn.dataset.del, btn.dataset.name || '');
+      });
+    }
+  }
+
+  #renderContent(direction = 0, animate = true) {
+    const gridHost = this.$('#friends-grid-host');
+    const footHost = this.$('#friends-foot-host');
+    if (!gridHost || !footHost) return;
+
+    const c = ADMIN_COPY.friends;
+    const filtered = this.#filteredSorted();
+    const total = filtered.length;
+    const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    this.#totalPages = totalPages;
+    if (this.#page > totalPages) this.#page = totalPages;
+
+    const resetBtn = this.$('#friend-reset');
+    if (resetBtn) resetBtn.classList.toggle('is-hidden', !this.#hasActiveFilters());
+
+    if (!total) {
+      renderInto(
+        gridHost,
+        html`
+          <div class="empty-box">
+            <yukilog-empty text="${this.#hasActiveFilters() ? c.emptyFiltered : COMMON_COPY.status.empty}"></yukilog-empty>
+            ${this.#hasActiveFilters()
+              ? html`<yukilog-button size="sm" pill data-act="empty-reset">${c.resetFilters}</yukilog-button>`
+              : ''}
+          </div>
+        `,
+      );
+      renderInto(footHost, html`<span class="foot-count">${c.resultSummary(0, 1, 1)}</span>`);
+      gridHost.querySelector('[data-act="empty-reset"]')?.addEventListener('click', () => this.#resetFilters());
+      return;
+    }
+
+    const start = (this.#page - 1) * PAGE_SIZE;
+    const pageItems = filtered.slice(start, start + PAGE_SIZE);
+    const mediaMap = new Map(adminStore.media.map((m) => [m.id, m]));
+
+    renderInto(
+      gridHost,
+      html`
+        <div class="friend-grid">
+          ${pageItems.map((item) => {
+            const avatarUrl = resolveAvatarUrl(item, mediaMap);
+            const fullUrl = resolveFullAvatarUrl(item, mediaMap);
+            const pending = isPendingApplication(item);
+
+            return html`
+              <article
+                class="friend-card ${pending ? 'is-pending' : ''} ${!item.is_visible && !pending ? 'is-hidden-item' : ''}"
+                data-friend-id="${item.id}"
+              >
+                <div class="friend-top">
+                  <div class="avatar-slot">${this.#renderAvatar(item, avatarUrl, fullUrl)}</div>
+
+                  <div class="friend-main">
+                    <div class="friend-title-row">
+                      <strong class="friend-name">${item.name}</strong>
+                      <div class="friend-badges">${this.#renderStatusBadges(item)}</div>
+                    </div>
+
+                    <div class="friend-url-row">
+                      <a class="friend-url" href="${item.url}" target="_blank" rel="noopener">${item.url}</a>
+                      <span class="friend-checked ${item.last_checked_at ? '' : 'is-hidden'}">
+                        ${item.last_checked_at ? c.lastChecked(formatDate(item.last_checked_at, { withTime: true })) : ''}
+                      </span>
+                    </div>
+
+                    <p class="friend-desc ${item.description ? '' : 'is-empty'}">${item.description || '暂无简介'}</p>
+                    ${item.application_email && pending
+                      ? html`<div class="friend-applicant">${c.applicantLabel(item.application_email)}</div>`
+                      : ''}
+                  </div>
+                </div>
+
+                <footer class="friend-foot">
+                  <div class="friend-ops">${this.#renderCardOps(item)}</div>
+                </footer>
+              </article>
+            `;
+          })}
+        </div>
+      `,
+    );
+
+    renderInto(
+      footHost,
+      html`
+        <span class="foot-count">${c.resultSummary(total, this.#page, totalPages)}</span>
+        ${totalPages > 1
+          ? html`<yukilog-pager scope="admin-friends" page="${this.#page}" total-pages="${totalPages}"></yukilog-pager>`
+          : ''}
+        <span class="foot-spacer" aria-hidden="true"></span>
+      `,
+    );
+
+    this.#bindAvatarFallback(gridHost);
+    for (const ops of gridHost.querySelectorAll('.friend-ops')) {
+      this.#bindOpsEvents(ops);
+    }
+
+    footHost.querySelector('yukilog-pager')?.addEventListener('page-change', (e) => {
+      this.#goPage(Number(e.detail?.page) || 1);
+    });
+
+    if (animate) {
+      animateStagger(gridHost.querySelectorAll('.friend-card'), { direction, stagger: 20, distance: 12, duration: 240 });
+    }
+  }
+
+  #resetFilters() {
+    this.#query = '';
+    this.#filter = 'all';
+    this.#page = 1;
+    this.#syncControls();
+    this.#renderContent(0, true);
+  }
+
+  // ===== 编辑 / 添加友链弹窗 =====
+
+  #nextSortOrder() {
+    if (!adminStore.friends.length) return 1;
+    const max = Math.max(0, ...adminStore.friends.map((f) => Number(f.sort_order) || 0));
+    return max + 1;
+  }
+
+  #openEditModal(item = null) {
+    const c = ADMIN_COPY.friends;
     this.#editing = item
       ? {
           id: item.id,
@@ -32,14 +599,107 @@ export class YukilogAdminFriends extends YukilogElement {
           description: item.description || '',
           sort_order: item.sort_order ?? 0,
           is_visible: Boolean(item.is_visible),
+          application_email: item.application_email || null,
         }
-      : { id: null, name: '', url: '', avatar_media_id: null, avatar_url: '', description: '', sort_order: 0, is_visible: true };
-    this.requestRender();
+      : {
+          id: null,
+          name: '',
+          url: '',
+          avatar_media_id: null,
+          avatar_url: '',
+          description: '',
+          sort_order: this.#nextSortOrder(),
+          is_visible: true,
+          application_email: null,
+        };
+
+    const modal = this.$('#friend-edit-modal');
+    if (modal) {
+      modal.setAttribute('title', item ? c.editFriend : c.newFriend);
+      modal.open = true;
+    }
+
+    this.$('[data-ff="name"]').value = this.#editing.name;
+    this.$('[data-ff="url"]').value = this.#editing.url;
+    this.$('[data-ff="avatar_url"]').value = this.#editing.avatar_url;
+    this.$('[data-ff="description"]').value = this.#editing.description;
+    this.$('[data-ff="sort_order"]').value = String(this.#editing.sort_order);
+
+    const toggle = this.$('#friend-visible-toggle');
+    if (toggle) {
+      if (this.#editing.is_visible) toggle.setAttribute('checked', '');
+      else toggle.removeAttribute('checked');
+    }
+
+    const applicantEl = this.$('#edit-applicant');
+    if (applicantEl) {
+      applicantEl.textContent = this.#editing.application_email ? c.applicantLabel(this.#editing.application_email) : '';
+      applicantEl.classList.toggle('is-hidden', !this.#editing.application_email);
+    }
+
+    this.#syncEditAvatarPreview();
   }
 
-  async #save() {
+  #syncEditAvatarPreview() {
+    const host = this.$('#edit-avatar-preview');
+    if (!host || !this.#editing) return;
+    const c = ADMIN_COPY.friends;
+    const mediaMap = new Map(adminStore.media.map((m) => [m.id, m]));
+    const avatarUrl = resolveAvatarUrl(this.#editing, mediaMap);
+    const initial = String(this.#editing.name || '?').trim().slice(0, 1).toUpperCase();
+    const bg = paletteFor(this.#editing.url || this.#editing.name || 'friend');
+
+    renderInto(
+      host,
+      html`
+        <div class="edit-avatar-box">
+          ${avatarUrl
+            ? html`<img class="edit-avatar-img" src="${avatarUrl}" alt="" referrerpolicy="no-referrer">`
+            : html`<span class="edit-avatar-img is-fallback" style="background:${bg}">${initial}</span>`}
+        </div>
+        <div class="edit-avatar-ops">
+          <div class="edit-avatar-hint">${c.fieldAvatarMedia}</div>
+          <div class="edit-avatar-btns">
+            <yukilog-button size="sm" tone="secondary" data-act="pick-avatar">
+              ${this.#editing.avatar_media_id ? c.changeAvatar : c.pickAvatar}
+            </yukilog-button>
+            ${this.#editing.avatar_media_id
+              ? html`<yukilog-button size="sm" tone="ghost" data-act="clear-avatar">${c.clearAvatar}</yukilog-button>`
+              : ''}
+          </div>
+        </div>
+      `,
+    );
+
+    const img = host.querySelector('img.edit-avatar-img');
+    img?.addEventListener('error', () => {
+      const span = document.createElement('span');
+      span.className = 'edit-avatar-img is-fallback';
+      span.style.background = bg;
+      span.textContent = initial;
+      img.replaceWith(span);
+    });
+
+    const picker = this.$('yukilog-media-picker');
+    host.querySelector('[data-act="pick-avatar"]')?.addEventListener('click', () => {
+      if (!picker) return;
+      picker.media = classifyMediaList(adminStore.media, adminStore);
+      picker.setSelected(this.#editing?.avatar_media_id);
+      picker.open = true;
+    });
+    host.querySelector('[data-act="clear-avatar"]')?.addEventListener('click', () => {
+      if (this.#editing) this.#editing.avatar_media_id = null;
+      this.#syncEditAvatarPreview();
+    });
+  }
+
+  async #saveEdit() {
+    if (this.#savingEdit || !this.#editing) return;
     const d = this.#editing;
-    if (!d?.name.trim() || !d?.url.trim()) return toast.error('名称和链接不能为空');
+    if (!d.name.trim() || !d.url.trim()) {
+      return toast.error('站点名称和链接不能为空');
+    }
+
     const body = {
       avatar_media_id: d.avatar_media_id || null,
       avatar_url: d.avatar_url.trim() || null,
@@ -47,141 +707,208 @@ export class YukilogAdminFriends extends YukilogElement {
       url: d.url.trim(),
       description: d.description.trim() || null,
       sort_order: Number(d.sort_order) || 0,
-      is_visible: d.is_visible,
+      is_visible: Boolean(d.is_visible),
     };
-    await adminStore.run(async () => {
-      if (d.id) await adminApi.updateFriend(d.id, body);
-      else await adminApi.createFriend(body);
-      this.#editing = null;
-      await adminStore.refreshAll();
-    }, COMMON_COPY.status.saved);
-  }
 
-  async #checkNow(item) {
-    if (!item || this.#checkingId) return;
-    const c = ADMIN_COPY.friends;
-    this.#checkingId = item.id;
-    this.requestRender();
+    const saveBtn = this.$('#btn-save-friend');
+    this.#savingEdit = true;
+    saveBtn?.setAttribute('loading', '');
     try {
-      const updated = await adminApi.checkFriend(item.id);
-      await adminStore.refreshAll();
-      if (updated.consecutive_failures === 0) {
-        toast.success(c.checkedOk(updated.name, updated.last_check_status));
-      } else {
-        toast.error(c.checkedFail(updated.name, updated.last_check_error));
-      }
-    } catch (err) {
-      toast.error(err?.message || COMMON_COPY.status.unknownError);
+      await adminStore.runQuiet(async () => {
+        const saved = d.id
+          ? await adminApi.updateFriend(d.id, body)
+          : await adminApi.createFriend(body);
+        adminStore.patchFriend(saved);
+        this.#editing = null;
+        const modal = this.$('#friend-edit-modal');
+        if (modal) modal.open = false;
+      }, COMMON_COPY.status.saved);
     } finally {
-      this.#checkingId = null;
-      this.requestRender();
+      this.#savingEdit = false;
+      saveBtn?.removeAttribute('loading');
     }
   }
 
-  #healthBadge(item) {
-    const c = ADMIN_COPY.friends;
-    if (item.auto_hidden) {
-      return html`<yukilog-badge tone="danger">${c.statusAutoHidden}</yukilog-badge>`;
-    }
-    if (!item.last_checked_at) {
-      return html`<yukilog-badge>${c.healthPending}</yukilog-badge>`;
-    }
-    if (item.consecutive_failures > 0) {
-      return html`<yukilog-badge tone="warn">${c.healthFail(item.consecutive_failures, item.last_check_error)}</yukilog-badge>`;
-    }
-    return html`<yukilog-badge tone="success">${c.healthOk(item.last_check_status)}</yukilog-badge>`;
+  #openDeleteModal(id, name) {
+    this.#pendingDelete = { id, name };
+    const modal = this.$('#friend-delete-modal');
+    const msg = this.$('#friend-delete-msg');
+    if (msg) msg.textContent = ADMIN_COPY.friends.deleteConfirm(name);
+    if (modal) modal.open = true;
   }
 
   template() {
+    if (this.#mounted) return null;
+    this.#mounted = true;
     const c = ADMIN_COPY.friends;
+
     return html`
-      <div class="bar">
-        <yukilog-badge tone="primary">共 ${adminStore.friends.length} 个友链</yukilog-badge>
-        <yukilog-button tone="primary" data-act="new">
-          <yukilog-icon name="plus" size="15"></yukilog-icon>${c.newFriend}
-        </yukilog-button>
-      </div>
+      <section class="toolbar-row">
+        <yukilog-input
+          class="ctrl-search"
+          id="friend-search"
+          placeholder="${c.searchPlaceholder}"
+          value="${this.#query}"
+        ></yukilog-input>
 
-      ${adminStore.friends.length
-        ? html`<div class="list">
-            ${adminStore.friends.map(
-              (item) => html`
-                <yukilog-card padding="md">
-                  <div class="row">
-                    <div>
-                      <div class="title-line">
-                        <strong>${item.name}</strong>
-                        <yukilog-badge tone="${item.is_visible ? 'success' : 'warn'}">
-                          ${item.is_visible ? c.statusVisible : c.statusHidden}
-                        </yukilog-badge>
-                        ${this.#healthBadge(item)}
-                        <yukilog-badge>权重 ${item.sort_order}</yukilog-badge>
-                      </div>
-                      <div class="url">
-                        ${item.url}
-                        ${item.last_checked_at
-                          ? ` · 上次巡检 ${formatDate(item.last_checked_at, { withTime: true })}`
-                          : ''}
-                      </div>
-                      ${item.description ? html`<p class="desc">${item.description}</p>` : ''}
-                    </div>
-                    <div class="ops">
-                      <yukilog-button
-                        size="sm"
-                        tone="secondary"
-                        data-check="${item.id}"
-                        ${this.#checkingId === item.id ? 'disabled' : ''}
-                      >${this.#checkingId === item.id ? c.checking : c.checkNow}</yukilog-button>
-                      <yukilog-button size="sm" data-edit="${item.id}">${COMMON_COPY.actions.edit}</yukilog-button>
-                      <yukilog-button size="sm" tone="danger" data-del="${item.id}" data-name="${item.name}">${COMMON_COPY.actions.delete}</yukilog-button>
-                    </div>
-                  </div>
-                </yukilog-card>
-              `,
-            )}
-          </div>`
-        : html`<yukilog-empty text="${COMMON_COPY.status.empty}"></yukilog-empty>`}
+        <yukilog-segmented
+          class="ctrl-filter"
+          id="friend-filter"
+          value="${this.#filter}"
+          memory-key="admin:friends-filter"
+        ></yukilog-segmented>
 
-      <yukilog-modal title="${this.#editing?.id ? c.editFriend : c.newFriend}" ${this.#editing ? 'open' : ''}>
-        ${this.#editing
-          ? html`<div class="form-stack">
-              <yukilog-input label="${c.fieldName}" data-ff="name" value="${this.#editing.name}"></yukilog-input>
-              <yukilog-input label="${c.fieldUrl}" type="url" data-ff="url" value="${this.#editing.url}"></yukilog-input>
-              <yukilog-input label="${c.fieldAvatarUrl}" type="url" data-ff="avatar_url" value="${this.#editing.avatar_url}"></yukilog-input>
-              <yukilog-input label="${c.fieldDesc}" data-ff="description" value="${this.#editing.description}"></yukilog-input>
-              <yukilog-input label="${c.fieldSort}" type="number" data-ff="sort_order" value="${this.#editing.sort_order}"></yukilog-input>
-              <yukilog-toggle label="${c.fieldVisible}" ${this.#editing.is_visible ? 'checked' : ''}></yukilog-toggle>
-            </div>`
-          : ''}
-        <div slot="footer">
-          <yukilog-button tone="secondary" data-act="close">${COMMON_COPY.actions.cancel}</yukilog-button>
-          <yukilog-button tone="primary" data-act="save">${COMMON_COPY.actions.save}</yukilog-button>
+        <div class="ctrl-right">
+          <button
+            class="reset-icon-btn is-hidden"
+            id="friend-reset"
+            type="button"
+            data-tip="${c.resetFilters}"
+            data-tip-pos="bottom"
+            aria-label="${c.resetFilters}"
+          >
+            <yukilog-icon name="close" size="14"></yukilog-icon>
+          </button>
+          <yukilog-button id="btn-check-all" tone="secondary" pill>
+            ${c.checkAll}
+          </yukilog-button>
+          <yukilog-button tone="ink" pill data-act="new">
+            <yukilog-icon name="plus" size="14"></yukilog-icon>
+            ${c.newFriend}
+          </yukilog-button>
+        </div>
+      </section>
+
+      <div class="stage-host" id="friends-grid-host"></div>
+      <footer class="showcase-foot" id="friends-foot-host"></footer>
+
+      <yukilog-modal id="friend-edit-modal" size="md" title="${c.newFriend}">
+        <div class="form-stack">
+          <div class="edit-avatar-row" id="edit-avatar-preview"></div>
+          <div class="edit-applicant is-hidden" id="edit-applicant"></div>
+          <div class="form-pair">
+            <yukilog-input label="${c.fieldName}" data-ff="name"></yukilog-input>
+            <yukilog-input label="${c.fieldUrl}" type="url" data-ff="url"></yukilog-input>
+          </div>
+          <yukilog-input label="${c.fieldAvatarUrl}" type="url" data-ff="avatar_url"></yukilog-input>
+          <yukilog-input label="${c.fieldDesc}" data-ff="description"></yukilog-input>
+          <yukilog-input label="${c.fieldSort}" type="number" data-ff="sort_order"></yukilog-input>
+          <yukilog-toggle id="friend-visible-toggle" label="${c.fieldVisible}"></yukilog-toggle>
+        </div>
+        <div slot="footer" class="modal-ops">
+          <yukilog-button tone="ghost" pill data-act="close-edit">${COMMON_COPY.actions.cancel}</yukilog-button>
+          <yukilog-button id="btn-save-friend" tone="ink" pill>${COMMON_COPY.actions.save}</yukilog-button>
         </div>
       </yukilog-modal>
+
+      <yukilog-modal id="friend-delete-modal" size="sm" title="${c.deleteTitle}">
+        <p class="delete-msg" id="friend-delete-msg"></p>
+        <div slot="footer" class="modal-ops">
+          <yukilog-button tone="ghost" data-act="cancel-delete">${COMMON_COPY.actions.cancel}</yukilog-button>
+          <yukilog-button tone="danger" data-act="confirm-delete">${COMMON_COPY.actions.delete}</yukilog-button>
+        </div>
+      </yukilog-modal>
+
+      <yukilog-media-picker images-only title="${c.pickAvatar}"></yukilog-media-picker>
     `;
   }
 
   onRendered() {
-    this.$('[data-act="new"]')?.addEventListener('click', () => this.#openEdit(null), { signal: this.signal });
-    for (const btn of this.$$('[data-check]')) {
-      btn.addEventListener('click', () => void this.#checkNow(adminStore.friends.find((f) => f.id === btn.dataset.check)), { signal: this.signal });
-    }
-    for (const btn of this.$$('[data-edit]')) {
-      btn.addEventListener('click', () => this.#openEdit(adminStore.friends.find((f) => f.id === btn.dataset.edit)), { signal: this.signal });
-    }
-    for (const btn of this.$$('[data-del]')) {
-      btn.addEventListener('click', () => {
-        if (!confirm(ADMIN_COPY.friends.deleteConfirm(btn.dataset.name))) return;
-        void adminStore.run(async () => { await adminApi.deleteFriend(btn.dataset.del); await adminStore.refreshAll(); }, COMMON_COPY.status.deleted);
-      }, { signal: this.signal });
-    }
-    this.$('yukilog-modal')?.addEventListener('close', () => { this.#editing = null; this.requestRender(); }, { signal: this.signal });
-    this.$('[data-act="close"]')?.addEventListener('click', () => { this.#editing = null; this.requestRender(); }, { signal: this.signal });
-    this.$('[data-act="save"]')?.addEventListener('click', () => void this.#save(), { signal: this.signal });
+    this.#syncControls();
+    this.#renderContent(0, true);
+
+    this.$('#friend-search')?.addEventListener(
+      'input',
+      (e) => {
+        this.#query = e.detail?.value ?? '';
+        this.#page = 1;
+        this.#renderContent(0, false);
+      },
+      { signal: this.signal },
+    );
+
+    this.$('#friend-filter')?.addEventListener(
+      'change',
+      (e) => {
+        this.#filter = e.detail?.value || 'all';
+        this.#page = 1;
+        this.#renderContent(0, true);
+      },
+      { signal: this.signal },
+    );
+
+    this.$('#friend-reset')?.addEventListener('click', () => this.#resetFilters(), { signal: this.signal });
+    this.$('#btn-check-all')?.addEventListener('click', () => void this.#checkAllFiltered(), { signal: this.signal });
+    this.$('[data-act="new"]')?.addEventListener('click', () => this.#openEditModal(null), { signal: this.signal });
+
+    // 编辑弹窗事件
+    const editModal = this.$('#friend-edit-modal');
+    editModal?.addEventListener('close', () => { this.#editing = null; }, { signal: this.signal });
+    this.$('[data-act="close-edit"]')?.addEventListener(
+      'click',
+      () => {
+        this.#editing = null;
+        if (editModal) editModal.open = false;
+      },
+      { signal: this.signal },
+    );
+    this.$('#btn-save-friend')?.addEventListener('click', () => void this.#saveEdit(), { signal: this.signal });
+
     for (const key of ['name', 'url', 'avatar_url', 'description', 'sort_order']) {
-      this.$(`[data-ff="${key}"]`)?.addEventListener('input', (e) => { if (this.#editing) this.#editing[key] = e.detail.value; }, { signal: this.signal });
+      this.$(`[data-ff="${key}"]`)?.addEventListener(
+        'input',
+        (e) => {
+          if (!this.#editing) return;
+          this.#editing[key] = e.detail?.value ?? '';
+          if (key === 'avatar_url' || key === 'name') this.#syncEditAvatarPreview();
+        },
+        { signal: this.signal },
+      );
     }
-    this.$('yukilog-toggle')?.addEventListener('change', (e) => { if (this.#editing) this.#editing.is_visible = e.detail.checked; }, { signal: this.signal });
+
+    this.$('#friend-visible-toggle')?.addEventListener(
+      'change',
+      (e) => {
+        if (this.#editing) this.#editing.is_visible = Boolean(e.detail?.checked);
+      },
+      { signal: this.signal },
+    );
+
+    const picker = this.$('yukilog-media-picker');
+    picker?.addEventListener(
+      'pick',
+      (e) => {
+        if (!this.#editing) return;
+        this.#editing.avatar_media_id = e.detail?.media?.id || null;
+        this.#syncEditAvatarPreview();
+      },
+      { signal: this.signal },
+    );
+
+    // 删除弹窗事件
+    const delModal = this.$('#friend-delete-modal');
+    this.$('[data-act="cancel-delete"]')?.addEventListener(
+      'click',
+      () => {
+        this.#pendingDelete = null;
+        if (delModal) delModal.open = false;
+      },
+      { signal: this.signal },
+    );
+    this.$('[data-act="confirm-delete"]')?.addEventListener(
+      'click',
+      () => {
+        const target = this.#pendingDelete;
+        this.#pendingDelete = null;
+        if (delModal) delModal.open = false;
+        if (!target) return;
+        void adminStore.runQuiet(async () => {
+          await adminApi.deleteFriend(target.id);
+          adminStore.removeFriend(target.id);
+        }, COMMON_COPY.status.deleted);
+      },
+      { signal: this.signal },
+    );
   }
 }
 
