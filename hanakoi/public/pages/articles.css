@@ -92,18 +92,6 @@
   padding: 2px 0;
 }
 
-.cat-bar > .yk-pill-thumb {
-  position: absolute;
-  top: 0;
-  left: 0;
-  z-index: 0;
-  border-radius: 999px;
-  background: var(--yk-color-ink);
-  pointer-events: none;
-  opacity: 0;
-  will-change: transform, width;
-}
-
 .cat-bar::-webkit-scrollbar {
   display: none;
 }
@@ -158,19 +146,6 @@
   border-radius: 999px;
   border: 1px solid var(--yk-color-border);
   background: var(--yk-color-surface);
-}
-
-.view-switch > .yk-pill-thumb,
-.sort-tabs > .yk-pill-thumb {
-  position: absolute;
-  top: 0;
-  left: 0;
-  z-index: 0;
-  border-radius: 999px;
-  background: var(--yk-color-ink);
-  pointer-events: none;
-  opacity: 0;
-  will-change: transform, width;
 }
 
 .view-switch button {

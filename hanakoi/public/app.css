@@ -100,7 +100,7 @@
   display: none;
 }
 
-/* 全站常驻顶部浮动胶囊栏：左(头像+名→/admin + 书简版小胶囊) · 中(主导航) · 右(灵魂·夜航·记忆) */
+/* 全站常驻顶部浮动胶囊栏：左(头像+名→/admin + 书简版小胶囊 + 订阅铃铛) · 中(主导航) · 右(重构 · 叙事 · 幻想) */
 .nav-bar {
   position: fixed;
   z-index: 50;
@@ -219,24 +219,12 @@
   box-shadow: 0 10px 26px -6px rgb(213 127 149 / 28%);
 }
 
-/* 中胶囊：主导航（含弹簧滑动黑胶囊指示器） */
+/* 中胶囊：主导航（含弹簧滑动黑胶囊指示器，.yk-pill-thumb 样式继承自 shadow-reset.css） */
 .nav-pill-center {
   position: relative;
   justify-self: center;
   gap: 2px;
   padding: 6px;
-}
-
-.nav-pill-center > .yk-pill-thumb {
-  position: absolute;
-  top: 0;
-  left: 0;
-  z-index: 0;
-  border-radius: 999px;
-  background: var(--yk-color-ink);
-  pointer-events: none;
-  opacity: 0;
-  will-change: transform, width;
 }
 
 .nav-pill-center .nav-links {
@@ -277,7 +265,7 @@
   color: var(--yk-color-ink-muted);
 }
 
-/* 右胶囊：灵魂 · 夜航 · 记忆（干净无圆点） */
+/* 右胶囊：重构 · 叙事 · 幻想（干净无圆点） */
 .nav-pill-traits {
   justify-self: end;
   padding: 10px 18px;

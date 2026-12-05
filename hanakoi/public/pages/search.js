@@ -1,15 +1,14 @@
 /**
  * 公开站搜索工作台：<yukilog-page-search>
+ * - 复用全站共享组件 <yukilog-segmented tone="ink">、<yukilog-select>、<yukilog-pager>、<yukilog-page-head>；
  * - 范围：全部 / 文章 / 系列 / 动态（严格排除评论与友链，保护第三方隐私）；
- * - 支持多词空格检索、分类/标签/系列复合筛选、轻量双端年月滑块、相关度/最新/最热排序；
- * - 持久化外壳 + 局部 renderInto，输入、切换 Tab、拖动时间滑块绝不丢焦或抖动；
- * - 展示命中片段并携带精准定位参数 (?hl=...#heading-id)，落地直达命中文本位置。
+ * - 持久化外壳 DOM，输入/切换/筛选零丢焦零重绘闪烁；命中卡片携带 ?hl=...#heading-id 直达命中句。
  */
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html, renderInto } from '../../shared/core/html.js';
 import { highlightTermsHtml } from '../../shared/core/highlight.js';
-import { animateStagger, syncPillThumb } from '../../shared/core/motion.js';
+import { animateStagger } from '../../shared/core/motion.js';
 import { formatDotDate } from '../../shared/core/format.js';
 import { navigatePath, parseQuery } from '../../shared/core/router.js';
 import { paletteFor } from '../../shared/components/cover.js';
@@ -65,8 +64,8 @@ export class YukilogPageSearch extends YukilogElement {
         if (window.location.pathname !== '/search') return;
         this.#readUrlParams();
         this.#syncInputDom();
-        this.#renderControlBar();
-        this.#renderFilterDrawer();
+        this.#syncControls();
+        this.#syncFilterControls();
         void this.#runSearch({ syncUrl: false });
       },
       { signal: this.signal },
@@ -145,7 +144,7 @@ export class YukilogPageSearch extends YukilogElement {
         series: data.series || [],
         months: data.months || [],
       };
-      this.#renderFilterDrawer();
+      this.#syncFilterControls();
       if (!this.#hasActiveSearch()) {
         this.#renderResults();
       }
@@ -158,13 +157,14 @@ export class YukilogPageSearch extends YukilogElement {
     if (syncUrl) {
       window.history.replaceState(null, '', this.#buildUrl());
     }
-    this.#renderControlBar();
-    this.#renderFilterDrawer();
+    this.#syncControls();
+    this.#syncFilterControls();
 
     if (!this.#hasActiveSearch()) {
       this.#result = null;
       this.#loading = false;
       this.#syncHeadStat();
+      this.#syncControls();
       this.#renderResults();
       return;
     }
@@ -195,7 +195,7 @@ export class YukilogPageSearch extends YukilogElement {
       if (seq === this.#reqSeq) {
         this.#loading = false;
         this.#syncHeadStat();
-        this.#renderControlBar();
+        this.#syncControls();
         this.#renderResults();
       }
     }
@@ -241,286 +241,190 @@ export class YukilogPageSearch extends YukilogElement {
     return `/dynamics${qs ? `?${qs}` : ''}#dynamic-${encodeURIComponent(hit.id)}`;
   }
 
-  #renderControlBar() {
-    const host = this.$('#control-bar');
-    if (!host) return;
+  /** 直接同步持久化的 <yukilog-segmented> 属性，零重建零闪屏 */
+  #syncControls() {
     const c = PUBLIC_COPY.search;
     const r = this.#result;
-    const totalAll = r ? (r.articles.total + r.series.total + r.dynamics.total) : null;
-    const scopeDefs = [
-      { key: 'all', label: c.scopeAll, count: totalAll },
-      { key: 'articles', label: c.scopeArticles, count: r ? r.articles.total : null },
-      { key: 'series', label: c.scopeSeries, count: r ? r.series.total : null },
-      { key: 'dynamics', label: c.scopeDynamics, count: r ? r.dynamics.total : null },
-    ];
-    const sortDefs = [
-      { key: 'relevance', label: c.sortRelevance },
-      { key: 'recent', label: c.sortRecent },
-      { key: 'popular', label: c.sortPopular },
-    ];
+    const totalAll = r ? (r.articles.total + r.series.total + r.dynamics.total) : undefined;
+
+    const scopeSeg = this.$('#scope-seg');
+    if (scopeSeg) {
+      scopeSeg.options = [
+        { value: 'all', label: c.scopeAll, count: totalAll },
+        { value: 'articles', label: c.scopeArticles, count: r ? r.articles.total : undefined },
+        { value: 'series', label: c.scopeSeries, count: r ? r.series.total : undefined },
+        { value: 'dynamics', label: c.scopeDynamics, count: r ? r.dynamics.total : undefined },
+      ];
+      scopeSeg.value = this.#scope;
+    }
+
+    const sortSeg = this.$('#sort-seg');
+    if (sortSeg) {
+      sortSeg.options = [
+        { value: 'relevance', label: c.sortRelevance },
+        { value: 'recent', label: c.sortRecent },
+        { value: 'popular', label: c.sortPopular },
+      ];
+      sortSeg.value = this.#sort;
+    }
+
     const filterCount = this.#activeFilterCount();
-
-    renderInto(
-      host,
-      html`
-        <div class="pill-group" id="scope-pills" role="tablist" aria-label="${c.title}">
-          <span class="yk-pill-thumb" aria-hidden="true"></span>
-          ${scopeDefs.map(
-            (s) => html`
-              <button
-                type="button"
-                role="tab"
-                class="pill-btn ${this.#scope === s.key ? 'is-active' : ''}"
-                data-scope="${s.key}"
-              >
-                <span>${s.label}</span>
-                ${s.count !== null ? html`<span class="pill-count">${s.count}</span>` : ''}
-              </button>
-            `,
-          )}
-        </div>
-
-        <div class="right-controls">
-          <div class="pill-group" id="sort-pills">
-            <span class="yk-pill-thumb" aria-hidden="true"></span>
-            ${sortDefs.map(
-              (s) => html`
-                <button
-                  type="button"
-                  class="pill-btn ${this.#sort === s.key ? 'is-active' : ''}"
-                  data-sort="${s.key}"
-                >${s.label}</button>
-              `,
-            )}
-          </div>
-
-          <button
-            type="button"
-            class="filter-toggle ${this.#filtersOpen || filterCount > 0 ? 'is-open' : ''}"
-            id="filter-toggle"
-          >
-            <yukilog-icon name="sliders" size="14"></yukilog-icon>
-            <span>${c.filterToggle}</span>
-            ${filterCount > 0 ? html`<span class="filter-badge">${filterCount}</span>` : ''}
-          </button>
-        </div>
-      `,
-    );
-
-    requestAnimationFrame(() => {
-      syncPillThumb(this.$('#scope-pills'), this.$('#scope-pills .is-active'), 'search:scope');
-      syncPillThumb(this.$('#sort-pills'), this.$('#sort-pills .is-active'), 'search:sort');
-    });
-
-    for (const btn of host.querySelectorAll('[data-scope]')) {
-      btn.addEventListener('click', () => {
-        if (this.#scope === btn.dataset.scope) return;
-        this.#scope = btn.dataset.scope;
-        this.#page = 1;
-        void this.#runSearch();
-      });
+    const toggleBtn = this.$('#filter-toggle');
+    const badge = this.$('#filter-badge');
+    toggleBtn?.classList.toggle('is-open', this.#filtersOpen || filterCount > 0);
+    if (badge) {
+      badge.textContent = String(filterCount);
+      badge.classList.toggle('is-hidden', filterCount === 0);
     }
-    for (const btn of host.querySelectorAll('[data-sort]')) {
-      btn.addEventListener('click', () => {
-        if (this.#sort === btn.dataset.sort) return;
-        this.#sort = btn.dataset.sort;
-        this.#page = 1;
-        void this.#runSearch();
-      });
-    }
-    host.querySelector('#filter-toggle')?.addEventListener('click', () => {
-      this.#filtersOpen = !this.#filtersOpen;
-      this.$('#filter-drawer')?.classList.toggle('is-open', this.#filtersOpen);
-      this.#renderControlBar();
-    });
+    this.$('#filter-drawer')?.classList.toggle('is-open', this.#filtersOpen);
   }
 
-  #renderFilterDrawer() {
-    const drawer = this.$('#filter-drawer');
-    const host = this.$('#filter-panel-host');
-    if (!drawer || !host) return;
-    drawer.classList.toggle('is-open', this.#filtersOpen);
-
+  /** 同步持久化的 3 个 <yukilog-select>、双端时间滑块与激活筛选 chips */
+  #syncFilterControls() {
     const c = PUBLIC_COPY.search;
+    const catSel = this.$('#f-cat');
+    if (catSel) {
+      catSel.options = [
+        { value: '', label: c.filterAllOption },
+        ...this.#facets.categories.map((item) => ({
+          value: item.slug,
+          label: item.name,
+          meta: String(item.count),
+        })),
+      ];
+      catSel.value = this.#category;
+    }
+
+    const tagSel = this.$('#f-tag');
+    if (tagSel) {
+      tagSel.options = [
+        { value: '', label: c.filterAllOption },
+        ...this.#facets.tags.map((item) => ({
+          value: item.slug,
+          label: `#${item.name}`,
+          meta: String(item.count),
+        })),
+      ];
+      tagSel.value = this.#tag;
+    }
+
+    const serSel = this.$('#f-series');
+    if (serSel) {
+      serSel.options = [
+        { value: '', label: c.filterAllOption },
+        ...this.#facets.series.map((item) => ({
+          value: item.slug,
+          label: item.name,
+          meta: String(item.count),
+        })),
+      ];
+      serSel.value = this.#series;
+    }
+
     const months = this.#facets.months || [];
-    const hasMonths = months.length >= 2;
-    const maxIdx = Math.max(0, months.length - 1);
-    const startIdx = this.#from ? Math.max(0, months.indexOf(this.#from)) : 0;
-    const endIdx = this.#to && months.includes(this.#to) ? months.indexOf(this.#to) : maxIdx;
-    const low = Math.min(startIdx, endIdx);
-    const high = Math.max(startIdx, endIdx);
+    const timeRow = this.$('#time-row');
+    if (timeRow) {
+      const hasMonths = months.length >= 2;
+      timeRow.classList.toggle('is-hidden', !hasMonths);
+      if (hasMonths) {
+        const maxIdx = months.length - 1;
+        const startIdx = this.#from && months.includes(this.#from) ? months.indexOf(this.#from) : 0;
+        const endIdx = this.#to && months.includes(this.#to) ? months.indexOf(this.#to) : maxIdx;
+        const lo = Math.min(startIdx, endIdx);
+        const hi = Math.max(startIdx, endIdx);
 
-    const activeChips = [];
-    if (this.#category) {
-      const cat = this.#facets.categories.find((x) => x.slug === this.#category);
-      activeChips.push({ key: 'category', label: `${c.filterCategory}: ${cat?.name || this.#category}` });
-    }
-    if (this.#tag) {
-      const tag = this.#facets.tags.find((x) => x.slug === this.#tag);
-      activeChips.push({ key: 'tag', label: `#${tag?.name || this.#tag}` });
-    }
-    if (this.#series) {
-      const ser = this.#facets.series.find((x) => x.slug === this.#series);
-      activeChips.push({ key: 'series', label: `${c.filterSeries}: ${ser?.name || this.#series}` });
-    }
-    if (this.#from || this.#to) {
-      const a = fmtMonth(this.#from || months[0] || '');
-      const b = fmtMonth(this.#to || months[maxIdx] || '');
-      activeChips.push({ key: 'time', label: `${a} — ${b}` });
-    }
-
-    renderInto(
-      host,
-      html`
-        <div class="filter-panel">
-          <div class="filter-grid">
-            <label class="filter-field">
-              <span class="filter-label">${c.filterCategory}</span>
-              <select class="filter-select" id="f-cat">
-                <option value="">${c.filterAllOption}</option>
-                ${this.#facets.categories.map(
-                  (item) => html`<option value="${item.slug}" ${this.#category === item.slug ? 'selected' : ''}>${item.name} (${item.count})</option>`,
-                )}
-              </select>
-            </label>
-
-            <label class="filter-field">
-              <span class="filter-label">${c.filterTag}</span>
-              <select class="filter-select" id="f-tag">
-                <option value="">${c.filterAllOption}</option>
-                ${this.#facets.tags.map(
-                  (item) => html`<option value="${item.slug}" ${this.#tag === item.slug ? 'selected' : ''}>#${item.name} (${item.count})</option>`,
-                )}
-              </select>
-            </label>
-
-            <label class="filter-field">
-              <span class="filter-label">${c.filterSeries}</span>
-              <select class="filter-select" id="f-series">
-                <option value="">${c.filterAllOption}</option>
-                ${this.#facets.series.map(
-                  (item) => html`<option value="${item.slug}" ${this.#series === item.slug ? 'selected' : ''}>${item.name} (${item.count})</option>`,
-                )}
-              </select>
-            </label>
-          </div>
-
-          ${hasMonths
-            ? html`
-                <div class="time-row">
-                  <div class="time-head">
-                    <span class="filter-label">${c.filterTime}</span>
-                    <span class="time-readout" id="time-readout">
-                      ${low === 0 && high === maxIdx ? c.timeAll : `${fmtMonth(months[low])} — ${fmtMonth(months[high])}`}
-                    </span>
-                  </div>
-                  <div class="dual-range" id="dual-range">
-                    <div class="dual-track"></div>
-                    <div class="dual-fill"></div>
-                    <input type="range" id="range-from" min="0" max="${maxIdx}" step="1" value="${low}" aria-label="${c.filterTime}">
-                    <input type="range" id="range-to" min="0" max="${maxIdx}" step="1" value="${high}" aria-label="${c.filterTime}">
-                  </div>
-                  <div class="time-ticks">
-                    <span>${fmtMonth(months[0])}</span>
-                    <span>${fmtMonth(months[maxIdx])}</span>
-                  </div>
-                </div>
-              `
-            : ''}
-
-          ${activeChips.length
-            ? html`
-                <div class="filter-foot">
-                  <div class="active-chips">
-                    ${activeChips.map(
-                      (ch) => html`<button type="button" class="chip is-removable" data-rm="${ch.key}">${ch.label} ×</button>`,
-                    )}
-                  </div>
-                  <button type="button" class="reset-link" id="reset-filters">${c.filterClear}</button>
-                </div>
-              `
-            : ''}
-        </div>
-      `,
-    );
-
-    const dual = host.querySelector('#dual-range');
-    const syncSliderVisual = (a, b) => {
-      if (!dual || maxIdx === 0) return;
-      const p1 = (Math.min(a, b) / maxIdx) * 100;
-      const p2 = (Math.max(a, b) / maxIdx) * 100;
-      dual.style.setProperty('--range-start', `${p1}%`);
-      dual.style.setProperty('--range-end', `${p2}%`);
-      const readout = host.querySelector('#time-readout');
-      if (readout) {
-        const lo = Math.min(a, b);
-        const hi = Math.max(a, b);
-        readout.textContent = lo === 0 && hi === maxIdx
-          ? c.timeAll
-          : `${fmtMonth(months[lo])} — ${fmtMonth(months[hi])}`;
-      }
-    };
-    syncSliderVisual(low, high);
-
-    host.querySelector('#f-cat')?.addEventListener('change', (e) => {
-      this.#category = e.target.value;
-      this.#page = 1;
-      void this.#runSearch();
-    });
-    host.querySelector('#f-tag')?.addEventListener('change', (e) => {
-      this.#tag = e.target.value;
-      this.#page = 1;
-      void this.#runSearch();
-    });
-    host.querySelector('#f-series')?.addEventListener('change', (e) => {
-      this.#series = e.target.value;
-      this.#page = 1;
-      void this.#runSearch();
-    });
-
-    const rFrom = host.querySelector('#range-from');
-    const rTo = host.querySelector('#range-to');
-    if (rFrom && rTo) {
-      const onInput = () => syncSliderVisual(Number(rFrom.value), Number(rTo.value));
-      const onCommit = () => {
-        const lo = Math.min(Number(rFrom.value), Number(rTo.value));
-        const hi = Math.max(Number(rFrom.value), Number(rTo.value));
-        if (lo === 0 && hi === maxIdx) {
-          this.#from = '';
-          this.#to = '';
-        } else {
-          this.#from = months[lo];
-          this.#to = months[hi];
+        const rFrom = this.$('#range-from');
+        const rTo = this.$('#range-to');
+        if (rFrom && rTo) {
+          rFrom.max = String(maxIdx);
+          rTo.max = String(maxIdx);
+          rFrom.value = String(lo);
+          rTo.value = String(hi);
         }
-        this.#page = 1;
-        void this.#runSearch();
-      };
-      rFrom.addEventListener('input', onInput);
-      rTo.addEventListener('input', onInput);
-      rFrom.addEventListener('change', onCommit);
-      rTo.addEventListener('change', onCommit);
+        const tStart = this.$('#tick-start');
+        const tEnd = this.$('#tick-end');
+        if (tStart) tStart.textContent = fmtMonth(months[0]);
+        if (tEnd) tEnd.textContent = fmtMonth(months[maxIdx]);
+        this.#updateSliderVisual(lo, hi);
+      }
     }
 
-    for (const btn of host.querySelectorAll('[data-rm]')) {
-      btn.addEventListener('click', () => {
-        const k = btn.dataset.rm;
-        if (k === 'category') this.#category = '';
-        if (k === 'tag') this.#tag = '';
-        if (k === 'series') this.#series = '';
-        if (k === 'time') { this.#from = ''; this.#to = ''; }
+    const footHost = this.$('#filter-foot-host');
+    if (footHost) {
+      const activeChips = [];
+      if (this.#category) {
+        const cat = this.#facets.categories.find((x) => x.slug === this.#category);
+        activeChips.push({ key: 'category', label: `${c.filterCategory}: ${cat?.name || this.#category}` });
+      }
+      if (this.#tag) {
+        const tag = this.#facets.tags.find((x) => x.slug === this.#tag);
+        activeChips.push({ key: 'tag', label: `#${tag?.name || this.#tag}` });
+      }
+      if (this.#series) {
+        const ser = this.#facets.series.find((x) => x.slug === this.#series);
+        activeChips.push({ key: 'series', label: `${c.filterSeries}: ${ser?.name || this.#series}` });
+      }
+      if (this.#from || this.#to) {
+        const a = fmtMonth(this.#from || months[0] || '');
+        const b = fmtMonth(this.#to || months[months.length - 1] || '');
+        activeChips.push({ key: 'time', label: `${a} — ${b}` });
+      }
+
+      renderInto(
+        footHost,
+        activeChips.length
+          ? html`
+              <div class="filter-foot">
+                <div class="active-chips">
+                  ${activeChips.map(
+                    (ch) => html`<button type="button" class="chip is-removable" data-rm="${ch.key}">${ch.label} ×</button>`,
+                  )}
+                </div>
+                <button type="button" class="reset-link" id="reset-filters">${c.filterClear}</button>
+              </div>
+            `
+          : '',
+      );
+
+      for (const btn of footHost.querySelectorAll('[data-rm]')) {
+        btn.addEventListener('click', () => {
+          const k = btn.dataset.rm;
+          if (k === 'category') this.#category = '';
+          if (k === 'tag') this.#tag = '';
+          if (k === 'series') this.#series = '';
+          if (k === 'time') { this.#from = ''; this.#to = ''; }
+          this.#page = 1;
+          void this.#runSearch();
+        });
+      }
+      footHost.querySelector('#reset-filters')?.addEventListener('click', () => {
+        this.#category = '';
+        this.#tag = '';
+        this.#series = '';
+        this.#from = '';
+        this.#to = '';
         this.#page = 1;
         void this.#runSearch();
       });
     }
-    host.querySelector('#reset-filters')?.addEventListener('click', () => {
-      this.#category = '';
-      this.#tag = '';
-      this.#series = '';
-      this.#from = '';
-      this.#to = '';
-      this.#page = 1;
-      void this.#runSearch();
-    });
+  }
+
+  #updateSliderVisual(a, b) {
+    const months = this.#facets.months || [];
+    const maxIdx = Math.max(1, months.length - 1);
+    const lo = Math.min(a, b);
+    const hi = Math.max(a, b);
+    const dual = this.$('#dual-range');
+    if (dual) {
+      dual.style.setProperty('--range-start', `${(lo / maxIdx) * 100}%`);
+      dual.style.setProperty('--range-end', `${(hi / maxIdx) * 100}%`);
+    }
+    const readout = this.$('#time-readout');
+    if (readout) {
+      readout.textContent = lo === 0 && hi === maxIdx
+        ? PUBLIC_COPY.search.timeAll
+        : `${fmtMonth(months[lo])} — ${fmtMonth(months[hi])}`;
+    }
   }
 
   #renderExplore(host) {
@@ -815,10 +719,45 @@ export class YukilogPageSearch extends YukilogElement {
             <button type="submit" class="submit-btn">${COMMON_COPY.actions.search}</button>
           </form>
 
-          <div class="control-bar" id="control-bar"></div>
+          <div class="control-bar">
+            <yukilog-segmented id="scope-seg" tone="ink" memory-key="search:scope" value="${this.#scope}"></yukilog-segmented>
+            <div class="right-controls">
+              <yukilog-segmented id="sort-seg" tone="ink" memory-key="search:sort" value="${this.#sort}"></yukilog-segmented>
+              <button type="button" class="filter-toggle" id="filter-toggle">
+                <yukilog-icon name="sliders" size="14"></yukilog-icon>
+                <span>${c.filterToggle}</span>
+                <span class="filter-badge is-hidden" id="filter-badge">0</span>
+              </button>
+            </div>
+          </div>
 
-          <div class="filter-drawer ${this.#filtersOpen ? 'is-open' : ''}" id="filter-drawer">
-            <div class="filter-drawer-inner" id="filter-panel-host"></div>
+          <div class="filter-drawer" id="filter-drawer">
+            <div class="filter-panel">
+              <div class="filter-grid">
+                <yukilog-select id="f-cat" label="${c.filterCategory}" placeholder="${c.filterAllOption}"></yukilog-select>
+                <yukilog-select id="f-tag" label="${c.filterTag}" placeholder="${c.filterAllOption}"></yukilog-select>
+                <yukilog-select id="f-series" label="${c.filterSeries}" placeholder="${c.filterAllOption}"></yukilog-select>
+              </div>
+
+              <div class="time-row is-hidden" id="time-row">
+                <div class="time-head">
+                  <span class="filter-label">${c.filterTime}</span>
+                  <span class="time-readout" id="time-readout">${c.timeAll}</span>
+                </div>
+                <div class="dual-range" id="dual-range">
+                  <div class="dual-track"></div>
+                  <div class="dual-fill"></div>
+                  <input type="range" id="range-from" min="0" max="1" step="1" value="0" aria-label="${c.filterTime}">
+                  <input type="range" id="range-to" min="0" max="1" step="1" value="1" aria-label="${c.filterTime}">
+                </div>
+                <div class="time-ticks">
+                  <span id="tick-start"></span>
+                  <span id="tick-end"></span>
+                </div>
+              </div>
+
+              <div id="filter-foot-host"></div>
+            </div>
           </div>
         </section>
 
@@ -853,8 +792,68 @@ export class YukilogPageSearch extends YukilogElement {
       void this.#runSearch();
     }, { signal: this.signal });
 
-    this.#renderControlBar();
-    this.#renderFilterDrawer();
+    this.$('#scope-seg')?.addEventListener('change', (e) => {
+      this.#scope = e.detail.value;
+      this.#page = 1;
+      void this.#runSearch();
+    }, { signal: this.signal });
+
+    this.$('#sort-seg')?.addEventListener('change', (e) => {
+      this.#sort = e.detail.value;
+      this.#page = 1;
+      void this.#runSearch();
+    }, { signal: this.signal });
+
+    this.$('#filter-toggle')?.addEventListener('click', () => {
+      this.#filtersOpen = !this.#filtersOpen;
+      this.#syncControls();
+    }, { signal: this.signal });
+
+    this.$('#f-cat')?.addEventListener('change', (e) => {
+      this.#category = e.detail.value;
+      this.#page = 1;
+      void this.#runSearch();
+    }, { signal: this.signal });
+
+    this.$('#f-tag')?.addEventListener('change', (e) => {
+      this.#tag = e.detail.value;
+      this.#page = 1;
+      void this.#runSearch();
+    }, { signal: this.signal });
+
+    this.$('#f-series')?.addEventListener('change', (e) => {
+      this.#series = e.detail.value;
+      this.#page = 1;
+      void this.#runSearch();
+    }, { signal: this.signal });
+
+    const rFrom = this.$('#range-from');
+    const rTo = this.$('#range-to');
+    if (rFrom && rTo) {
+      const onInput = () => this.#updateSliderVisual(Number(rFrom.value), Number(rTo.value));
+      const onCommit = () => {
+        const months = this.#facets.months || [];
+        const maxIdx = Math.max(0, months.length - 1);
+        const lo = Math.min(Number(rFrom.value), Number(rTo.value));
+        const hi = Math.max(Number(rFrom.value), Number(rTo.value));
+        if (lo === 0 && hi === maxIdx) {
+          this.#from = '';
+          this.#to = '';
+        } else {
+          this.#from = months[lo] || '';
+          this.#to = months[hi] || '';
+        }
+        this.#page = 1;
+        void this.#runSearch();
+      };
+      rFrom.addEventListener('input', onInput, { signal: this.signal });
+      rTo.addEventListener('input', onInput, { signal: this.signal });
+      rFrom.addEventListener('change', onCommit, { signal: this.signal });
+      rTo.addEventListener('change', onCommit, { signal: this.signal });
+    }
+
+    this.#syncControls();
+    this.#syncFilterControls();
     this.#renderResults();
     requestAnimationFrame(() => input?.focus());
   }

@@ -1,10 +1,22 @@
 # hanakoi
 
-YukiLog 纯原生零构建前端目录（HTML + CSS + ES Modules JS + `<yukilog-*>` Web Components）。
+YukiLog 纯原生零构建前端（标准 HTML + 独立 CSS + 原生 ES Modules JS + `<yukilog-*>` Web Components；彻底零 Node.js、零打包器、零前端第三方框架）。
 
-- `shared/`：全站单套设计 Token、UI 文案字典、`<yukilog-*>` 组件库、静态 SVG 资源与核心基类
-- `public/`：公开站互动版（`?ssr=0`）独立 API、状态、页面与博客级阅读增强
-- `admin/`：管理后台独立 API、状态、页面与轻量 `.ly` 写作工作台
-- `vendor/`：锁死版本的静态单文件按需懒加载引擎（`katex`、`mermaid`）
+## 目录结构
 
-> 建设中：待阶段 4–5 完成全部页面迁移与验收后，将彻底移除旧 `web/` 目录及 Node.js 依赖。
+- `shared/`：全站共享基础设施（公开站与管理端复用同一套）
+  - `tokens/`：全站唯一设计 Token（`tokens.css`）、寒蝉全圆 & FiraCode 字体声明、以及 Shadow DOM 共享基础重置（`shadow-reset.css`，含夜航 `[data-tip]` 气泡、`.yk-pill-thumb` 弹簧滑块与 `.yk-search-hit` 定位高亮）
+  - `copy/`：UI 文案字典（`common.js` / `public.js` / `admin.js`），严禁在页面逻辑内散落硬编码 UI 文案
+  - `core/`：Web Components 基类（`element.js`、`loadStyleSheet` 零闪烁外置样式加载）、防 XSS 模板引擎（`html.js`）、路由（`router.js`）、HTTP 客户端（`http.js`）、流体动效内核（`motion.js`）、跨页正文精准定位高亮（`highlight.js`）
+  - `components/`：全站共享 `<yukilog-*>` 组件库（`icon`、`button`、`input`、`textarea`、`select`、`toggle`、`checkbox`、`segmented`、`badge`、`card`、`modal`、`toast`、`empty`、`tag-input`、`tabs`、`image-viewer`、`cover`、`prose`、`editor`、`media-picker`、`focal-picker`）
+  - `lianmarkup/`：由上游 `../LianMarkup` 单向同步的正文渲染样式/增强与 `.ly` 源码编辑器（只同步不直接修改）
+  - `assets/`：本地自托管字体与静态 SVG 图标
+- `public/`：公开站沉浸版（`?ssr=0`）外壳、API 客户端、业务组件（开屏、首屏、刊头、分页、订阅中心弹窗、文章卡、精选系列）与各页面（首页、文章、文章详情、系列、动态、友链、搜索工作台）
+- `admin/`：管理后台 SPA 外壳、API 客户端、状态中心与全部站务/写作页面
+- `vendor/`：锁死版本的单文件按需懒加载引擎（`katex`、`mermaid`），由上游单向同步
+
+## 开发约定
+
+1. **JS 与独立 `.css` 严格分离**：组件样式一律放同目录 `.css`，通过 `await loadStyleSheet(new URL('./xxx.css', import.meta.url))` 加载，禁止在 JS 内拼接 CSS 或写静态内联 `style="..."`。
+2. **优先复用 `shared/components/`**：分段胶囊切换用 `<yukilog-segmented>`、下拉选择用 `<yukilog-select>`、正文渲染用 `<yukilog-prose>`，禁止在单页重复造轮子。
+3. **局部更新防抖动**：涉及输入框、滚动列表或高频交互的页面采用持久化外壳 + 局部 `renderInto` 更新，避免整棵 DOM 重建导致焦点丢失或页面跳动。

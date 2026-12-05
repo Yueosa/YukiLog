@@ -21,7 +21,7 @@ export const PUBLIC_COPY = Object.freeze({
     defaultQuote: '这里分享她所热爱的技术、思考，以及情绪、挣扎',
   }),
   identity: Object.freeze({
-    traits: '灵魂 · 夜航 · 记忆',
+    traits: '重构 · 叙事 · 幻想',
     statsKicker: '站点信息',
     statArticles: '文章',
     statDynamics: '动态',

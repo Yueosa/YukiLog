@@ -56,18 +56,6 @@
   background: var(--yk-color-surface);
 }
 
-.sort-tabs > .yk-pill-thumb {
-  position: absolute;
-  top: 0;
-  left: 0;
-  z-index: 0;
-  border-radius: 999px;
-  background: var(--yk-color-ink);
-  pointer-events: none;
-  opacity: 0;
-  will-change: transform, width;
-}
-
 .sort-tabs button {
   position: relative;
   z-index: 1;

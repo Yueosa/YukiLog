@@ -124,6 +124,19 @@ video {
   transform: translate(-50%, 0) rotate(225deg);
 }
 
+/* 全局共享弹簧胶囊指示器（供 syncPillThumb 驱动，top/left 严格归零以防偏移） */
+.yk-pill-thumb {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  border-radius: 999px;
+  background: var(--yk-color-ink);
+  pointer-events: none;
+  opacity: 0;
+  will-change: transform, width;
+}
+
 /* 搜索跳转精准正文命中高亮（全站 Shadow DOM 共享） */
 .yk-search-hit {
   padding: 1px 4px;

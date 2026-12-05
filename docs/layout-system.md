@@ -91,7 +91,7 @@ hero（沉浸式首屏：轮换背景 / 欢迎大文字 / 语录卡 / ENTER 整�
 | `brand` | `text` / `scale` | 品牌文字（空 = 站点标题）与字号倍率 0.8–2.0 |
 | `topnav` | `display` / `align` / `align-mobile` | 图标+文字/仅图标/仅文字（SSR 仅内页顶栏生效）；角导航对齐 start/center/end；移动端胶囊顶栏停靠（仅 Lit） |
 | `hero-title` | `text` / `accent` | 欢迎大文字（空 = 默认欢迎语）与高亮字符（空 = 「恋」） |
-| `identity-band` | `traits` | 个人标签行（空 = 「灵魂 · 夜航 · 记忆」） |
+| `identity-band` | `traits` | 个人标签行（空 = 「重构 · 叙事 · 幻想」） |
 | `masthead` | `default-sort` | 首页默认排序 featured/popular/recent（空 = 精选） |
 | `article-feed` | `cover` `category` `date` `summary` `tags` `views` `likes` | 文章卡片逐字段开关（boolean，空 = 全显示） |
 
