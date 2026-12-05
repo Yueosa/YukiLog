@@ -201,6 +201,21 @@ YukiLog/
   - 公开站全部页面精雕验收完成：寒蝉全圆 & FiraCode 字体体系、夜航开屏与三层波浪、顶部三胶囊（「重构 · 叙事 · 幻想」+ 订阅铃铛）、首页双栏（移除 `owner_bio`，`003_drop_owner_bio.sql`）、100dvh 文章展柜（3×2/2×3 FLIP）、100dvh 无限循环横向卷轴系列页、100dvh 双栏动态工作台、友链名片墙 + 24 小时自动健康巡检与自动下架/复活（`004_friend_health_and_series_sub.sql`）、全站统一订阅中心（文章/系列/动态独立订阅 + 防重与防风暴）、高级搜索工作台（隐私排除评论/友链 + 双端年月滑块 + 跨页 `TreeWalker` 精准定位高亮）、文章详情页（Tufte 挂边多级旁注 + Top-Layer 叠层旁注栈 + `CC BY-NC-SA 4.0` 小卡片 + 封面上下篇 + `nav-state.js` 无损进度恢复 + `reading-prefs.js` 三档布局/字号 + 左下角双形态章节浮窗）、双形态系列详情页与共享 `<yukilog-back-pill>`。
   - 上游 `../LianMarkup` 将原版满血 CodeMirror 6 打包为锁死版本单文件 ESM vendor（`vendor/codemirror/lianmarkup-cm6.esm.js`），恢复 `View Transitions` 与全部正文漂移修复，并已成功部署至生产 `https://ly.yeastar.xin/`。
 
+- **2026-12-05（第 10 轮：管理后台全 15 个页面模块与共享组件库精雕竣工）**：
+  - **顶层外壳 & 共享组件升级**：彻底移除传统深色侧栏与冗余刷新栏，升级为与公开站同源的**顶部三胶囊浮动顶栏**（左站长信息直达公开站 · 中 12 项等宽两字 Tab 含物理弹簧黑滑块与未读角标 · 右退出登录）与持久化局部更新外壳；将 `<yukilog-pager>` 与 `<yukilog-back-pill>` 升格为全站共享组件（完整覆盖管理端 Hash 路由来源追踪与 Tab 原位回退）；重做 `<yukilog-tabs>` 为毛玻璃弹簧胶囊滑块；升级 `<yukilog-tag-input>` 为聚焦浮出下拉、`<yukilog-select>` 支持 `align="right"` 防折行、`<yukilog-cover>` 支持 `fill` 弹性高度、`<yukilog-focal-picker>` 改为 60fps 丝滑无重绘拖拽+缩放滑块、`<yukilog-media-picker>` 接入共享用途分类筛选与 GIF 角标。
+  - **全部 15 个管理页面全面重做**：
+    - 概览（`dashboard`）：时段问候条 + 待办提醒胶囊 + 创作快捷入口 + 可交互 6 宫格 KPI + 2×2 均衡内容画布；
+    - 文章（`articles`、`article-edit`）：单栏控制条 + 桌面 `100dvh` 零滚动 `4×2` 封面展柜（精选/发布/撤回单卡原地无闪烁更新）+ 独立 7:3 一屏写作工作台（持久化 CodeMirror 6 ↔ 预览无损切换 + 紧凑封面横条 + 双列一屏元数据）；
+    - 系列（`series`、`series-edit`）：`4×2` 封面展柜 + **全新独立可视化分章大纲工作台**（完整对接 `GET/PUT /api/admin/series/{id}/chapters`，支持新建/改名/排序/解散分章、批量多选收录文章、跨章转移、原位编辑 `series_title`）；
+    - 动态（`dynamics`、`dynamic-edit`）：`4×3` 严丝合缝对齐展柜 + 独立动态写作工作台（CodeMirror 6 + 实时预览 + 12 组预设心情与历史心情胶囊 + 拖拽/点击/粘贴上传图片 + 灯箱放大调序）；
+    - 分类与标签拆分为独立顶级双页（`categories`、`tags`）：分类支持直观 `↑/↓` 排序、归属文章面板与单篇/整批迁移；标签支持搜索、闲置筛选与一键清理、3×9 分页矩阵、无损合并标签与单篇摘除；
+    - 评论（`comments`）：左「有评论的内容」索引 + 右筛选分页评论流 + 一键直达公开站文章/动态评论区；
+    - 媒体（`media` + `state/media-usage.js` + 后端 `ops::media` 跳过代码块与去重）：双联等高入库舱（拖拽/粘贴上传 + 悬浮完整无裁切 URL 实时预览）、自动用途分类与 GIF 动图角标、`6×3` 桌面 `100dvh` 分页展柜，以及支持图片/GIF/视频/音频预览退避与 `2×4` 分页的正文外链扫描；
+    - 友链（`friends`）：真实圆形头像 + `2×4` 双列展柜 + 待审申请置顶与一键上架 + 「一键探测」批量并发巡检 + 直观 `‹ / ›` 调序免填权重；
+    - 消息（`notifications`）：70:30 双栏（左按类型分段的站内收件箱 + 智能前往处理；右常驻邮件提醒配置侧栏）；
+    - 订阅（`subscriptions`）：双 Tab 分页，订阅者自动拉取 QQ 邮箱真实头像并支持直达该邮箱投递记录，投递记录完整解析收件人/关联文章动态与错误；
+    - 站点设置（`settings`）：全宽 44:56 双栏中枢（实时微缩首屏预览、清晰 `‹ / › / 焦点 / 删除` 首屏画廊、支持 GIF 动图的内页刊头预览、社交链接自动图标识别与调序、顶部改密与 `Ctrl+S` 保存）。
+
 ## 生产库上线变更清单（部署前必核对，防止漏迁数据！）
 
 ### 1. 自动执行部分（`sudo ./ops/deploy-from-git.sh` 自动备份并幂等执行）
@@ -210,19 +225,14 @@ YukiLog/
 ### 2. 需站长在生产环境同步的 3 项真实业务数据（此前仅放在本地 `.build-tmp/local-seed/` 演练）
 1. **新建系列 `Arch Linux: 折腾日记`（`slug: arch-linux-notes`）**：上传竖屏封面图 `arch-linux-cover.jpg`，并将 4 篇 Arch 相关文章（`archlinux-guide`、`arch-linux-mihomo-webui-clash`、`hyprland-linuxqq-fcitx`、`hyprland-layout-bug-1`）按序归入该系列（不设章，保持纯篇形态）；
 2. **补齐 2 位友链的真实头像 URL**：为 `Fuhao574` 与 `Levy的博客` 补填真实头像外链；
-3. **为 `ShellStory: 贝壳的故事` 编排 3 个章与 11 节**：建立 `第零章 · 贝壳的故事`（1 节）、`第一章 · 价值和交换`（4 节）、`第二章 · 创造货币`（6 节），并填入各篇 `series_title` 精简短标题（可通过后续完善的管理端 `#/series` 分章编排界面操作，或由站长审核幂等 SQL 脚本在生产库执行）。
+3. **为 `ShellStory: 贝壳的故事` 编排 3 个章与 11 节**：建立 `第零章 · 贝壳的故事`（1 节）、`第一章 · 价值和交换`（4 节）、`第二章 · 创造货币`（6 节），并填入各篇 `series_title` 精简短标题（现已可直接在管理端 `#/series` 可视化编排界面操作完成）。
 
-## 下一阶段交接清单：管理后台（`hanakoi/admin/`）精雕与验收
+## 上线前终检清单
 
-当前状态：**公开站沉浸版 + 书简版（`?ssr=1`）+ 上游 `LianMarkup`（含零 Node CodeMirror 6 并已部署至 `ly.yeastar.xin`）+ 管理台登录页均已验收完成**。下一步逐页打磨管理台（12 个页面，最新 commit `9473354`）：
-
-1. **核心功能缺口（优先补齐）**：
-   - **`#/series`（`hanakoi/admin/pages/series.js`）**：目前只实现了平铺文章排序，**尚未接入可视化「建章 + 归节 + 调整章序/节号 + 编辑 `series_title`」编排**（后端 `GET/PUT /api/admin/series/{id}/chapters` 已完备，只需前端升级即可让生产库直接可视化管理 `ShellStory` 三章十一节！）；
-   - **`#/articles/new` & `#/articles/:id`（`article-edit.js`）**：全面实测新同步的真 CodeMirror 6 `<yukilog-editor>`（浅/深色样式、Shadow DOM 滚动条、7:3 实时预览、Front Matter 一键回填、插入媒体库图片/封面选择、快捷键与局部更新防丢焦）。
-2. **视觉与交互统一精雕**：
-   - 统一管理端外壳（`admin/app.{js,css}`）与 12 页的视觉精致度、间距与 `hanakoi/shared/components/` 复用度；
-   - 逐页验收：`dashboard`（概览）、`articles`（文章列表/筛选/精选）、`dynamics`（动态多图与心情）、`taxonomy`（分类/标签）、`comments`（两级楼中楼评论审核）、`media`（上传/外链拉取/站外引用扫描）、`friends`（24 小时健康巡检徽标与「立即检测」按钮）、`notifications`（站内消息与邮件频率）、`subscriptions`（含文章/系列/动态三类订阅徽标与投递重试/取消）、`settings`（站点信息、首屏多图 `<yukilog-focal-picker>`、管理员改密）。
-3. **上线前终检**：
-   - 全量 `cargo test --workspace`（0 警告）+ 前端 JS 语法全检 + `ops/deploy-from-git.sh` 演练核对 + 按上方生产库清单同步 3 项业务数据。
+- **当前状态**：公开站沉浸版 + 书简版（`?ssr=1`）+ 上游 `LianMarkup`（含零 Node CodeMirror 6 并已部署至 `ly.yeastar.xin`）+ **管理后台全 15 个页面模块均已精雕完成**。
+- **下一步**：
+  1. 站长实机验收 `settings` 及全站收尾微调；
+  2. 执行全量 `cargo test --workspace`（0 警告）+ 前端 JS 语法全检；
+  3. 站长本人 `git push`，云端执行 `git pull && sudo ./ops/deploy-from-git.sh` 平滑上线并按上方清单同步 3 项真实业务数据。
 
 

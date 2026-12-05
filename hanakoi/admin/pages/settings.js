@@ -1,286 +1,314 @@
-/** 管理端站点设置页：<yukilog-admin-settings>
- * 彻底移除了过时的 admin#/appearance（色板/字体/圆角/导航布局/部件旋钮/一言源），
- * 仅保留站点基础信息、站点头像、沉浸式首屏（大标题/高亮字/语录/轮换背景+焦点缩放）、内页刊头与社交链接。 */
+/**
+ * 管理端站点设置中枢：<yukilog-admin-settings>
+ * - 顶栏：标题提示 + 修改密码 + 访问公开站 + 保存站点设置（支持 Ctrl+S）；
+ * - 全宽 44 : 56 双栏桌面 100dvh 布局：
+ *   左栏：站点名片与身份（实时头像预览 + 站点基础信息）+ 社交链接（自动图标识别 + 上下调序）；
+ *   右栏：沉浸式首屏实时微缩预览 + 清晰操作的首屏背景图画廊（‹ / › / 焦点 / 移除 + 灯箱）+ 内页刊头背景预览。
+ */
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
-import { html } from '../../shared/core/html.js';
+import { html, renderInto } from '../../shared/core/html.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
 import { resolveSocialIcon } from '../../shared/components/icon.js';
 import { toast } from '../../shared/components/toast.js';
+import { openImageViewer } from '../../shared/components/image-viewer.js';
 import { adminApi } from '../api/client.js';
 import { adminStore } from '../state/store.js';
 import { classifyMediaList } from '../state/media-usage.js';
 
 const sheet = await loadStyleSheet(new URL('./settings.css', import.meta.url));
 
+function heroIdOf(item) {
+  return typeof item === 'string' ? item : item?.mediaId || '';
+}
+
+function renderAccentTitle(title, accent) {
+  const text = String(title || '');
+  const marks = new Set([...String(accent || '')]);
+  if (!marks.size) return html`${text}`;
+  return html`${[...text].map((ch) => (marks.has(ch) ? html`<span class="hero-accent">${ch}</span>` : ch))}`;
+}
+
 export class YukilogAdminSettings extends YukilogElement {
   static styles = [sheet];
 
+  #mounted = false;
   #draft = null;
   #pickerTarget = null; // avatar | masthead | hero
   #focalIndex = -1;
-  #pwOpen = false;
+  #saving = false;
   #pwCurrent = '';
   #pwNext = '';
+  #changingPw = false;
 
   onConnect() {
     if (adminStore.settings) this.#draft = structuredClone(adminStore.settings);
+
     adminStore.addEventListener(
       'change',
-      () => {
+      (event) => {
+        const kind = event?.detail?.kind;
+        if (kind === 'busy' || kind === 'overview') return;
         if (!this.#draft && adminStore.settings) {
           this.#draft = structuredClone(adminStore.settings);
-          this.requestRender();
+          if (this.#mounted) this.#syncAllViews();
+        }
+      },
+      { signal: this.signal },
+    );
+
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+          e.preventDefault();
+          void this.#save();
         }
       },
       { signal: this.signal },
     );
   }
 
-  #heroId(item) {
-    return typeof item === 'string' ? item : item.mediaId;
+  #mediaMap() {
+    return new Map(adminStore.media.map((m) => [m.id, m]));
   }
 
-  async #save() {
+  #syncAllViews() {
+    if (!this.#draft) return;
+    this.$('#settings-loading')?.classList.add('is-hidden');
+    this.$('#settings-grid')?.classList.remove('is-hidden');
+
     const d = this.#draft;
-    if (!d) return;
-    const body = {
-      siteTitle: d.siteTitle.trim(),
-      siteDescription: d.siteDescription?.trim() || null,
-      ownerName: d.ownerName.trim(),
-      avatarMediaId: d.avatarMediaId || null,
-      avatarExternalUrl: d.avatarExternalUrl?.trim() || null,
-      mastheadMediaId: d.mastheadMediaId || null,
-      heroBackgroundMediaIds: d.heroBackgroundMediaIds || [],
-      heroTitle: d.heroTitle.trim(),
-      heroTitleAccent: d.heroTitleAccent ?? '',
-      heroQuote: d.heroQuote?.trim() || null,
-      socialLinks: (d.socialLinks || [])
-        .map((l) => ({ label: l.label.trim(), url: l.url.trim() }))
-        .filter((l) => l.label || l.url),
+    const setVal = (sel, val) => {
+      const el = this.$(sel);
+      if (el && el.value !== String(val ?? '')) el.value = String(val ?? '');
     };
-    await adminStore.run(async () => {
-      const updated = await adminApi.putSettings(body);
-      this.#draft = structuredClone(updated);
-      await adminStore.refreshAll();
-    }, '站点设置已保存');
+    setVal('[data-f="siteTitle"]', d.siteTitle);
+    setVal('[data-f="ownerName"]', d.ownerName);
+    setVal('[data-f="siteDescription"]', d.siteDescription || '');
+    setVal('[data-f="avatarExternalUrl"]', d.avatarExternalUrl || '');
+    setVal('[data-f="heroTitle"]', d.heroTitle);
+    setVal('[data-f="heroTitleAccent"]', d.heroTitleAccent || '');
+    setVal('[data-f="heroQuote"]', d.heroQuote || '');
+
+    this.#renderAvatarBox();
+    this.#renderHeroLivePreview();
+    this.#renderHeroGrid();
+    this.#renderMastheadBox();
+    this.#renderSocialList();
   }
 
-  async #changePassword() {
-    if (this.#pwNext.length < 12) return toast.error('新密码至少 12 位');
-    await adminStore.run(async () => {
-      await adminApi.changePassword(this.#pwCurrent, this.#pwNext);
-      this.#pwOpen = false;
-      this.#pwCurrent = '';
-      this.#pwNext = '';
-      await adminStore.logout();
-    }, ADMIN_COPY.auth.passwordChanged);
-  }
-
-  template() {
+  #renderAvatarBox() {
+    const host = this.$('#avatar-box-host');
+    if (!host || !this.#draft) return;
     const d = this.#draft;
-    if (!d) return html`<yukilog-skeleton lines="6" height="28"></yukilog-skeleton>`;
     const c = ADMIN_COPY.settings;
-    const mediaMap = new Map(adminStore.media.map((m) => [m.id, m]));
-    const avatarMedia = d.avatarMediaId ? mediaMap.get(d.avatarMediaId) : null;
-    const avatarUrl = avatarMedia?.url || d.avatarExternalUrl || '';
-    const mastheadMedia = d.mastheadMediaId ? mediaMap.get(d.mastheadMediaId) : null;
-    const heroBgs = d.heroBackgroundMediaIds || [];
+    const media = d.avatarMediaId ? this.#mediaMap().get(d.avatarMediaId) : null;
+    const avatarUrl = media?.url || d.avatarExternalUrl?.trim() || '';
+    const initial = (d.ownerName || d.siteTitle || 'Y').slice(0, 1);
 
-    return html`
-      <yukilog-panel title="${c.sectionBasic}">
-        <div class="stack">
-          <div class="grid-2">
-            <yukilog-input label="${c.fieldSiteTitle}" data-f="siteTitle" value="${d.siteTitle}"></yukilog-input>
-            <yukilog-input label="${c.fieldOwnerName}" data-f="ownerName" value="${d.ownerName}"></yukilog-input>
-          </div>
-          <yukilog-input label="${c.fieldSiteDesc}" maxlength="300" data-f="siteDescription" value="${d.siteDescription || ''}"></yukilog-input>
+    renderInto(
+      host,
+      html`
+        <div class="avatar-ring">
+          ${avatarUrl
+            ? html`<button class="avatar-btn" type="button" data-zoom-avatar aria-label="查看头像大图">
+                <img class="avatar-img" src="${avatarUrl}" alt="头像" referrerpolicy="no-referrer">
+              </button>`
+            : html`<span class="avatar-img is-fallback">${initial}</span>`}
         </div>
-      </yukilog-panel>
-
-      <yukilog-panel title="${c.sectionIdentity}">
-        <div class="avatar-row">
-          <div class="avatar-box">${avatarUrl ? html`<img src="${avatarUrl}" alt="头像">` : '无'}</div>
-          <div class="stack is-grow">
-            <div class="ops">
-              <yukilog-button size="sm" data-pick="avatar">${c.pickFromLibrary}</yukilog-button>
-              ${d.avatarMediaId ? html`<yukilog-button size="sm" tone="ghost" data-clear="avatar">${c.clearSelection}</yukilog-button>` : ''}
-            </div>
-            <yukilog-input label="${c.fieldAvatarUrl}" type="url" data-f="avatarExternalUrl" value="${d.avatarExternalUrl || ''}"></yukilog-input>
+        <div class="avatar-side">
+          <div class="avatar-hint">${c.fieldAvatarMedia}</div>
+          <div class="avatar-ops">
+            <yukilog-button size="sm" tone="secondary" pill data-pick="avatar">
+              ${d.avatarMediaId ? c.changeImage : c.pickFromLibrary}
+            </yukilog-button>
+            ${d.avatarMediaId
+              ? html`<yukilog-button size="sm" tone="ghost" pill data-clear="avatar">${c.clearSelection}</yukilog-button>`
+              : ''}
           </div>
         </div>
-      </yukilog-panel>
+      `,
+    );
 
-      <yukilog-panel title="${c.sectionHero}">
-        <div class="stack">
-          <div class="grid-2">
-            <yukilog-input label="${c.fieldHeroTitle}" maxlength="40" data-f="heroTitle" value="${d.heroTitle}"></yukilog-input>
-            <yukilog-input label="${c.fieldHeroAccent}" maxlength="8" data-f="heroTitleAccent" value="${d.heroTitleAccent}"></yukilog-input>
-          </div>
-          <yukilog-input label="${c.fieldHeroQuote}" maxlength="120" data-f="heroQuote" value="${d.heroQuote || ''}"></yukilog-input>
-
-          <div>
-            <div class="ops section-head">
-              <strong class="section-label">${c.fieldHeroBgs}（${heroBgs.length}/12）</strong>
-              <yukilog-button size="sm" data-pick="hero" ${heroBgs.length >= 12 ? 'disabled' : ''}>${c.addHeroBg}</yukilog-button>
-            </div>
-            ${heroBgs.length
-              ? html`<div class="hero-grid">
-                  ${heroBgs.map((item, idx) => {
-                    const id = this.#heroId(item);
-                    const media = mediaMap.get(id);
-                    const focal = typeof item === 'object' ? item.position : null;
-                    return html`
-                      <div class="hero-tile">
-                        ${media ? html`<img src="${media.thumb_url || media.url}" alt="">` : ''}
-                        <div class="hero-tile-bar">
-                          <div class="ops">
-                            <yukilog-button size="sm" tone="ghost" data-hmove="${idx}" data-dir="-1" ${idx === 0 ? 'disabled' : ''}>↑</yukilog-button>
-                            <yukilog-button size="sm" tone="ghost" data-hmove="${idx}" data-dir="1" ${idx === heroBgs.length - 1 ? 'disabled' : ''}>↓</yukilog-button>
-                            <yukilog-button size="sm" tone="ghost" data-hfocal="${idx}" title="${focal || c.pickFocal}">⌖</yukilog-button>
-                          </div>
-                          <yukilog-button size="sm" tone="danger" data-hdel="${idx}">×</yukilog-button>
-                        </div>
-                      </div>
-                    `;
-                  })}
-                </div>`
-              : html`<yukilog-empty text="尚未配置首屏背景图"></yukilog-empty>`}
-          </div>
-
-          <div>
-            <div class="ops section-head">
-              <strong class="section-label">${c.fieldMasthead}</strong>
-              <yukilog-button size="sm" data-pick="masthead">${c.pickFromLibrary}</yukilog-button>
-              ${d.mastheadMediaId ? html`<yukilog-button size="sm" tone="ghost" data-clear="masthead">${c.clearSelection}</yukilog-button>` : ''}
-            </div>
-            <div class="masthead-preview">
-              ${mastheadMedia ? html`<img src="${mastheadMedia.card_url || mastheadMedia.url}" alt="">` : '未设置'}
-            </div>
-          </div>
-        </div>
-      </yukilog-panel>
-
-      <yukilog-panel title="${c.sectionSocial}" count="${(d.socialLinks || []).length}/12">
-        <yukilog-button slot="actions" size="sm" data-act="add-social">
-          <yukilog-icon name="plus" size="14"></yukilog-icon>${c.addSocial}
-        </yukilog-button>
-        <div class="stack">
-          ${(d.socialLinks || []).map(
-            (link, idx) => html`
-              <div class="social-row">
-                <div class="social-icon-preview">
-                  <yukilog-icon name="${resolveSocialIcon(link.label)}" size="16"></yukilog-icon>
-                </div>
-                <yukilog-input placeholder="${c.socialLabelPlaceholder}" data-sl-label="${idx}" value="${link.label}"></yukilog-input>
-                <yukilog-input placeholder="${c.socialUrlPlaceholder}" data-sl-url="${idx}" value="${link.url}"></yukilog-input>
-                <yukilog-button size="sm" tone="danger" data-sl-del="${idx}">${COMMON_COPY.actions.delete}</yukilog-button>
-              </div>
-            `,
-          )}
-        </div>
-      </yukilog-panel>
-
-      <div class="save-bar">
-        <yukilog-button size="sm" tone="ghost" data-act="open-pw">${ADMIN_COPY.auth.changePassword}</yukilog-button>
-        <yukilog-button tone="primary" data-act="save" ${adminStore.busy ? 'loading' : ''}>${c.saveSettings}</yukilog-button>
-      </div>
-
-      <yukilog-media-picker images-only></yukilog-media-picker>
-      <yukilog-focal-picker></yukilog-focal-picker>
-
-      <yukilog-modal title="${ADMIN_COPY.auth.changePassword}" size="sm" ${this.#pwOpen ? 'open' : ''}>
-        <div class="stack">
-          <yukilog-input label="${ADMIN_COPY.auth.currentPassword}" type="password" data-pw="current" value="${this.#pwCurrent}"></yukilog-input>
-          <yukilog-input label="${ADMIN_COPY.auth.newPassword}" type="password" data-pw="next" value="${this.#pwNext}"></yukilog-input>
-        </div>
-        <div slot="footer">
-          <yukilog-button tone="secondary" data-act="close-pw">${COMMON_COPY.actions.cancel}</yukilog-button>
-          <yukilog-button tone="primary" data-act="do-pw">${COMMON_COPY.actions.confirm}</yukilog-button>
-        </div>
-      </yukilog-modal>
-    `;
+    const img = host.querySelector('img.avatar-img');
+    img?.addEventListener('error', () => {
+      const btn = img.closest('.avatar-btn');
+      const span = document.createElement('span');
+      span.className = 'avatar-img is-fallback';
+      span.textContent = initial;
+      if (btn) btn.replaceWith(span);
+      else img.replaceWith(span);
+    });
+    host.querySelector('[data-zoom-avatar]')?.addEventListener('click', () => {
+      if (avatarUrl) openImageViewer([{ src: avatarUrl, alt: d.ownerName || '头像' }], 0);
+    });
+    host.querySelector('[data-pick="avatar"]')?.addEventListener('click', () => this.#openMediaPicker('avatar'));
+    host.querySelector('[data-clear="avatar"]')?.addEventListener('click', () => {
+      this.#draft.avatarMediaId = null;
+      this.#renderAvatarBox();
+    });
   }
 
-  onRendered() {
+  #renderHeroLivePreview() {
+    const host = this.$('#hero-live-preview');
+    if (!host || !this.#draft) return;
     const d = this.#draft;
-    if (!d) return;
+    const firstItem = (d.heroBackgroundMediaIds || [])[0];
+    const media = firstItem ? this.#mediaMap().get(heroIdOf(firstItem)) : null;
+    const bgUrl = media ? (media.card_url || media.url) : '';
+    const pos = typeof firstItem === 'object' && firstItem?.position ? firstItem.position : '50% 50%';
+    const size = typeof firstItem === 'object' && firstItem?.size ? firstItem.size : 'cover';
+    const quote = (d.heroQuote || '').trim() || (d.siteDescription || '').trim();
 
-    for (const key of ['siteTitle', 'ownerName', 'siteDescription', 'avatarExternalUrl', 'heroTitle', 'heroTitleAccent', 'heroQuote']) {
-      this.$(`[data-f="${key}"]`)?.addEventListener('input', (e) => { d[key] = e.detail.value; }, { signal: this.signal });
+    renderInto(
+      host,
+      html`
+        <div
+          class="live-stage"
+          style="${bgUrl ? `background-image:url('${bgUrl}');background-position:${pos};background-size:${size};` : ''}"
+        >
+          <div class="live-scrim" aria-hidden="true"></div>
+          <span class="live-tag">HERO PREVIEW</span>
+          <div class="live-center">
+            <div class="live-title">${renderAccentTitle(d.heroTitle || d.siteTitle || 'YukiLog', d.heroTitleAccent)}</div>
+            ${quote ? html`<div class="live-quote">${quote}</div>` : ''}
+          </div>
+        </div>
+      `,
+    );
+  }
+
+  #renderHeroGrid() {
+    const host = this.$('#hero-grid-host');
+    const countEl = this.$('#hero-count');
+    const addBtn = this.$('#btn-add-hero');
+    if (!host || !this.#draft) return;
+
+    const c = ADMIN_COPY.settings;
+    const list = this.#draft.heroBackgroundMediaIds || [];
+    const mediaMap = this.#mediaMap();
+
+    if (countEl) countEl.textContent = `${list.length} / 12`;
+    if (addBtn) {
+      if (list.length >= 12) addBtn.setAttribute('disabled', '');
+      else addBtn.removeAttribute('disabled');
     }
 
-    const picker = this.$('yukilog-media-picker');
-    if (picker) {
-      picker.media = classifyMediaList(adminStore.media, adminStore);
-      picker.addEventListener(
-        'pick',
-        (e) => {
-          if (this.#pickerTarget === 'avatar') d.avatarMediaId = e.detail.media?.id || null;
-          else if (this.#pickerTarget === 'masthead') d.mastheadMediaId = e.detail.media?.id || null;
-          else if (this.#pickerTarget === 'hero') {
-            const next = [...(d.heroBackgroundMediaIds || [])];
-            for (const m of e.detail.mediaList || []) {
-              if (next.length >= 12) break;
-              if (!next.some((item) => this.#heroId(item) === m.id)) next.push(m.id);
-            }
-            d.heroBackgroundMediaIds = next;
-          }
-          this.#pickerTarget = null;
-          this.requestRender();
-        },
-        { signal: this.signal },
-      );
+    if (!list.length) {
+      renderInto(host, html`<div class="hero-empty">${c.heroBgsEmpty}</div>`);
+      return;
     }
 
-    for (const btn of this.$$('[data-pick]')) {
+    const gallery = list
+      .map((item) => mediaMap.get(heroIdOf(item)))
+      .filter(Boolean)
+      .map((m) => ({ src: m.url, alt: m.original_name || '' }));
+
+    renderInto(
+      host,
+      html`
+        <div class="hero-grid">
+          ${list.map((item, idx) => {
+            const id = heroIdOf(item);
+            const media = mediaMap.get(id);
+            const pos = typeof item === 'object' && item?.position ? item.position : '';
+            const size = typeof item === 'object' && item?.size ? item.size : '';
+            const hasFocal = Boolean(pos || size);
+            const focalTip = hasFocal ? c.focalSetTip(pos || '50% 50%', size) : c.focalUnsetTip;
+            const imgUrl = media ? (media.card_url || media.thumb_url || media.url) : '';
+
+            return html`
+              <article class="hero-tile">
+                <button
+                  class="hero-thumb-btn"
+                  type="button"
+                  data-hero-zoom="${idx}"
+                  aria-label="大图预览首屏图 ${idx + 1}"
+                >
+                  <div
+                    class="hero-thumb-bg"
+                    style="${imgUrl ? `background-image:url('${imgUrl}');background-position:${pos || '50% 50%'};background-size:${size || 'cover'};` : ''}"
+                  ></div>
+                  <span class="hero-idx">${String(idx + 1).padStart(2, '0')}</span>
+                  ${hasFocal
+                    ? html`<span class="hero-focal-badge">${pos || '50% 50%'}${size ? ` · ${size.split(' ')[0]}` : ''}</span>`
+                    : ''}
+                </button>
+
+                <div class="hero-tile-bar">
+                  <div class="hero-order-group">
+                    <button
+                      class="mini-btn"
+                      type="button"
+                      data-hmove="${idx}"
+                      data-dir="-1"
+                      ${idx === 0 ? 'disabled' : ''}
+                      data-tip="${c.movePrevTip}"
+                      aria-label="${c.movePrevTip}"
+                    >‹</button>
+                    <button
+                      class="mini-btn"
+                      type="button"
+                      data-hmove="${idx}"
+                      data-dir="1"
+                      ${idx === list.length - 1 ? 'disabled' : ''}
+                      data-tip="${c.moveNextTip}"
+                      aria-label="${c.moveNextTip}"
+                    >›</button>
+                  </div>
+
+                  <button
+                    class="focal-btn ${hasFocal ? 'is-set' : ''}"
+                    type="button"
+                    data-hfocal="${idx}"
+                    data-tip="${focalTip}"
+                  >
+                    <yukilog-icon name="sliders" size="12"></yukilog-icon>
+                    <span>${c.pickFocal}</span>
+                  </button>
+
+                  <button
+                    class="mini-btn is-danger"
+                    type="button"
+                    data-hdel="${idx}"
+                    data-tip="${c.removeBgTip}"
+                    aria-label="${c.removeBgTip}"
+                  >
+                    <yukilog-icon name="trash" size="13"></yukilog-icon>
+                  </button>
+                </div>
+              </article>
+            `;
+          })}
+        </div>
+      `,
+    );
+
+    for (const btn of host.querySelectorAll('[data-hero-zoom]')) {
       btn.addEventListener('click', () => {
-        this.#pickerTarget = btn.dataset.pick;
-        picker.toggleAttribute('multiple', this.#pickerTarget === 'hero');
-        picker.setSelected(
-          this.#pickerTarget === 'avatar'
-            ? d.avatarMediaId
-            : this.#pickerTarget === 'masthead'
-              ? d.mastheadMediaId
-              : [],
-        );
-        picker.open = true;
-      }, { signal: this.signal });
+        if (gallery.length) openImageViewer(gallery, Number(btn.dataset.heroZoom) || 0);
+      });
     }
-    for (const btn of this.$$('[data-clear]')) {
-      btn.addEventListener('click', () => {
-        if (btn.dataset.clear === 'avatar') d.avatarMediaId = null;
-        if (btn.dataset.clear === 'masthead') d.mastheadMediaId = null;
-        this.requestRender();
-      }, { signal: this.signal });
-    }
-
-    for (const btn of this.$$('[data-hmove]')) {
+    for (const btn of host.querySelectorAll('[data-hmove]')) {
       btn.addEventListener('click', () => {
         const i = Number(btn.dataset.hmove);
         const j = i + Number(btn.dataset.dir);
-        const list = [...(d.heroBackgroundMediaIds || [])];
-        if (j < 0 || j >= list.length) return;
-        [list[i], list[j]] = [list[j], list[i]];
-        d.heroBackgroundMediaIds = list;
-        this.requestRender();
-      }, { signal: this.signal });
+        const arr = [...(this.#draft.heroBackgroundMediaIds || [])];
+        if (j < 0 || j >= arr.length) return;
+        [arr[i], arr[j]] = [arr[j], arr[i]];
+        this.#draft.heroBackgroundMediaIds = arr;
+        this.#renderHeroGrid();
+        this.#renderHeroLivePreview();
+      });
     }
-    for (const btn of this.$$('[data-hdel]')) {
-      btn.addEventListener('click', () => {
-        const i = Number(btn.dataset.hdel);
-        d.heroBackgroundMediaIds = (d.heroBackgroundMediaIds || []).filter((_, idx) => idx !== i);
-        this.requestRender();
-      }, { signal: this.signal });
-    }
-
-    const focalPicker = this.$('yukilog-focal-picker');
-    for (const btn of this.$$('[data-hfocal]')) {
+    for (const btn of host.querySelectorAll('[data-hfocal]')) {
       btn.addEventListener('click', () => {
         const idx = Number(btn.dataset.hfocal);
-        const item = (d.heroBackgroundMediaIds || [])[idx];
-        const media = adminStore.media.find((m) => m.id === this.#heroId(item));
+        const item = (this.#draft.heroBackgroundMediaIds || [])[idx];
+        const media = this.#mediaMap().get(heroIdOf(item));
+        const focalPicker = this.$('yukilog-focal-picker');
         if (!media || !focalPicker) return;
         this.#focalIndex = idx;
         focalPicker.configure({
@@ -288,61 +316,443 @@ export class YukilogAdminSettings extends YukilogElement {
           position: typeof item === 'object' ? item.position : null,
           size: typeof item === 'object' ? item.size : null,
         });
-      }, { signal: this.signal });
+      });
     }
+    for (const btn of host.querySelectorAll('[data-hdel]')) {
+      btn.addEventListener('click', () => {
+        const i = Number(btn.dataset.hdel);
+        this.#draft.heroBackgroundMediaIds = (this.#draft.heroBackgroundMediaIds || []).filter((_, idx) => idx !== i);
+        this.#renderHeroGrid();
+        this.#renderHeroLivePreview();
+      });
+    }
+  }
+
+  #renderMastheadBox() {
+    const host = this.$('#masthead-box-host');
+    if (!host || !this.#draft) return;
+    const c = ADMIN_COPY.settings;
+    const media = this.#draft.mastheadMediaId ? this.#mediaMap().get(this.#draft.mastheadMediaId) : null;
+    const imgUrl = media ? (media.card_url || media.url) : '';
+
+    renderInto(
+      host,
+      html`
+        ${imgUrl
+          ? html`<button class="masthead-thumb-btn" type="button" data-zoom-masthead aria-label="查看刊头大图">
+              <img src="${imgUrl}" alt="内页刊头预览">
+              ${media?.media_type === 'image/gif' ? html`<span class="gif-tag">GIF</span>` : ''}
+            </button>`
+          : html`<div class="masthead-empty">${c.mastheadEmpty}</div>`}
+
+        <div class="masthead-side">
+          <p class="masthead-hint">${c.mastheadHint}</p>
+          <div class="masthead-ops">
+            <yukilog-button size="sm" tone="secondary" pill data-pick="masthead">
+              ${media ? c.changeImage : c.pickFromLibrary}
+            </yukilog-button>
+            ${media
+              ? html`<yukilog-button size="sm" tone="ghost" pill data-clear="masthead">${c.clearSelection}</yukilog-button>`
+              : ''}
+          </div>
+        </div>
+      `,
+    );
+
+    host.querySelector('[data-zoom-masthead]')?.addEventListener('click', () => {
+      if (media?.url) openImageViewer([{ src: media.url, alt: media.original_name || '内页刊头' }], 0);
+    });
+    host.querySelector('[data-pick="masthead"]')?.addEventListener('click', () => this.#openMediaPicker('masthead'));
+    host.querySelector('[data-clear="masthead"]')?.addEventListener('click', () => {
+      this.#draft.mastheadMediaId = null;
+      this.#renderMastheadBox();
+    });
+  }
+
+  #renderSocialList() {
+    const host = this.$('#social-list-host');
+    const countEl = this.$('#social-count');
+    const addBtn = this.$('#btn-add-social');
+    if (!host || !this.#draft) return;
+
+    const c = ADMIN_COPY.settings;
+    const links = this.#draft.socialLinks || [];
+    if (countEl) countEl.textContent = `${links.length} / 12`;
+    if (addBtn) {
+      if (links.length >= 12) addBtn.setAttribute('disabled', '');
+      else addBtn.removeAttribute('disabled');
+    }
+
+    if (!links.length) {
+      renderInto(host, html`<div class="social-empty">${c.socialEmpty}</div>`);
+      return;
+    }
+
+    renderInto(
+      host,
+      html`
+        <div class="social-list">
+          ${links.map(
+            (link, idx) => html`
+              <div class="social-row">
+                <span class="social-icon-preview" data-sl-icon="${idx}">
+                  <yukilog-icon name="${resolveSocialIcon(link.label)}" size="16"></yukilog-icon>
+                </span>
+                <yukilog-input
+                  class="social-label-input"
+                  placeholder="${c.socialLabelPlaceholder}"
+                  data-sl-label="${idx}"
+                  value="${link.label}"
+                ></yukilog-input>
+                <yukilog-input
+                  class="social-url-input"
+                  placeholder="${c.socialUrlPlaceholder}"
+                  data-sl-url="${idx}"
+                  value="${link.url}"
+                ></yukilog-input>
+                <div class="social-ops">
+                  <button class="mini-btn" type="button" data-sl-move="${idx}" data-dir="-1" ${idx === 0 ? 'disabled' : ''} aria-label="上移">↑</button>
+                  <button class="mini-btn" type="button" data-sl-move="${idx}" data-dir="1" ${idx === links.length - 1 ? 'disabled' : ''} aria-label="下移">↓</button>
+                  <button class="mini-btn is-danger" type="button" data-sl-del="${idx}" aria-label="${COMMON_COPY.actions.delete}">
+                    <yukilog-icon name="trash" size="13"></yukilog-icon>
+                  </button>
+                </div>
+              </div>
+            `,
+          )}
+        </div>
+      `,
+    );
+
+    for (const input of host.querySelectorAll('[data-sl-label]')) {
+      input.addEventListener('input', (e) => {
+        const idx = Number(input.dataset.slLabel);
+        const val = e.detail?.value ?? '';
+        this.#draft.socialLinks[idx].label = val;
+        const iconSlot = host.querySelector(`[data-sl-icon="${idx}"] yukilog-icon`);
+        if (iconSlot) iconSlot.setAttribute('name', resolveSocialIcon(val));
+      });
+    }
+    for (const input of host.querySelectorAll('[data-sl-url]')) {
+      input.addEventListener('input', (e) => {
+        const idx = Number(input.dataset.slUrl);
+        this.#draft.socialLinks[idx].url = e.detail?.value ?? '';
+      });
+    }
+    for (const btn of host.querySelectorAll('[data-sl-move]')) {
+      btn.addEventListener('click', () => {
+        const i = Number(btn.dataset.slMove);
+        const j = i + Number(btn.dataset.dir);
+        const arr = [...(this.#draft.socialLinks || [])];
+        if (j < 0 || j >= arr.length) return;
+        [arr[i], arr[j]] = [arr[j], arr[i]];
+        this.#draft.socialLinks = arr;
+        this.#renderSocialList();
+      });
+    }
+    for (const btn of host.querySelectorAll('[data-sl-del]')) {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.slDel);
+        this.#draft.socialLinks = this.#draft.socialLinks.filter((_, i) => i !== idx);
+        this.#renderSocialList();
+      });
+    }
+  }
+
+  #openMediaPicker(target) {
+    const picker = this.$('yukilog-media-picker');
+    if (!picker || !this.#draft) return;
+    this.#pickerTarget = target;
+    picker.media = classifyMediaList(adminStore.media, adminStore);
+    picker.toggleAttribute('multiple', target === 'hero');
+    picker.setSelected(
+      target === 'avatar'
+        ? this.#draft.avatarMediaId
+        : target === 'masthead'
+          ? this.#draft.mastheadMediaId
+          : [],
+    );
+    picker.open = true;
+  }
+
+  async #save() {
+    if (this.#saving || !this.#draft) return;
+    const d = this.#draft;
+    const body = {
+      siteTitle: (d.siteTitle || '').trim(),
+      siteDescription: d.siteDescription?.trim() || null,
+      ownerName: (d.ownerName || '').trim(),
+      avatarMediaId: d.avatarMediaId || null,
+      avatarExternalUrl: d.avatarExternalUrl?.trim() || null,
+      mastheadMediaId: d.mastheadMediaId || null,
+      heroBackgroundMediaIds: d.heroBackgroundMediaIds || [],
+      heroTitle: (d.heroTitle || '').trim(),
+      heroTitleAccent: d.heroTitleAccent ?? '',
+      heroQuote: d.heroQuote?.trim() || null,
+      socialLinks: (d.socialLinks || [])
+        .map((l) => ({ label: (l.label || '').trim(), url: (l.url || '').trim() }))
+        .filter((l) => l.label || l.url),
+    };
+
+    const saveBtn = this.$('#btn-save-settings');
+    this.#saving = true;
+    saveBtn?.setAttribute('loading', '');
+    try {
+      await adminStore.runQuiet(async () => {
+        const updated = await adminApi.putSettings(body);
+        this.#draft = structuredClone(updated);
+        adminStore.settings = updated;
+        await adminStore.loadPublicIdentity();
+        this.#syncAllViews();
+      }, ADMIN_COPY.settings.savedToast);
+    } finally {
+      this.#saving = false;
+      saveBtn?.removeAttribute('loading');
+    }
+  }
+
+  async #changePassword() {
+    if (this.#changingPw) return;
+    if (this.#pwNext.length < 12) return toast.error('新密码至少 12 位');
+    const btn = this.$('#btn-do-pw');
+    this.#changingPw = true;
+    btn?.setAttribute('loading', '');
+    try {
+      await adminStore.runQuiet(async () => {
+        await adminApi.changePassword(this.#pwCurrent, this.#pwNext);
+        this.#pwCurrent = '';
+        this.#pwNext = '';
+        const modal = this.$('#pw-modal');
+        if (modal) modal.open = false;
+        await adminStore.logout();
+      }, ADMIN_COPY.auth.passwordChanged);
+    } finally {
+      this.#changingPw = false;
+      btn?.removeAttribute('loading');
+    }
+  }
+
+  template() {
+    if (this.#mounted) return null;
+    this.#mounted = true;
+    const c = ADMIN_COPY.settings;
+
+    return html`
+      <header class="settings-head">
+        <div class="head-titles">
+          <h1>${c.pageTitle}</h1>
+          <p>${c.pageHint}</p>
+        </div>
+        <div class="head-ops">
+          <yukilog-button size="sm" tone="ghost" pill data-act="open-pw">${ADMIN_COPY.auth.changePassword}</yukilog-button>
+          <a class="visit-pill" href="/" target="_blank" rel="noopener">
+            <span>${c.visitSite}</span>
+            <yukilog-icon name="arrow-up-right" size="13"></yukilog-icon>
+          </a>
+          <yukilog-button id="btn-save-settings" tone="ink" size="sm" pill>
+            ${c.saveSettings}
+          </yukilog-button>
+        </div>
+      </header>
+
+      <div class="loading-box" id="settings-loading">
+        <yukilog-skeleton lines="6" height="28"></yukilog-skeleton>
+      </div>
+
+      <div class="settings-grid is-hidden" id="settings-grid">
+        <!-- 左栏（44%）：站点名片与身份 + 社交链接 -->
+        <div class="col-scroll">
+          <section class="panel-card">
+            <header class="panel-head">
+              <h2>${c.sectionBasic}</h2>
+            </header>
+            <div class="panel-body">
+              <div class="avatar-strip" id="avatar-box-host"></div>
+              <div class="field-pair">
+                <yukilog-input label="${c.fieldSiteTitle}" data-f="siteTitle"></yukilog-input>
+                <yukilog-input label="${c.fieldOwnerName}" data-f="ownerName"></yukilog-input>
+              </div>
+              <yukilog-input label="${c.fieldAvatarUrl}" type="url" data-f="avatarExternalUrl"></yukilog-input>
+              <yukilog-input label="${c.fieldSiteDesc}" maxlength="300" data-f="siteDescription"></yukilog-input>
+            </div>
+          </section>
+
+          <section class="panel-card">
+            <header class="panel-head">
+              <div class="panel-title-group">
+                <h2>${c.sectionSocial}</h2>
+                <span class="count-pill" id="social-count">0 / 12</span>
+              </div>
+              <yukilog-button id="btn-add-social" size="sm" tone="secondary" pill>
+                <yukilog-icon name="plus" size="13"></yukilog-icon>
+                ${c.addSocial}
+              </yukilog-button>
+            </header>
+            <div class="panel-body" id="social-list-host"></div>
+          </section>
+        </div>
+
+        <!-- 右栏（56%）：沉浸式首屏实时预览 + 背景图画廊 + 内页刊头 -->
+        <div class="col-scroll">
+          <section class="panel-card">
+            <header class="panel-head">
+              <div class="panel-title-group">
+                <h2>${c.sectionHero}</h2>
+                <span class="count-pill" id="hero-count">0 / 12</span>
+              </div>
+              <yukilog-button id="btn-add-hero" size="sm" tone="secondary" pill>
+                <yukilog-icon name="plus" size="13"></yukilog-icon>
+                ${c.addHeroBg}
+              </yukilog-button>
+            </header>
+            <div class="panel-body">
+              <div id="hero-live-preview"></div>
+              <div class="field-pair">
+                <yukilog-input label="${c.fieldHeroTitle}" maxlength="40" data-f="heroTitle"></yukilog-input>
+                <yukilog-input label="${c.fieldHeroAccent}" maxlength="8" data-f="heroTitleAccent"></yukilog-input>
+              </div>
+              <yukilog-input label="${c.fieldHeroQuote}" maxlength="120" data-f="heroQuote"></yukilog-input>
+              <div id="hero-grid-host"></div>
+            </div>
+          </section>
+
+          <section class="panel-card">
+            <header class="panel-head">
+              <h2>${c.sectionMasthead}</h2>
+            </header>
+            <div class="panel-body">
+              <div class="masthead-strip" id="masthead-box-host"></div>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <yukilog-media-picker images-only></yukilog-media-picker>
+      <yukilog-focal-picker></yukilog-focal-picker>
+
+      <yukilog-modal id="pw-modal" title="${ADMIN_COPY.auth.changePassword}" size="sm">
+        <div class="pw-stack">
+          <yukilog-input label="${ADMIN_COPY.auth.currentPassword}" type="password" data-pw="current"></yukilog-input>
+          <yukilog-input label="${ADMIN_COPY.auth.newPassword}" type="password" data-pw="next"></yukilog-input>
+        </div>
+        <div slot="footer" class="modal-ops">
+          <yukilog-button tone="ghost" pill data-act="close-pw">${COMMON_COPY.actions.cancel}</yukilog-button>
+          <yukilog-button id="btn-do-pw" tone="ink" pill>${COMMON_COPY.actions.confirm}</yukilog-button>
+        </div>
+      </yukilog-modal>
+    `;
+  }
+
+  onRendered() {
+    if (this.#draft) this.#syncAllViews();
+
+    for (const key of ['siteTitle', 'ownerName', 'siteDescription', 'avatarExternalUrl', 'heroTitle', 'heroTitleAccent', 'heroQuote']) {
+      this.$(`[data-f="${key}"]`)?.addEventListener(
+        'input',
+        (e) => {
+          if (!this.#draft) return;
+          this.#draft[key] = e.detail?.value ?? '';
+          if (key === 'avatarExternalUrl' || key === 'ownerName') this.#renderAvatarBox();
+          if (key === 'heroTitle' || key === 'heroTitleAccent' || key === 'heroQuote' || key === 'siteDescription' || key === 'siteTitle') {
+            this.#renderHeroLivePreview();
+          }
+        },
+        { signal: this.signal },
+      );
+    }
+
+    const picker = this.$('yukilog-media-picker');
+    picker?.addEventListener(
+      'pick',
+      (e) => {
+        if (!this.#draft) return;
+        if (this.#pickerTarget === 'avatar') {
+          this.#draft.avatarMediaId = e.detail?.media?.id || null;
+          this.#renderAvatarBox();
+        } else if (this.#pickerTarget === 'masthead') {
+          this.#draft.mastheadMediaId = e.detail?.media?.id || null;
+          this.#renderMastheadBox();
+        } else if (this.#pickerTarget === 'hero') {
+          const next = [...(this.#draft.heroBackgroundMediaIds || [])];
+          for (const m of e.detail?.mediaList || []) {
+            if (next.length >= 12) break;
+            if (!next.some((item) => heroIdOf(item) === m.id)) next.push(m.id);
+          }
+          this.#draft.heroBackgroundMediaIds = next;
+          this.#renderHeroGrid();
+          this.#renderHeroLivePreview();
+        }
+        this.#pickerTarget = null;
+      },
+      { signal: this.signal },
+    );
+
+    const focalPicker = this.$('yukilog-focal-picker');
     focalPicker?.addEventListener(
       'focal-save',
       (e) => {
+        if (!this.#draft) return;
         const idx = this.#focalIndex;
-        const list = [...(d.heroBackgroundMediaIds || [])];
+        const list = [...(this.#draft.heroBackgroundMediaIds || [])];
         if (!list[idx]) return;
-        const mediaId = this.#heroId(list[idx]);
+        const mediaId = heroIdOf(list[idx]);
         list[idx] = e.detail.size
           ? { mediaId, position: e.detail.position, size: e.detail.size }
           : { mediaId, position: e.detail.position };
-        d.heroBackgroundMediaIds = list;
-        this.requestRender();
+        this.#draft.heroBackgroundMediaIds = list;
+        this.#renderHeroGrid();
+        this.#renderHeroLivePreview();
       },
       { signal: this.signal },
     );
     focalPicker?.addEventListener(
       'focal-clear',
       () => {
+        if (!this.#draft) return;
         const idx = this.#focalIndex;
-        const list = [...(d.heroBackgroundMediaIds || [])];
+        const list = [...(this.#draft.heroBackgroundMediaIds || [])];
         if (!list[idx]) return;
-        list[idx] = this.#heroId(list[idx]);
-        d.heroBackgroundMediaIds = list;
-        this.requestRender();
+        list[idx] = heroIdOf(list[idx]);
+        this.#draft.heroBackgroundMediaIds = list;
+        this.#renderHeroGrid();
+        this.#renderHeroLivePreview();
       },
       { signal: this.signal },
     );
 
-    this.$('[data-act="add-social"]')?.addEventListener('click', () => {
-      d.socialLinks = [...(d.socialLinks || []), { label: '', url: '' }];
-      this.requestRender();
-    }, { signal: this.signal });
-    for (const input of this.$$('[data-sl-label]')) {
-      input.addEventListener('input', (e) => { d.socialLinks[Number(input.dataset.slLabel)].label = e.detail.value; }, { signal: this.signal });
-    }
-    for (const input of this.$$('[data-sl-url]')) {
-      input.addEventListener('input', (e) => { d.socialLinks[Number(input.dataset.slUrl)].url = e.detail.value; }, { signal: this.signal });
-    }
-    for (const btn of this.$$('[data-sl-del]')) {
-      btn.addEventListener('click', () => {
-        const idx = Number(btn.dataset.slDel);
-        d.socialLinks = d.socialLinks.filter((_, i) => i !== idx);
-        this.requestRender();
-      }, { signal: this.signal });
-    }
+    this.$('#btn-add-hero')?.addEventListener('click', () => this.#openMediaPicker('hero'), { signal: this.signal });
+    this.$('#btn-add-social')?.addEventListener(
+      'click',
+      () => {
+        if (!this.#draft) return;
+        const cur = this.#draft.socialLinks || [];
+        if (cur.length >= 12) return;
+        this.#draft.socialLinks = [...cur, { label: '', url: '' }];
+        this.#renderSocialList();
+      },
+      { signal: this.signal },
+    );
+    this.$('#btn-save-settings')?.addEventListener('click', () => void this.#save(), { signal: this.signal });
 
-    this.$('[data-act="save"]')?.addEventListener('click', () => void this.#save(), { signal: this.signal });
-    this.$('[data-act="open-pw"]')?.addEventListener('click', () => { this.#pwOpen = true; this.requestRender(); }, { signal: this.signal });
-    this.$('yukilog-modal')?.addEventListener('close', () => { this.#pwOpen = false; this.requestRender(); }, { signal: this.signal });
-    this.$('[data-act="close-pw"]')?.addEventListener('click', () => { this.#pwOpen = false; this.requestRender(); }, { signal: this.signal });
-    this.$('[data-pw="current"]')?.addEventListener('input', (e) => { this.#pwCurrent = e.detail.value; }, { signal: this.signal });
-    this.$('[data-pw="next"]')?.addEventListener('input', (e) => { this.#pwNext = e.detail.value; }, { signal: this.signal });
-    this.$('[data-act="do-pw"]')?.addEventListener('click', () => void this.#changePassword(), { signal: this.signal });
+    // 修改密码弹窗
+    const pwModal = this.$('#pw-modal');
+    this.$('[data-act="open-pw"]')?.addEventListener(
+      'click',
+      () => {
+        this.#pwCurrent = '';
+        this.#pwNext = '';
+        const cur = this.$('[data-pw="current"]');
+        const nxt = this.$('[data-pw="next"]');
+        if (cur) cur.value = '';
+        if (nxt) nxt.value = '';
+        if (pwModal) pwModal.open = true;
+      },
+      { signal: this.signal },
+    );
+    this.$('[data-act="close-pw"]')?.addEventListener('click', () => { if (pwModal) pwModal.open = false; }, { signal: this.signal });
+    this.$('[data-pw="current"]')?.addEventListener('input', (e) => { this.#pwCurrent = e.detail?.value ?? ''; }, { signal: this.signal });
+    this.$('[data-pw="next"]')?.addEventListener('input', (e) => { this.#pwNext = e.detail?.value ?? ''; }, { signal: this.signal });
+    this.$('#btn-do-pw')?.addEventListener('click', () => void this.#changePassword(), { signal: this.signal });
   }
 }
 

@@ -1,4 +1,8 @@
-/** <yukilog-focal-picker>：首屏背景焦点框选（点击定位 x% y%，滚轮缩放 w% h%）。 */
+/**
+ * <yukilog-focal-picker>：首屏背景焦点与局部缩放框选器。
+ * - 持久化弹窗外壳 + 直接 DOM 样式同步，拖拽焦点与调节缩放 60fps 丝滑零卡顿；
+ * - 支持画布内点击/拖拽设定焦点 x% y%，支持鼠标滚轮与底部滑块双方式缩放（100%–350%）。
+ */
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../core/element.js';
 import { html } from '../core/html.js';
@@ -12,15 +16,18 @@ export class YukilogFocalPicker extends YukilogElement {
   static styles = [sheet];
   static observedAttributes = ['open'];
 
+  #mounted = false;
   #src = '';
   #x = 50;
   #y = 50;
-  #zoom = 100; // 100 表示 cover，>100 表示局部放大百分比
+  #zoom = 100;
 
-  get open() { return this.hasAttribute('open'); }
+  get open() {
+    return this.hasAttribute('open');
+  }
   set open(val) {
     this.toggleAttribute('open', Boolean(val));
-    this.requestRender();
+    this.#syncModal();
   }
 
   configure({ src, position, size }) {
@@ -29,35 +36,78 @@ export class YukilogFocalPicker extends YukilogElement {
     this.#x = pos ? Math.min(100, Number(pos[1])) : 50;
     this.#y = pos ? Math.min(100, Number(pos[2])) : 50;
     const sz = /^(\d{2,4})%\s+(\d{2,4})%$/.exec(size || '');
-    this.#zoom = sz ? Math.min(400, Math.max(100, Number(sz[1]))) : 100;
+    this.#zoom = sz ? Math.min(350, Math.max(100, Number(sz[1]))) : 100;
     this.open = true;
+    this.#syncCanvas();
+  }
+
+  #syncModal() {
+    if (!this.#mounted) {
+      this.requestRender();
+      return;
+    }
+    const modal = this.$('yukilog-modal');
+    if (modal) modal.open = this.open;
+    if (this.open) this.#syncCanvas();
+  }
+
+  #syncCanvas() {
+    const canvas = this.$('#focal-canvas');
+    const dot = this.$('#focal-dot');
+    const readout = this.$('#focal-readout');
+    const slider = this.$('#focal-zoom-range');
+    const posStr = `${this.#x}% ${this.#y}%`;
+    const bgSize = this.#zoom > 100 ? `${this.#zoom}% ${this.#zoom}%` : 'cover';
+
+    if (canvas) {
+      canvas.style.backgroundImage = this.#src ? `url("${this.#src}")` : '';
+      canvas.style.backgroundPosition = posStr;
+      canvas.style.backgroundSize = bgSize;
+    }
+    if (dot) {
+      dot.style.left = `${this.#x}%`;
+      dot.style.top = `${this.#y}%`;
+    }
+    if (readout) {
+      readout.textContent = `焦点 ${posStr} · 缩放 ${this.#zoom > 100 ? `${this.#zoom}%` : '默认铺满'}`;
+    }
+    if (slider && Number(slider.value) !== this.#zoom) {
+      slider.value = String(this.#zoom);
+    }
   }
 
   template() {
-    const posStr = `${this.#x}% ${this.#y}%`;
-    const bgSize = this.#zoom > 100 ? `${this.#zoom}% ${this.#zoom}%` : 'cover';
+    if (this.#mounted) return null;
+    this.#mounted = true;
+
     return html`
-      <yukilog-modal title="框选首屏焦点与缩放" size="lg" ${this.open ? 'open' : ''}>
-        <p class="hint">在 16:9 画幅内点击或拖拽设定焦点位置；滚轮可局部放大（100% 为默认铺满）。</p>
-        <div
-          class="canvas"
-          style="background-image:url('${this.#src}');background-position:${posStr};background-size:${bgSize};"
-        >
-          <span class="dot" style="left:${this.#x}%;top:${this.#y}%"></span>
+      <yukilog-modal title="框选首屏显示焦点与缩放" size="lg" ${this.open ? 'open' : ''}>
+        <p class="hint">在 16:9 画幅内点击或拖拽设定人物/主体焦点；拖动下方滑块或滚动滚轮可微调局部放大。</p>
+        <div class="canvas" id="focal-canvas">
+          <span class="dot" id="focal-dot"></span>
         </div>
-        <div class="readout">焦点：${posStr} · 缩放：${bgSize}</div>
-        <div slot="footer">
-          <yukilog-button tone="ghost" data-act="clear">清除焦点（恢复默认）</yukilog-button>
-          <yukilog-button tone="secondary" data-act="cancel">${COMMON_COPY.actions.cancel}</yukilog-button>
-          <yukilog-button tone="primary" data-act="save">${COMMON_COPY.actions.save}</yukilog-button>
+        <div class="controls">
+          <span class="readout" id="focal-readout">焦点 50% 50% · 缩放 默认铺满</span>
+          <label class="zoom-bar">
+            <span>缩放</span>
+            <input id="focal-zoom-range" type="range" min="100" max="350" step="5" value="100">
+          </label>
+        </div>
+        <div slot="footer" class="foot-ops">
+          <yukilog-button tone="ghost" pill data-act="clear">恢复默认</yukilog-button>
+          <div class="foot-right">
+            <yukilog-button tone="secondary" pill data-act="cancel">${COMMON_COPY.actions.cancel}</yukilog-button>
+            <yukilog-button tone="ink" pill data-act="save">${COMMON_COPY.actions.save}</yukilog-button>
+          </div>
         </div>
       </yukilog-modal>
     `;
   }
 
   onRendered() {
-    const modal = this.$('yukilog-modal');
-    modal?.addEventListener(
+    this.#syncCanvas();
+
+    this.$('yukilog-modal')?.addEventListener(
       'close',
       () => {
         this.open = false;
@@ -66,13 +116,14 @@ export class YukilogFocalPicker extends YukilogElement {
       { signal: this.signal },
     );
 
-    const canvas = this.$('.canvas');
+    const canvas = this.$('#focal-canvas');
     const setPoint = (e) => {
       const rect = canvas.getBoundingClientRect();
       this.#x = Math.round(Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100)));
       this.#y = Math.round(Math.max(0, Math.min(100, ((e.clientY - rect.top) / rect.height) * 100)));
-      this.requestRender();
+      this.#syncCanvas();
     };
+
     canvas?.addEventListener(
       'pointerdown',
       (e) => {
@@ -93,10 +144,21 @@ export class YukilogFocalPicker extends YukilogElement {
       (e) => {
         e.preventDefault();
         const delta = e.deltaY < 0 ? 15 : -15;
-        this.#zoom = Math.max(100, Math.min(400, this.#zoom + delta));
-        this.requestRender();
+        this.#zoom = Math.max(100, Math.min(350, this.#zoom + delta));
+        this.#syncCanvas();
       },
       { passive: false, signal: this.signal },
+    );
+
+    const slider = this.$('#focal-zoom-range');
+    slider?.addEventListener(
+      'input',
+      (e) => {
+        e.stopPropagation();
+        this.#zoom = Math.max(100, Math.min(350, Number(slider.value) || 100));
+        this.#syncCanvas();
+      },
+      { signal: this.signal },
     );
 
     this.$('[data-act="cancel"]')?.addEventListener(
