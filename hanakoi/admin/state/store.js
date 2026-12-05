@@ -134,6 +134,30 @@ class AdminStore extends EventTarget {
     this.notify({ kind: 'series-remove', id });
   }
 
+  /** 原地更新或插入单条动态，并后台静默刷新概览。 */
+  patchDynamic(updated) {
+    if (!updated?.id) return;
+    const idx = this.dynamics.findIndex((d) => d.id === updated.id);
+    if (idx >= 0) {
+      this.dynamics = [
+        ...this.dynamics.slice(0, idx),
+        updated,
+        ...this.dynamics.slice(idx + 1),
+      ];
+    } else {
+      this.dynamics = [updated, ...this.dynamics];
+    }
+    this.notify({ kind: 'dynamic-patch', dynamic: updated });
+    void this.refreshOverviewQuiet();
+  }
+
+  /** 原地移除单条动态，并后台静默刷新概览。 */
+  removeDynamic(id) {
+    this.dynamics = this.dynamics.filter((d) => d.id !== id);
+    this.notify({ kind: 'dynamic-remove', id });
+    void this.refreshOverviewQuiet();
+  }
+
   async refreshOverviewQuiet() {
     try {
       this.overview = await adminApi.overview();

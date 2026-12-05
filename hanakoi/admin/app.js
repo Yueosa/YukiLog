@@ -12,6 +12,7 @@ import './pages/article-edit.js';
 import './pages/series.js';
 import './pages/series-edit.js';
 import './pages/dynamics.js';
+import './pages/dynamic-edit.js';
 import './pages/taxonomy.js';
 import './pages/comments.js';
 import './pages/media.js';
@@ -67,6 +68,8 @@ function parseHash() {
       if (second) return { name: 'series-edit', id: second };
       return { name: 'series' };
     case 'dynamics':
+      if (second === 'new') return { name: 'dynamic-edit', id: '' };
+      if (second) return { name: 'dynamic-edit', id: second };
       return { name: 'dynamics' };
     case 'taxonomy':
       return { name: 'taxonomy' };
@@ -185,6 +188,7 @@ export class YukilogAdmin extends YukilogElement {
   #activeNavKey() {
     if (this.#route.name === 'article-edit') return 'articles';
     if (this.#route.name === 'series-edit') return 'series';
+    if (this.#route.name === 'dynamic-edit') return 'dynamics';
     return this.#route.name;
   }
 
@@ -297,6 +301,7 @@ export class YukilogAdmin extends YukilogElement {
       case 'series': return ['yukilog-admin-series', null];
       case 'series-edit': return ['yukilog-admin-series-edit', { attr: 'series-id', val: this.#route.id || '' }];
       case 'dynamics': return ['yukilog-admin-dynamics', null];
+      case 'dynamic-edit': return ['yukilog-admin-dynamic-edit', { attr: 'dynamic-id', val: this.#route.id || '' }];
       case 'taxonomy': return ['yukilog-admin-taxonomy', null];
       case 'comments': return ['yukilog-admin-comments', null];
       case 'media': return ['yukilog-admin-media', { attr: 'tab', val: this.#route.tab || 'library' }];
@@ -322,8 +327,15 @@ export class YukilogAdmin extends YukilogElement {
 
     const main = this.$('.admin-main');
     if (main) {
-      const isEditor = this.#route.name === 'article-edit' || this.#route.name === 'series-edit';
-      const isShowcase = this.#route.name === 'articles' || this.#route.name === 'series' || this.#route.name === 'media';
+      const isEditor =
+        this.#route.name === 'article-edit' ||
+        this.#route.name === 'series-edit' ||
+        this.#route.name === 'dynamic-edit';
+      const isShowcase =
+        this.#route.name === 'articles' ||
+        this.#route.name === 'series' ||
+        this.#route.name === 'dynamics' ||
+        this.#route.name === 'media';
       main.classList.toggle('is-editor', isEditor);
       main.classList.toggle('is-showcase', isShowcase);
     }
@@ -576,7 +588,7 @@ export class YukilogAdmin extends YukilogElement {
 
         <div id="mobile-drawer-host"></div>
 
-        <main class="admin-main ${this.#route.name === 'article-edit' || this.#route.name === 'series-edit' ? 'is-editor' : ''} ${this.#route.name === 'articles' || this.#route.name === 'series' || this.#route.name === 'media' ? 'is-showcase' : ''}">
+        <main class="admin-main ${this.#route.name === 'article-edit' || this.#route.name === 'series-edit' || this.#route.name === 'dynamic-edit' ? 'is-editor' : ''} ${this.#route.name === 'articles' || this.#route.name === 'series' || this.#route.name === 'dynamics' || this.#route.name === 'media' ? 'is-showcase' : ''}">
           <div class="admin-stage" id="admin-stage"></div>
         </main>
       </div>

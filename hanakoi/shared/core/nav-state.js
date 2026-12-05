@@ -40,7 +40,7 @@ export function describeHashOrigin(rawHash = window.location.hash) {
     case 'series':
       return second ? '返回系列编排' : '返回系列列表';
     case 'dynamics':
-      return '返回动态';
+      return second ? '返回动态编辑' : '返回动态列表';
     case 'taxonomy':
       return '返回分类标签';
     case 'comments':

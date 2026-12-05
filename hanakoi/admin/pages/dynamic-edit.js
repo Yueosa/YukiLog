@@ -1,0 +1,751 @@
+/**
+ * 管理端独立动态编辑与发布工作台：<yukilog-admin-dynamic-edit>
+ * - 顶栏：共享 <yukilog-back-pill> 来源感知返回 + 字数/配图统计 + 写作/预览切换 + 保存草稿/发布（Ctrl+S）；
+ * - 左栏：全高 <yukilog-editor>（CodeMirror 6）与原位实时预览（含心情与配图九宫格）并存切换不丢状态；
+ * - 右栏：
+ *   1. 此刻心情：完全自定义输入框 + 精选预设心情与历史心情快捷胶囊双向联动；
+ *   2. 配图画廊（最多 9 张）：支持点击上传、拖拽上传、Ctrl+V 粘贴上传与分类媒体库选图；
+ *      已选图片支持点击全屏灯箱放大、左右调序与一键移除。
+ */
+
+import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
+import { html, renderInto } from '../../shared/core/html.js';
+import { formatDate } from '../../shared/core/format.js';
+import { navigateHash } from '../../shared/core/router.js';
+import { ADMIN_COPY } from '../../shared/copy/admin.js';
+import { COMMON_COPY } from '../../shared/copy/common.js';
+import { toast } from '../../shared/components/toast.js';
+import { openImageViewer } from '../../shared/components/image-viewer.js';
+import { adminApi } from '../api/client.js';
+import { adminStore } from '../state/store.js';
+import { classifyMediaList } from '../state/media-usage.js';
+
+const MAX_MEDIA = 9;
+
+const sheet = await loadStyleSheet(new URL('./dynamic-edit.css', import.meta.url));
+
+function countWords(text) {
+  return String(text || '').replace(/\s+/g, '').length;
+}
+
+export class YukilogAdminDynamicEdit extends YukilogElement {
+  static styles = [sheet];
+  static observedAttributes = ['dynamic-id'];
+
+  #mounted = false;
+  #loadedId = '__init__';
+  #mode = 'write'; // write | preview
+  #previewHtml = '';
+  #saving = false;
+  #uploadingText = '';
+  #draft = this.#blankDraft();
+
+  #blankDraft() {
+    return {
+      id: null,
+      content_markdown: '',
+      mood: '',
+      allow_comments: true,
+      media_ids: [],
+      status: 'draft',
+      updated_at: null,
+    };
+  }
+
+  onConnect() {
+    adminStore.addEventListener(
+      'change',
+      (event) => {
+        const kind = event?.detail?.kind;
+        if (kind === 'busy' || kind === 'overview' || kind === 'identity') return;
+        if (!this.#mounted) return;
+        const id = this.getAttribute('dynamic-id') || '';
+        if (id && !this.#draft.id && adminStore.dynamics.some((d) => d.id === id)) {
+          this.#loadedId = '__reload__';
+          void this.#syncDynamic();
+          return;
+        }
+        this.#renderMoodPresets();
+        this.#renderMediaGallery();
+      },
+      { signal: this.signal },
+    );
+
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+          e.preventDefault();
+          void this.#save(false);
+        }
+      },
+      { signal: this.signal },
+    );
+
+    // 支持页面内直接 Ctrl+V 粘贴剪贴板图片作为动态配图
+    window.addEventListener(
+      'paste',
+      (event) => {
+        const files = [...(event.clipboardData?.files || [])].filter((f) => f.type.startsWith('image/'));
+        if (!files.length) return;
+        event.preventDefault();
+        void this.#uploadImages(files);
+      },
+      { signal: this.signal },
+    );
+
+    void this.#syncDynamic();
+  }
+
+  attributeChangedCallback(name, _old, next) {
+    if (name === 'dynamic-id') {
+      void this.#syncDynamic();
+      return;
+    }
+    super.attributeChangedCallback(name, _old, next);
+  }
+
+  async #syncDynamic() {
+    const id = this.getAttribute('dynamic-id') || '';
+    if (id === this.#loadedId) return;
+    this.#loadedId = id;
+    this.#mode = 'write';
+    this.#previewHtml = '';
+    this.$('#dyn-back-pill')?.refresh?.();
+
+    if (!id) {
+      this.#draft = this.#blankDraft();
+      if (this.#mounted) this.#syncAllFields();
+      return;
+    }
+
+    const cached = adminStore.dynamics.find((d) => d.id === id);
+    if (cached) {
+      this.#draft = {
+        id: cached.id,
+        content_markdown: cached.content_markdown,
+        mood: cached.mood || '',
+        allow_comments: cached.allow_comments,
+        media_ids: (cached.media || []).map((m) => m.id),
+        status: cached.status,
+        updated_at: cached.updated_at,
+      };
+      if (this.#mounted) this.#syncAllFields();
+      return;
+    }
+
+    try {
+      const data = await adminApi.getDynamic(id);
+      this.#draft = {
+        id: data.id,
+        content_markdown: data.content_markdown,
+        mood: data.mood || '',
+        allow_comments: data.allow_comments,
+        media_ids: (data.media || []).map((m) => m.id),
+        status: data.status,
+        updated_at: data.updated_at,
+      };
+      if (this.#mounted) this.#syncAllFields();
+    } catch (error) {
+      toast.error(error?.message || '加载动态失败');
+    }
+  }
+
+  #allMoodChoices() {
+    const set = new Set(ADMIN_COPY.dynamics.presetMoods);
+    for (const d of adminStore.dynamics) {
+      const m = (d.mood || '').trim();
+      if (m) set.add(m);
+    }
+    return [...set];
+  }
+
+  #syncCounters() {
+    const c = ADMIN_COPY.dynamics;
+    const stats = this.$('#dyn-stats');
+    if (stats) {
+      stats.textContent = `${c.wordCount(countWords(this.#draft.content_markdown))} · ${c.mediaCount(this.#draft.media_ids.length)}`;
+    }
+    const mediaBadge = this.$('#media-count-badge');
+    if (mediaBadge) {
+      mediaBadge.textContent = c.mediaCount(this.#draft.media_ids.length);
+    }
+  }
+
+  #syncStatusFoot() {
+    const host = this.$('#status-meta');
+    if (!host) return;
+    const c = ADMIN_COPY.dynamics;
+    const isPub = this.#draft.status === 'published';
+    renderInto(
+      host,
+      html`
+        <yukilog-badge tone="${isPub ? 'success' : 'warn'}">
+          ${COMMON_COPY.status[this.#draft.status] || this.#draft.status}
+        </yukilog-badge>
+        <span class="foot-time">
+          ${this.#draft.updated_at
+            ? `${c.updatedLabel}于 ${formatDate(this.#draft.updated_at, { withTime: true })}`
+            : c.draftUnpublished}
+        </span>
+      `,
+    );
+  }
+
+  #syncModeView() {
+    const seg = this.$('[data-role="mode"]');
+    if (seg && seg.value !== this.#mode) seg.value = this.#mode;
+    this.$('#editor-pane')?.classList.toggle('is-hidden', this.#mode !== 'write');
+    this.$('#preview-pane')?.classList.toggle('is-hidden', this.#mode !== 'preview');
+  }
+
+  #syncBusyButtons() {
+    for (const sel of ['[data-act="save"]', '[data-act="publish"]']) {
+      const btn = this.$(sel);
+      if (!btn) continue;
+      if (this.#saving) btn.setAttribute('loading', '');
+      else btn.removeAttribute('loading');
+    }
+  }
+
+  #syncDropStatus() {
+    const titleEl = this.$('#upload-title');
+    const zone = this.$('#upload-zone');
+    if (titleEl) {
+      titleEl.textContent = this.#uploadingText || ADMIN_COPY.dynamics.dropUploadTitle;
+    }
+    zone?.classList.toggle('is-busy', Boolean(this.#uploadingText));
+  }
+
+  #renderMoodPresets() {
+    const host = this.$('#mood-presets');
+    const clearBtn = this.$('#mood-clear-btn');
+    if (clearBtn) clearBtn.classList.toggle('is-hidden', !this.#draft.mood.trim());
+    if (!host) return;
+
+    const current = this.#draft.mood.trim();
+    const choices = this.#allMoodChoices();
+
+    renderInto(
+      host,
+      html`
+        <div class="mood-chips">
+          ${choices.map(
+            (mood) => html`
+              <button
+                class="mood-chip ${current === mood ? 'is-active' : ''}"
+                type="button"
+                data-mood="${mood}"
+              >${mood}</button>
+            `,
+          )}
+        </div>
+      `,
+    );
+
+    for (const btn of host.querySelectorAll('[data-mood]')) {
+      btn.addEventListener('click', () => {
+        const picked = btn.dataset.mood || '';
+        this.#draft.mood = this.#draft.mood.trim() === picked ? '' : picked;
+        const input = this.$('#mood-input');
+        if (input) input.value = this.#draft.mood;
+        this.#renderMoodPresets();
+        if (this.#mode === 'preview') this.#renderPreviewCard();
+      });
+    }
+  }
+
+  #renderMediaGallery() {
+    const host = this.$('#media-gallery');
+    if (!host) return;
+    const c = ADMIN_COPY.dynamics;
+    const mediaMap = new Map(adminStore.media.map((m) => [m.id, m]));
+    const items = this.#draft.media_ids
+      .map((id) => {
+        const m = mediaMap.get(id);
+        return m ? { id, url: m.url, thumb: m.thumb_url || m.card_url || m.url, name: m.original_name || '' } : null;
+      })
+      .filter(Boolean);
+
+    this.#syncCounters();
+
+    if (!items.length) {
+      renderInto(host, html`<div class="gallery-empty">${c.noMediaHint}</div>`);
+      return;
+    }
+
+    const gallery = items.map((item) => ({ src: item.url, alt: item.name }));
+
+    renderInto(
+      host,
+      html`
+        <div class="gallery-grid">
+          ${items.map(
+            (item, idx) => html`
+              <div class="gallery-item">
+                <button
+                  class="gallery-thumb-btn"
+                  type="button"
+                  data-zoom-idx="${idx}"
+                  aria-label="放大查看 ${item.name}"
+                >
+                  <img src="${item.thumb}" alt="${item.name}" loading="lazy">
+                </button>
+                <span class="gallery-idx">${idx + 1}</span>
+                <button
+                  class="gallery-rm"
+                  type="button"
+                  data-rm-idx="${idx}"
+                  aria-label="移除配图"
+                >
+                  <yukilog-icon name="close" size="12"></yukilog-icon>
+                </button>
+                <div class="gallery-order">
+                  <button
+                    type="button"
+                    data-move-idx="${idx}"
+                    data-dir="-1"
+                    ${idx === 0 ? 'disabled' : ''}
+                    aria-label="左移"
+                  >‹</button>
+                  <button
+                    type="button"
+                    data-move-idx="${idx}"
+                    data-dir="1"
+                    ${idx === items.length - 1 ? 'disabled' : ''}
+                    aria-label="右移"
+                  >›</button>
+                </div>
+              </div>
+            `,
+          )}
+        </div>
+      `,
+    );
+
+    for (const btn of host.querySelectorAll('[data-zoom-idx]')) {
+      btn.addEventListener('click', () => {
+        openImageViewer(gallery, Number(btn.dataset.zoomIdx) || 0);
+      });
+    }
+
+    for (const btn of host.querySelectorAll('[data-rm-idx]')) {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const idx = Number(btn.dataset.rmIdx);
+        this.#draft.media_ids = this.#draft.media_ids.filter((_, i) => i !== idx);
+        this.#renderMediaGallery();
+        if (this.#mode === 'preview') this.#renderPreviewCard();
+      });
+    }
+
+    for (const btn of host.querySelectorAll('[data-move-idx]')) {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const i = Number(btn.dataset.moveIdx);
+        const j = i + Number(btn.dataset.dir);
+        if (j < 0 || j >= this.#draft.media_ids.length) return;
+        const next = [...this.#draft.media_ids];
+        [next[i], next[j]] = [next[j], next[i]];
+        this.#draft.media_ids = next;
+        this.#renderMediaGallery();
+        if (this.#mode === 'preview') this.#renderPreviewCard();
+      });
+    }
+  }
+
+  #renderPreviewCard() {
+    const moodHost = this.$('#preview-mood');
+    if (moodHost) {
+      moodHost.textContent = this.#draft.mood.trim();
+      moodHost.classList.toggle('is-hidden', !this.#draft.mood.trim());
+    }
+
+    const prose = this.$('#preview-prose');
+    if (prose) prose.contentHtml = this.#previewHtml;
+
+    const mediaHost = this.$('#preview-media');
+    if (!mediaHost) return;
+    const mediaMap = new Map(adminStore.media.map((m) => [m.id, m]));
+    const items = this.#draft.media_ids.map((id) => mediaMap.get(id)).filter(Boolean);
+    if (!items.length) {
+      mediaHost.replaceChildren();
+      return;
+    }
+    const gallery = items.map((m) => ({ src: m.url, alt: m.original_name || '' }));
+    renderInto(
+      mediaHost,
+      html`
+        <div class="preview-media-grid count-${Math.min(items.length, 3)}">
+          ${items.map(
+            (m, idx) => html`
+              <button class="preview-img-btn" type="button" data-prev-zoom="${idx}" aria-label="大图预览">
+                <img src="${m.card_url || m.url}" alt="${m.original_name || ''}">
+              </button>
+            `,
+          )}
+        </div>
+      `,
+    );
+    for (const btn of mediaHost.querySelectorAll('[data-prev-zoom]')) {
+      btn.addEventListener('click', () => openImageViewer(gallery, Number(btn.dataset.prevZoom) || 0));
+    }
+  }
+
+  async #loadPreview() {
+    if (!this.#draft.content_markdown.trim()) {
+      this.#previewHtml = '';
+      this.#renderPreviewCard();
+      return;
+    }
+    try {
+      const res = await adminApi.previewMarkup(this.#draft.content_markdown);
+      this.#previewHtml = res.html;
+      this.#renderPreviewCard();
+    } catch (error) {
+      toast.error(error?.message || '预览渲染失败');
+    }
+  }
+
+  async #uploadImages(rawFiles) {
+    const c = ADMIN_COPY.dynamics;
+    const imageFiles = [...rawFiles].filter((f) => f.type.startsWith('image/'));
+    if (!imageFiles.length || this.#uploadingText) return;
+
+    const remaining = MAX_MEDIA - this.#draft.media_ids.length;
+    if (remaining <= 0) {
+      toast.error(c.mediaLimitToast);
+      return;
+    }
+
+    const queue = imageFiles.slice(0, remaining);
+    if (imageFiles.length > remaining) {
+      toast.error(c.mediaLimitToast);
+    }
+
+    let done = 0;
+    this.#uploadingText = c.uploadingProgress(0, queue.length);
+    this.#syncDropStatus();
+    try {
+      for (const file of queue) {
+        const created = await adminApi.uploadMedia(file);
+        done += 1;
+        adminStore.addMedia(created);
+        if (!this.#draft.media_ids.includes(created.id) && this.#draft.media_ids.length < MAX_MEDIA) {
+          this.#draft.media_ids = [...this.#draft.media_ids, created.id];
+        }
+        this.#uploadingText = c.uploadingProgress(done, queue.length);
+        this.#syncDropStatus();
+        this.#renderMediaGallery();
+      }
+      if (this.#mode === 'preview') this.#renderPreviewCard();
+      toast.success(`已上传并添加 ${done} 张配图`);
+    } catch (error) {
+      toast.error(error?.message || '图片上传失败');
+    } finally {
+      this.#uploadingText = '';
+      this.#syncDropStatus();
+      const input = this.$('#upload-file-input');
+      if (input) input.value = '';
+    }
+  }
+
+  #syncAllFields() {
+    this.#syncModeView();
+    this.#syncCounters();
+    this.#syncStatusFoot();
+    this.#renderMoodPresets();
+    this.#renderMediaGallery();
+
+    const editor = this.$('yukilog-editor');
+    if (editor && editor.value !== this.#draft.content_markdown) {
+      editor.value = this.#draft.content_markdown;
+    }
+
+    const moodInput = this.$('#mood-input');
+    if (moodInput && moodInput.value !== this.#draft.mood) {
+      moodInput.value = this.#draft.mood;
+    }
+
+    const toggle = this.$('#dyn-comments-toggle');
+    if (toggle) {
+      if (this.#draft.allow_comments) toggle.setAttribute('checked', '');
+      else toggle.removeAttribute('checked');
+    }
+  }
+
+  async #save(publishAfter = false) {
+    if (this.#saving) return;
+    const c = ADMIN_COPY.dynamics;
+    if (!this.#draft.content_markdown.trim()) {
+      return toast.error('动态内容不能为空');
+    }
+
+    const payload = {
+      content_markdown: this.#draft.content_markdown,
+      mood: this.#draft.mood.trim() || null,
+      allow_comments: Boolean(this.#draft.allow_comments),
+      media_ids: this.#draft.media_ids,
+    };
+
+    const isCreate = !this.#draft.id;
+    this.#saving = true;
+    this.#syncBusyButtons();
+
+    try {
+      await adminStore.runQuiet(async () => {
+        let saved;
+        if (isCreate) {
+          saved = await adminApi.createDynamic(payload);
+          this.#draft.id = saved.id;
+          this.#loadedId = saved.id;
+        } else {
+          saved = await adminApi.updateDynamic(this.#draft.id, payload);
+        }
+        if (publishAfter) {
+          saved = await adminApi.publishDynamic(saved.id);
+        }
+        this.#draft.status = saved.status;
+        this.#draft.updated_at = saved.updated_at;
+        adminStore.patchDynamic(saved);
+        if (isCreate) {
+          navigateHash(`#/dynamics/${saved.id}`, { replace: true });
+        }
+        this.#syncStatusFoot();
+      }, publishAfter ? c.savedAndPublishedToast : COMMON_COPY.status.saved);
+    } finally {
+      this.#saving = false;
+      this.#syncBusyButtons();
+    }
+  }
+
+  template() {
+    if (this.#mounted) return null;
+    this.#mounted = true;
+    const c = ADMIN_COPY.dynamics;
+
+    return html`
+      <div class="topbar">
+        <div class="topbar-left">
+          <yukilog-back-pill id="dyn-back-pill" fallback="#/dynamics" fallback-label="${c.backToList}"></yukilog-back-pill>
+          <span class="dyn-stats" id="dyn-stats"></span>
+        </div>
+
+        <div class="topbar-right">
+          <yukilog-segmented value="${this.#mode}" data-role="mode" memory-key="admin:dyn-editor-mode"></yukilog-segmented>
+          <yukilog-button tone="secondary" size="sm" pill data-act="save">
+            ${c.saveDraft}
+          </yukilog-button>
+          <yukilog-button tone="ink" size="sm" pill data-act="publish">
+            ${c.saveAndPublish}
+          </yukilog-button>
+        </div>
+      </div>
+
+      <div class="workspace">
+        <div class="editor-col">
+          <div class="editor-pane" id="editor-pane">
+            <yukilog-editor placeholder="${c.sourcePlaceholder}"></yukilog-editor>
+          </div>
+          <div class="preview-box is-hidden" id="preview-pane">
+            <div class="preview-card">
+              <span class="preview-mood is-hidden" id="preview-mood"></span>
+              <yukilog-prose id="preview-prose"></yukilog-prose>
+              <div id="preview-media"></div>
+            </div>
+          </div>
+        </div>
+
+        <aside class="side-col">
+          <!-- 心情选择与自定义面板 -->
+          <section class="side-panel">
+            <header class="panel-head">
+              <h2>${c.fieldMood}</h2>
+              <button class="clear-link is-hidden" id="mood-clear-btn" type="button">${c.clearMood}</button>
+            </header>
+            <yukilog-input
+              id="mood-input"
+              maxlength="40"
+              placeholder="${c.fieldMoodPlaceholder}"
+            ></yukilog-input>
+            <div id="mood-presets"></div>
+          </section>
+
+          <!-- 配图增强舱：拖拽上传 + 点击上传 + 媒体库选图 + 点击放大灯箱 -->
+          <section class="side-panel media-panel">
+            <header class="panel-head">
+              <div class="panel-title-group">
+                <h2>${c.fieldMedia}</h2>
+                <span class="count-pill" id="media-count-badge">0 / 9 张</span>
+              </div>
+              <yukilog-button size="sm" tone="secondary" pill data-act="pick-media">
+                <yukilog-icon name="media" size="13"></yukilog-icon>
+                ${c.pickFromLibrary}
+              </yukilog-button>
+            </header>
+
+            <div class="upload-zone" id="upload-zone" role="button" tabindex="0">
+              <input type="file" id="upload-file-input" multiple accept="image/*">
+              <span class="upload-icon"><yukilog-icon name="upload" size="18"></yukilog-icon></span>
+              <div class="upload-text">
+                <strong id="upload-title">${c.dropUploadTitle}</strong>
+                <span>${c.dropUploadHint}</span>
+              </div>
+            </div>
+
+            <div class="gallery-scroll" id="media-gallery"></div>
+
+            <footer class="side-foot">
+              <div class="status-meta" id="status-meta"></div>
+              <yukilog-toggle id="dyn-comments-toggle" label="${c.fieldAllowComments}"></yukilog-toggle>
+            </footer>
+          </section>
+        </aside>
+      </div>
+
+      <yukilog-media-picker multiple images-only title="选择动态配图"></yukilog-media-picker>
+    `;
+  }
+
+  onRendered() {
+    const c = ADMIN_COPY.dynamics;
+
+    const modeSeg = this.$('[data-role="mode"]');
+    if (modeSeg) {
+      modeSeg.options = [
+        { value: 'write', label: c.editorTabWrite },
+        { value: 'preview', label: c.editorTabPreview },
+      ];
+      modeSeg.value = this.#mode;
+      modeSeg.addEventListener(
+        'change',
+        (e) => {
+          this.#mode = e.detail?.value || 'write';
+          this.#syncModeView();
+          if (this.#mode === 'preview') void this.#loadPreview();
+        },
+        { signal: this.signal },
+      );
+    }
+
+    this.$('yukilog-editor')?.addEventListener(
+      'input',
+      (e) => {
+        this.#draft.content_markdown = e.detail?.value ?? '';
+        this.#syncCounters();
+      },
+      { signal: this.signal },
+    );
+
+    this.$('#mood-input')?.addEventListener(
+      'input',
+      (e) => {
+        this.#draft.mood = e.detail?.value ?? '';
+        this.#renderMoodPresets();
+        if (this.#mode === 'preview') this.#renderPreviewCard();
+      },
+      { signal: this.signal },
+    );
+
+    this.$('#mood-clear-btn')?.addEventListener(
+      'click',
+      () => {
+        this.#draft.mood = '';
+        const input = this.$('#mood-input');
+        if (input) input.value = '';
+        this.#renderMoodPresets();
+        if (this.#mode === 'preview') this.#renderPreviewCard();
+      },
+      { signal: this.signal },
+    );
+
+    // 拖拽 & 点击上传配图
+    const uploadZone = this.$('#upload-zone');
+    const fileInput = this.$('#upload-file-input');
+    uploadZone?.addEventListener('click', () => fileInput?.click(), { signal: this.signal });
+    uploadZone?.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          fileInput?.click();
+        }
+      },
+      { signal: this.signal },
+    );
+    uploadZone?.addEventListener(
+      'dragover',
+      (e) => {
+        e.preventDefault();
+        uploadZone.classList.add('is-dragover');
+      },
+      { signal: this.signal },
+    );
+    uploadZone?.addEventListener(
+      'dragleave',
+      (e) => {
+        if (!uploadZone.contains(e.relatedTarget)) uploadZone.classList.remove('is-dragover');
+      },
+      { signal: this.signal },
+    );
+    uploadZone?.addEventListener(
+      'drop',
+      (e) => {
+        e.preventDefault();
+        uploadZone.classList.remove('is-dragover');
+        if (e.dataTransfer?.files?.length) void this.#uploadImages(e.dataTransfer.files);
+      },
+      { signal: this.signal },
+    );
+    fileInput?.addEventListener(
+      'change',
+      () => {
+        if (fileInput.files?.length) void this.#uploadImages(fileInput.files);
+      },
+      { signal: this.signal },
+    );
+
+    // 媒体库选图（接入用途分类）
+    const picker = this.$('yukilog-media-picker');
+    picker?.addEventListener(
+      'pick',
+      (e) => {
+        const next = [];
+        for (const m of e.detail?.mediaList || []) {
+          if (next.length >= MAX_MEDIA) break;
+          if (!next.includes(m.id)) next.push(m.id);
+        }
+        this.#draft.media_ids = next;
+        this.#renderMediaGallery();
+        if (this.#mode === 'preview') this.#renderPreviewCard();
+      },
+      { signal: this.signal },
+    );
+
+    this.$('[data-act="pick-media"]')?.addEventListener(
+      'click',
+      () => {
+        if (!picker) return;
+        picker.media = classifyMediaList(adminStore.media, adminStore);
+        picker.setSelected(this.#draft.media_ids);
+        picker.open = true;
+      },
+      { signal: this.signal },
+    );
+
+    this.$('#dyn-comments-toggle')?.addEventListener(
+      'change',
+      (e) => {
+        this.#draft.allow_comments = Boolean(e.detail?.checked);
+      },
+      { signal: this.signal },
+    );
+
+    this.$('[data-act="save"]')?.addEventListener('click', () => void this.#save(false), { signal: this.signal });
+    this.$('[data-act="publish"]')?.addEventListener('click', () => void this.#save(true), { signal: this.signal });
+
+    this.#syncAllFields();
+  }
+}
+
+defineElement('yukilog-admin-dynamic-edit', YukilogAdminDynamicEdit);

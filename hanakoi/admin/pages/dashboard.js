@@ -144,7 +144,7 @@ export class YukilogAdminDashboard extends YukilogElement {
             <yukilog-icon name="plus" size="15"></yukilog-icon>
             ${c.quickNewArticle}
           </yukilog-button>
-          <yukilog-button tone="secondary" pill data-nav="#/dynamics">
+          <yukilog-button tone="secondary" pill data-nav="#/dynamics/new">
             <yukilog-icon name="dynamic" size="15"></yukilog-icon>
             ${c.quickNewDynamic}
           </yukilog-button>

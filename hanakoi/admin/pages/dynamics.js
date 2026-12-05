@@ -1,207 +1,611 @@
-/** 管理端动态管理页：<yukilog-admin-dynamics> */
+/**
+ * 管理端动态列表页：<yukilog-admin-dynamics>
+ * - 单栏紧凑控制条（搜索 / 状态分段 / 心情筛选 / 4 档时间排序 / 重置 / 发新动态），持久化不丢焦；
+ * - 桌面端 100dvh 零滚动 4×2 严格等高齐平卡片展柜（每页 8 条，共享 <yukilog-pager> 与键盘 ←/→ 翻页）；
+ * - 卡片配图点击直接进全屏灯箱画廊；发布/撤回走单卡原地 DOM 更新，编辑进入独立工作台（#/dynamics/:id）。
+ */
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
-import { html } from '../../shared/core/html.js';
-import { formatDate, truncate } from '../../shared/core/format.js';
+import { html, renderInto } from '../../shared/core/html.js';
+import { formatDate } from '../../shared/core/format.js';
+import { animateStagger } from '../../shared/core/motion.js';
+import { navigateHash } from '../../shared/core/router.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
-import { toast } from '../../shared/components/toast.js';
+import { openImageViewer } from '../../shared/components/image-viewer.js';
 import { adminApi } from '../api/client.js';
 import { adminStore } from '../state/store.js';
-import { classifyMediaList } from '../state/media-usage.js';
+
+const PAGE_SIZE = 8;
 
 const sheet = await loadStyleSheet(new URL('./dynamics.css', import.meta.url));
+
+function tsOf(val) {
+  if (!val) return 0;
+  const t = Date.parse(val);
+  return Number.isNaN(t) ? 0 : t;
+}
+
+/** 轻量剥离常见标记符号，让卡片摘要更清爽易读。 */
+function cleanExcerpt(raw) {
+  return String(raw || '')
+    .replace(/!\[([^\]]*)\]\([^)]+\)(\{[^}]*\})?/g, ' [图片] ')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/^[#>*\-\s]+/gm, '')
+    .replace(/\n{2,}/g, '\n')
+    .trim();
+}
 
 export class YukilogAdminDynamics extends YukilogElement {
   static styles = [sheet];
 
-  #editing = null;
+  #mounted = false;
+  #status = 'all'; // all | published | draft
+  #mood = '';
+  #sort = 'published_desc'; // published_desc | published_asc | updated_desc | created_desc
+  #query = '';
+  #page = 1;
+  #totalPages = 1;
+  #pendingDelete = null;
 
   onConnect() {
-    adminStore.addEventListener('change', () => this.requestRender(), { signal: this.signal });
-  }
-
-  #openEdit(item = null) {
-    this.#editing = item
-      ? {
-          id: item.id,
-          content_markdown: item.content_markdown,
-          mood: item.mood || '',
-          allow_comments: item.allow_comments,
-          media_ids: (item.media || []).map((m) => m.id),
+    adminStore.addEventListener(
+      'change',
+      (event) => {
+        const kind = event?.detail?.kind;
+        if (kind === 'busy' || kind === 'overview' || kind === 'identity') return;
+        if (!this.#mounted) {
+          this.requestRender();
+          return;
         }
-      : { id: null, content_markdown: '', mood: '', allow_comments: true, media_ids: [] };
-    this.requestRender();
+        if (kind === 'dynamic-patch') {
+          this.#handleDynamicPatch(event.detail.dynamic);
+          return;
+        }
+        this.#syncControls();
+        this.#renderContent(0, false);
+      },
+      { signal: this.signal },
+    );
+
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.metaKey || e.ctrlKey || e.altKey) return;
+        if (this.$('#dyn-delete-modal')?.open) return;
+        const target = e.composedPath?.()[0];
+        const tag = target?.tagName || '';
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || target?.isContentEditable) return;
+        if (e.key === 'ArrowLeft' && this.#page > 1) {
+          e.preventDefault();
+          this.#goPage(this.#page - 1);
+        } else if (e.key === 'ArrowRight' && this.#page < this.#totalPages) {
+          e.preventDefault();
+          this.#goPage(this.#page + 1);
+        }
+      },
+      { signal: this.signal },
+    );
   }
 
-  async #save(publishAfter = false) {
-    const d = this.#editing;
-    if (!d?.content_markdown.trim()) return toast.error('动态内容不能为空');
-    const payload = {
-      content_markdown: d.content_markdown,
-      mood: d.mood.trim() || null,
-      allow_comments: d.allow_comments,
-      media_ids: d.media_ids,
-    };
-    await adminStore.run(async () => {
-      let saved;
-      if (d.id) saved = await adminApi.updateDynamic(d.id, payload);
-      else saved = await adminApi.createDynamic(payload);
-      if (publishAfter) await adminApi.publishDynamic(saved.id);
-      this.#editing = null;
-      await adminStore.refreshAll();
-    }, publishAfter ? '动态已发布' : COMMON_COPY.status.saved);
+  #goPage(next) {
+    const clamped = Math.max(1, Math.min(this.#totalPages, next));
+    if (clamped === this.#page) return;
+    const dir = clamped > this.#page ? 1 : -1;
+    this.#page = clamped;
+    this.#renderContent(dir, true);
+  }
+
+  #matchesFilters(item) {
+    if (this.#status === 'published' && item.status !== 'published') return false;
+    if (this.#status === 'draft' && item.status !== 'draft') return false;
+    if (this.#mood && (item.mood || '') !== this.#mood) return false;
+    const q = this.#query.trim().toLowerCase();
+    if (q && !`${item.content_markdown || ''} ${item.mood || ''}`.toLowerCase().includes(q)) return false;
+    return true;
+  }
+
+  #hasActiveFilters() {
+    return Boolean(
+      this.#query.trim() ||
+        this.#status !== 'all' ||
+        this.#mood ||
+        this.#sort !== 'published_desc',
+    );
+  }
+
+  #filteredSorted() {
+    const list = adminStore.dynamics.filter((item) => this.#matchesFilters(item));
+    const sorted = [...list];
+    switch (this.#sort) {
+      case 'published_asc':
+        sorted.sort((a, b) => (tsOf(a.published_at) || tsOf(a.created_at)) - (tsOf(b.published_at) || tsOf(b.created_at)));
+        break;
+      case 'updated_desc':
+        sorted.sort((a, b) => tsOf(b.updated_at) - tsOf(a.updated_at));
+        break;
+      case 'created_desc':
+        sorted.sort((a, b) => tsOf(b.created_at) - tsOf(a.created_at));
+        break;
+      case 'published_desc':
+      default:
+        sorted.sort((a, b) => (tsOf(b.published_at) || tsOf(b.created_at)) - (tsOf(a.published_at) || tsOf(a.created_at)));
+        break;
+    }
+    return sorted;
+  }
+
+  #timeBadge(item) {
+    const c = ADMIN_COPY.dynamics;
+    if (this.#sort === 'updated_desc') {
+      return {
+        short: `${c.updatedLabel} ${formatDate(item.updated_at)}`,
+        full: `${c.updatedLabel}于 ${formatDate(item.updated_at, { withTime: true })}`,
+      };
+    }
+    if (this.#sort === 'created_desc') {
+      return {
+        short: `${c.createdLabel} ${formatDate(item.created_at)}`,
+        full: `${c.createdLabel}于 ${formatDate(item.created_at, { withTime: true })}`,
+      };
+    }
+    return item.published_at
+      ? {
+          short: formatDate(item.published_at),
+          full: `${c.publishedLabel}于 ${formatDate(item.published_at, { withTime: true })}`,
+        }
+      : {
+          short: c.draftUnpublished,
+          full: `${c.updatedLabel}于 ${formatDate(item.updated_at, { withTime: true })}`,
+        };
+  }
+
+  #handleDynamicPatch(item) {
+    this.#syncControls();
+    const card = this.$(`article.dyn-card[data-dyn-id="${item.id}"]`);
+    if (card && this.#matchesFilters(item)) {
+      this.#patchCardDom(card, item);
+      return;
+    }
+    this.#renderContent(0, false);
+  }
+
+  #renderStatusPill(item) {
+    const isPub = item.status === 'published';
+    return html`
+      <span class="status-pill ${isPub ? 'is-pub' : 'is-draft'}">
+        <span class="status-dot" aria-hidden="true"></span>
+        <span>${COMMON_COPY.status[item.status] || item.status}</span>
+      </span>
+    `;
+  }
+
+  #renderCardOps(item) {
+    const c = ADMIN_COPY.dynamics;
+    const isPub = item.status === 'published';
+    return html`
+      <yukilog-button size="sm" tone="secondary" data-edit="${item.id}">
+        ${COMMON_COPY.actions.edit}
+      </yukilog-button>
+      <div class="card-ops-right">
+        ${isPub
+          ? html`<yukilog-button size="sm" tone="ghost" data-withdraw="${item.id}">${c.withdraw}</yukilog-button>`
+          : html`<yukilog-button size="sm" tone="primary" data-publish="${item.id}">${c.publish}</yukilog-button>`}
+        <button
+          class="icon-del-btn"
+          type="button"
+          data-del="${item.id}"
+          data-tip="${COMMON_COPY.actions.delete}"
+          aria-label="${COMMON_COPY.actions.delete}"
+        >
+          <yukilog-icon name="trash" size="14"></yukilog-icon>
+        </button>
+      </div>
+    `;
+  }
+
+  #patchCardDom(card, item) {
+    card.classList.toggle('is-draft', item.status !== 'published');
+
+    const statusHost = card.querySelector('.card-status-slot');
+    if (statusHost) renderInto(statusHost, this.#renderStatusPill(item));
+
+    const timeEl = card.querySelector('.card-time');
+    if (timeEl) {
+      const info = this.#timeBadge(item);
+      timeEl.textContent = info.short;
+      timeEl.setAttribute('data-tip', info.full);
+    }
+
+    const opsHost = card.querySelector('.card-ops');
+    if (opsHost) {
+      renderInto(opsHost, this.#renderCardOps(item));
+      this.#bindOpsEvents(opsHost);
+    }
+  }
+
+  #syncControls() {
+    const c = ADMIN_COPY.dynamics;
+    const all = adminStore.dynamics;
+
+    const seg = this.$('#dyn-status');
+    if (seg) {
+      const pubCount = all.filter((d) => d.status === 'published').length;
+      seg.options = [
+        { value: 'all', label: c.filterAll, count: all.length },
+        { value: 'published', label: c.filterPublished, count: pubCount },
+        { value: 'draft', label: c.filterDraft, count: all.length - pubCount },
+      ];
+      seg.value = this.#status;
+    }
+
+    const moodCounts = new Map();
+    for (const d of all) {
+      if (d.mood) moodCounts.set(d.mood, (moodCounts.get(d.mood) || 0) + 1);
+    }
+    const moodSel = this.$('#dyn-mood');
+    if (moodSel) {
+      moodSel.options = [
+        { value: '', label: c.filterMoodAll, meta: String(all.length) },
+        ...[...moodCounts.entries()].map(([mood, count]) => ({
+          value: mood,
+          label: mood,
+          meta: String(count),
+        })),
+      ];
+      moodSel.value = this.#mood;
+    }
+
+    const sortSel = this.$('#dyn-sort');
+    if (sortSel) {
+      sortSel.options = [
+        { value: 'published_desc', label: c.sortPublishedDesc },
+        { value: 'published_asc', label: c.sortPublishedAsc },
+        { value: 'updated_desc', label: c.sortUpdatedDesc },
+        { value: 'created_desc', label: c.sortCreatedDesc },
+      ];
+      sortSel.value = this.#sort;
+    }
+
+    const search = this.$('#dyn-search');
+    if (search && search.value !== this.#query) search.value = this.#query;
+
+    const resetBtn = this.$('#dyn-reset');
+    if (resetBtn) resetBtn.classList.toggle('is-hidden', !this.#hasActiveFilters());
+  }
+
+  #openDeleteModal(id) {
+    this.#pendingDelete = id;
+    const modal = this.$('#dyn-delete-modal');
+    if (modal) modal.open = true;
+  }
+
+  #bindOpsEvents(scope) {
+    const c = ADMIN_COPY.dynamics;
+
+    for (const el of scope.querySelectorAll('[data-edit]')) {
+      el.addEventListener('click', () => navigateHash(`#/dynamics/${el.dataset.edit}`));
+    }
+
+    for (const el of scope.querySelectorAll('[data-publish]')) {
+      el.addEventListener('click', () => {
+        el.setAttribute('loading', '');
+        void adminStore
+          .runQuiet(async () => {
+            const updated = await adminApi.publishDynamic(el.dataset.publish);
+            adminStore.patchDynamic(updated);
+          }, c.publishedToast)
+          .catch(() => el.removeAttribute('loading'));
+      });
+    }
+
+    for (const el of scope.querySelectorAll('[data-withdraw]')) {
+      el.addEventListener('click', () => {
+        el.setAttribute('loading', '');
+        void adminStore
+          .runQuiet(async () => {
+            const updated = await adminApi.withdrawDynamic(el.dataset.withdraw);
+            adminStore.patchDynamic(updated);
+          }, c.withdrawnToast)
+          .catch(() => el.removeAttribute('loading'));
+      });
+    }
+
+    for (const el of scope.querySelectorAll('[data-del]')) {
+      el.addEventListener('click', () => this.#openDeleteModal(el.dataset.del));
+    }
+  }
+
+  #renderContent(direction = 0, animate = true) {
+    const gridHost = this.$('#dyn-grid-host');
+    const footHost = this.$('#dyn-foot-host');
+    if (!gridHost || !footHost) return;
+
+    const c = ADMIN_COPY.dynamics;
+    const filtered = this.#filteredSorted();
+    const total = filtered.length;
+    const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    this.#totalPages = totalPages;
+    if (this.#page > totalPages) this.#page = totalPages;
+
+    const resetBtn = this.$('#dyn-reset');
+    if (resetBtn) resetBtn.classList.toggle('is-hidden', !this.#hasActiveFilters());
+
+    if (!total) {
+      renderInto(
+        gridHost,
+        html`
+          <div class="empty-box">
+            <yukilog-empty text="${this.#hasActiveFilters() ? c.emptyFiltered : COMMON_COPY.status.empty}"></yukilog-empty>
+            ${this.#hasActiveFilters()
+              ? html`<yukilog-button size="sm" pill data-act="empty-reset">${c.resetFilters}</yukilog-button>`
+              : html`<yukilog-button tone="ink" size="sm" pill data-act="empty-new">
+                  <yukilog-icon name="plus" size="14"></yukilog-icon>
+                  ${c.newDynamic}
+                </yukilog-button>`}
+          </div>
+        `,
+      );
+      renderInto(footHost, html`<span class="foot-count">${c.resultSummary(0, 1, 1)}</span>`);
+      gridHost.querySelector('[data-act="empty-reset"]')?.addEventListener('click', () => this.#resetFilters());
+      gridHost.querySelector('[data-act="empty-new"]')?.addEventListener('click', () => navigateHash('#/dynamics/new'));
+      return;
+    }
+
+    const start = (this.#page - 1) * PAGE_SIZE;
+    const pageItems = filtered.slice(start, start + PAGE_SIZE);
+    const mediaMap = new Map(adminStore.media.map((m) => [m.id, m]));
+    const byId = new Map(pageItems.map((d) => [d.id, d]));
+
+    renderInto(
+      gridHost,
+      html`
+        <div class="card-grid">
+          ${pageItems.map((item) => {
+            const timeInfo = this.#timeBadge(item);
+            const mediaList = item.media || [];
+            const shownMedia = mediaList.slice(0, 4);
+            const extraCount = Math.max(0, mediaList.length - shownMedia.length);
+            const isPub = item.status === 'published';
+
+            return html`
+              <article class="dyn-card ${isPub ? '' : 'is-draft'}" data-dyn-id="${item.id}">
+                <header class="card-head">
+                  <div class="card-head-left">
+                    <span class="card-status-slot">${this.#renderStatusPill(item)}</span>
+                    ${item.mood
+                      ? html`<button
+                          class="mood-pill ${this.#mood === item.mood ? 'is-active' : ''}"
+                          type="button"
+                          data-filter-mood="${item.mood}"
+                        >${item.mood}</button>`
+                      : ''}
+                  </div>
+                  <span class="card-time" data-tip="${timeInfo.full}" data-tip-pos="bottom">${timeInfo.short}</span>
+                </header>
+
+                <div class="card-body" data-edit="${item.id}">
+                  <p class="card-excerpt">${cleanExcerpt(item.content_markdown)}</p>
+                </div>
+
+                <div class="card-media-strip ${mediaList.length ? '' : 'is-empty'}">
+                  ${mediaList.length
+                    ? html`<div class="thumb-row">
+                        ${shownMedia.map((m, idx) => {
+                          const full = mediaMap.get(m.id);
+                          const src = full?.thumb_url || full?.card_url || m.url;
+                          const isLastWithMore = extraCount > 0 && idx === shownMedia.length - 1;
+                          return html`
+                            <button
+                              class="thumb-btn"
+                              type="button"
+                              data-dyn-zoom="${item.id}"
+                              data-zoom-idx="${idx}"
+                              aria-label="放大预览配图"
+                            >
+                              <img src="${src}" alt="${m.original_name || ''}" loading="lazy">
+                              ${isLastWithMore ? html`<span class="thumb-more">+${extraCount}</span>` : ''}
+                            </button>
+                          `;
+                        })}
+                      </div>`
+                    : html`<span class="no-media-dot">纯文字随记</span>`}
+                </div>
+
+                <footer class="card-foot">
+                  <div class="card-ops">${this.#renderCardOps(item)}</div>
+                </footer>
+              </article>
+            `;
+          })}
+        </div>
+      `,
+    );
+
+    renderInto(
+      footHost,
+      html`
+        <span class="foot-count">${c.resultSummary(total, this.#page, totalPages)}</span>
+        ${totalPages > 1
+          ? html`<yukilog-pager scope="admin-dynamics" page="${this.#page}" total-pages="${totalPages}"></yukilog-pager>`
+          : ''}
+        <span class="foot-spacer" aria-hidden="true"></span>
+      `,
+    );
+
+    for (const body of gridHost.querySelectorAll('.card-body[data-edit]')) {
+      body.addEventListener('click', () => navigateHash(`#/dynamics/${body.dataset.edit}`));
+    }
+
+    for (const btn of gridHost.querySelectorAll('[data-filter-mood]')) {
+      btn.addEventListener('click', () => {
+        const next = btn.dataset.filterMood || '';
+        this.#mood = this.#mood === next ? '' : next;
+        this.#page = 1;
+        this.#syncControls();
+        this.#renderContent(0, true);
+      });
+    }
+
+    for (const btn of gridHost.querySelectorAll('[data-dyn-zoom]')) {
+      btn.addEventListener('click', () => {
+        const item = byId.get(btn.dataset.dynZoom);
+        if (!item?.media?.length) return;
+        const gallery = item.media.map((m) => ({ src: m.url, alt: m.original_name || '' }));
+        openImageViewer(gallery, Number(btn.dataset.zoomIdx) || 0);
+      });
+    }
+
+    for (const ops of gridHost.querySelectorAll('.card-ops')) {
+      this.#bindOpsEvents(ops);
+    }
+
+    footHost.querySelector('yukilog-pager')?.addEventListener('page-change', (e) => {
+      this.#goPage(Number(e.detail?.page) || 1);
+    });
+
+    if (animate) {
+      animateStagger(gridHost.querySelectorAll('.dyn-card'), { direction, stagger: 20, distance: 12, duration: 240 });
+    }
+  }
+
+  #resetFilters() {
+    this.#query = '';
+    this.#status = 'all';
+    this.#mood = '';
+    this.#sort = 'published_desc';
+    this.#page = 1;
+    this.#syncControls();
+    this.#renderContent(0, true);
   }
 
   template() {
+    if (this.#mounted) return null;
+    this.#mounted = true;
     const c = ADMIN_COPY.dynamics;
-    const mediaMap = new Map(adminStore.media.map((m) => [m.id, m]));
 
     return html`
-      <div class="bar">
-        <yukilog-badge tone="primary">共 ${adminStore.dynamics.length} 条动态</yukilog-badge>
-        <yukilog-button tone="primary" data-act="new">
-          <yukilog-icon name="plus" size="15"></yukilog-icon>
-          ${c.newDynamic}
-        </yukilog-button>
-      </div>
+      <section class="toolbar-row">
+        <yukilog-input
+          class="ctrl-search"
+          id="dyn-search"
+          placeholder="${c.searchPlaceholder}"
+          value="${this.#query}"
+        ></yukilog-input>
 
-      ${adminStore.dynamics.length
-        ? html`<div class="grid">
-            ${adminStore.dynamics.map(
-              (item) => html`
-                <yukilog-card padding="md">
-                  <div class="card-body">
-                    <div class="top">
-                      <yukilog-badge tone="${item.status === 'published' ? 'success' : 'warn'}">
-                        ${COMMON_COPY.status[item.status] || item.status}
-                      </yukilog-badge>
-                      <span class="time">${formatDate(item.updated_at, { withTime: true })}</span>
-                    </div>
-                    ${item.mood ? html`<yukilog-badge tone="secondary">${item.mood}</yukilog-badge>` : ''}
-                    <p class="content">${truncate(item.content_markdown, 140)}</p>
-                    ${item.media?.length
-                      ? html`<div class="thumbs">
-                          ${item.media.slice(0, 6).map((m) => html`<img src="${m.url}" alt="" loading="lazy">`)}
-                        </div>`
-                      : ''}
-                    <div class="ops">
-                      <yukilog-button size="sm" data-edit="${item.id}">${COMMON_COPY.actions.edit}</yukilog-button>
-                      ${item.status === 'published'
-                        ? html`<yukilog-button size="sm" data-withdraw="${item.id}">撤回</yukilog-button>`
-                        : html`<yukilog-button size="sm" tone="primary" data-publish="${item.id}">发布</yukilog-button>`}
-                      <yukilog-button size="sm" tone="danger" data-del="${item.id}">${COMMON_COPY.actions.delete}</yukilog-button>
-                    </div>
-                  </div>
-                </yukilog-card>
-              `,
-            )}
-          </div>`
-        : html`<yukilog-empty text="${COMMON_COPY.status.empty}"></yukilog-empty>`}
+        <yukilog-segmented
+          class="ctrl-status"
+          id="dyn-status"
+          value="${this.#status}"
+          memory-key="admin:dynamics-status"
+        ></yukilog-segmented>
 
-      <yukilog-modal title="${this.#editing?.id ? c.editDynamic : c.newDynamic}" size="lg" ${this.#editing ? 'open' : ''}>
-        ${this.#editing
-          ? html`<div class="form-stack">
-              <yukilog-textarea label="${c.fieldContent}" rows="6" data-ef="content" value="${this.#editing.content_markdown}"></yukilog-textarea>
-              <yukilog-input label="${c.fieldMood}" maxlength="40" data-ef="mood" value="${this.#editing.mood}"></yukilog-input>
-              <div>
-                <yukilog-button size="sm" data-act="pick-media">${c.addMedia}（${this.#editing.media_ids.length}/9）</yukilog-button>
-              </div>
-              ${this.#editing.media_ids.length
-                ? html`<div class="media-strip">
-                    ${this.#editing.media_ids.map((id, idx) => {
-                      const m = mediaMap.get(id);
-                      return html`
-                        <div class="media-chip">
-                          ${m ? html`<img src="${m.thumb_url || m.url}" alt="">` : ''}
-                          <button type="button" data-rm-media="${idx}">×</button>
-                        </div>
-                      `;
-                    })}
-                  </div>`
-                : ''}
-              <yukilog-toggle label="${c.fieldAllowComments}" ${this.#editing.allow_comments ? 'checked' : ''}></yukilog-toggle>
-            </div>`
-          : ''}
-        <div slot="footer">
-          <yukilog-button tone="secondary" data-act="close">${COMMON_COPY.actions.cancel}</yukilog-button>
-          <yukilog-button tone="secondary" data-act="save">${COMMON_COPY.actions.save}</yukilog-button>
-          <yukilog-button tone="primary" data-act="save-pub">保存并发布</yukilog-button>
+        <div class="ctrl-selects">
+          <yukilog-select id="dyn-mood" placeholder="${c.filterMoodAll}"></yukilog-select>
+          <yukilog-select id="dyn-sort" placeholder="${c.sortPublishedDesc}"></yukilog-select>
+        </div>
+
+        <div class="ctrl-right">
+          <button
+            class="reset-icon-btn is-hidden"
+            id="dyn-reset"
+            type="button"
+            data-tip="${c.resetFilters}"
+            data-tip-pos="bottom"
+            aria-label="${c.resetFilters}"
+          >
+            <yukilog-icon name="close" size="14"></yukilog-icon>
+          </button>
+          <yukilog-button tone="ink" pill data-act="new">
+            <yukilog-icon name="plus" size="14"></yukilog-icon>
+            ${c.newDynamic}
+          </yukilog-button>
+        </div>
+      </section>
+
+      <div class="stage-host" id="dyn-grid-host"></div>
+      <footer class="showcase-foot" id="dyn-foot-host"></footer>
+
+      <yukilog-modal id="dyn-delete-modal" size="sm" title="${c.deleteTitle}">
+        <p class="delete-msg">${c.deleteConfirm}</p>
+        <div slot="footer" class="modal-ops">
+          <yukilog-button tone="ghost" data-act="cancel-delete">${COMMON_COPY.actions.cancel}</yukilog-button>
+          <yukilog-button tone="danger" data-act="confirm-delete">${COMMON_COPY.actions.delete}</yukilog-button>
         </div>
       </yukilog-modal>
-
-      <yukilog-media-picker multiple images-only title="选择动态配图"></yukilog-media-picker>
     `;
   }
 
   onRendered() {
-    this.$('[data-act="new"]')?.addEventListener('click', () => this.#openEdit(null), { signal: this.signal });
-    for (const btn of this.$$('[data-edit]')) {
-      btn.addEventListener('click', () => this.#openEdit(adminStore.dynamics.find((d) => d.id === btn.dataset.edit)), { signal: this.signal });
-    }
-    for (const btn of this.$$('[data-publish]')) {
-      btn.addEventListener(
-        'click',
-        () => void adminStore.run(async () => { await adminApi.publishDynamic(btn.dataset.publish); await adminStore.refreshAll(); }, '动态已发布'),
-        { signal: this.signal },
-      );
-    }
-    for (const btn of this.$$('[data-withdraw]')) {
-      btn.addEventListener(
-        'click',
-        () => void adminStore.run(async () => { await adminApi.withdrawDynamic(btn.dataset.withdraw); await adminStore.refreshAll(); }, '已撤回草稿'),
-        { signal: this.signal },
-      );
-    }
-    for (const btn of this.$$('[data-del]')) {
-      btn.addEventListener(
-        'click',
-        () => {
-          if (!confirm(ADMIN_COPY.dynamics.deleteConfirm)) return;
-          void adminStore.run(async () => { await adminApi.deleteDynamic(btn.dataset.del); await adminStore.refreshAll(); }, COMMON_COPY.status.deleted);
-        },
-        { signal: this.signal },
-      );
-    }
+    this.#syncControls();
+    this.#renderContent(0, true);
 
-    this.$('yukilog-modal')?.addEventListener('close', () => { this.#editing = null; this.requestRender(); }, { signal: this.signal });
-    this.$('[data-act="close"]')?.addEventListener('click', () => { this.#editing = null; this.requestRender(); }, { signal: this.signal });
-    this.$('[data-act="save"]')?.addEventListener('click', () => void this.#save(false), { signal: this.signal });
-    this.$('[data-act="save-pub"]')?.addEventListener('click', () => void this.#save(true), { signal: this.signal });
-    this.$('[data-ef="content"]')?.addEventListener('input', (e) => { if (this.#editing) this.#editing.content_markdown = e.detail.value; }, { signal: this.signal });
-    this.$('[data-ef="mood"]')?.addEventListener('input', (e) => { if (this.#editing) this.#editing.mood = e.detail.value; }, { signal: this.signal });
-    this.$('yukilog-toggle')?.addEventListener('change', (e) => { if (this.#editing) this.#editing.allow_comments = e.detail.checked; }, { signal: this.signal });
+    this.$('#dyn-search')?.addEventListener(
+      'input',
+      (e) => {
+        this.#query = e.detail?.value ?? '';
+        this.#page = 1;
+        this.#renderContent(0, false);
+      },
+      { signal: this.signal },
+    );
 
-    const picker = this.$('yukilog-media-picker');
-    if (picker) {
-      picker.media = classifyMediaList(adminStore.media, adminStore);
-      picker.addEventListener(
-        'pick',
-        (e) => {
-          if (!this.#editing) return;
-          const next = [...this.#editing.media_ids];
-          for (const m of e.detail.mediaList || []) {
-            if (next.length >= 9) break;
-            if (!next.includes(m.id)) next.push(m.id);
-          }
-          this.#editing.media_ids = next;
-          this.requestRender();
-        },
-        { signal: this.signal },
-      );
-    }
-    this.$('[data-act="pick-media"]')?.addEventListener('click', () => {
-      picker.setSelected(this.#editing?.media_ids || []);
-      picker.open = true;
-    }, { signal: this.signal });
-    for (const btn of this.$$('[data-rm-media]')) {
-      btn.addEventListener('click', () => {
-        if (!this.#editing) return;
-        const idx = Number(btn.dataset.rmMedia);
-        this.#editing.media_ids = this.#editing.media_ids.filter((_, i) => i !== idx);
-        this.requestRender();
-      }, { signal: this.signal });
-    }
+    this.$('#dyn-status')?.addEventListener(
+      'change',
+      (e) => {
+        this.#status = e.detail?.value || 'all';
+        this.#page = 1;
+        this.#renderContent(0, true);
+      },
+      { signal: this.signal },
+    );
+
+    this.$('#dyn-mood')?.addEventListener(
+      'change',
+      (e) => {
+        this.#mood = e.detail?.value || '';
+        this.#page = 1;
+        this.#renderContent(0, true);
+      },
+      { signal: this.signal },
+    );
+
+    this.$('#dyn-sort')?.addEventListener(
+      'change',
+      (e) => {
+        this.#sort = e.detail?.value || 'published_desc';
+        this.#page = 1;
+        this.#renderContent(0, true);
+      },
+      { signal: this.signal },
+    );
+
+    this.$('#dyn-reset')?.addEventListener('click', () => this.#resetFilters(), { signal: this.signal });
+    this.$('[data-act="new"]')?.addEventListener('click', () => navigateHash('#/dynamics/new'), { signal: this.signal });
+
+    const modal = this.$('#dyn-delete-modal');
+    this.$('[data-act="cancel-delete"]')?.addEventListener(
+      'click',
+      () => {
+        this.#pendingDelete = null;
+        if (modal) modal.open = false;
+      },
+      { signal: this.signal },
+    );
+    this.$('[data-act="confirm-delete"]')?.addEventListener(
+      'click',
+      () => {
+        const id = this.#pendingDelete;
+        this.#pendingDelete = null;
+        if (modal) modal.open = false;
+        if (!id) return;
+        void adminStore.runQuiet(async () => {
+          await adminApi.deleteDynamic(id);
+          adminStore.removeDynamic(id);
+        }, COMMON_COPY.status.deleted);
+      },
+      { signal: this.signal },
+    );
   }
 }
 

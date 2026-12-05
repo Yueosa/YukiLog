@@ -14,13 +14,14 @@
 - `api/client.js`：完整封装全部 `/api/admin/*` 与登录态所需的 `/api/public/site`；
 - `state/store.js`：独立会话、站点信息与未读通知计数状态仓库；
 - `styles.css`：引入 `hanakoi/shared/tokens/base.css` 与 `tokens.css`（采用自然窗口滚动配合顶部悬浮三胶囊）；
-- `pages/`（13 个模块）：
+- `pages/`（14 个模块）：
   - `dashboard.js`（`#/`）：工作室时段问候条与待办提醒、写新文章/发新动态快捷入口、可交互 6 宫格 KPI 晶卡、2×2 内容画布（热门文章阅读/点赞分段排行 + 相对进度条直达编辑、最新消息、热门动态、最新评论）；
   - `articles.js`（`#/articles`）：文章卡片展柜工作台（单栏紧凑控制条：搜索、状态分段、分类/系列筛选、5 档时间/标题排序与重置；桌面端 `100dvh` 零滚动 `4×2` 封面小卡片展柜支持键盘 `←/→` 与共享 `<yukilog-pager>` 翻页；精选/发布/撤回走单卡原地 DOM 更新，零整页重绘与封面闪烁，删除使用 `<yukilog-modal>`）；
   - `article-edit.js`（`#/articles/new`、`#/articles/:id`）：7:3 一屏 `100dvh` 持久化写作工作台，顶栏左上复用全站共享 `<yukilog-back-pill>` 自动显示真实来源（如「返回正文外链扫描」「返回概览」「返回文章列表」）并无损回退；左侧 `<yukilog-editor>` 与 `<yukilog-prose>` 实时预览并存切换（不丢光标与撤销栈，支持 `Ctrl+S` 保存与 Front Matter 一键回填），右侧以「紧凑封面状态横条 + 一屏双列元数据面板（分类/系列并排 + 聚焦浮出下拉的 `<yukilog-tag-input>` + 摘要与评论开关）」完整收纳全部字段，无需滚动；
   - `series.js`（`#/series`）：系列卡片展柜（单栏控制条支持搜索、精选分段、3 档排序与重置；桌面 `100dvh` 零滚动 `4×2` 封面卡片 + 共享 `<yukilog-pager>` 与键盘 `←/→` 翻页；切换精选原地更新零重绘，删除使用 `<yukilog-modal>`）；
   - `series-edit.js`（`#/series/new`、`#/series/:id`）：独立系列编辑与可视化分章大纲工作台（顶栏复用 `<yukilog-back-pill>` 来源感知返回与 `Ctrl+S` 一键保存；左栏紧凑封面横条 + 系列基础信息；右栏支持新建/改名/上下排序/解散分章、批量多选收录文章弹窗、跨章/未分章转移、原位编辑 `series_title` 短标题与直达文章编辑，完整对接 `GET/PUT /api/admin/series/{id}/chapters` 双形态结构）；
-  - `dynamics.js`（`#/dynamics`）：动态列表与多图/心情编发工作台；
+  - `dynamics.js`（`#/dynamics`）：动态卡片展柜（单栏控制条支持搜索、状态分段、心情筛选与 4 档时间排序；桌面 `100dvh` 零滚动 `4×2` 严格等高齐平卡片 + 共享 `<yukilog-pager>` 与键盘 `←/→` 翻页；缩略图支持直开全屏灯箱画廊，发布/撤回单卡原地更新零重绘）；
+  - `dynamic-edit.js`（`#/dynamics/new`、`#/dynamics/:id`）：独立动态编辑与发布工作台（顶栏复用 `<yukilog-back-pill>` 与 `Ctrl+S` 保存；左栏全高 `<yukilog-editor>` 与原位实时预览并存切换；右栏支持 12 组预设心情+历史心情快捷胶囊与完全自定义输入、支持点击/拖拽/粘贴直接上传图片+分类媒体库选图，已选配图支持全屏灯箱放大、左右调序与移除）；
   - `taxonomy.js`（`#/taxonomy`）：分类与标签 CRUD；
   - `comments.js`（`#/comments`）：评论状态筛选、通过/隐藏/垃圾标记与删除；
   - `media.js`（`#/media`、`#/media?tab=external`）：媒体资产工作台，采用全新毛玻璃弹簧滑块 `<yukilog-tabs>` 明确分隔「媒体库」与「正文外链扫描」并同步 Hash Tab 以便返回原位，双 Tab 共用实时搜索框；媒体库内置等高双联入库舱（左点击/拖拽/粘贴多文件上传、右 URL 悬浮毛玻璃完整无裁切实时预览框+服务端拉取入库）、共享 `state/media-usage.js` 用途分类、GIF 动图角标与 `6×3` 桌面 `100dvh` 零滚动分页网格；正文外链扫描自动识别图片/动图 GIF/视频/音频做预览退避（零破图）、跳过围栏代码块并按 `(kind, id)` 去重引用出处（支持点击直达编辑并无损返回外链 Tab）、支持类型/来源筛选与 `2×4` 桌面 `100dvh` 零滚动分页；全站共享 `<yukilog-media-picker>` 同步接入用途分类筛选与 GIF 角标；
