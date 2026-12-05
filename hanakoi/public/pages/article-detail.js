@@ -60,6 +60,7 @@ export class YukilogPageArticle extends YukilogElement {
   #appliedHighlightKey = '';
   #savedScrollBeforeComments = null;
   #inCommentsZone = false;
+  #programmaticScrollUntil = 0;
 
   #toolsOpen = false;
   #episodesOpen = false;
@@ -232,14 +233,14 @@ export class YukilogPageArticle extends YukilogElement {
       }
     }
 
-    // 判定当前是否停留在评论区，切换评论按钮「跳往评论 / 回到正文」状态
+    // 判定当前是否停留在评论区（编程平滑滚动期间锁定状态，防止第一帧就被误重置！）
     const cmSection = this.$('#comments');
-    if (cmSection) {
+    if (cmSection && performance.now() >= this.#programmaticScrollUntil) {
       const rect = cmSection.getBoundingClientRect();
-      const inZone = rect.top <= window.innerHeight * 0.55;
+      const inZone = rect.top <= window.innerHeight * 0.65;
       if (inZone !== this.#inCommentsZone) {
         this.#inCommentsZone = inZone;
-        if (!inZone && window.scrollY < cmSection.offsetTop - window.innerHeight * 0.6) {
+        if (!inZone) {
           this.#savedScrollBeforeComments = null;
         }
         this.#syncCommentJumpButton();
@@ -255,6 +256,10 @@ export class YukilogPageArticle extends YukilogElement {
     btn.classList.toggle('is-return-mode', returnMode);
     btn.setAttribute('data-tip', returnMode ? c.jumpBackReading : c.jumpComments);
     btn.setAttribute('aria-label', returnMode ? c.jumpBackReading : c.jumpComments);
+    const icon = btn.querySelector('yukilog-icon');
+    if (icon) icon.setAttribute('name', returnMode ? 'book' : 'comment');
+    const badge = this.$('#dock-comments-count');
+    if (badge) badge.hidden = returnMode || this.#comments.length === 0;
   }
 
   #syncPopovers() {
@@ -525,11 +530,13 @@ export class YukilogPageArticle extends YukilogElement {
     card.append(head, body);
     stack.append(card);
 
-    if (typeof stack.showPopover === 'function' && !stack.matches(':popover-open')) {
+    // 先隐形打开 popover 精准测量尺寸与定位，再一次性显现，彻底消除两帧上下跳动！
+    const needsOpen = typeof stack.showPopover === 'function' && !stack.matches(':popover-open');
+    if (needsOpen) {
+      stack.style.visibility = 'hidden';
       try { stack.showPopover(); } catch { /* 已打开时忽略 */ }
     }
 
-    // 定位在首次触发上标正下方，边界安全贴合视口
     const rect = this.#notePopOrigin;
     if (rect) {
       const w = stack.offsetWidth || 320;
@@ -542,7 +549,12 @@ export class YukilogPageArticle extends YukilogElement {
       stack.style.left = `${left}px`;
       stack.style.top = `${top}px`;
     }
-    stack.scrollTop = stack.scrollHeight;
+    if (needsOpen) {
+      stack.style.visibility = '';
+    }
+    if (stack.scrollHeight > stack.clientHeight) {
+      stack.scrollTop = stack.scrollHeight;
+    }
   }
 
   /* ===== 左下角系列选集浮窗局部渲染 ===== */
@@ -1181,22 +1193,26 @@ export class YukilogPageArticle extends YukilogElement {
 
     this.$('[data-act="like"]')?.addEventListener('click', () => void this.#toggleLike(), { signal: this.signal });
 
-    // 右下角评论区跳转 / 回跳正文
+    // 右下角评论区跳转 / 回跳正文（900ms 编程滚动锁保护状态不被首帧滚动误重置）
     this.$('#jump-comments-btn')?.addEventListener(
       'click',
       () => {
         const cmSection = this.$('#comments');
         if (!cmSection) return;
-        if (this.#inCommentsZone && this.#savedScrollBeforeComments !== null) {
-          const y = this.#savedScrollBeforeComments;
+        const returnMode = this.#inCommentsZone && this.#savedScrollBeforeComments !== null;
+        if (returnMode) {
+          const targetY = this.#savedScrollBeforeComments;
           this.#savedScrollBeforeComments = null;
-          window.scrollTo({ top: y, behavior: 'smooth' });
+          this.#inCommentsZone = false;
+          this.#programmaticScrollUntil = performance.now() + 900;
           this.#syncCommentJumpButton();
+          window.scrollTo({ top: targetY, behavior: 'smooth' });
         } else {
           this.#savedScrollBeforeComments = window.scrollY;
-          cmSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
           this.#inCommentsZone = true;
+          this.#programmaticScrollUntil = performance.now() + 900;
           this.#syncCommentJumpButton();
+          cmSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
         }
       },
       { signal: this.signal },

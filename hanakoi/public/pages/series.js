@@ -9,7 +9,8 @@ import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core
 import { html } from '../../shared/core/html.js';
 import { animateStagger } from '../../shared/core/motion.js';
 import { formatMonthDay } from '../../shared/core/format.js';
-import { navigatePath } from '../../shared/core/router.js';
+import { getBackLabel } from '../../shared/core/nav-state.js';
+import { navigateBackOr, navigatePath } from '../../shared/core/router.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
 import { toast } from '../../shared/components/toast.js';
@@ -539,9 +540,14 @@ export class YukilogPageSeriesDetail extends YukilogElement {
       : `共 ${chapters.length} 篇`;
     let lastGroup = null;
 
+    const backLabel = getBackLabel(c.backToList);
+
     return html`
       <main class="inner-page no-head-bg">
-        <a class="post-back" href="/series" data-spa>← 返回系列</a>
+        <button type="button" class="back-pill" data-act="back">
+          <yukilog-icon name="chevron-left" size="14"></yukilog-icon>
+          <span>${backLabel}</span>
+        </button>
         <yukilog-page-head kicker="YukiLog — Series" title="${s.name}" lead="${s.description || ''}" compact>
           <span slot="top-right" class="head-stat">${capText}</span>
           <button slot="bottom-right" type="button" class="head-sub-btn" data-act="sub-series">
@@ -589,6 +595,9 @@ export class YukilogPageSeriesDetail extends YukilogElement {
     if (!this.#loading) {
       animateStagger(this.$$('.series-toc-row'), { direction: 0, stagger: 26, distance: 14 });
     }
+    this.$('[data-act="back"]')?.addEventListener('click', () => {
+      navigateBackOr('/series');
+    }, { signal: this.signal });
     this.$('[data-act="sub-series"]')?.addEventListener('click', () => {
       openSubscribeModal({ focusSeriesSlug: this.#series?.slug || '' });
     }, { signal: this.signal });

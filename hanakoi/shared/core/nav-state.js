@@ -17,7 +17,7 @@ export function describeRouteOrigin(pathname = window.location.pathname) {
   const path = pathname.replace(/\/+$/, '') || '/';
   if (path === '/') return '返回首页';
   if (path === '/articles') return '返回文章列表';
-  if (path.startsWith('/articles/')) return '返回上一篇文章';
+  if (path.startsWith('/articles/')) return '返回文章';
   if (path === '/series') return '返回系列';
   if (path.startsWith('/series/')) return '返回系列目录';
   if (path === '/dynamics') return '返回动态';

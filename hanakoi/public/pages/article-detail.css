@@ -492,7 +492,16 @@
   font-size: 13px;
   line-height: 1.78;
   color: var(--yk-color-ink);
-  animation: pop-card-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: note-fade-in 150ms ease both;
+}
+
+@keyframes note-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 @keyframes pop-card-in {
