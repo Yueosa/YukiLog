@@ -30,7 +30,7 @@ use crate::{
 };
 
 const VIEW_COOLDOWN: Duration = Duration::from_secs(30);
-const COMMENT_COOLDOWN: Duration = Duration::from_secs(60);
+const COMMENT_COOLDOWN: Duration = Duration::from_secs(15);
 const FRIEND_LINK_COOLDOWN: Duration = Duration::from_secs(10 * 60);
 const LIKE_COOLDOWN: Duration = Duration::from_secs(30);
 const VISITOR_COOKIE_DAYS: i64 = 365;
@@ -88,6 +88,7 @@ pub async fn create_article_comment(
     Json(input): Json<CommentWrite>,
 ) -> Result<Json<SubmittedCommentResponse>, AppError> {
     auth::verify_public_origin(&state.auth, &headers)?;
+    interactions::validate_comment_input(&input)?;
     let article = interactions::ensure_article_published(&state.database, article_id, true).await?;
     enforce_comment_limit(&state, &headers, peer, article_id).await?;
     let submitted = interactions::create_article_comment(
@@ -117,6 +118,7 @@ pub async fn create_dynamic_comment(
     Json(input): Json<CommentWrite>,
 ) -> Result<Json<SubmittedCommentResponse>, AppError> {
     auth::verify_public_origin(&state.auth, &headers)?;
+    interactions::validate_comment_input(&input)?;
     interactions::ensure_dynamic_published(&state.database, dynamic_id, true).await?;
     enforce_comment_limit(&state, &headers, peer, dynamic_id).await?;
     let submitted = interactions::create_dynamic_comment(
@@ -234,18 +236,20 @@ pub async fn article_comment_form(
     Form(input): Form<CommentFormWrite>,
 ) -> Result<Redirect, AppError> {
     auth::verify_public_origin(&state.auth, &headers)?;
+    let write = CommentWrite {
+        parent_id: input.parent_id,
+        display_name: input.display_name,
+        email: input.email,
+        website: input.website,
+        content: input.content,
+    };
+    interactions::validate_comment_input(&write)?;
     let article = interactions::find_published_article_by_slug(&state.database, &slug, true).await?;
     enforce_comment_limit(&state, &headers, peer, article.id).await?;
     interactions::create_article_comment(
         &state.database,
         &article,
-        CommentWrite {
-            parent_id: input.parent_id,
-            display_name: input.display_name,
-            email: input.email,
-            website: input.website,
-            content: input.content,
-        },
+        write,
         capture_user_agent(&headers),
     )
     .await?;
@@ -262,18 +266,20 @@ pub async fn dynamic_comment_form(
     Form(input): Form<CommentFormWrite>,
 ) -> Result<Redirect, AppError> {
     auth::verify_public_origin(&state.auth, &headers)?;
+    let write = CommentWrite {
+        parent_id: input.parent_id,
+        display_name: input.display_name,
+        email: input.email,
+        website: input.website,
+        content: input.content,
+    };
+    interactions::validate_comment_input(&write)?;
     interactions::ensure_dynamic_published(&state.database, dynamic_id, true).await?;
     enforce_comment_limit(&state, &headers, peer, dynamic_id).await?;
     interactions::create_dynamic_comment(
         &state.database,
         dynamic_id,
-        CommentWrite {
-            parent_id: input.parent_id,
-            display_name: input.display_name,
-            email: input.email,
-            website: input.website,
-            content: input.content,
-        },
+        write,
         capture_user_agent(&headers),
     )
     .await?;

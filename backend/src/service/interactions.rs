@@ -200,6 +200,20 @@ pub async fn ensure_dynamic_published(
     Ok(model)
 }
 
+pub fn validate_comment_input(input: &CommentWrite) -> Result<(), AppError> {
+    if input.display_name.trim().is_empty() {
+        return Err(AppError::InvalidRequest("请填写昵称"));
+    }
+    if input.content.trim().is_empty() {
+        return Err(AppError::InvalidRequest("请填写评论内容"));
+    }
+    let email = normalize_optional_text(input.email.clone());
+    let website = normalize_optional_text(input.website.clone());
+    validate_comment_email(email.as_deref())?;
+    validate_website(website.as_deref())?;
+    Ok(())
+}
+
 pub async fn create_article_comment(
     db: &DatabaseConnection,
     article: &articles::Model,

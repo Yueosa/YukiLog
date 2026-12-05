@@ -47,16 +47,30 @@ pub async fn list_visible_for_dynamic(
         .await?)
 }
 
+fn build_visible_parent_query(
+    parent_id: Uuid,
+    article_id: Option<Uuid>,
+    dynamic_id: Option<Uuid>,
+) -> sea_orm::Select<comments::Entity> {
+    let mut query = comments::Entity::find_by_id(parent_id)
+        .filter(comments::Column::Status.eq(CommentStatus::Visible.as_str()));
+    query = match article_id {
+        Some(id) => query.filter(comments::Column::ArticleId.eq(id)),
+        None => query.filter(comments::Column::ArticleId.is_null()),
+    };
+    match dynamic_id {
+        Some(id) => query.filter(comments::Column::DynamicId.eq(id)),
+        None => query.filter(comments::Column::DynamicId.is_null()),
+    }
+}
+
 pub async fn find_visible_parent(
     db: &impl ConnectionTrait,
     parent_id: Uuid,
     article_id: Option<Uuid>,
     dynamic_id: Option<Uuid>,
 ) -> Result<Option<comments::Model>, AppError> {
-    Ok(comments::Entity::find_by_id(parent_id)
-        .filter(comments::Column::ArticleId.eq(article_id))
-        .filter(comments::Column::DynamicId.eq(dynamic_id))
-        .filter(comments::Column::Status.eq(CommentStatus::Visible.as_str()))
+    Ok(build_visible_parent_query(parent_id, article_id, dynamic_id)
         .one(db)
         .await?)
 }
@@ -104,4 +118,29 @@ pub async fn delete_by_id(db: &impl ConnectionTrait, id: Uuid) -> Result<u64, Ap
         .exec(db)
         .await?
         .rows_affected)
+}
+
+#[cfg(test)]
+mod tests {
+    use sea_orm::{DatabaseBackend, QueryTrait};
+
+    use super::*;
+
+    #[test]
+    fn visible_parent_query_uses_is_null_for_absent_target() {
+        let parent = Uuid::from_u128(1);
+        let dyn_id = Uuid::from_u128(2);
+        let sql_dyn = build_visible_parent_query(parent, None, Some(dyn_id))
+            .build(DatabaseBackend::Postgres)
+            .to_string();
+        assert!(sql_dyn.contains("IS NULL"), "动态父评论查询应使用 IS NULL：{sql_dyn}");
+        assert!(!sql_dyn.contains("= NULL"), "不得出现 = NULL：{sql_dyn}");
+
+        let art_id = Uuid::from_u128(3);
+        let sql_art = build_visible_parent_query(parent, Some(art_id), None)
+            .build(DatabaseBackend::Postgres)
+            .to_string();
+        assert!(sql_art.contains("IS NULL"), "文章父评论查询应使用 IS NULL：{sql_art}");
+        assert!(!sql_art.contains("= NULL"), "不得出现 = NULL：{sql_art}");
+    }
 }
