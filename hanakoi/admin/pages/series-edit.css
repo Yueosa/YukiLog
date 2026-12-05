@@ -71,16 +71,16 @@
   color: var(--yk-color-primary-strong);
 }
 
-/* ===== 34 : 66 双栏工作台 ===== */
+/* ===== 31 : 69 双栏工作台（左精装书封档案 · 右舒展大纲编排） ===== */
 .workspace {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(320px, 34%) minmax(0, 1fr);
-  gap: 14px;
+  grid-template-columns: minmax(300px, 31%) minmax(0, 1fr);
+  gap: 16px;
 }
 
-/* ===== 左栏：系列基础信息 ===== */
+/* ===== 左栏：大画幅封面卡 + 系列基础信息 ===== */
 .info-col {
   min-width: 0;
   min-height: 0;
@@ -91,33 +91,32 @@
 
 .cover-strip {
   flex: none;
-  display: grid;
-  grid-template-columns: 148px minmax(0, 1fr);
-  gap: 12px;
-  align-items: center;
-  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
   border: 1px solid var(--yk-color-border);
   border-radius: var(--yk-radius-card);
   background: rgb(255 255 255 / 92%);
   box-shadow: var(--yk-shadow-xs);
 }
 
-.cover-thumb {
+.cover-stage {
   position: relative;
   display: block;
   width: 100%;
-  height: 92px;
   padding: 0;
   border: 1px solid var(--yk-color-border);
-  border-radius: var(--yk-radius-sm);
+  border-radius: var(--yk-radius-md);
   overflow: hidden;
   background: var(--yk-color-surface-muted);
   cursor: pointer;
-  transition: border-color 180ms ease, transform 180ms var(--yk-ease-out);
+  transition: border-color 180ms ease, box-shadow 180ms ease, transform 180ms var(--yk-ease-out);
 }
 
-.cover-thumb:hover {
+.cover-stage:hover {
   border-color: var(--yk-color-primary-strong);
+  box-shadow: var(--yk-shadow-sm);
   transform: translateY(-1px);
 }
 
@@ -128,31 +127,56 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 3px;
+  gap: 5px;
   color: rgb(255 255 255 / 88%);
-  font-size: 11px;
+  font-size: var(--yk-text-xs);
   font-weight: 600;
-  text-shadow: 0 2px 8px rgb(16 24 34 / 32%);
+  letter-spacing: 0.06em;
+  text-shadow: 0 2px 10px rgb(16 24 34 / 32%);
   pointer-events: none;
 }
 
-.cover-meta {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  min-width: 0;
-}
-
-.cover-badges-row {
-  display: flex;
+.cover-corner-badges {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  display: inline-flex;
   align-items: center;
   gap: 6px;
-  flex-wrap: wrap;
+  pointer-events: none;
+}
+
+.cover-glass-pill {
+  padding: 3px 9px;
+  border: 1px solid rgb(255 255 255 / 45%);
+  border-radius: var(--yk-radius-pill);
+  background: rgb(255 255 255 / 90%);
+  backdrop-filter: blur(10px);
+  color: var(--yk-color-ink);
+  font-family: var(--yk-font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  box-shadow: 0 4px 10px rgb(16 24 34 / 14%);
+}
+
+.cover-glass-pill.is-featured {
+  font-family: var(--yk-font-sans);
+  border-color: rgb(255 255 255 / 35%);
+  background: rgb(213 127 149 / 92%);
+  color: #ffffff;
+}
+
+.cover-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
 }
 
 .cover-slug-hint {
   font-family: var(--yk-font-mono);
-  font-size: 11px;
+  font-size: 11.5px;
   color: var(--yk-color-ink-faint);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -163,6 +187,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
+  flex: none;
 }
 
 .info-panel {
@@ -178,7 +203,11 @@
   background: rgb(255 255 255 / 92%);
   box-shadow: var(--yk-shadow-xs);
   overflow-y: auto;
-  scrollbar-width: thin;
+  scrollbar-width: none;
+}
+
+.info-panel::-webkit-scrollbar {
+  display: none;
 }
 
 .info-stack {
@@ -249,7 +278,11 @@
   min-height: 0;
   overflow-y: auto;
   padding: 16px 18px 130px;
-  scrollbar-width: thin;
+  scrollbar-width: none;
+}
+
+.outline-scroll::-webkit-scrollbar {
+  display: none;
 }
 
 .outline-stack {
@@ -402,8 +435,8 @@
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 10px;
-  padding: 9px 11px;
+  gap: 12px;
+  padding: 10px 13px;
   border: 1px solid var(--yk-color-border);
   border-radius: var(--yk-radius-sm);
   background: var(--yk-color-surface);
@@ -519,12 +552,12 @@
 .sec-ops {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   flex: none;
 }
 
 .sec-move-select {
-  width: 148px;
+  width: 196px;
 }
 
 .mini-btn {
@@ -569,7 +602,11 @@
   gap: 6px;
   max-height: 400px;
   overflow-y: auto;
-  padding-right: 2px;
+  scrollbar-width: none;
+}
+
+.picker-list::-webkit-scrollbar {
+  display: none;
 }
 
 .picker-row {

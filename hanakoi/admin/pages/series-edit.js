@@ -261,22 +261,22 @@ export class YukilogAdminSeriesEdit extends YukilogElement {
     renderInto(
       host,
       html`
-        <button class="cover-thumb" type="button" data-act="pick-cover" aria-label="${cover ? c.changeCover : c.pickCover}">
-          <yukilog-cover fill src="${coverUrl}" alt="${this.#draft.name || c.fieldCover}" seed="${this.#draft.slug || 'series'}"></yukilog-cover>
+        <button class="cover-stage" type="button" data-act="pick-cover" aria-label="${cover ? c.changeCover : c.pickCover}">
+          <yukilog-cover src="${coverUrl}" alt="${this.#draft.name || c.fieldCover}" ratio="16 / 10" seed="${this.#draft.slug || 'series'}"></yukilog-cover>
           ${!coverUrl
             ? html`<span class="cover-thumb-empty">
-                <yukilog-icon name="media" size="18"></yukilog-icon>
+                <yukilog-icon name="media" size="24"></yukilog-icon>
                 <span>${c.pickCover}</span>
               </span>`
             : ''}
+          <span class="cover-corner-badges">
+            <span class="cover-glass-pill">${c.chapterCount(count)}</span>
+            ${this.#draft.featured ? html`<span class="cover-glass-pill is-featured">${c.filterFeatured}</span>` : ''}
+          </span>
         </button>
 
-        <div class="cover-meta">
-          <div class="cover-badges-row">
-            <yukilog-badge tone="primary">${c.chapterCount(count)}</yukilog-badge>
-            ${this.#draft.featured ? html`<yukilog-badge tone="secondary">${c.filterFeatured}</yukilog-badge>` : ''}
-          </div>
-          <div class="cover-slug-hint">${this.#draft.slug ? `/series/${this.#draft.slug}` : '/series/…'}</div>
+        <div class="cover-bar">
+          <span class="cover-slug-hint">${this.#draft.slug ? `/series/${this.#draft.slug}` : '/series/…'}</span>
           <div class="cover-ops">
             <yukilog-button size="sm" tone="secondary" data-act="pick-cover">${cover ? c.changeCover : c.pickCover}</yukilog-button>
             ${cover ? html`<yukilog-button size="sm" tone="ghost" data-act="clear-cover">${c.clearCover}</yukilog-button>` : ''}
@@ -545,6 +545,7 @@ export class YukilogAdminSeriesEdit extends YukilogElement {
           ${this.#groups.length
             ? html`<yukilog-select
                 class="sec-move-select"
+                align="right"
                 data-transfer-article="${articleId}"
                 value="${groupId || ''}"
               ></yukilog-select>`

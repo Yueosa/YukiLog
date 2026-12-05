@@ -73,6 +73,17 @@
   border-radius: var(--yk-radius-md);
   background: var(--yk-color-surface);
   box-shadow: var(--yk-shadow-md);
+  scrollbar-width: none;
+}
+.menu::-webkit-scrollbar {
+  display: none;
+}
+:host([align='right']) .menu {
+  left: auto;
+  right: 0;
+  min-width: 100%;
+  width: max-content;
+  max-width: 300px;
 }
 .menu[hidden] {
   display: none;
@@ -91,6 +102,7 @@
   font: inherit;
   font-size: var(--yk-text-sm);
   text-align: left;
+  white-space: nowrap;
   cursor: pointer;
   transition: background var(--yk-dur-fast) var(--yk-ease-out);
 }
