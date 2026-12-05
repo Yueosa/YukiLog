@@ -228,8 +228,10 @@
   padding: 84px 0 48px;
 }
 
-.admin-main.is-editor {
-  padding-bottom: 20px;
+.admin-main.is-editor,
+.admin-main.is-showcase {
+  padding-top: 76px;
+  padding-bottom: 18px;
 }
 
 .admin-stage {

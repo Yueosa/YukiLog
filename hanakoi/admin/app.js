@@ -296,7 +296,12 @@ export class YukilogAdmin extends YukilogElement {
     if (mobileLabel) mobileLabel.textContent = currentItem.label;
 
     const main = this.$('.admin-main');
-    if (main) main.classList.toggle('is-editor', this.#route.name === 'article-edit');
+    if (main) {
+      const isEditor = this.#route.name === 'article-edit';
+      const isShowcase = this.#route.name === 'articles';
+      main.classList.toggle('is-editor', isEditor);
+      main.classList.toggle('is-showcase', isShowcase);
+    }
 
     requestAnimationFrame(() => this.#syncNavThumb());
 
@@ -544,7 +549,7 @@ export class YukilogAdmin extends YukilogElement {
 
         <div id="mobile-drawer-host"></div>
 
-        <main class="admin-main ${this.#route.name === 'article-edit' ? 'is-editor' : ''}">
+        <main class="admin-main ${this.#route.name === 'article-edit' ? 'is-editor' : ''} ${this.#route.name === 'articles' ? 'is-showcase' : ''}">
           <div class="admin-stage" id="admin-stage"></div>
         </main>
       </div>

@@ -1,6 +1,13 @@
 :host {
   display: block;
 }
+:host([fill]) {
+  height: 100%;
+}
+:host([fill]) .frame {
+  height: 100%;
+  aspect-ratio: auto;
+}
 .frame {
   position: relative;
   display: block;

@@ -1,4 +1,4 @@
-/** 管理端共享响应式数据仓库（轻量 EventTarget，无巨型组件内临时状态堆积）。 */
+/** 管理端共享响应式数据仓库（轻量 EventTarget，支持单条原地局部同步避免整页重绘）。 */
 
 import { adminApi } from '../api/client.js';
 import { toast } from '../../shared/components/toast.js';
@@ -21,9 +21,10 @@ class AdminStore extends EventTarget {
   deliveries = [];
   settings = null;
   busy = false;
+  articlesVersion = 0;
 
-  notify() {
-    this.dispatchEvent(new Event('change'));
+  notify(detail = { kind: 'full' }) {
+    this.dispatchEvent(new CustomEvent('change', { detail }));
   }
 
   get unreadNotifications() {
@@ -32,7 +33,7 @@ class AdminStore extends EventTarget {
 
   async run(task, successMessage = '') {
     this.busy = true;
-    this.notify();
+    this.notify({ kind: 'busy' });
     try {
       const result = await task();
       if (successMessage) toast.success(successMessage);
@@ -42,14 +43,64 @@ class AdminStore extends EventTarget {
       throw error;
     } finally {
       this.busy = false;
-      this.notify();
+      this.notify({ kind: 'busy' });
+    }
+  }
+
+  /**
+   * 静默执行轻量写操作（如切换精选/发布/撤回）：
+   * 不触发全局 busy 广播，避免其他页面整页重绘，失败仍自动弹 Toast。
+   */
+  async runQuiet(task, successMessage = '') {
+    try {
+      const result = await task();
+      if (successMessage) toast.success(successMessage);
+      return result;
+    } catch (error) {
+      toast.error(error?.message || '操作失败');
+      throw error;
+    }
+  }
+
+  /** 原地更新或插入单篇文章，并后台静默同步概览统计（不触发全量重拉与卡片重建）。 */
+  patchArticle(updated) {
+    if (!updated?.id) return;
+    const idx = this.articles.findIndex((a) => a.id === updated.id);
+    if (idx >= 0) {
+      this.articles = [
+        ...this.articles.slice(0, idx),
+        updated,
+        ...this.articles.slice(idx + 1),
+      ];
+    } else {
+      this.articles = [updated, ...this.articles];
+    }
+    this.articlesVersion += 1;
+    this.notify({ kind: 'article-patch', article: updated });
+    void this.refreshOverviewQuiet();
+  }
+
+  /** 原地移除单篇文章，并后台静默同步概览统计。 */
+  removeArticle(id) {
+    this.articles = this.articles.filter((a) => a.id !== id);
+    this.articlesVersion += 1;
+    this.notify({ kind: 'article-remove', id });
+    void this.refreshOverviewQuiet();
+  }
+
+  async refreshOverviewQuiet() {
+    try {
+      this.overview = await adminApi.overview();
+      this.notify({ kind: 'overview' });
+    } catch {
+      // 忽略后台概览静默刷新失败
     }
   }
 
   async loadPublicIdentity() {
     try {
       this.publicSite = await adminApi.publicSite();
-      this.notify();
+      this.notify({ kind: 'identity' });
     } catch {
       // 忽略
     }
@@ -62,13 +113,13 @@ class AdminStore extends EventTarget {
     } catch {
       this.admin = null;
     }
-    this.notify();
+    this.notify({ kind: 'session' });
   }
 
   async login(username, password) {
     this.admin = await adminApi.login(username, password);
     await this.refreshAll();
-    this.notify();
+    this.notify({ kind: 'session' });
   }
 
   async logout() {
@@ -76,7 +127,7 @@ class AdminStore extends EventTarget {
       await adminApi.logout();
     } finally {
       this.admin = null;
-      this.notify();
+      this.notify({ kind: 'session' });
     }
   }
 
@@ -127,7 +178,8 @@ class AdminStore extends EventTarget {
     this.subscribers = subscribers;
     this.deliveries = deliveries;
     this.settings = settings;
-    this.notify();
+    this.articlesVersion += 1;
+    this.notify({ kind: 'full' });
   }
 }
 

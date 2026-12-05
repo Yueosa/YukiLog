@@ -32,7 +32,14 @@ export class YukilogAdminDashboard extends YukilogElement {
   #animatedOnce = false;
 
   onConnect() {
-    adminStore.addEventListener('change', () => this.requestRender(), { signal: this.signal });
+    adminStore.addEventListener(
+      'change',
+      (e) => {
+        if (e?.detail?.kind === 'busy') return;
+        this.requestRender();
+      },
+      { signal: this.signal },
+    );
   }
 
   #renderArticleRankList() {

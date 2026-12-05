@@ -1,31 +1,44 @@
 :host {
   display: block;
+  position: relative;
 }
+
 .wrap {
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
 }
+
 .label {
   font-size: var(--yk-text-sm);
   font-weight: 600;
   color: var(--yk-color-ink);
 }
+
 .box {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  min-height: 40px;
-  padding: 5px 8px;
+  gap: 5px;
+  min-height: 38px;
+  padding: 4px 8px;
   border: 1px solid var(--yk-color-border);
   border-radius: var(--yk-radius-sm);
   background: var(--yk-color-surface);
+  cursor: text;
+  transition: border-color var(--yk-dur-fast) var(--yk-ease-out), box-shadow var(--yk-dur-fast) var(--yk-ease-out);
 }
+
 .box:focus-within {
   border-color: var(--yk-color-primary-strong);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--yk-color-primary) 24%, transparent);
 }
+
+.chips {
+  display: contents;
+}
+
 .chip {
   display: inline-flex;
   align-items: center;
@@ -37,6 +50,7 @@
   font-size: var(--yk-text-xs);
   font-weight: 600;
 }
+
 .chip button {
   display: inline-flex;
   padding: 0;
@@ -45,40 +59,65 @@
   color: inherit;
   cursor: pointer;
 }
+
 .search {
   flex: 1;
-  min-width: 110px;
+  min-width: 96px;
   border: 0;
   outline: none;
   background: transparent;
   color: var(--yk-color-ink);
   font: inherit;
   font-size: var(--yk-text-sm);
+  padding: 2px 0;
 }
+
+.dropdown {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: var(--yk-z-dropdown);
+  display: none;
+}
+
+.dropdown.is-open {
+  display: block;
+}
+
 .suggestions {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  padding: 6px;
+  max-height: 176px;
+  overflow-y: auto;
+  padding: 8px;
   border: 1px solid var(--yk-color-border);
-  border-radius: var(--yk-radius-sm);
-  background: var(--yk-color-surface-subtle);
+  border-radius: var(--yk-radius-md);
+  background: var(--yk-color-surface);
+  box-shadow: var(--yk-shadow-md);
 }
+
 .sug {
   padding: 3px 10px;
   border: 1px solid var(--yk-color-border);
   border-radius: var(--yk-radius-pill);
-  background: var(--yk-color-surface);
+  background: var(--yk-color-surface-subtle);
   color: var(--yk-color-ink);
   font: inherit;
   font-size: var(--yk-text-xs);
   cursor: pointer;
+  transition: border-color var(--yk-dur-fast) ease, color var(--yk-dur-fast) ease, background var(--yk-dur-fast) ease;
 }
+
 .sug:hover {
   border-color: var(--yk-color-primary-strong);
+  background: var(--yk-color-primary-soft);
   color: var(--yk-color-primary-strong);
 }
+
 .sug.is-create {
   border-style: dashed;
+  border-color: var(--yk-color-primary);
   color: var(--yk-color-primary-strong);
 }
