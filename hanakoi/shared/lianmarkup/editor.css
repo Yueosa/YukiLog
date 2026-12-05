@@ -1,154 +1,88 @@
-/* LianMarkup 零依赖原生源码编辑器样式（通过 --lm-editor-* 接收宿主 Token） */
+/* LianMarkup CodeMirror 6 共享编辑器样式（同时服务 Light DOM 与 Shadow DOM） */
 
-.lm-editor {
-  --lm-editor-bg: var(--yk-color-surface, var(--paper, #fcfdfa));
-  --lm-editor-gutter-bg: var(--yk-color-surface-muted, #f3f6f9);
-  --lm-editor-ink: var(--yk-color-ink, #1c2733);
-  --lm-editor-muted: var(--yk-color-ink-muted, #6d7f90);
-  --lm-editor-line: var(--yk-color-border, #dde5ec);
-  --lm-editor-caret: var(--yk-color-primary-strong, #4a93c2);
-  --lm-editor-active-line: color-mix(in srgb, var(--yk-color-primary, #7eb6d9) 10%, transparent);
-  --lm-editor-mono: var(--yk-font-mono, ui-monospace, 'SFMono-Regular', Consolas, monospace);
-
-  --lm-tok-heading: #8d426e;
-  --lm-tok-keyword: #905179;
-  --lm-tok-column: #17658f;
-  --lm-tok-verbatim: #95501d;
-  --lm-tok-cards: #773b9c;
-  --lm-tok-string: #356d59;
-  --lm-tok-link: #216b94;
-  --lm-tok-attr: #955522;
-  --lm-tok-comment: #687784;
-  --lm-tok-callout: #3b7ea1;
-
-  position: relative;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  width: 100%;
-  height: 100%;
-  min-height: 240px;
-  overflow: hidden;
-  background: var(--lm-editor-bg);
-  color: var(--lm-editor-ink);
-  font-family: var(--lm-editor-mono);
-  font-size: 14.5px;
-  line-height: 1.75;
-}
-
-.lm-editor-gutter {
-  overflow: hidden;
-  padding: 14px 10px 14px 12px;
-  border-right: 1px solid var(--lm-editor-line);
-  background: var(--lm-editor-gutter-bg);
-  color: var(--lm-editor-muted);
-  font-size: 12.5px;
-  line-height: calc(14.5px * 1.75);
-  text-align: right;
-  user-select: none;
-  min-width: 3.1em;
-}
-
-.lm-editor-gutter-line {
-  display: block;
-  min-height: calc(14.5px * 1.75);
-}
-
-.lm-editor-gutter-line.is-active {
-  color: var(--lm-editor-ink);
-  font-weight: 700;
-}
-
-.lm-editor-stage {
-  position: relative;
+:where(#source-editor, .mount) {
+  display: flex;
+  flex: 1;
   min-width: 0;
   min-height: 0;
-  overflow: hidden;
-}
-
-.lm-editor-highlight,
-.lm-editor-input {
-  position: absolute;
-  inset: 0;
   width: 100%;
   height: 100%;
-  margin: 0;
-  padding: 14px 16px;
-  border: 0;
-  font: inherit;
-  line-height: inherit;
-  letter-spacing: 0;
-  tab-size: 4;
-  white-space: pre-wrap;
-  overflow-wrap: break-word;
-  word-break: break-word;
-  box-sizing: border-box;
 }
 
-.lm-editor-highlight {
-  overflow: hidden;
-  pointer-events: none;
-  color: var(--lm-editor-ink);
-  background: transparent;
+:where(#source-editor, .mount) .cm-editor {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  height: 100%;
+  font: 0.95rem/1.75 var(--mono, var(--yk-font-mono, ui-monospace, 'Cascadia Code', Consolas, monospace));
+  color: var(--yk-color-ink, inherit);
+  background: var(--paper, var(--yk-color-surface, #ffffff));
 }
 
-.lm-editor-input {
-  overflow: auto;
-  resize: none;
+:where(#source-editor, .mount) .cm-editor.cm-focused {
   outline: none;
-  background: transparent;
-  color: transparent;
-  caret-color: var(--lm-editor-caret);
+}
+
+:where(#source-editor, .mount) .cm-scroller {
+  font-family: var(--mono, var(--yk-font-mono, ui-monospace, 'Cascadia Code', Consolas, monospace));
   scrollbar-gutter: stable;
   overscroll-behavior: contain;
 }
 
-.lm-editor-input::placeholder {
-  color: var(--lm-editor-muted);
-  opacity: 0.65;
+:where(#source-editor, .mount) .cm-content {
+  padding: 1rem 0;
 }
 
-.lm-editor-input::selection {
-  background: color-mix(in srgb, var(--lm-editor-caret) 24%, transparent);
-  color: transparent;
+:where(#source-editor, .mount) .cm-line {
+  padding-inline: 8px;
 }
 
-.lm-ed-line {
-  display: block;
-  min-height: 1.75em;
+:where(#source-editor, .mount) .cm-gutters {
+  padding-top: 0;
+  background: transparent;
+  border-color: var(--line, var(--yk-color-border, #d9ded6));
+  color: var(--muted, var(--yk-color-ink-faint, #8b9690));
 }
 
-.lm-ed-line.is-active {
-  background: var(--lm-editor-active-line);
-  margin-inline: -16px;
-  padding-inline: 16px;
+:where(#source-editor, .mount) .cm-foldGutter {
+  min-width: 14px;
 }
 
-.lm-ed-line.has-indent {
-  background-image: repeating-linear-gradient(
-    to right,
-    color-mix(in srgb, var(--lm-editor-line) 85%, transparent) 0 1px,
-    transparent 1px 4ch
-  );
-  background-repeat: no-repeat;
-  background-size: var(--lm-indent-width, 0ch) 100%;
-  background-position: 0 0;
+:where(#source-editor, .mount) .cm-activeLine,
+:where(#source-editor, .mount) .cm-activeLineGutter {
+  background: color-mix(in srgb, var(--blue, var(--yk-color-primary, #80abc4)) 12%, transparent);
 }
 
-.lm-ed-line.is-active.has-indent {
-  background-position: 16px 0;
+:where(#source-editor, .mount) .lm-indent-guide {
+  background: repeating-linear-gradient(
+      to right,
+      var(--line, var(--yk-color-border, #d9ded6)) 0 1px,
+      transparent 1px 4ch
+    )
+    8px 0 / var(--lm-indent-width) 100% no-repeat;
 }
 
-.lm-tok-heading { color: var(--lm-tok-heading); font-weight: 700; }
-.lm-tok-keyword { color: var(--lm-tok-keyword); font-weight: 600; }
-.lm-tok-fence { color: var(--lm-tok-keyword); font-weight: 600; }
-.lm-tok-column { color: var(--lm-tok-column); font-weight: 700; }
-.lm-tok-verbatim { color: var(--lm-tok-verbatim); font-weight: 700; }
-.lm-tok-cards { color: var(--lm-tok-cards); font-weight: 700; }
-.lm-tok-string { color: var(--lm-tok-string); }
-.lm-tok-link { color: var(--lm-tok-link); }
-.lm-tok-attr { color: var(--lm-tok-attr); }
-.lm-tok-comment { color: var(--lm-tok-comment); font-style: italic; }
-.lm-tok-callout { color: var(--lm-tok-callout); font-weight: 600; }
-.lm-tok-strong { font-weight: 700; }
-.lm-tok-em { font-style: italic; }
-.lm-tok-del { text-decoration: line-through; opacity: 0.75; }
+/* 暗色主题下 CodeMirror 6 控件与语法配色 */
+[data-color-scheme='dark'] :where(#source-editor, .mount) .cm-cursor {
+  border-left-color: #e1e8ef;
+}
+
+[data-color-scheme='dark'] :where(#source-editor, .mount) :is(.cm-selectionBackground, .cm-selectionMatch) {
+  background: #365471;
+}
+
+[data-color-scheme='dark'] :where(#source-editor, .mount) .cm-content ::selection {
+  background: #365471;
+}
+
+[data-color-scheme='dark'] :where(#source-editor, .mount) :is(.cm-panels, .cm-tooltip, .cm-foldPlaceholder) {
+  background: #273645;
+  color: #e1e8ef;
+  border-color: var(--line, #394859);
+}
+
+[data-color-scheme='dark'] :where(#source-editor, .mount) :is(.cm-button, .cm-textfield) {
+  background: var(--paper, #1c2530);
+  color: inherit;
+  border-color: var(--line, #394859);
+}

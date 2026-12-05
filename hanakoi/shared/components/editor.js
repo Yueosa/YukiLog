@@ -1,4 +1,4 @@
-/** <yukilog-editor>：包装上游零依赖 LianMarkup 原生源码编辑器（样式独立在 editor.css + lianmarkup/editor.css）。 */
+/** <yukilog-editor>：包装上游零构建 LianMarkup CodeMirror 6 源码编辑器（单文件 vendor ESM，样式独立在 editor.css + lianmarkup/editor.css）。 */
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../core/element.js';
 import { mountLianMarkupEditor } from '../lianmarkup/editor.js';

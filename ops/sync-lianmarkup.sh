@@ -29,11 +29,12 @@ rm -rf -- "$ROOT/hanakoi/shared/lianmarkup"
 mkdir -p -- "$ROOT/hanakoi/shared/lianmarkup"
 cp "$UPSTREAM/shared/"* "$ROOT/hanakoi/shared/lianmarkup/"
 
-# 3. 锁死版本的静态懒加载 vendor（katex + mermaid，YukiLog 服务端已用 ammonia 消毒，无需 dompurify）
-rm -rf -- "$ROOT/hanakoi/vendor/katex" "$ROOT/hanakoi/vendor/mermaid"
+# 3. 锁死版本的静态懒加载 vendor（katex + mermaid + codemirror6，YukiLog 服务端已用 ammonia 消毒，无需 dompurify）
+rm -rf -- "$ROOT/hanakoi/vendor/katex" "$ROOT/hanakoi/vendor/mermaid" "$ROOT/hanakoi/vendor/codemirror"
 mkdir -p -- "$ROOT/hanakoi/vendor"
 cp -r "$UPSTREAM/vendor/katex" "$ROOT/hanakoi/vendor/katex"
 cp -r "$UPSTREAM/vendor/mermaid" "$ROOT/hanakoi/vendor/mermaid"
+cp -r "$UPSTREAM/vendor/codemirror" "$ROOT/hanakoi/vendor/codemirror"
 cp "$UPSTREAM/vendor/VERSIONS.txt" "$ROOT/hanakoi/vendor/VERSIONS.txt"
 
 cat > "$ROOT/lianmarkup/UPSTREAM_REV" <<EOF
