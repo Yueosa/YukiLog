@@ -17,10 +17,13 @@ import { openSubscribeModal } from '../components/subscribe-modal.js';
 import { publicApi } from '../api/client.js';
 
 const PAGE_SIZE = 6;
-const sheet = await loadStyleSheet(new URL('./articles.css', import.meta.url));
+const [showcaseSheet, sheet] = await Promise.all([
+  loadStyleSheet(new URL('../components/article-showcase.css', import.meta.url)),
+  loadStyleSheet(new URL('./articles.css', import.meta.url)),
+]);
 
 export class YukilogPageArticles extends YukilogElement {
-  static styles = [sheet];
+  static styles = [showcaseSheet, sheet];
 
   #site = null;
   #items = [];

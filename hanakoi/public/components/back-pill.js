@@ -14,7 +14,7 @@ const sheet = await loadStyleSheet(new URL('./back-pill.css', import.meta.url));
 
 export class YukilogBackPill extends YukilogElement {
   static styles = [sheet];
-  static observedAttributes = ['fallback', 'fallback-label'];
+  static observedAttributes = ['fallback', 'fallback-label', 'tone'];
 
   template() {
     const fallbackLabel = this.getAttribute('fallback-label') || PUBLIC_COPY.articles.backToList;

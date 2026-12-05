@@ -32,3 +32,18 @@
   color: var(--yk-color-primary-strong);
   transform: translateX(-3px);
 }
+
+/* 嵌在深色封面刊头内（tone="on-media"）的夜航磨砂变体 */
+:host([tone='on-media']) .back-btn {
+  padding: 6px 14px 6px 10px;
+  border-color: rgb(255 255 255 / 26%);
+  background: rgb(16 24 34 / 48%);
+  color: #ffffff;
+  box-shadow: none;
+}
+
+:host([tone='on-media']) .back-btn:hover {
+  border-color: rgb(255 255 255 / 60%);
+  background: rgb(16 24 34 / 72%);
+  color: #ffffff;
+}

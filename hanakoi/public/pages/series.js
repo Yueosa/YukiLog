@@ -7,8 +7,8 @@
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html } from '../../shared/core/html.js';
-import { animateStagger, captureRects, playFlip } from '../../shared/core/motion.js';
-import { formatDotDate, formatMonthDay } from '../../shared/core/format.js';
+import { animateStagger, captureRects, playFlip, syncPillThumb } from '../../shared/core/motion.js';
+import { formatMonthDay } from '../../shared/core/format.js';
 import { navigatePath } from '../../shared/core/router.js';
 import { paletteFor } from '../../shared/components/cover.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
@@ -17,8 +17,12 @@ import { toast } from '../../shared/components/toast.js';
 import { openSubscribeModal } from '../components/subscribe-modal.js';
 import { publicApi } from '../api/client.js';
 
-const sheet = await loadStyleSheet(new URL('./series.css', import.meta.url));
+const [showcaseSheet, sheet] = await Promise.all([
+  loadStyleSheet(new URL('../components/article-showcase.css', import.meta.url)),
+  loadStyleSheet(new URL('./series.css', import.meta.url)),
+]);
 const REDUCED = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const PAGE_SIZE = 6;
 
 export class YukilogPageSeries extends YukilogElement {
   static styles = [sheet];
@@ -351,6 +355,7 @@ export class YukilogPageSeries extends YukilogElement {
 
     const reel = this.$('.series-reel');
     if (reel) {
+      reel.addEventListener('dragstart', (e) => e.preventDefault(), { signal: this.signal });
       const ensureLoopStart = () => {
         if (this.#loopMode && !this.#loopInitialized) {
           const lw = this.#loopWidth();
@@ -493,22 +498,48 @@ export class YukilogPageSeries extends YukilogElement {
 }
 
 export class YukilogPageSeriesDetail extends YukilogElement {
-  static styles = [sheet];
+  static styles = [showcaseSheet, sheet];
   static observedAttributes = ['slug'];
 
   #series = null;
   #loading = true;
   #order = 'asc';
   #layout = 'grid-3';
-  #collapsedChapters = new Set();
+  #page = 1;
+  #activeChapterIdx = 0;
+  #pendingFlip = null;
+  #pendingDir = 0;
 
   onConnect() {
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (!this.#series || this.#loading) return;
+        const tag = e.composedPath?.()[0]?.tagName || '';
+        if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+        const chapters = this.#series.chapters || [];
+        const hasGroups = chapters.some((ch) => Boolean(ch.chapterLabel));
+        if (hasGroups) return;
+        const totalPages = Math.max(1, Math.ceil(chapters.length / PAGE_SIZE));
+        if (e.key === 'ArrowLeft' && this.#page > 1) {
+          this.#pendingDir = -1;
+          this.#page -= 1;
+          this.requestRender();
+        } else if (e.key === 'ArrowRight' && this.#page < totalPages) {
+          this.#pendingDir = 1;
+          this.#page += 1;
+          this.requestRender();
+        }
+      },
+      { signal: this.signal },
+    );
     void this.#load();
   }
 
   attributeChangedCallback(name, oldVal, newVal) {
     if (name === 'slug' && oldVal !== newVal && this.isConnected) {
-      this.#collapsedChapters.clear();
+      this.#page = 1;
+      this.#activeChapterIdx = 0;
       void this.#load();
       return;
     }
@@ -519,6 +550,8 @@ export class YukilogPageSeriesDetail extends YukilogElement {
     const slug = this.getAttribute('slug');
     if (!slug) return;
     this.#loading = true;
+    this.#page = 1;
+    this.#activeChapterIdx = 0;
     this.requestRender();
     try {
       this.#series = await publicApi.seriesDetail(slug);
@@ -547,58 +580,97 @@ export class YukilogPageSeriesDetail extends YukilogElement {
     return groups;
   }
 
+  /* 形态 A：无章纯篇，100% 复用 /articles 同源展柜卡片样式与 100dvh 翻页架构 */
   #renderFlatArticlesMode(chapters) {
     const c = PUBLIC_COPY.series;
-    const artCopy = PUBLIC_COPY.articles;
     const ordered = this.#order === 'desc' ? [...chapters].reverse() : chapters;
-    const total = chapters.length;
+    const total = ordered.length;
+    const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    const safePage = Math.min(this.#page, totalPages);
+    const start = (safePage - 1) * PAGE_SIZE;
+    const slice = ordered.slice(start, start + PAGE_SIZE);
 
     return html`
       <div class="detail-toolbar">
         <span class="detail-toolbar-stat">${c.statArticlesOnly(total)}</span>
         <div class="detail-toolbar-controls">
+          <div class="view-switch" id="sd-view-switch" role="group" aria-label="${c.viewGrid3}">
+            <span class="yk-pill-thumb" aria-hidden="true"></span>
+            <button
+              type="button"
+              data-layout="grid-3"
+              data-tip="${c.viewGrid3}"
+              aria-label="${c.viewGrid3}"
+              aria-pressed="${this.#layout === 'grid-3' ? 'true' : 'false'}"
+            ><yukilog-icon name="grid-3" size="15"></yukilog-icon></button>
+            <button
+              type="button"
+              data-layout="grid-2"
+              data-tip="${c.viewGrid2}"
+              aria-label="${c.viewGrid2}"
+              aria-pressed="${this.#layout === 'grid-2' ? 'true' : 'false'}"
+            ><yukilog-icon name="grid-2" size="15"></yukilog-icon></button>
+          </div>
           <yukilog-segmented id="sd-order-seg" tone="ink" memory-key="series-detail:order" value="${this.#order}"></yukilog-segmented>
-          <yukilog-segmented id="sd-layout-seg" tone="ink" memory-key="series-detail:layout" value="${this.#layout}"></yukilog-segmented>
         </div>
       </div>
 
-      <div class="flat-grid ${this.#layout === 'grid-2' ? 'is-grid-2' : 'is-grid-3'}" id="flat-grid">
-        ${ordered.map((ch, i) => {
-          const ordNo = this.#order === 'desc' ? total - i : i + 1;
-          const noText = String(ordNo).padStart(2, '0');
-          return html`
-            <a class="flat-card" href="/articles/${encodeURIComponent(ch.slug)}" data-spa data-flip-id="${ch.slug}">
-              <div class="flat-media">
-                ${ch.coverUrl
-                  ? html`<yukilog-cover src="${ch.coverUrl}" alt="${ch.seriesTitle || ch.title}" seed="${ch.slug}" ratio="16 / 10"></yukilog-cover>`
-                  : html`<div class="flat-cover-fallback" style="background:${paletteFor(ch.slug)}"></div>`}
-                <span class="flat-no">${noText}</span>
-              </div>
-              <div class="flat-body">
-                <div class="flat-meta">
-                  <time>${formatDotDate(ch.publishedAt)}</time>
-                  <span>${ch.views} ${artCopy.viewsUnit} · ${ch.likes} ${artCopy.likesUnit}</span>
+      <div class="shelf-wrap">
+        <div class="shelf layout-${this.#layout}">
+          ${slice.map((ch, idx) => {
+            const ordNo = this.#order === 'desc' ? total - (start + idx) : start + idx + 1;
+            const noBadge = c.orderLabel(ordNo);
+            return html`
+              <a class="card" href="/articles/${encodeURIComponent(ch.slug)}" data-flip-id="${ch.slug}" data-spa>
+                <div class="card-cover">
+                  ${ch.coverUrl
+                    ? html`<img class="cover-img" src="${ch.coverUrl}" alt="${ch.seriesTitle || ch.title}" loading="lazy">`
+                    : html`<div class="cover-fallback" style="background:${paletteFor(ch.slug)}"></div>`}
+                  <span class="cover-cat">${noBadge}</span>
+                  <span class="cover-date">${formatMonthDay(ch.publishedAt)}</span>
                 </div>
-                <h3 class="flat-title">${ch.seriesTitle || ch.title}</h3>
-                ${ch.summary ? html`<p class="flat-summary">${ch.summary}</p>` : ''}
-              </div>
-            </a>
-          `;
-        })}
+                <div class="card-body">
+                  <h2 class="card-title"><span>${ch.seriesTitle || ch.title}</span></h2>
+                  ${ch.summary ? html`<p class="card-summary">${ch.summary}</p>` : ''}
+                  <div class="card-foot">
+                    <span class="card-tags">${this.#series.name}</span>
+                    <span class="card-stats">
+                      <span class="stat-item"><yukilog-icon name="eye" size="12"></yukilog-icon>${ch.views}</span>
+                      <span class="stat-item"><yukilog-icon name="heart" size="12"></yukilog-icon>${ch.likes}</span>
+                    </span>
+                  </div>
+                </div>
+              </a>
+            `;
+          })}
+        </div>
       </div>
+
+      ${totalPages > 1
+        ? html`
+            <div class="pager-wrap">
+              <yukilog-pager scope="series-detail" page="${safePage}" total-pages="${totalPages}"></yukilog-pager>
+            </div>
+          `
+        : ''}
     `;
   }
 
+  /* 形态 B：有章—节，100dvh 固定刊头 + 章节快捷胶囊 + 横向卷轴式章卷舞台 */
   #renderChapteredMode(chapters) {
     const c = PUBLIC_COPY.series;
     const artCopy = PUBLIC_COPY.articles;
     const groups = this.#buildChapterGroups(chapters);
 
     return html`
-      <nav class="chapter-jump-bar" aria-label="${c.chapterJumpAria}">
+      <nav class="chapter-jump-bar" id="chapter-jump-bar" aria-label="${c.chapterJumpAria}">
         ${groups.map(
           (g, idx) => html`
-            <button type="button" class="chapter-jump-chip" data-jump-chapter="${idx}">
+            <button
+              type="button"
+              class="chapter-jump-chip ${idx === this.#activeChapterIdx ? 'is-active' : ''}"
+              data-jump-chapter="${idx}"
+            >
               <span>${g.title}</span>
               <span class="chapter-jump-cnt">${g.items.length}</span>
             </button>
@@ -606,52 +678,50 @@ export class YukilogPageSeriesDetail extends YukilogElement {
         )}
       </nav>
 
-      <div class="chapter-books">
-        ${groups.map((g, gIdx) => {
-          const collapsed = this.#collapsedChapters.has(g.key);
-          return html`
-            <section class="chapter-book ${collapsed ? 'is-collapsed' : ''}" id="chapter-book-${gIdx}" data-chapter-key="${g.key}">
-              <button type="button" class="chapter-book-head" data-toggle-book="${g.key}" aria-expanded="${collapsed ? 'false' : 'true'}">
-                <div class="chapter-book-title-wrap">
-                  <span class="chapter-book-bar" aria-hidden="true"></span>
-                  <h2 class="chapter-book-title">${g.title}</h2>
-                </div>
-                <span class="chapter-book-meta">
-                  <span>${c.chapterSectionCount(g.items.length)}</span>
-                  <span class="chapter-book-chevron"><yukilog-icon name="chevron-down" size="15"></yukilog-icon></span>
-                </span>
-              </button>
+      <div class="chapter-reel-stage" id="chapter-reel-stage">
+        <div class="chapter-reel-track" id="chapter-reel-track">
+          ${groups.map(
+            (g, gIdx) => html`
+              <section class="chapter-book" id="chapter-book-${gIdx}" data-chapter-idx="${gIdx}">
+                <header class="chapter-book-head">
+                  <div class="chapter-book-title-wrap">
+                    <span class="chapter-book-bar" aria-hidden="true"></span>
+                    <h2 class="chapter-book-title">${g.title}</h2>
+                  </div>
+                  <span class="chapter-book-meta">${c.chapterSectionCount(g.items.length)}</span>
+                </header>
 
-              <div class="chapter-book-body">
-                <ol class="chapter-sections">
-                  ${g.items.map((ch, idx) => {
-                    const no = ch.sectionNumber
-                      ? String(ch.sectionNumber).padStart(2, '0')
-                      : String(idx + 1).padStart(2, '0');
-                    return html`
-                      <li class="chapter-section-item">
-                        <a class="section-row" href="/articles/${encodeURIComponent(ch.slug)}" data-spa>
-                          <span class="section-no">${no}</span>
-                          <div class="section-main">
-                            <h3 class="section-title">${ch.seriesTitle || ch.title}</h3>
-                            ${ch.summary ? html`<p class="section-summary">${ch.summary}</p>` : ''}
-                            <div class="section-meta">
-                              <time>${formatMonthDay(ch.publishedAt)}</time>
-                              <span>${ch.views} ${artCopy.viewsUnit} · ${ch.likes} ${artCopy.likesUnit}</span>
+                <div class="chapter-book-scroll">
+                  <ol class="chapter-sections">
+                    ${g.items.map((ch, idx) => {
+                      const no = ch.sectionNumber
+                        ? String(ch.sectionNumber).padStart(2, '0')
+                        : String(idx + 1).padStart(2, '0');
+                      return html`
+                        <li class="chapter-section-item">
+                          <a class="section-row" href="/articles/${encodeURIComponent(ch.slug)}" data-spa>
+                            <span class="section-no">${no}</span>
+                            <div class="section-main">
+                              <h3 class="section-title">${ch.seriesTitle || ch.title}</h3>
+                              ${ch.summary ? html`<p class="section-summary">${ch.summary}</p>` : ''}
+                              <div class="section-meta">
+                                <time>${formatMonthDay(ch.publishedAt)}</time>
+                                <span>${ch.views} ${artCopy.viewsUnit} · ${ch.likes} ${artCopy.likesUnit}</span>
+                              </div>
                             </div>
-                          </div>
-                          ${ch.coverUrl
-                            ? html`<img class="section-thumb" src="${ch.coverUrl}" alt="${ch.seriesTitle || ch.title}" loading="lazy">`
-                            : ''}
-                        </a>
-                      </li>
-                    `;
-                  })}
-                </ol>
-              </div>
-            </section>
-          `;
-        })}
+                            ${ch.coverUrl
+                              ? html`<img class="section-thumb" src="${ch.coverUrl}" alt="${ch.seriesTitle || ch.title}" loading="lazy">`
+                              : ''}
+                          </a>
+                        </li>
+                      `;
+                    })}
+                  </ol>
+                </div>
+              </section>
+            `,
+          )}
+        </div>
       </div>
     `;
   }
@@ -665,9 +735,7 @@ export class YukilogPageSeriesDetail extends YukilogElement {
     if (!s) {
       return html`
         <main class="inner-page detail-page no-head-bg">
-          <div class="detail-top-bar">
-            <yukilog-back-pill fallback="/series" fallback-label="${c.backToList}"></yukilog-back-pill>
-          </div>
+          <yukilog-back-pill fallback="/series" fallback-label="${c.backToList}"></yukilog-back-pill>
           <yukilog-empty text="${c.notFound}"></yukilog-empty>
         </main>
       `;
@@ -683,13 +751,12 @@ export class YukilogPageSeriesDetail extends YukilogElement {
     const bg = s.coverUrl || '';
 
     return html`
-      <main class="inner-page detail-page ${bg ? '' : 'no-head-bg'}">
-        <div class="detail-top-bar">
-          <yukilog-back-pill fallback="/series" fallback-label="${c.backToList}"></yukilog-back-pill>
-        </div>
-
+      <main class="inner-page detail-page is-locked-stage ${bg ? '' : 'no-head-bg'}">
         <yukilog-page-head kicker="${c.kicker}" title="${s.name}" lead="${s.description || ''}" bg="${bg}" compact>
-          <span slot="top-right" class="head-stat">${capText}</span>
+          <div slot="top-right" class="head-top-group">
+            <yukilog-back-pill fallback="/series" fallback-label="${c.backToList}" tone="${bg ? 'on-media' : ''}"></yukilog-back-pill>
+            <span class="head-stat">${capText}</span>
+          </div>
           <div slot="bottom-right" class="head-actions">
             ${firstSlug
               ? html`<a class="head-start-btn" href="/articles/${encodeURIComponent(firstSlug)}" data-spa><span>${c.startReading}</span><span>→</span></a>`
@@ -701,15 +768,9 @@ export class YukilogPageSeriesDetail extends YukilogElement {
           </div>
         </yukilog-page-head>
 
-        <div class="series-detail-body">
-          ${chapters.length
-            ? (hasGroups ? this.#renderChapteredMode(chapters) : this.#renderFlatArticlesMode(chapters))
-            : html`<yukilog-empty text="${c.emptyChapters}"></yukilog-empty>`}
-        </div>
-
-        <div class="detail-foot-bar">
-          <yukilog-back-pill fallback="/series" fallback-label="${c.backToList}"></yukilog-back-pill>
-        </div>
+        ${chapters.length
+          ? (hasGroups ? this.#renderChapteredMode(chapters) : this.#renderFlatArticlesMode(chapters))
+          : html`<div class="detail-empty"><yukilog-empty text="${c.emptyChapters}"></yukilog-empty></div>`}
       </main>
     `;
   }
@@ -717,6 +778,26 @@ export class YukilogPageSeriesDetail extends YukilogElement {
   onRendered() {
     if (this.#loading || !this.#series) return;
     const c = PUBLIC_COPY.series;
+
+    // 同步无章展柜的 3x2/2x3 视图滑块与正/倒序分段器
+    const viewSwitch = this.$('#sd-view-switch');
+    if (viewSwitch) {
+      requestAnimationFrame(() => {
+        syncPillThumb(viewSwitch, viewSwitch.querySelector('[aria-pressed="true"]'), 'series-detail:view');
+      });
+      for (const btn of viewSwitch.querySelectorAll('[data-layout]')) {
+        btn.addEventListener(
+          'click',
+          () => {
+            if (this.#layout === btn.dataset.layout) return;
+            this.#pendingFlip = captureRects(this.root);
+            this.#layout = btn.dataset.layout;
+            this.requestRender();
+          },
+          { signal: this.signal },
+        );
+      }
+    }
 
     const orderSeg = this.$('#sd-order-seg');
     if (orderSeg) {
@@ -728,80 +809,103 @@ export class YukilogPageSeriesDetail extends YukilogElement {
       orderSeg.addEventListener(
         'change',
         (e) => {
-          const prevRects = captureRects(this.root);
+          this.#pendingFlip = captureRects(this.root);
           this.#order = e.detail.value;
+          this.#page = 1;
           this.requestRender();
-          requestAnimationFrame(() => playFlip(this.root, prevRects));
         },
         { signal: this.signal },
       );
     }
 
-    const layoutSeg = this.$('#sd-layout-seg');
-    if (layoutSeg) {
-      layoutSeg.options = [
-        { value: 'grid-3', label: c.viewGrid3 },
-        { value: 'grid-2', label: c.viewGrid2 },
-      ];
-      layoutSeg.value = this.#layout;
-      layoutSeg.addEventListener(
-        'change',
+    this.$('yukilog-pager')?.addEventListener(
+      'page-change',
+      (e) => {
+        this.#pendingDir = e.detail.page > this.#page ? 1 : -1;
+        this.#page = e.detail.page;
+        this.requestRender();
+      },
+      { signal: this.signal },
+    );
+
+    if (this.#pendingFlip) {
+      const rects = this.#pendingFlip;
+      this.#pendingFlip = null;
+      playFlip(this.root, rects);
+    } else {
+      animateStagger(this.$$('.shelf .card, .chapter-book'), {
+        direction: this.#pendingDir,
+        stagger: 32,
+        distance: 22,
+      });
+      this.#pendingDir = 0;
+    }
+
+    // 有章模式：横向卷轴章卷舞台交互（顶部胶囊平滑横滑 + 智能滚轮横翻 + 拖拽横滑）
+    const stage = this.$('#chapter-reel-stage');
+    if (stage) {
+      const syncActiveChip = () => {
+        const books = [...stage.querySelectorAll('.chapter-book')];
+        if (!books.length) return;
+        const stageLeft = stage.getBoundingClientRect().left;
+        let bestIdx = 0;
+        let bestDist = Infinity;
+        for (const book of books) {
+          const dist = Math.abs(book.getBoundingClientRect().left - stageLeft);
+          if (dist < bestDist) {
+            bestDist = dist;
+            bestIdx = Number(book.dataset.chapterIdx) || 0;
+          }
+        }
+        if (bestIdx !== this.#activeChapterIdx) {
+          this.#activeChapterIdx = bestIdx;
+          for (const chip of this.$$('[data-jump-chapter]')) {
+            chip.classList.toggle('is-active', Number(chip.dataset.jumpChapter) === bestIdx);
+          }
+        }
+      };
+
+      stage.addEventListener('scroll', syncActiveChip, { passive: true, signal: this.signal });
+
+      // 鼠标滚轮智能分流：若指针在可纵向滚动的章内列表且未触顶/底，正常纵滚；否则平滑横向翻章
+      stage.addEventListener(
+        'wheel',
         (e) => {
-          const prevRects = captureRects(this.root);
-          this.#layout = e.detail.value;
-          this.requestRender();
-          requestAnimationFrame(() => playFlip(this.root, prevRects));
-        },
-        { signal: this.signal },
-      );
-    }
-
-    // 章节快捷胶囊：平滑滚动定位到对应章卷册卡并轻闪高亮（绝不修改地址栏 URL！）
-    for (const btn of this.$$('[data-jump-chapter]')) {
-      btn.addEventListener(
-        'click',
-        () => {
-          const target = this.$(`#chapter-book-${btn.dataset.jumpChapter}`);
-          if (!target) return;
-          const key = target.dataset.chapterKey;
-          if (key && this.#collapsedChapters.has(key)) {
-            this.#collapsedChapters.delete(key);
-            target.classList.remove('is-collapsed');
-            target.querySelector('.chapter-book-head')?.setAttribute('aria-expanded', 'true');
+          if (stage.scrollWidth <= stage.clientWidth + 2) return;
+          if (!e.deltaY || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
+          const scroller = e.target.closest?.('.chapter-book-scroll');
+          if (scroller && scroller.scrollHeight > scroller.clientHeight + 2) {
+            const atTop = scroller.scrollTop <= 1 && e.deltaY < 0;
+            const atBottom = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1 && e.deltaY > 0;
+            if (!atTop && !atBottom) return;
           }
-          target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-          target.classList.remove('is-jump-flash');
-          void target.offsetWidth;
-          target.classList.add('is-jump-flash');
-          setTimeout(() => target.classList.remove('is-jump-flash'), 1200);
+          e.preventDefault();
+          stage.scrollLeft += e.deltaY;
         },
-        { signal: this.signal },
+        { passive: false, signal: this.signal },
       );
-    }
 
-    // 卷册章节折叠（纯局部 class 切换，零重绘）
-    for (const headBtn of this.$$('[data-toggle-book]')) {
-      headBtn.addEventListener(
-        'click',
-        () => {
-          const key = headBtn.dataset.toggleBook;
-          const book = headBtn.closest('.chapter-book');
-          if (!key || !book) return;
-          if (this.#collapsedChapters.has(key)) {
-            this.#collapsedChapters.delete(key);
-            book.classList.remove('is-collapsed');
-            headBtn.setAttribute('aria-expanded', 'true');
-          } else {
-            this.#collapsedChapters.add(key);
-            book.classList.add('is-collapsed');
-            headBtn.setAttribute('aria-expanded', 'false');
-          }
-        },
-        { signal: this.signal },
-      );
+      for (const btn of this.$$('[data-jump-chapter]')) {
+        btn.addEventListener(
+          'click',
+          () => {
+            const idx = Number(btn.dataset.jumpChapter) || 0;
+            this.#activeChapterIdx = idx;
+            for (const chip of this.$$('[data-jump-chapter]')) {
+              chip.classList.toggle('is-active', Number(chip.dataset.jumpChapter) === idx);
+            }
+            const target = this.$(`#chapter-book-${idx}`);
+            if (!target) return;
+            target.scrollIntoView({ behavior: REDUCED() ? 'auto' : 'smooth', inline: 'start', block: 'nearest' });
+            target.classList.remove('is-jump-flash');
+            void target.offsetWidth;
+            target.classList.add('is-jump-flash');
+            setTimeout(() => target.classList.remove('is-jump-flash'), 1100);
+          },
+          { signal: this.signal },
+        );
+      }
     }
-
-    animateStagger(this.$$('.flat-card, .chapter-book'), { direction: 0, stagger: 32, distance: 16 });
 
     this.$('[data-act="sub-series"]')?.addEventListener(
       'click',

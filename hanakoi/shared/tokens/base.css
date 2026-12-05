@@ -24,12 +24,28 @@ body {
 a {
   color: inherit;
   text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button {
+  -webkit-tap-highlight-color: transparent;
 }
 
 img,
 video,
 svg {
   max-width: 100%;
+}
+
+img {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-user-drag: none;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--yk-color-primary) 26%, transparent);
+  color: inherit;
 }
 
 button,
