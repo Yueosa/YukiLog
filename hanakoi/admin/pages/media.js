@@ -10,6 +10,7 @@ import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core
 import { html, renderInto } from '../../shared/core/html.js';
 import { formatBytes } from '../../shared/core/format.js';
 import { animateStagger } from '../../shared/core/motion.js';
+import { navigateHash } from '../../shared/core/router.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
 import { toast } from '../../shared/components/toast.js';
@@ -29,7 +30,7 @@ const GROUP_RANK = Object.freeze(
   Object.fromEntries(MEDIA_GROUP_ORDER.map((key, idx) => [key, idx])),
 );
 
-const EXT_FILTER_ORDER = Object.freeze(['all', 'image', 'video', 'audio', 'article', 'dynamic']);
+const EXT_FILTER_ORDER = Object.freeze(['all', 'image', 'gif', 'video', 'audio', 'article', 'dynamic']);
 
 const sheet = await loadStyleSheet(new URL('./media.css', import.meta.url));
 
@@ -54,7 +55,12 @@ function detectMediaKindFromUrl(url) {
   }
   if (/\.(mp3|wav|ogg|m4a|flac|aac|opus)$/.test(pathname)) return 'audio';
   if (/\.(mp4|webm|mov|m4v)$/.test(pathname)) return 'video';
+  if (/\.gif$/.test(pathname)) return 'gif';
   return 'image';
+}
+
+function isImageLikeKind(kind) {
+  return kind === 'image' || kind === 'gif';
 }
 
 function canFetchExternalKind(url, kind) {
@@ -96,6 +102,7 @@ function buildLySnippet(item) {
 
 export class YukilogAdminMedia extends YukilogElement {
   static styles = [sheet];
+  static observedAttributes = ['tab'];
 
   #mounted = false;
   #tab = 'library';
@@ -120,6 +127,9 @@ export class YukilogAdminMedia extends YukilogElement {
   #previewTimer = 0;
 
   onConnect() {
+    const initTab = this.getAttribute('tab');
+    if (initTab === 'external') this.#tab = 'external';
+
     adminStore.addEventListener(
       'change',
       (event) => {
@@ -203,6 +213,24 @@ export class YukilogAdminMedia extends YukilogElement {
 
   onDisconnect() {
     if (this.#previewTimer) clearTimeout(this.#previewTimer);
+  }
+
+  attributeChangedCallback(name, _old, next) {
+    if (name === 'tab') {
+      const normalized = next === 'external' ? 'external' : 'library';
+      if (normalized !== this.#tab) {
+        this.#tab = normalized;
+        if (this.#mounted) {
+          this.#closeFetchPreview();
+          this.#syncTabs();
+          this.#syncTabPanes();
+          if (this.#tab === 'external') void this.#loadExternalRefs();
+          else this.#renderLibrary(0, false);
+        }
+      }
+      return;
+    }
+    super.attributeChangedCallback(name, _old, next);
   }
 
   #goPage(next) {
@@ -414,12 +442,13 @@ export class YukilogAdminMedia extends YukilogElement {
 
     const href = parsed.href;
     const kind = detectMediaKindFromUrl(href);
+    const imgLike = isImageLikeKind(kind);
 
     renderInto(
       pop,
       html`
         <div class="fetch-popover-card">
-          <div class="fetch-thumb-box ${kind !== 'image' ? `is-kind-${kind}` : ''}" id="fetch-thumb-box">
+          <div class="fetch-thumb-box ${!imgLike ? `is-kind-${kind}` : ''}" id="fetch-thumb-box">
             ${kind === 'video'
               ? html`<video class="fetch-thumb-media" src="${href}" muted controls preload="metadata"></video>`
               : kind === 'audio'
@@ -427,8 +456,8 @@ export class YukilogAdminMedia extends YukilogElement {
                 : html`<img class="fetch-thumb-media is-loading" id="fetch-preview-img" src="${href}" referrerpolicy="no-referrer" alt="预览">`}
           </div>
           <div class="fetch-preview-info">
-            <div class="fetch-host">${parsed.hostname}</div>
-            <div class="fetch-status" id="fetch-status-text">${kind === 'image' ? c.fetchPreviewLoading : c.fetchPreviewReady(0, 0)}</div>
+            <div class="fetch-host">${parsed.hostname}${kind === 'gif' ? ' · GIF' : ''}</div>
+            <div class="fetch-status" id="fetch-status-text">${imgLike ? c.fetchPreviewLoading : c.fetchPreviewReady(0, 0)}</div>
           </div>
           <button class="pop-close" type="button" data-close-pop aria-label="${COMMON_COPY.actions.close}">
             <yukilog-icon name="close" size="14"></yukilog-icon>
@@ -438,7 +467,7 @@ export class YukilogAdminMedia extends YukilogElement {
     );
 
     pop.querySelector('[data-close-pop]')?.addEventListener('click', () => this.#closeFetchPreview());
-    if (kind !== 'image') return;
+    if (!imgLike) return;
 
     const img = pop.querySelector('#fetch-preview-img');
     const status = pop.querySelector('#fetch-status-text');
@@ -499,6 +528,7 @@ export class YukilogAdminMedia extends YukilogElement {
   #renderCard(item, galleryIdx) {
     const c = ADMIN_COPY.media;
     const isVideo = item.media_type?.startsWith('video/');
+    const isGif = item.media_type === 'image/gif';
     const src = item.thumb_url || item.card_url || item.url;
     const extraUsageCount = Math.max(0, (item._usages?.length || 1) - 1);
     const isUnused = item._primaryCategory === 'unused';
@@ -519,9 +549,12 @@ export class YukilogAdminMedia extends YukilogElement {
             ${item._primaryLabel}${extraUsageCount ? ` +${extraUsageCount}` : ''}
           </span>
 
-          ${item.origin === 'fetched'
-            ? html`<span class="origin-pill">${c.originFetched}</span>`
-            : ''}
+          <div class="corner-tags">
+            ${isGif ? html`<span class="gif-pill">${c.gifBadge}</span>` : ''}
+            ${item.origin === 'fetched'
+              ? html`<span class="origin-pill">${c.originFetched}</span>`
+              : ''}
+          </div>
         </div>
 
         <div class="card-meta">
@@ -700,7 +733,8 @@ export class YukilogAdminMedia extends YukilogElement {
     const labels = ADMIN_COPY.media.extFilters;
     const counts = {
       all: all.length,
-      image: all.filter((r) => r.kind === 'image').length,
+      image: all.filter((r) => isImageLikeKind(r.kind)).length,
+      gif: all.filter((r) => r.kind === 'gif').length,
       video: all.filter((r) => r.kind === 'video').length,
       audio: all.filter((r) => r.kind === 'audio').length,
       article: all.filter((r) => r.hasArticle).length,
@@ -779,7 +813,8 @@ export class YukilogAdminMedia extends YukilogElement {
 
     const q = this.#extQuery.trim().toLowerCase();
     const filtered = all.filter((ref) => {
-      if (this.#extFilter === 'image' && ref.kind !== 'image') return false;
+      if (this.#extFilter === 'image' && !isImageLikeKind(ref.kind)) return false;
+      if (this.#extFilter === 'gif' && ref.kind !== 'gif') return false;
       if (this.#extFilter === 'video' && ref.kind !== 'video') return false;
       if (this.#extFilter === 'audio' && ref.kind !== 'audio') return false;
       if (this.#extFilter === 'article' && !ref.hasArticle) return false;
@@ -808,11 +843,11 @@ export class YukilogAdminMedia extends YukilogElement {
     const start = (this.#extPage - 1) * EXT_PAGE_SIZE;
     const pageItems = filtered.slice(start, start + EXT_PAGE_SIZE);
 
-    // 灯箱画廊仅收录图片外链，音频/视频不进图片灯箱
+    // 灯箱画廊收录图片与 GIF 动图，音视频不进图片灯箱
     const imageGallery = [];
     const imageIdxByUrl = new Map();
     for (const r of filtered) {
-      if (r.kind === 'image') {
+      if (isImageLikeKind(r.kind)) {
         imageIdxByUrl.set(r.url, imageGallery.length);
         imageGallery.push({ src: r.url, alt: r.url });
       }
@@ -838,6 +873,7 @@ export class YukilogAdminMedia extends YukilogElement {
                       </a>`
                     : html`<button class="ext-thumb-btn" type="button" data-ext-zoom="${imgIdx ?? 0}" aria-label="大图预览">
                         <img class="ext-thumb" src="${ref.url}" referrerpolicy="no-referrer" alt="" loading="lazy">
+                        ${ref.kind === 'gif' ? html`<span class="ext-gif-tag">${c.gifBadge}</span>` : ''}
                       </button>`}
 
                 <div class="ext-info">
@@ -847,9 +883,8 @@ export class YukilogAdminMedia extends YukilogElement {
                   <div class="ext-usages">
                     ${ref.usages.map((u) => {
                       const href = u.kind === 'article' ? `#/articles/${u.id}` : '#/dynamics';
-                      const countTag = u.count > 1 ? ` ×${u.count}` : '';
                       return html`<a class="ext-usage-link is-${u.kind}" href="${href}">
-                        ${u.kind === 'article' ? '文章' : '动态'} · ${u.label}${countTag}
+                        ${u.kind === 'article' ? '文章' : '动态'} · ${u.label}
                       </a>`;
                     })}
                   </div>
@@ -999,7 +1034,8 @@ export class YukilogAdminMedia extends YukilogElement {
   onRendered() {
     this.#syncTabs();
     this.#syncTabPanes();
-    this.#renderLibrary(0, false);
+    if (this.#tab === 'external') void this.#loadExternalRefs();
+    else this.#renderLibrary(0, false);
 
     this.$('#media-tabs')?.addEventListener(
       'change',
@@ -1009,6 +1045,7 @@ export class YukilogAdminMedia extends YukilogElement {
         this.#tab = next;
         this.#closeFetchPreview();
         this.#syncTabPanes();
+        navigateHash(this.#tab === 'external' ? '#/media?tab=external' : '#/media', { replace: true });
         if (this.#tab === 'external') void this.#loadExternalRefs();
         else this.#renderLibrary(0, false);
       },

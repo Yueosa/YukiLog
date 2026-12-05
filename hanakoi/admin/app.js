@@ -22,6 +22,11 @@ import './pages/settings.js';
 import { YukilogElement, defineElement, loadStyleSheet } from '../shared/core/element.js';
 import { html, renderInto } from '../shared/core/html.js';
 import { animatePageEnter, syncPillThumb } from '../shared/core/motion.js';
+import {
+  adoptHashNavigation,
+  ensureCurrentNavState,
+  restoreScrollForCurrent,
+} from '../shared/core/nav-state.js';
 import { ADMIN_COPY } from '../shared/copy/admin.js';
 import { adminStore } from './state/store.js';
 
@@ -46,7 +51,9 @@ const NAV_ORDER = Object.freeze(
 function parseHash() {
   let hash = location.hash.replace(/^#/, '');
   hash = hash.replace(/^\/?admin#?/, '/');
-  const [head, second] = hash.split('/').filter(Boolean);
+  const [pathPart = '', queryPart = ''] = hash.split('?');
+  const [head, second] = pathPart.split('/').filter(Boolean);
+  const params = new URLSearchParams(queryPart);
   switch (head) {
     case undefined:
       return { name: 'dashboard' };
@@ -63,7 +70,7 @@ function parseHash() {
     case 'comments':
       return { name: 'comments' };
     case 'media':
-      return { name: 'media' };
+      return { name: 'media', tab: params.get('tab') || '' };
     case 'friends':
       return { name: 'friends' };
     case 'notifications':
@@ -84,6 +91,7 @@ export class YukilogAdmin extends YukilogElement {
   static styles = [sheet];
 
   #route = parseHash();
+  #lastHash = window.location.hash || '#/';
   #checking = true;
   #renderedMode = '';
   #currentRouteKey = '';
@@ -94,21 +102,32 @@ export class YukilogAdmin extends YukilogElement {
   #bgPickIndex = Math.floor(Math.random() * 12);
 
   onConnect() {
-    window.addEventListener(
-      'hashchange',
-      () => {
-        const prevNav = this.#activeNavKey();
-        this.#route = parseHash();
-        const nextNav = this.#activeNavKey();
-        this.#mobileOpen = false;
-        if (this.#renderedMode === 'shell') {
-          this.#syncRouteView(this.#routeDirection(prevNav, nextNav), true);
-          this.#syncMobileDrawer();
+    ensureCurrentNavState();
+    this.#lastHash = window.location.hash || '#/';
+
+    const onRouteChange = (event) => {
+      const currentHash = window.location.hash || '#/';
+      if (currentHash === this.#lastHash && event?.type === 'popstate') return;
+      const prevHash = this.#lastHash;
+      const prevNav = this.#activeNavKey();
+      const { isBackOrManaged } = adoptHashNavigation(prevHash);
+      this.#lastHash = currentHash;
+      this.#route = parseHash();
+      const nextNav = this.#activeNavKey();
+      this.#mobileOpen = false;
+      if (this.#renderedMode === 'shell') {
+        this.#syncRouteView(this.#routeDirection(prevNav, nextNav), true);
+        this.#syncMobileDrawer();
+        if (event?.type === 'popstate' && isBackOrManaged) {
+          if (!restoreScrollForCurrent()) window.scrollTo({ top: 0, behavior: 'instant' });
+        } else {
           window.scrollTo({ top: 0, behavior: 'instant' });
         }
-      },
-      { signal: this.signal },
-    );
+      }
+    };
+
+    window.addEventListener('hashchange', onRouteChange, { signal: this.signal });
+    window.addEventListener('popstate', onRouteChange, { signal: this.signal });
 
     window.addEventListener(
       'resize',
@@ -269,12 +288,12 @@ export class YukilogAdmin extends YukilogElement {
     switch (this.#route.name) {
       case 'dashboard': return ['yukilog-admin-dashboard', null];
       case 'articles': return ['yukilog-admin-articles', null];
-      case 'article-edit': return ['yukilog-admin-article-edit', this.#route.id || ''];
+      case 'article-edit': return ['yukilog-admin-article-edit', { attr: 'article-id', val: this.#route.id || '' }];
       case 'series': return ['yukilog-admin-series', null];
       case 'dynamics': return ['yukilog-admin-dynamics', null];
       case 'taxonomy': return ['yukilog-admin-taxonomy', null];
       case 'comments': return ['yukilog-admin-comments', null];
-      case 'media': return ['yukilog-admin-media', null];
+      case 'media': return ['yukilog-admin-media', { attr: 'tab', val: this.#route.tab || 'library' }];
       case 'friends': return ['yukilog-admin-friends', null];
       case 'notifications': return ['yukilog-admin-notifications', null];
       case 'subscriptions': return ['yukilog-admin-subscriptions', null];
@@ -305,26 +324,28 @@ export class YukilogAdmin extends YukilogElement {
 
     requestAnimationFrame(() => this.#syncNavThumb());
 
-    const routeKey = `${this.#route.name}:${this.#route.id || ''}`;
+    const routeKey = `${this.#route.name}:${this.#route.id || ''}:${this.#route.tab || ''}`;
     if (routeKey === this.#currentRouteKey) return;
 
     const isInitial = !this.#currentRouteKey;
+    const prevName = this.#currentRouteKey.split(':')[0];
     this.#currentRouteKey = routeKey;
     const stage = this.$('#admin-stage');
     if (!stage) return;
 
-    const [tag, articleId] = this.#pageTagForRoute();
+    const [tag, param] = this.#pageTagForRoute();
     const existing = stage.firstElementChild;
-    if (existing && existing.tagName.toLowerCase() === tag) {
-      if (articleId !== null) existing.setAttribute('article-id', articleId);
+    const samePage = Boolean(existing && existing.tagName.toLowerCase() === tag);
+    if (samePage) {
+      if (param) existing.setAttribute(param.attr, param.val);
     } else {
       const el = document.createElement(tag);
-      if (articleId !== null) el.setAttribute('article-id', articleId);
+      if (param) el.setAttribute(param.attr, param.val);
       stage.replaceChildren(el);
     }
 
     const page = stage.firstElementChild;
-    if (animate && !isInitial && page) {
+    if (animate && !isInitial && !samePage && prevName !== this.#route.name && page) {
       animatePageEnter(page, direction);
     }
   }

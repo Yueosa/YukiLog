@@ -20,7 +20,7 @@
   - `prelude.{js,css}`（`<yukilog-prelude>`）：自研「夜航启幕」开屏动画兼首图加载屏（双极柔光 + 星轨雪晶几何描边 + 流光进度条，冷进入同步等待首图就绪，可点按跳过）；
   - `hero.{js,css}`（`<yukilog-hero>`）：沉浸式全屏首屏（焦点图层/双层模糊填充同台 `1400ms` 交叉渐变轮播、轻量视差、逐字樱粉高亮标题、无糊化深玻璃语录卡、静态细线社交图标 + 统一夜航气泡 Tooltip、三层无缝波浪、ENTER）；
   - `series-spot.{js,css}`（`<yukilog-series-spot>`）：全幅沉浸式海报/书封卡（文字与「去阅读 →」按钮直接叠加在封面柔暗幕上；首页 `variant="banner"` 高度克制在 252~296px，`/series` 书架页自动探测横/竖屏封面分别占 2 列宽幅海报与 1 列立式精装书封）；
-  - （`<yukilog-pager>` 已升格至 `hanakoi/shared/components/pager.{js,css}` 供公开站与管理后台共用）；
+  - （`<yukilog-pager>` 与 `<yukilog-back-pill>` 均已升格至 `hanakoi/shared/components/` 供公开站与管理后台共用）；
   - `article-card.{js,css}`（`<yukilog-article-card>`）：独立轻白卡片面、奇偶左右交替、竖图保留竖向并限高 `245px`、元信息底边贴齐、整卡联动 hover（轻浮 + 封面微缩放 + 标题下划线展开）；
   - `page-head.{js,css}`（`<yukilog-page-head>`）：统一内页刊头与 `mastheadUrl` 白色硬阴影背景，支持 `compact` 态及 `top-right`/`bottom-right` 插槽；
 - 流体动效内核（`hanakoi/shared/core/motion.js`）：统一提供顶部导航/排序/分类/分页胶囊弹簧滑块（`syncPillThumb`）、跨页按导航方向平滑横移淡入（`animatePageEnter`）、卡片组微错落滑入（`animateStagger`）、`3×2 ↔ 2×3` FLIP 变形动画（`captureRects`/`playFlip`）及 URL 锚点定位高亮（`scrollToHashTarget`）；

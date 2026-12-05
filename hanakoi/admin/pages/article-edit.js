@@ -8,7 +8,6 @@
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html, renderInto } from '../../shared/core/html.js';
 import { formatDate, slugify } from '../../shared/core/format.js';
-import { navigateHash } from '../../shared/core/router.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
 import { toast } from '../../shared/components/toast.js';
@@ -94,6 +93,8 @@ export class YukilogAdminArticleEdit extends YukilogElement {
     this.#mode = 'write';
     this.#previewHtml = '';
     this.#detectedMatter = null;
+
+    this.$('#edit-back-pill')?.refresh?.();
 
     if (!id) {
       this.#draft = this.#blankDraft();
@@ -392,10 +393,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
     return html`
       <div class="topbar">
         <div class="topbar-left">
-          <yukilog-button tone="ghost" size="sm" pill data-act="back">
-            <yukilog-icon name="chevron-left" size="15"></yukilog-icon>
-            ${COMMON_COPY.actions.back}
-          </yukilog-button>
+          <yukilog-back-pill id="edit-back-pill" fallback="#/articles" fallback-label="返回文章列表"></yukilog-back-pill>
           <span class="word-count" id="word-count"></span>
         </div>
 
@@ -570,7 +568,6 @@ export class YukilogAdminArticleEdit extends YukilogElement {
       { signal: this.signal },
     );
 
-    this.$('[data-act="back"]')?.addEventListener('click', () => navigateHash('#/articles'), { signal: this.signal });
     this.$('[data-act="save"]')?.addEventListener('click', () => void this.#save(false), { signal: this.signal });
     this.$('[data-act="publish"]')?.addEventListener('click', () => void this.#save(true), { signal: this.signal });
 

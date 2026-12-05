@@ -220,9 +220,11 @@ export const ADMIN_COPY = Object.freeze({
     extKindAudio: '音频',
     extKindVideo: '视频',
     extKindImage: '图片',
+    gifBadge: 'GIF',
     extFilters: Object.freeze({
       all: '全部',
       image: '图片',
+      gif: '动图 GIF',
       video: '视频',
       audio: '音频',
       article: '文章引用',

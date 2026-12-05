@@ -208,6 +208,7 @@ export class YukilogMediaPicker extends YukilogElement {
             const src = item.thumb_url || item.card_url || item.url;
             const badgeLabel = item._primaryLabel || '';
             const isUnused = item._primaryCategory === 'unused';
+            const isGif = item.media_type === 'image/gif';
             return html`
               <div class="item ${selected ? 'is-selected' : ''}" role="button" tabindex="0" data-id="${item.id}">
                 <div class="thumb-wrap">
@@ -215,6 +216,7 @@ export class YukilogMediaPicker extends YukilogElement {
                   ${badgeLabel
                     ? html`<span class="usage-chip ${isUnused ? 'is-unused' : ''}">${badgeLabel}</span>`
                     : ''}
+                  ${isGif ? html`<span class="gif-chip">GIF</span>` : ''}
                   ${selected
                     ? html`<span class="check-badge" aria-hidden="true"><yukilog-icon name="check" size="12"></yukilog-icon></span>`
                     : ''}

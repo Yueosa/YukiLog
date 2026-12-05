@@ -7,7 +7,6 @@
 import '../shared/components/index.js';
 import './components/prelude.js';
 import './components/page-head.js';
-import './components/back-pill.js';
 import './components/subscribe-modal.js';
 import './components/hero.js';
 import './components/series-spot.js';

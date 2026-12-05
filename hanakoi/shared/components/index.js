@@ -9,6 +9,7 @@ import './toggle.js';
 import './checkbox.js';
 import './segmented.js';
 import './pager.js';
+import './back-pill.js';
 import './badge.js';
 import './card.js';
 import './modal.js';

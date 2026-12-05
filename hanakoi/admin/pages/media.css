@@ -394,10 +394,28 @@ input[type='file'] {
   color: #ffffff;
 }
 
-.origin-pill {
+.corner-tags {
   position: absolute;
   top: 7px;
   right: 7px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  pointer-events: none;
+}
+
+.gif-pill {
+  padding: 2px 6px;
+  border-radius: var(--yk-radius-pill);
+  background: rgb(74 147 194 / 92%);
+  color: #ffffff;
+  font-family: var(--yk-font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.origin-pill {
   padding: 2px 7px;
   border-radius: var(--yk-radius-pill);
   background: rgb(18 28 40 / 64%);
@@ -405,7 +423,6 @@ input[type='file'] {
   color: #ffffff;
   font-size: 10px;
   font-weight: 600;
-  pointer-events: none;
 }
 
 .card-meta {
@@ -490,6 +507,7 @@ input[type='file'] {
 
 .ext-thumb-btn,
 .ext-thumb-fallback {
+  position: relative;
   width: 108px;
   height: 74px;
   padding: 0;
@@ -503,6 +521,21 @@ input[type='file'] {
   justify-content: center;
   gap: 4px;
   flex: none;
+}
+
+.ext-gif-tag {
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  padding: 1px 6px;
+  border-radius: var(--yk-radius-pill);
+  background: rgb(74 147 194 / 92%);
+  color: #ffffff;
+  font-family: var(--yk-font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  pointer-events: none;
 }
 
 .ext-thumb-btn {

@@ -945,7 +945,13 @@ pub async fn external_media_refs(
 
 fn push_external_ref(refs: &mut Vec<ExternalRefResponse>, url: String, usage: ExternalRefUsage) {
     if let Some(existing) = refs.iter_mut().find(|item| item.url == url) {
-        existing.usages.push(usage);
+        let duplicated = existing
+            .usages
+            .iter()
+            .any(|item| item.kind == usage.kind && item.id == usage.id);
+        if !duplicated {
+            existing.usages.push(usage);
+        }
     } else {
         refs.push(ExternalRefResponse {
             url,
@@ -954,24 +960,46 @@ fn push_external_ref(refs: &mut Vec<ExternalRefResponse>, url: String, usage: Ex
     }
 }
 
-/// 手扫 `![alt](http...)`（与解析器同规则：URL 到第一个 `)` 为止）。
+/// 手扫正文 `![alt](http...)`（自动跳过围栏代码块，避免示例代码被误扫）。
 fn scan_external_images(markdown: &str) -> Vec<String> {
     let mut urls = Vec::new();
-    let mut rest = markdown;
-    while let Some(pos) = rest.find("![") {
-        rest = &rest[pos + 2..];
-        let Some(alt_end) = rest.find(']') else { break };
-        let after_alt = &rest[alt_end + 1..];
-        if !after_alt.starts_with('(') {
+    let mut fence: Option<(char, usize)> = None;
+
+    for line in markdown.lines() {
+        let trimmed = line.trim_start();
+        if let Some((ch, min_len)) = fence {
+            let count = trimmed.chars().take_while(|&c| c == ch).count();
+            if count >= min_len && trimmed[count..].trim().is_empty() {
+                fence = None;
+            }
             continue;
         }
-        let target = &after_alt[1..];
-        let Some(url_end) = target.find(')') else { break };
-        let url = &target[..url_end];
-        if url.starts_with("http://") || url.starts_with("https://") {
-            urls.push(url.to_owned());
+        if let Some(first) = trimmed.chars().next()
+            && (first == '`' || first == '~')
+        {
+            let count = trimmed.chars().take_while(|&c| c == first).count();
+            if count >= 3 {
+                fence = Some((first, count));
+                continue;
+            }
         }
-        rest = target;
+
+        let mut rest = line;
+        while let Some(pos) = rest.find("![") {
+            rest = &rest[pos + 2..];
+            let Some(alt_end) = rest.find(']') else { break };
+            let after_alt = &rest[alt_end + 1..];
+            if !after_alt.starts_with('(') {
+                continue;
+            }
+            let target = &after_alt[1..];
+            let Some(url_end) = target.find(')') else { break };
+            let url = &target[..url_end];
+            if url.starts_with("http://") || url.starts_with("https://") {
+                urls.push(url.to_owned());
+            }
+            rest = target;
+        }
     }
     urls
 }
@@ -1015,6 +1043,40 @@ mod fetch_tests {
             "https://a.com/x.jpg".to_owned(),
             "https://b.com/y.webp".to_owned(),
         ]);
+    }
+
+    #[test]
+    fn scan_skips_fenced_code_blocks_and_dedupes_usages() {
+        let source = "\
+```lianmarkup
+![示例](https://example.com/in-code.jpg)
+```
+![真实](https://example.com/real.gif)
+![重复真实](https://example.com/real.gif)";
+        let urls = scan_external_images(source);
+        assert_eq!(
+            urls,
+            vec![
+                "https://example.com/real.gif".to_owned(),
+                "https://example.com/real.gif".to_owned(),
+            ]
+        );
+
+        let mut refs = Vec::new();
+        let art_id = Uuid::from_u128(1);
+        for url in urls {
+            push_external_ref(
+                &mut refs,
+                url,
+                ExternalRefUsage {
+                    kind: "article",
+                    id: art_id,
+                    label: "语法一览".to_owned(),
+                },
+            );
+        }
+        assert_eq!(refs.len(), 1);
+        assert_eq!(refs[0].usages.len(), 1);
     }
 
     #[test]
