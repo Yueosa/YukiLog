@@ -251,8 +251,17 @@
   .workspace {
     grid-template-columns: 1fr;
   }
+  /* 移动端将封面与元数据置于上方，正文编辑器放到底部，避免手指划动被编辑器内部滚轴吞掉 */
+  .meta-col {
+    order: -1;
+  }
   .editor-pane yukilog-editor {
-    min-height: 460px;
+    height: 60dvh;
+    min-height: 360px;
+    max-height: 520px;
+  }
+  .preview-box {
+    min-height: 360px;
   }
   .meta-panel {
     overflow: visible;

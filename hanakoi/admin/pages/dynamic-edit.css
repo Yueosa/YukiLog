@@ -475,8 +475,17 @@ input[type='file'] {
   .workspace {
     grid-template-columns: 1fr;
   }
+  /* 移动端将心情与配图置于上方，正文编辑器放到底部，自然下滑写作不吞滚动 */
+  .side-col {
+    order: -1;
+  }
   .editor-pane yukilog-editor {
-    min-height: 360px;
+    height: 52dvh;
+    min-height: 300px;
+    max-height: 440px;
+  }
+  .preview-box {
+    min-height: 300px;
   }
 }
 

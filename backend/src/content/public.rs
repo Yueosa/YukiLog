@@ -30,7 +30,8 @@ use crate::{
 };
 
 const VIEW_COOLDOWN: Duration = Duration::from_secs(30);
-const COMMENT_COOLDOWN: Duration = Duration::from_secs(15);
+const COMMENT_WINDOW: Duration = Duration::from_secs(60);
+const COMMENT_MAX_PER_WINDOW: usize = 6;
 const FRIEND_LINK_COOLDOWN: Duration = Duration::from_secs(10 * 60);
 const LIKE_COOLDOWN: Duration = Duration::from_secs(30);
 const VISITOR_COOKIE_DAYS: i64 = 365;
@@ -351,7 +352,13 @@ async fn enforce_comment_limit(
 ) -> Result<(), AppError> {
     if state
         .content
-        .allow(client_ip(headers, peer), target, "comment", COMMENT_COOLDOWN)
+        .allow_in_window(
+            client_ip(headers, peer),
+            target,
+            "comment",
+            COMMENT_WINDOW,
+            COMMENT_MAX_PER_WINDOW,
+        )
         .await
     {
         Ok(())

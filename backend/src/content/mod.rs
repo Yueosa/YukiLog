@@ -19,11 +19,17 @@ use tokio::sync::Mutex;
 #[derive(Clone, Default)]
 pub struct ContentState {
     limiter: Arc<InteractionLimiter>,
+    window_limiter: Arc<SlidingWindowLimiter>,
 }
 
 #[derive(Default)]
 struct InteractionLimiter {
     entries: Mutex<HashMap<RateKey, Instant>>,
+}
+
+#[derive(Default)]
+struct SlidingWindowLimiter {
+    entries: Mutex<HashMap<RateKey, Vec<Instant>>>,
 }
 
 #[derive(Clone, Eq)]
@@ -81,6 +87,40 @@ impl ContentState {
         entries.insert(key, now);
         true
     }
+
+    /// 滑动时间窗口限流：同一 `(address, target, action)` 在最近 `window` 内最多允许 `max_requests` 次。
+    pub async fn allow_in_window(
+        &self,
+        address: IpAddr,
+        target: Uuid,
+        action: &'static str,
+        window: Duration,
+        max_requests: usize,
+    ) -> bool {
+        let now = Instant::now();
+        let mut entries = self.window_limiter.entries.lock().await;
+        if entries.len() > 10_000 {
+            entries.retain(|_, list| {
+                list.retain(|seen| now.duration_since(*seen) < window);
+                !list.is_empty()
+            });
+            if entries.len() > 50_000 {
+                entries.clear();
+            }
+        }
+        let key = RateKey {
+            address,
+            target,
+            action,
+        };
+        let history = entries.entry(key).or_default();
+        history.retain(|seen| now.duration_since(*seen) < window);
+        if history.len() >= max_requests {
+            return false;
+        }
+        history.push(now);
+        true
+    }
 }
 
 pub fn client_ip(headers: &HeaderMap, peer: SocketAddr) -> IpAddr {
@@ -134,6 +174,25 @@ mod tests {
         assert!(
             state
                 .allow(address, target, "comment", Duration::from_secs(30))
+                .await
+        );
+    }
+
+    #[tokio::test]
+    async fn sliding_window_allows_burst_up_to_limit() {
+        let state = ContentState::default();
+        let address = "127.0.0.1".parse().unwrap();
+        let target = Uuid::nil();
+        for _ in 0..6 {
+            assert!(
+                state
+                    .allow_in_window(address, target, "comment", Duration::from_secs(60), 6)
+                    .await
+            );
+        }
+        assert!(
+            !state
+                .allow_in_window(address, target, "comment", Duration::from_secs(60), 6)
                 .await
         );
     }
