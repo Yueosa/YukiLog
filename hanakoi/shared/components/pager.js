@@ -1,9 +1,9 @@
-/** <yukilog-pager page="1" total-pages="3">：带弹簧滑块的毛玻璃翻页胶囊（派发 page-change）。 */
+/** <yukilog-pager page="1" total-pages="3" scope="...">：全站共享带弹簧滑块的毛玻璃翻页胶囊（派发 page-change）。 */
 
-import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
-import { html } from '../../shared/core/html.js';
-import { syncPillThumb } from '../../shared/core/motion.js';
-import { COMMON_COPY } from '../../shared/copy/common.js';
+import { YukilogElement, defineElement, loadStyleSheet } from '../core/element.js';
+import { html } from '../core/html.js';
+import { syncPillThumb } from '../core/motion.js';
+import { COMMON_COPY } from '../copy/common.js';
 
 const sheet = await loadStyleSheet(new URL('./pager.css', import.meta.url));
 
