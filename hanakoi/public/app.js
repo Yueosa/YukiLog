@@ -23,6 +23,7 @@ import './pages/search.js';
 import { YukilogElement, defineElement, loadStyleSheet } from '../shared/core/element.js';
 import { html, renderInto } from '../shared/core/html.js';
 import { animatePageEnter, syncPillThumb } from '../shared/core/motion.js';
+import { ensureCurrentNavState, restoreScrollForCurrent } from '../shared/core/nav-state.js';
 import { navigatePath } from '../shared/core/router.js';
 import { openSubscribeModal } from './components/subscribe-modal.js';
 import { PUBLIC_COPY } from '../shared/copy/public.js';
@@ -73,18 +74,30 @@ export class YukilogApp extends YukilogElement {
   #prevNavKey = '';
 
   onConnect() {
+    if ('scrollRestoration' in history) {
+      history.scrollRestoration = 'manual';
+    }
+    ensureCurrentNavState();
     this.#pastHero = this.#route.name !== 'home';
-    const onRoute = () => {
+    const onRoute = (event) => {
+      const isPop = event?.type === 'popstate';
       const prevKey = this.#activeNavKey();
       this.#route = matchRoute(window.location.pathname);
       const nextKey = this.#activeNavKey();
       this.#mobileOpen = false;
-      if (!window.location.hash) window.scrollTo({ top: 0, behavior: 'instant' });
       this.#pastHero = this.#route.name !== 'home';
       const dir = this.#routeDirection(prevKey, nextKey);
       this.#prevNavKey = prevKey;
       this.#syncRouteView(dir);
       this.#syncMobileDrawer();
+      if (isPop) {
+        const restored = restoreScrollForCurrent();
+        if (!restored && !window.location.hash) {
+          window.scrollTo({ top: 0, behavior: 'instant' });
+        }
+      } else if (!window.location.hash) {
+        window.scrollTo({ top: 0, behavior: 'instant' });
+      }
     };
     window.addEventListener('popstate', onRoute, { signal: this.signal });
     window.addEventListener('yukilog:navigate', onRoute, { signal: this.signal });

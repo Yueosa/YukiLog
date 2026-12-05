@@ -1,23 +1,54 @@
-/** 公开站文章阅读页：<yukilog-page-article>（样式独立在 article-detail.css）。 */
+/**
+ * 公开站文章阅读页：<yukilog-page-article>
+ * - 持久化正文壳架构：点赞、切布局/字号、开关浮窗、写评论绝不重建 <yukilog-prose>；
+ * - 左侧零横滚目录 + 右侧 Tufte 正文同行挂边多级旁注 + 文内点击弹出多级叠层旁注栈（绝不修改地址栏 URL）；
+ * - 开头与文末双来源感知返回胶囊（配合 nav-state.js 无损回到上一页筛选状态与滚动高度）；
+ * - CC BY-NC-SA 4.0 版权小卡片 + 封面背景化上一篇/下一篇 + 失焦收起两级评论区；
+ * - 右下角「一键评论/跳回正文 + 阅读工具（三档布局/三档字号/复制链接）」+ 左下角非侵入系列选集浮窗。
+ */
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
-import { html, rawHtml } from '../../shared/core/html.js';
+import { html, rawHtml, renderInto } from '../../shared/core/html.js';
 import { scrollAndHighlightInRoot } from '../../shared/core/highlight.js';
 import { scrollToHashTarget } from '../../shared/core/motion.js';
+import { getBackLabel } from '../../shared/core/nav-state.js';
+import { FONT_PRESETS, LAYOUT_PRESETS, readingPrefs } from '../../shared/core/reading-prefs.js';
 import { formatDate, formatDotDate } from '../../shared/core/format.js';
-import { navigatePath, parseQuery } from '../../shared/core/router.js';
+import { navigateBackOr, navigatePath, parseQuery } from '../../shared/core/router.js';
+import { paletteFor } from '../../shared/components/cover.js';
+import { openImageViewer } from '../../shared/components/image-viewer.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
 import { toast } from '../../shared/components/toast.js';
 import { publicApi } from '../api/client.js';
 
-const LAYOUT_KEY = 'yukilog-article-layout';
+const RAIL_QUERY = '(min-width: 1340px)';
 const sheet = await loadStyleSheet(new URL('./article-detail.css', import.meta.url));
+
+function groupNotes(notes) {
+  const ordered = [...(notes || [])].sort((a, b) =>
+    a.anchor.localeCompare(b.anchor, undefined, { numeric: true }),
+  );
+  const map = new Map();
+  for (const note of ordered) {
+    const rootKey = note.anchor.split('.')[0];
+    const list = map.get(rootKey) || [];
+    list.push(note);
+    map.set(rootKey, list);
+  }
+  return [...map.entries()];
+}
+
+function noteDisplayLabel(anchor) {
+  const raw = anchor.replace(/^note-/, '');
+  return raw.includes('.') ? raw : raw.padStart(2, '0');
+}
 
 export class YukilogPageArticle extends YukilogElement {
   static styles = [sheet];
   static observedAttributes = ['slug'];
 
+  #site = null;
   #article = null;
   #seriesChapters = [];
   #metrics = null;
@@ -25,21 +56,87 @@ export class YukilogPageArticle extends YukilogElement {
   #loading = true;
   #activeHeading = '';
   #readPct = 0;
-  #composeOpen = false;
+
   #appliedHighlightKey = '';
-  #replyTo = null;
+  #savedScrollBeforeComments = null;
+  #inCommentsZone = false;
+
   #toolsOpen = false;
   #episodesOpen = false;
-  #layout = 'wide';
+
+  #composeOpen = false;
+  #composeBlurTimer = null;
+  #replyTo = null;
+  #submitting = false;
   #form = { display_name: '', email: '', website: '', content: '' };
 
+  #noteMap = new Map();
+  #notePopOrigin = null;
+  #resizeObserver = null;
+  #railMedia = null;
+
+  set site(val) {
+    this.#site = val;
+    this.#syncSiteMeta();
+  }
+
   onConnect() {
-    try {
-      const saved = localStorage.getItem(LAYOUT_KEY);
-      if (saved === 'compact' || saved === 'wide' || saved === 'full-compact') this.#layout = saved;
-    } catch {}
     window.addEventListener('scroll', this.#onScroll, { passive: true, signal: this.signal });
+    window.addEventListener('resize', this.#relayoutAll, { passive: true, signal: this.signal });
+    readingPrefs.addEventListener('change', this.#applyReadingPrefs, { signal: this.signal });
+
+    this.#railMedia = window.matchMedia(RAIL_QUERY);
+    this.#railMedia.addEventListener('change', this.#relayoutAll, { signal: this.signal });
+
+    document.addEventListener(
+      'click',
+      (e) => {
+        const path = e.composedPath?.() || [];
+        const toolsDock = this.$('#reading-dock');
+        if (this.#toolsOpen && toolsDock && !path.includes(toolsDock)) {
+          this.#toolsOpen = false;
+          this.#syncPopovers();
+        }
+        const epDock = this.$('#episodes-dock');
+        if (this.#episodesOpen && epDock && !path.includes(epDock)) {
+          this.#episodesOpen = false;
+          this.#syncPopovers();
+        }
+        const pop = this.$('#note-pop-stack');
+        if (pop && pop.childElementCount > 0 && !path.includes(pop)) {
+          const hitNoteref = path.some((el) => el instanceof Element && el.classList?.contains('lm-noteref'));
+          if (!hitNoteref) this.#closeNotePopFrom(0);
+        }
+      },
+      { signal: this.signal },
+    );
+
+    document.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.key !== 'Escape') return;
+        const pop = this.$('#note-pop-stack');
+        if (pop && pop.childElementCount > 0) {
+          e.preventDefault();
+          this.#closeNotePopFrom(pop.childElementCount - 1);
+          return;
+        }
+        if (this.#toolsOpen || this.#episodesOpen) {
+          this.#toolsOpen = false;
+          this.#episodesOpen = false;
+          this.#syncPopovers();
+        }
+      },
+      { signal: this.signal },
+    );
+
     void this.#load();
+  }
+
+  onDisconnect() {
+    clearTimeout(this.#composeBlurTimer);
+    this.#resizeObserver?.disconnect();
+    this.#resizeObserver = null;
   }
 
   attributeChangedCallback(name, oldVal, newVal) {
@@ -50,20 +147,59 @@ export class YukilogPageArticle extends YukilogElement {
     super.attributeChangedCallback();
   }
 
+  #syncSiteMeta() {
+    const authorEl = this.$('#license-author');
+    if (authorEl) {
+      authorEl.textContent = this.#site?.ownerName || this.#site?.siteTitle || COMMON_COPY.brand;
+    }
+  }
+
+  #applyReadingPrefs = () => {
+    const inner = this.$('.inner-page');
+    const page = this.$('.article-page');
+    const prose = this.$('yukilog-prose');
+    if (inner) inner.classList.toggle('is-full-compact', readingPrefs.layout === 'full-compact');
+    if (page) page.dataset.layout = readingPrefs.layout;
+    if (prose) prose.style.setProperty('--lm-prose-scale', String(readingPrefs.fontScale));
+
+    for (const btn of this.$$('[data-layout-opt]')) {
+      btn.classList.toggle('is-active', btn.dataset.layoutOpt === readingPrefs.layout);
+    }
+    for (const btn of this.$$('[data-font-opt]')) {
+      btn.classList.toggle('is-active', btn.dataset.fontOpt === readingPrefs.font);
+    }
+    requestAnimationFrame(() => {
+      prose?.relayout?.();
+      this.#relayoutSidenotes();
+    });
+  };
+
+  #relayoutAll = () => {
+    this.$('yukilog-prose')?.relayout?.();
+    this.#relayoutSidenotes();
+  };
+
   #onScroll = () => {
     const scrollable = document.documentElement.scrollHeight - window.innerHeight;
     const pct = scrollable > 0 ? Math.min(100, Math.max(0, Math.round((window.scrollY / scrollable) * 100))) : 0;
     this.#readPct = pct;
+
     const track = this.$('.toc-progress');
     if (track) track.style.height = `calc(${pct}% - 8px)`;
     const pctEl = this.$('.toc-foot b');
     if (pctEl) pctEl.textContent = `${pct}%`;
 
+    // 滚动超过一小段距离时自动收起正文行内旁注栈，避免遮挡新段落
+    const pop = this.$('#note-pop-stack');
+    if (pop && pop.childElementCount > 0) {
+      this.#closeNotePopFrom(0);
+    }
+
     const prose = this.$('yukilog-prose');
     const headings = prose?.root?.querySelectorAll('h2[id], h3[id], h4[id]') || [];
     let current = '';
     for (const h of headings) {
-      if (h.getBoundingClientRect().top <= 130) current = h.id;
+      if (h.getBoundingClientRect().top <= 136) current = h.id;
     }
     if (current && current !== this.#activeHeading) {
       this.#activeHeading = current;
@@ -71,7 +207,43 @@ export class YukilogPageArticle extends YukilogElement {
         link.classList.toggle('is-active', link.dataset.target === current);
       }
     }
+
+    // 判定当前是否停留在评论区，切换评论按钮「跳往评论 / 回到正文」状态
+    const cmSection = this.$('#comments');
+    if (cmSection) {
+      const rect = cmSection.getBoundingClientRect();
+      const inZone = rect.top <= window.innerHeight * 0.55;
+      if (inZone !== this.#inCommentsZone) {
+        this.#inCommentsZone = inZone;
+        if (!inZone && window.scrollY < cmSection.offsetTop - window.innerHeight * 0.6) {
+          this.#savedScrollBeforeComments = null;
+        }
+        this.#syncCommentJumpButton();
+      }
+    }
   };
+
+  #syncCommentJumpButton() {
+    const btn = this.$('#jump-comments-btn');
+    if (!btn) return;
+    const c = PUBLIC_COPY.articles;
+    const returnMode = this.#inCommentsZone && this.#savedScrollBeforeComments !== null;
+    btn.classList.toggle('is-return-mode', returnMode);
+    btn.setAttribute('data-tip', returnMode ? c.jumpBackReading : c.jumpComments);
+    btn.setAttribute('aria-label', returnMode ? c.jumpBackReading : c.jumpComments);
+  }
+
+  #syncPopovers() {
+    this.$('#tools-popover')?.classList.toggle('is-open', this.#toolsOpen);
+    this.$('#tools-fab')?.classList.toggle('is-active', this.#toolsOpen);
+    this.$('#episodes-popover')?.classList.toggle('is-open', this.#episodesOpen);
+    this.$('#episodes-fab')?.classList.toggle('is-open', this.#episodesOpen);
+    if (this.#episodesOpen) {
+      requestAnimationFrame(() => {
+        this.$('.ep-item.is-now')?.scrollIntoView({ block: 'nearest' });
+      });
+    }
+  }
 
   async #load() {
     const slug = this.getAttribute('slug');
@@ -81,7 +253,11 @@ export class YukilogPageArticle extends YukilogElement {
     this.#seriesChapters = [];
     this.#composeOpen = false;
     this.#replyTo = null;
+    this.#toolsOpen = false;
     this.#episodesOpen = false;
+    this.#savedScrollBeforeComments = null;
+    this.#inCommentsZone = false;
+    this.#noteMap.clear();
     this.requestRender();
 
     try {
@@ -92,26 +268,45 @@ export class YukilogPageArticle extends YukilogElement {
       this.#article = detail;
       this.#comments = commentsRes.items || [];
       this.#metrics = { view_count: detail.views, like_count: detail.likes, liked: false };
+      this.#noteMap = new Map((detail.notes || []).map((n) => [n.anchor, n]));
       this.#loading = false;
-      document.title = `${detail.title} · YukiLog`;
+      document.title = `${detail.title} · ${this.#site?.siteTitle || COMMON_COPY.brand}`;
+
+      this.requestRender();
 
       if (detail.series?.slug) {
         void publicApi.seriesDetail(detail.series.slug).then((s) => {
+          if (this.#article?.slug !== detail.slug) return;
           this.#seriesChapters = s.chapters || [];
-          this.requestRender();
+          this.#renderEpisodesList();
         }).catch(() => {});
       }
 
-      this.requestRender();
       void publicApi.recordArticleView(detail.id).then((m) => {
+        if (this.#article?.id !== detail.id) return;
         this.#metrics = m;
-        this.requestRender();
+        this.#syncMetricsDom();
       }).catch(() => {});
     } catch (err) {
       this.#loading = false;
-      toast.error(err?.message || '文章不存在或尚未发布');
+      toast.error(err?.message || PUBLIC_COPY.articles.notFound);
       this.requestRender();
     }
+  }
+
+  #syncMetricsDom() {
+    const c = PUBLIC_COPY.articles;
+    const viewsEl = this.$('#meta-views');
+    const likesEl = this.$('#meta-likes');
+    const likeBtn = this.$('#post-like-btn');
+    const likeText = this.$('#post-like-text');
+    const views = this.#metrics?.view_count ?? this.#article?.views ?? 0;
+    const likes = this.#metrics?.like_count ?? this.#article?.likes ?? 0;
+    const liked = Boolean(this.#metrics?.liked);
+    if (viewsEl) viewsEl.textContent = `${views} ${c.viewsUnit}`;
+    if (likesEl) likesEl.textContent = `${likes} ${c.likesUnit}`;
+    if (likeBtn) likeBtn.classList.toggle('liked', liked);
+    if (likeText) likeText.textContent = `${liked ? c.likedButton : c.likeButton} · ${likes}`;
   }
 
   async #toggleLike() {
@@ -120,33 +315,400 @@ export class YukilogPageArticle extends YukilogElement {
       this.#metrics = this.#metrics.liked
         ? await publicApi.unlikeArticle(this.#article.id)
         : await publicApi.likeArticle(this.#article.id);
-      this.requestRender();
+      this.#syncMetricsDom();
     } catch (err) {
       toast.error(err?.message || COMMON_COPY.status.unknownError);
     }
   }
 
+  async #copyCanonicalUrl() {
+    const c = PUBLIC_COPY.articles;
+    const cleanUrl = `${window.location.origin}/articles/${encodeURIComponent(this.#article?.slug || '')}`;
+    try {
+      await navigator.clipboard.writeText(cleanUrl);
+      toast.success(c.linkCopied);
+    } catch {
+      toast.error(c.copyFailed);
+    }
+  }
+
+  /* ===== Tufte 右侧旁注对齐与双向悬停高亮 ===== */
+  #relayoutSidenotes() {
+    const aside = this.$('#post-notes');
+    const prose = this.$('yukilog-prose');
+    if (!aside || !prose?.root) return;
+
+    const groups = [...aside.querySelectorAll('.lm-note-group')];
+    const wide = Boolean(this.#railMedia?.matches);
+    aside.classList.toggle('is-railed', wide);
+    const articleEl = prose.root.querySelector('article');
+
+    if (!wide) {
+      for (const g of groups) g.style.top = '';
+      if (articleEl) articleEl.style.minHeight = '';
+      return;
+    }
+
+    const asideTop = aside.getBoundingClientRect().top;
+    let prevBottom = -Infinity;
+    for (const group of groups) {
+      const refId = (group.dataset.anchor || '').replace(/^note-/, 'noteref-');
+      const ref = refId ? prose.root.getElementById(refId) : null;
+      if (!ref) continue;
+      let top = ref.getBoundingClientRect().top - asideTop - 3;
+      top = Math.max(top, prevBottom + 12);
+      group.style.top = `${top}px`;
+      prevBottom = top + group.offsetHeight;
+    }
+
+    if (articleEl && Number.isFinite(prevBottom)) {
+      const needed = Math.max(0, Math.ceil(asideTop + prevBottom - articleEl.getBoundingClientRect().top));
+      articleEl.style.minHeight = `${needed}px`;
+    }
+  }
+
+  #bindSidenoteInteractions() {
+    const aside = this.$('#post-notes');
+    const prose = this.$('yukilog-prose');
+    if (!aside || !prose?.root) return;
+
+    const allNotes = [...aside.querySelectorAll('.post-note')];
+    const noteById = new Map(allNotes.map((n) => [n.dataset.noteId, n]));
+
+    for (const refLink of prose.root.querySelectorAll('.lm-noteref a')) {
+      const anchor = refLink.getAttribute('href')?.replace(/^#/, '') || '';
+      const noteEl = noteById.get(anchor);
+      if (!noteEl) continue;
+
+      refLink.addEventListener(
+        'mouseenter',
+        () => {
+          noteEl.classList.add('is-hl');
+          for (const other of allNotes) {
+            if (other !== noteEl) other.classList.add('is-dim');
+          }
+        },
+        { signal: this.signal },
+      );
+      refLink.addEventListener(
+        'mouseleave',
+        () => {
+          noteEl.classList.remove('is-hl');
+          for (const other of allNotes) other.classList.remove('is-dim');
+        },
+        { signal: this.signal },
+      );
+      noteEl.addEventListener('mouseenter', () => refLink.classList.add('hl'), { signal: this.signal });
+      noteEl.addEventListener('mouseleave', () => refLink.classList.remove('hl'), { signal: this.signal });
+    }
+
+    // 右侧旁注内点击子旁注上标 -> 弹出子旁注卡片（绝不改 URL）；点图片进灯箱
+    aside.addEventListener(
+      'click',
+      (e) => {
+        const subLink = e.target.closest('.lm-noteref a');
+        if (subLink) {
+          e.preventDefault();
+          e.stopPropagation();
+          const anchor = subLink.getAttribute('href')?.replace(/^#/, '') || '';
+          this.#openNotePop(anchor, subLink.getBoundingClientRect(), 0);
+          return;
+        }
+        const img = e.target.closest('img[src]');
+        if (img && !e.target.closest('a')) {
+          openImageViewer([{ src: img.src, alt: img.alt || '' }], 0);
+        }
+      },
+      { signal: this.signal },
+    );
+  }
+
+  /* ===== 正文/旁注点击弹出多级叠层旁注卡片 ===== */
+  #closeNotePopFrom(level) {
+    const stack = this.$('#note-pop-stack');
+    if (!stack) return;
+    while (stack.children.length > level) {
+      stack.lastElementChild?.remove();
+    }
+  }
+
+  #openNotePop(anchor, originRect, level = 0) {
+    const note = this.#noteMap.get(anchor);
+    const stack = this.$('#note-pop-stack');
+    if (!note || !stack) return;
+
+    if (level === 0 && originRect) {
+      this.#notePopOrigin = originRect;
+    }
+    this.#closeNotePopFrom(level);
+
+    const card = document.createElement('section');
+    card.className = 'note-pop-card';
+    card.dataset.level = String(level);
+
+    const label = noteDisplayLabel(anchor);
+    const head = document.createElement('header');
+    head.className = 'note-pop-head';
+
+    const idx = document.createElement('span');
+    idx.className = 'sn-no';
+    idx.textContent = label;
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'note-pop-close';
+    closeBtn.textContent = '×';
+    closeBtn.setAttribute('aria-label', PUBLIC_COPY.articles.closeNoteAria(label));
+    closeBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.#closeNotePopFrom(level);
+    });
+
+    head.append(idx, closeBtn);
+
+    const body = document.createElement('div');
+    body.className = 'sn-body';
+    body.innerHTML = note.html;
+    for (const el of body.querySelectorAll('[id]')) el.removeAttribute('id');
+
+    // 支持在弹出卡片内无限递归点击下级旁注 [4.1] -> [4.1.1]
+    body.addEventListener('click', (e) => {
+      const subLink = e.target.closest('.lm-noteref a');
+      if (subLink) {
+        e.preventDefault();
+        e.stopPropagation();
+        const childAnchor = subLink.getAttribute('href')?.replace(/^#/, '') || '';
+        this.#openNotePop(childAnchor, null, level + 1);
+        return;
+      }
+      const img = e.target.closest('img[src]');
+      if (img && !e.target.closest('a')) {
+        openImageViewer([{ src: img.src, alt: img.alt || '' }], 0);
+      }
+    });
+
+    card.append(head, body);
+    stack.append(card);
+
+    // 定位在首次触发上标正下方，边界安全贴合视口
+    const rect = this.#notePopOrigin;
+    if (rect) {
+      const w = stack.offsetWidth || 320;
+      const h = stack.offsetHeight || 120;
+      const left = Math.max(12, Math.min(rect.left, window.innerWidth - w - 12));
+      const preferTop = rect.bottom + 8;
+      const top = preferTop + h <= window.innerHeight - 12
+        ? preferTop
+        : Math.max(12, Math.min(rect.top - h - 8, window.innerHeight - h - 12));
+      stack.style.left = `${left}px`;
+      stack.style.top = `${top}px`;
+    }
+    stack.scrollTop = stack.scrollHeight;
+  }
+
+  /* ===== 左下角系列选集浮窗局部渲染 ===== */
+  #renderEpisodesList() {
+    const host = this.$('#episodes-list');
+    if (!host || !this.#article) return;
+    const art = this.#article;
+    const chapters = this.#seriesChapters;
+    const hasGroups = chapters.some((ch) => Boolean(ch.chapterLabel));
+    let lastGroup = '';
+
+    renderInto(
+      host,
+      html`${chapters.map((ch, idx) => {
+        const group = ch.chapterLabel || PUBLIC_COPY.series.unassignedGroup;
+        const header = hasGroups && group !== lastGroup
+          ? ((lastGroup = group), html`<div class="ep-group-label">${group}</div>`)
+          : '';
+        const no = ch.sectionNumber
+          ? String(ch.sectionNumber).padStart(2, '0')
+          : String(idx + 1).padStart(2, '0');
+        return html`
+          ${header}
+          <a class="ep-item ${ch.slug === art.slug ? 'is-now' : ''}" href="/articles/${encodeURIComponent(ch.slug)}" data-spa>
+            <span class="ep-no">${no}</span>
+            <span>${ch.seriesTitle || ch.title}</span>
+          </a>
+        `;
+      })}`,
+    );
+
+    for (const a of host.querySelectorAll('a[data-spa]')) {
+      a.addEventListener('click', (e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+        e.preventDefault();
+        this.#episodesOpen = false;
+        this.#syncPopovers();
+        navigatePath(a.getAttribute('href'));
+      });
+    }
+  }
+
+  /* ===== 评论区局部更新（纯 CSS 失焦收起抽屉 + 两级楼中楼） ===== */
+  #syncComposeState() {
+    const box = this.$('#compose-box');
+    const bar = this.$('#compose-reply-bar');
+    const text = this.$('#compose-reply-text');
+    const shouldOpen = this.#composeOpen || Boolean(this.#replyTo);
+    box?.classList.toggle('is-open', shouldOpen);
+    if (bar && text) {
+      bar.classList.toggle('is-hidden', !this.#replyTo);
+      text.textContent = this.#replyTo ? PUBLIC_COPY.comments.replyingTo(this.#replyTo.name) : '';
+    }
+  }
+
+  #scheduleComposeAutoCollapse() {
+    clearTimeout(this.#composeBlurTimer);
+    this.#composeBlurTimer = setTimeout(() => {
+      const box = this.$('#compose-box');
+      if (!box) return;
+      const focusedInside = box.matches(':focus-within');
+      const hasContent = Boolean(this.#form.content.trim());
+      if (!focusedInside && !hasContent && !this.#replyTo) {
+        this.#composeOpen = false;
+        this.#syncComposeState();
+      }
+    }, 180);
+  }
+
+  #renderCommentsList() {
+    const host = this.$('#comments-list-host');
+    const countEl = this.$('#comments-count');
+    const dockCount = this.$('#dock-comments-count');
+    if (countEl) countEl.textContent = PUBLIC_COPY.comments.count(this.#comments.length);
+    if (dockCount) {
+      dockCount.textContent = String(this.#comments.length);
+      dockCount.hidden = this.#comments.length === 0;
+    }
+    if (!host || !this.#article) return;
+
+    const cm = PUBLIC_COPY.comments;
+    const ownerName = this.#site?.ownerName || '';
+    const roots = this.#comments.filter((item) => !item.parentId);
+    const childrenByParent = new Map();
+    for (const item of this.#comments) {
+      if (!item.parentId) continue;
+      const list = childrenByParent.get(item.parentId) || [];
+      list.push(item);
+      childrenByParent.set(item.parentId, list);
+    }
+
+    const renderAvatar = (item) => html`
+      <span class="comment-avatar" style="background:${paletteFor(item.displayName)}">
+        ${item.displayName.slice(0, 1)}
+        ${item.avatarUrl ? html`<img src="${item.avatarUrl}" alt="" loading="lazy" data-fallback-img>` : ''}
+      </span>
+    `;
+
+    renderInto(
+      host,
+      roots.length
+        ? html`
+            <ol class="comment-list">
+              ${roots.map(
+                (item) => html`
+                  <li class="comment">
+                    <header>
+                      ${renderAvatar(item)}
+                      <div class="comment-line">
+                        <span class="comment-name">${item.displayName}</span>
+                        ${ownerName && item.displayName === ownerName
+                          ? html`<span class="comment-owner-tag">${PUBLIC_COPY.articles.ownerBadge}</span>`
+                          : ''}
+                        <time>${formatDate(item.createdAt, { withTime: true })}</time>
+                      </div>
+                      ${this.#article.allowComments
+                        ? html`<button type="button" class="comment-reply-btn" data-reply="${item.id}" data-rname="${item.displayName}">${cm.reply}</button>`
+                        : ''}
+                    </header>
+                    <p>${rawHtml(item.contentHtml)}</p>
+                    ${(childrenByParent.get(item.id) || []).length
+                      ? html`
+                          <ol class="comment-children">
+                            ${childrenByParent.get(item.id).map(
+                              (child) => html`
+                                <li class="comment">
+                                  <header>
+                                    ${renderAvatar(child)}
+                                    <div class="comment-line">
+                                      <span class="comment-name">${child.displayName}</span>
+                                      ${ownerName && child.displayName === ownerName
+                                        ? html`<span class="comment-owner-tag">${PUBLIC_COPY.articles.ownerBadge}</span>`
+                                        : ''}
+                                      <time>${formatDate(child.createdAt, { withTime: true })}</time>
+                                    </div>
+                                    ${this.#article.allowComments
+                                      ? html`<button type="button" class="comment-reply-btn" data-reply="${item.id}" data-rname="${child.displayName}">${cm.reply}</button>`
+                                      : ''}
+                                  </header>
+                                  <p>${rawHtml(child.contentHtml)}</p>
+                                </li>
+                              `,
+                            )}
+                          </ol>
+                        `
+                      : ''}
+                  </li>
+                `,
+              )}
+            </ol>
+          `
+        : html`<p class="comment-note is-spaced">${cm.empty}</p>`,
+    );
+
+    for (const img of host.querySelectorAll('img[data-fallback-img]')) {
+      img.addEventListener('error', () => img.remove(), { once: true });
+    }
+    for (const btn of host.querySelectorAll('[data-reply]')) {
+      btn.addEventListener('click', () => {
+        this.#replyTo = { id: btn.dataset.reply, name: btn.dataset.rname };
+        this.#composeOpen = true;
+        this.#syncComposeState();
+        const ta = this.$('#compose-textarea');
+        if (ta) {
+          ta.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          ta.focus();
+        }
+      });
+    }
+  }
+
   async #submitComment(event) {
     event.preventDefault();
-    if (!this.#article) return;
+    if (!this.#article || this.#submitting) return;
     if (!this.#form.display_name.trim() || !this.#form.content.trim()) {
-      return toast.error('请填写昵称和评论内容');
+      return toast.error(PUBLIC_COPY.articles.commentRequired);
     }
+    this.#submitting = true;
+    const submitBtn = this.$('#comment-submit-btn');
+    if (submitBtn) submitBtn.disabled = true;
     try {
+      const prefix = this.#replyTo ? `@${this.#replyTo.name} ` : '';
+      const rawContent = this.#form.content.trim();
+      const finalContent = this.#replyTo && !rawContent.startsWith(`@${this.#replyTo.name}`)
+        ? `${prefix}${rawContent}`
+        : rawContent;
       await publicApi.createArticleComment(this.#article.id, {
         parent_id: this.#replyTo?.id || null,
         display_name: this.#form.display_name.trim(),
         email: this.#form.email.trim() || null,
         website: this.#form.website.trim() || null,
-        content: this.#form.content.trim(),
+        content: finalContent,
       });
       this.#form.content = '';
       this.#replyTo = null;
       this.#composeOpen = false;
+      const ta = this.$('#compose-textarea');
+      if (ta) ta.value = '';
+      this.#syncComposeState();
       toast.success(PUBLIC_COPY.comments.submitted);
-      this.requestRender();
     } catch (err) {
       toast.error(err?.message || COMMON_COPY.status.unknownError);
+    } finally {
+      this.#submitting = false;
+      if (submitBtn) submitBtn.disabled = false;
     }
   }
 
@@ -158,16 +720,7 @@ export class YukilogPageArticle extends YukilogElement {
     }
     const art = this.#article;
     if (!art) {
-      return html`<main class="inner-page"><div class="article-page"><yukilog-empty text="未找到这篇文章"></yukilog-empty></div></main>`;
-    }
-
-    const roots = this.#comments.filter((item) => !item.parentId);
-    const childrenByParent = new Map();
-    for (const item of this.#comments) {
-      if (!item.parentId) continue;
-      const list = childrenByParent.get(item.parentId) || [];
-      list.push(item);
-      childrenByParent.set(item.parentId, list);
+      return html`<main class="inner-page"><div class="article-page"><yukilog-empty text="${c.notFound}"></yukilog-empty></div></main>`;
     }
 
     let h2Counter = 0;
@@ -176,386 +729,511 @@ export class YukilogPageArticle extends YukilogElement {
       no: h.level === 2 ? String(++h2Counter).padStart(2, '0') : '',
     }));
 
+    const noteGroups = groupNotes(art.notes || []);
     const currentPos = art.series?.order != null ? art.series.order + 1 : null;
+    const backLabel = getBackLabel(c.backToList);
+    const authorName = this.#site?.ownerName || this.#site?.siteTitle || COMMON_COPY.brand;
+    const canonicalUrl = `${window.location.origin}/articles/${art.slug}`;
+
+    const navBgStyle = (link) => (link.coverUrl
+      ? `background-image:url('${link.coverUrl}')`
+      : `background:${paletteFor(link.slug)}`);
 
     return html`
-      <main class="inner-page ${this.#layout === 'full-compact' ? 'is-full-compact' : ''}">
-        <div class="article-page" data-layout="${this.#layout}">
+      <main class="inner-page ${readingPrefs.layout === 'full-compact' ? 'is-full-compact' : ''}">
+        <div class="article-page" data-layout="${readingPrefs.layout}">
           ${tocItems.length > 1
             ? html`
                 <aside class="post-toc">
                   <div class="post-toc-sticky">
                     <p class="rail-kicker">${c.tocTitle}</p>
-                    <nav class="toc" aria-label="文章目录">
+                    <nav class="toc" aria-label="${c.tocTitle}">
                       <span class="toc-progress" aria-hidden="true"></span>
                       ${tocItems.map(
                         (h) => html`
-                          <a class="post-toc-item level-${h.level}" href="#${h.id}" data-target="${h.id}">
+                          <button type="button" class="post-toc-item level-${h.level}" data-target="${h.id}">
                             ${h.no ? html`<span class="no">${h.no}</span>` : ''}
                             <span>${h.text}</span>
-                          </a>
+                          </button>
                         `,
                       )}
                     </nav>
-                    <p class="toc-foot">已读 <b>${this.#readPct}%</b></p>
+                    <p class="toc-foot">${c.tocReadLabel} <b>${this.#readPct}%</b></p>
                   </div>
                 </aside>
               `
             : ''}
 
-          <a class="post-back" href="/articles" data-spa>← ${c.backToList}</a>
+          <div class="post-top-bar">
+            <button type="button" class="back-pill" data-act="back">
+              <yukilog-icon name="chevron-left" size="14"></yukilog-icon>
+              <span>${backLabel}</span>
+            </button>
+          </div>
 
-          <header class="post-head">
-            <p class="post-kicker">
-              ${art.category ? html`<a class="cat" href="/articles?category=${art.category.slug}" data-spa>${art.category.name}</a>` : 'ARTICLE'}
-            </p>
-            <h1>${art.title}</h1>
-            <p class="post-meta">
-              <time>${formatDotDate(art.publishedAt)}</time>
-              <span class="dot"></span>
-              <span>${this.#metrics?.view_count ?? art.views} ${c.viewsUnit}</span>
-              <span class="dot"></span>
-              <span>${this.#metrics?.like_count ?? art.likes} ${c.likesUnit}</span>
-            </p>
-            ${art.summary ? html`<p class="post-summary">${art.summary}</p>` : ''}
-          </header>
+          <div class="article-sheet">
+            <header class="post-head">
+              <p class="post-kicker">
+                ${art.category ? html`<a class="cat" href="/articles?category=${encodeURIComponent(art.category.slug)}" data-spa>${art.category.name}</a>` : 'ARTICLE'}
+              </p>
+              <h1>${art.title}</h1>
+              <p class="post-meta">
+                <time>${formatDotDate(art.publishedAt)}</time>
+                <span class="dot"></span>
+                <span id="meta-views">${this.#metrics?.view_count ?? art.views} ${c.viewsUnit}</span>
+                <span class="dot"></span>
+                <span id="meta-likes">${this.#metrics?.like_count ?? art.likes} ${c.likesUnit}</span>
+              </p>
+              ${art.summary ? html`<p class="post-summary">${art.summary}</p>` : ''}
+            </header>
 
-          ${tocItems.length > 1
-            ? html`
-                <details class="post-toc-mobile">
-                  <summary>${c.tocTitle}（${tocItems.length}）</summary>
-                  <div class="toc-mobile-list">
-                    ${tocItems.map(
-                      (h) => html`
-                        <a class="post-toc-item level-${h.level}" href="#${h.id}" data-target="${h.id}">
-                          ${h.no ? html`<span class="no">${h.no}</span>` : ''}
-                          <span>${h.text}</span>
-                        </a>
+            ${tocItems.length > 1
+              ? html`
+                  <details class="post-toc-mobile">
+                    <summary>${c.tocTitle}（${tocItems.length}）</summary>
+                    <div class="toc-mobile-list">
+                      ${tocItems.map(
+                        (h) => html`
+                          <button type="button" class="post-toc-item level-${h.level}" data-target="${h.id}">
+                            ${h.no ? html`<span class="no">${h.no}</span>` : ''}
+                            <span>${h.text}</span>
+                          </button>
+                        `,
+                      )}
+                    </div>
+                  </details>
+                `
+              : ''}
+
+            ${art.coverUrl
+              ? html`<div class="post-cover"><yukilog-cover src="${art.coverUrl}" alt="${art.title}" seed="${art.slug}" adaptive></yukilog-cover></div>`
+              : ''}
+
+            <yukilog-prose></yukilog-prose>
+
+            ${noteGroups.length
+              ? html`
+                  <aside class="post-notes" id="post-notes" aria-label="${c.notesTitle}">
+                    <p class="rail-kicker">${c.notesTitle}</p>
+                    ${noteGroups.map(
+                      ([rootAnchor, items]) => html`
+                        <div class="lm-note-group" data-anchor="${rootAnchor}">
+                          ${items.map((note) => {
+                            const raw = note.anchor.replace(/^note-/, '');
+                            const depth = Math.min(3, raw.split('.').length - 1);
+                            return html`
+                              <div class="post-note" data-note-id="${note.anchor}" style="--note-depth:${depth}">
+                                <span class="sn-no">${noteDisplayLabel(note.anchor)}</span>
+                                <span class="sn-body">${rawHtml(note.html)}</span>
+                              </div>
+                            `;
+                          })}
+                        </div>
                       `,
                     )}
-                  </div>
-                </details>
-              `
-            : ''}
+                  </aside>
+                `
+              : ''}
 
-          ${art.coverUrl
-            ? html`<div class="post-cover"><yukilog-cover src="${art.coverUrl}" alt="${art.title}" seed="${art.slug}" adaptive></yukilog-cover></div>`
-            : ''}
+            <p class="post-end" aria-hidden="true">FIN</p>
 
-          <yukilog-prose></yukilog-prose>
+            ${art.tags?.length
+              ? html`<div class="post-tags">
+                  ${art.tags.map((t) => html`<a class="post-tag" href="/search?tag=${encodeURIComponent(t.slug)}" data-spa>#${t.name}</a>`)}
+                </div>`
+              : ''}
 
-          <p class="post-end" aria-hidden="true">完</p>
+            <div class="post-foot">
+              <span class="post-meta">${c.updatedPrefix} ${formatDotDate(art.updatedAt)}</span>
+              <button class="post-like ${this.#metrics?.liked ? 'liked' : ''}" id="post-like-btn" type="button" data-act="like">
+                <yukilog-icon name="heart" size="15"></yukilog-icon>
+                <span id="post-like-text">${this.#metrics?.liked ? c.likedButton : c.likeButton} · ${this.#metrics?.like_count ?? art.likes}</span>
+              </button>
+            </div>
 
-          ${art.tags?.length
-            ? html`<div class="post-tags">
-                ${art.tags.map((t) => html`<a class="post-tag" href="/articles?tag=${t.slug}" data-spa>#${t.name}</a>`)}
-              </div>`
-            : ''}
+            <section class="license-card" aria-label="${c.licenseBadge}">
+              <div class="license-head">
+                <span class="license-badge">${c.licenseBadge}</span>
+                <a class="license-link-title" href="${c.licenseUrl}" target="_blank" rel="noopener noreferrer">${c.licenseName}</a>
+              </div>
+              <dl class="license-meta">
+                <dt>${c.licenseAuthorLabel}</dt>
+                <dd id="license-author">${authorName}</dd>
+                <dt>${c.licenseLinkLabel}</dt>
+                <dd><button type="button" class="license-url-btn" data-act="copy-link" data-tip="${c.copyLink}">${canonicalUrl}</button></dd>
+              </dl>
+              <p class="license-note">© ${new Date().getFullYear()} ${authorName} · ${c.licenseNote}</p>
+            </section>
 
-          <div class="post-foot">
-            <span class="post-meta">最后更新于 ${formatDotDate(art.updatedAt)}</span>
-            <button class="post-like ${this.#metrics?.liked ? 'liked' : ''}" type="button" data-act="like">
-              <yukilog-icon name="heart" size="15"></yukilog-icon>
-              <span>${this.#metrics?.liked ? c.likedButton : c.likeButton} · ${this.#metrics?.like_count ?? art.likes}</span>
-            </button>
+            <div class="back-pill-row">
+              <button type="button" class="back-pill" data-act="back">
+                <yukilog-icon name="chevron-left" size="14"></yukilog-icon>
+                <span>${backLabel}</span>
+              </button>
+              <button type="button" class="back-pill" data-act="copy-link">
+                <yukilog-icon name="copy" size="13"></yukilog-icon>
+                <span>${c.copyLink}</span>
+              </button>
+            </div>
           </div>
 
           ${art.series
             ? html`
                 <section class="series-box">
-                  <a class="series-box-head" href="/series/${art.series.slug}" data-spa>
-                    <span class="series-box-kicker">系列</span>
+                  <a class="series-box-head" href="/series/${encodeURIComponent(art.series.slug)}" data-spa>
+                    <span class="series-box-kicker">${PUBLIC_COPY.nav.series}</span>
                     <span class="series-box-name">${art.series.name}</span>
-                    <span class="series-box-pos">${currentPos ? `${currentPos} / ` : ''}${art.series.total} 篇</span>
+                    <span class="series-box-pos">${currentPos ? `${currentPos} / ` : ''}${art.series.total} ${PUBLIC_COPY.series.chapterUnit}</span>
                   </a>
                   <div class="series-box-nav">
                     ${art.series.prev
-                      ? html`<a class="series-box-item prev" href="/articles/${art.series.prev.slug}" data-spa><span class="series-box-item-kicker">← 上一篇</span><span class="series-box-item-title">${art.series.prev.seriesTitle || art.series.prev.title}</span></a>`
-                      : html`<div class="series-box-item is-empty"><span class="series-box-item-kicker">← 上一篇</span><span class="series-box-item-title">这是系列的起点</span></div>`}
+                      ? html`<a class="series-box-item prev" href="/articles/${encodeURIComponent(art.series.prev.slug)}" data-spa><span class="series-box-item-kicker">← ${c.seriesPrev}</span><span class="series-box-item-title">${art.series.prev.seriesTitle || art.series.prev.title}</span></a>`
+                      : html`<div class="series-box-item is-empty"><span class="series-box-item-kicker">← ${c.seriesPrev}</span><span class="series-box-item-title">${c.seriesStartEmpty}</span></div>`}
                     ${art.series.next
-                      ? html`<a class="series-box-item next" href="/articles/${art.series.next.slug}" data-spa><span class="series-box-item-kicker">下一篇 →</span><span class="series-box-item-title">${art.series.next.seriesTitle || art.series.next.title}</span></a>`
-                      : html`<div class="series-box-item next is-empty"><span class="series-box-item-kicker">下一篇 →</span><span class="series-box-item-title">已是最新一篇</span></div>`}
+                      ? html`<a class="series-box-item next" href="/articles/${encodeURIComponent(art.series.next.slug)}" data-spa><span class="series-box-item-kicker">${c.seriesNext} →</span><span class="series-box-item-title">${art.series.next.seriesTitle || art.series.next.title}</span></a>`
+                      : html`<div class="series-box-item next is-empty"><span class="series-box-item-kicker">${c.seriesNext} →</span><span class="series-box-item-title">${c.seriesEndEmpty}</span></div>`}
                   </div>
                 </section>
               `
             : ''}
 
-          <nav class="post-nav" aria-label="相邻文章">
-            ${art.prev
-              ? html`<a class="post-nav-item" href="/articles/${art.prev.slug}" data-spa><span class="post-nav-kicker">← ${c.prevArticle}</span><span class="post-nav-title">${art.prev.title}</span></a>`
-              : html`<div></div>`}
-            ${art.next
-              ? html`<a class="post-nav-item older" href="/articles/${art.next.slug}" data-spa><span class="post-nav-kicker">${c.nextArticle} →</span><span class="post-nav-title">${art.next.title}</span></a>`
-              : html`<div></div>`}
-          </nav>
+          ${art.prev || art.next
+            ? html`
+                <nav class="post-nav" aria-label="相邻文章">
+                  ${art.prev
+                    ? html`
+                        <a class="post-nav-item" href="/articles/${encodeURIComponent(art.prev.slug)}" data-spa>
+                          <span class="post-nav-bg" style="${navBgStyle(art.prev)}" aria-hidden="true"></span>
+                          <span class="post-nav-kicker">← ${c.prevArticle}</span>
+                          <span class="post-nav-title">${art.prev.title}</span>
+                        </a>
+                      `
+                    : html`<div></div>`}
+                  ${art.next
+                    ? html`
+                        <a class="post-nav-item older" href="/articles/${encodeURIComponent(art.next.slug)}" data-spa>
+                          <span class="post-nav-bg" style="${navBgStyle(art.next)}" aria-hidden="true"></span>
+                          <span class="post-nav-kicker">${c.nextArticle} →</span>
+                          <span class="post-nav-title">${art.next.title}</span>
+                        </a>
+                      `
+                    : html`<div></div>`}
+                </nav>
+              `
+            : ''}
 
           <section class="comments" id="comments">
             <header class="comments-head">
               <h2>${cm.title}</h2>
-              <span class="comments-count">${cm.count(this.#comments.length)}</span>
+              <span class="comments-count" id="comments-count">${cm.count(this.#comments.length)}</span>
             </header>
 
             ${art.allowComments
-              ? this.#composeOpen || this.#replyTo
-                ? html`
-                    <form class="comment-form" id="comment-form">
-                      ${this.#replyTo
-                        ? html`<div class="reply-banner"><span>${cm.replyingTo(this.#replyTo.name)}</span><button type="button" class="comment-cancel" data-act="cancel-reply">${cm.cancelReply}</button></div>`
-                        : ''}
-                      <div class="comment-form-grid">
-                        <label>${cm.fieldName}<input data-cf="display_name" required placeholder="${cm.fieldNamePlaceholder}" value="${this.#form.display_name}"></label>
-                        <label>${cm.fieldEmail}<input type="email" data-cf="email" placeholder="${cm.fieldEmailPlaceholder}" value="${this.#form.email}"></label>
-                        <label>${cm.fieldWebsite}<input type="url" data-cf="website" placeholder="${cm.fieldWebsitePlaceholder}" value="${this.#form.website}"></label>
-                      </div>
-                      <label>${cm.fieldContent}<textarea data-cf="content" required placeholder="${cm.fieldContentPlaceholder}">${this.#form.content}</textarea></label>
-                      <div class="comment-form-foot">
-                        <p class="comment-note">${cm.note}</p>
-                        <div class="comment-form-actions">
-                          <button type="button" class="comment-cancel" data-act="close-compose">先不写了</button>
-                          <button type="submit" class="comment-submit">${cm.submit}</button>
+              ? html`
+                  <form class="compose-box" id="compose-box">
+                    <div class="compose-reply-bar is-hidden" id="compose-reply-bar">
+                      <span id="compose-reply-text"></span>
+                      <button type="button" class="compose-cancel-btn" id="cancel-reply-btn">${cm.cancelReply}</button>
+                    </div>
+                    <textarea
+                      class="compose-textarea"
+                      id="compose-textarea"
+                      data-cf="content"
+                      rows="1"
+                      required
+                      placeholder="${c.composePlaceholder}"
+                    >${this.#form.content}</textarea>
+                    <div class="compose-drawer">
+                      <div class="compose-drawer-inner">
+                        <div class="compose-meta-grid">
+                          <input data-cf="display_name" required placeholder="${cm.fieldName} *" value="${this.#form.display_name}">
+                          <input type="email" data-cf="email" placeholder="${cm.fieldEmailPlaceholder}" value="${this.#form.email}">
+                          <input type="url" data-cf="website" placeholder="${cm.fieldWebsitePlaceholder}" value="${this.#form.website}">
+                        </div>
+                        <div class="compose-foot">
+                          <p class="comment-note">${cm.note}</p>
+                          <button type="submit" class="comment-submit" id="comment-submit-btn">${cm.submit}</button>
                         </div>
                       </div>
-                    </form>
-                  `
-                : html`
-                    <button type="button" class="comment-compose" data-act="open-compose">
-                      <yukilog-icon name="comment" size="16"></yukilog-icon>
-                      <span class="comment-compose-hint">写下你的想法…</span>
-                      <yukilog-icon name="chevron-down" size="15"></yukilog-icon>
-                    </button>
-                  `
+                    </div>
+                  </form>
+                `
               : html`<p class="comment-note is-spaced">${cm.closed}</p>`}
 
-            ${roots.length
-              ? html`
-                  <ol class="comment-list">
-                    ${roots.map(
-                      (item) => html`
-                        <li class="comment">
-                          <header>
-                            ${item.avatarUrl
-                              ? html`<img class="comment-avatar" src="${item.avatarUrl}" alt="" loading="lazy">`
-                              : html`<span class="comment-avatar">${item.displayName.slice(0, 1)}</span>`}
-                            <div>
-                              <div class="comment-line">
-                                <span class="comment-name">${item.displayName}</span>
-                                <time>${formatDate(item.createdAt, { withTime: true })}</time>
-                              </div>
-                            </div>
-                            ${art.allowComments
-                              ? html`<button type="button" class="comment-reply-btn" data-reply="${item.id}" data-rname="${item.displayName}">${cm.reply}</button>`
-                              : ''}
-                          </header>
-                          <p>${rawHtml(item.contentHtml)}</p>
-                          ${(childrenByParent.get(item.id) || []).length
-                            ? html`
-                                <ol class="comment-children">
-                                  ${childrenByParent.get(item.id).map(
-                                    (child) => html`
-                                      <li class="comment">
-                                        <header>
-                                          ${child.avatarUrl
-                                            ? html`<img class="comment-avatar" src="${child.avatarUrl}" alt="" loading="lazy">`
-                                            : html`<span class="comment-avatar">${child.displayName.slice(0, 1)}</span>`}
-                                          <div class="comment-line">
-                                            <span class="comment-name">${child.displayName}</span>
-                                            <time>${formatDate(child.createdAt, { withTime: true })}</time>
-                                          </div>
-                                        </header>
-                                        <p>${rawHtml(child.contentHtml)}</p>
-                                      </li>
-                                    `,
-                                  )}
-                                </ol>
-                              `
-                            : ''}
-                        </li>
-                      `,
-                    )}
-                  </ol>
-                `
-              : html`<p class="comment-note is-spaced">${cm.empty}</p>`}
+            <div id="comments-list-host"></div>
           </section>
-
-          ${art.notes?.length
-            ? html`
-                <aside class="post-notes">
-                  <div class="post-notes-sticky">
-                    <p class="rail-kicker">${c.notesTitle}</p>
-                    ${art.notes.map(
-                      (note) => html`
-                        <div class="note-card" data-note="${note.anchor}">
-                          <span class="note-idx">[${note.anchor.replace(/^note-/, '')}]</span>
-                          <span>${rawHtml(note.html)}</span>
-                        </div>
-                      `,
-                    )}
-                  </div>
-                </aside>
-              `
-            : ''}
         </div>
       </main>
 
-      <div class="layout-switch ${art.series ? 'has-episodes' : ''}">
-        <button class="layout-fab" type="button" data-act="toggle-tools" data-tip="阅读工具" aria-label="阅读工具">
-          <yukilog-icon name="sliders" size="18"></yukilog-icon>
-        </button>
-        ${this.#toolsOpen
-          ? html`
-              <div class="layout-menu">
-                ${art.series
-                  ? html`
-                      <button type="button" class="episode-open" data-act="open-episodes">
-                        <yukilog-icon name="series" size="16"></yukilog-icon>
-                        <span>选集目录</span>
-                        <span class="episode-open-pos">${currentPos ? `${currentPos}/` : ''}${art.series.total}</span>
-                      </button>
-                    `
-                  : ''}
-                <div class="layout-menu-section">
-                  <p class="layout-menu-kicker">阅读版面</p>
-                  <div class="layout-options">
-                    ${[
-                      ['compact', '标准', '720'],
-                      ['wide', '宽松', '880'],
-                      ['full-compact', '全宽', '60%'],
-                    ].map(
-                      ([id, name, desc]) => html`
-                        <button type="button" class="layout-option ${this.#layout === id ? 'active' : ''}" data-layout-opt="${id}">
-                          <span>${name}</span><small>${desc}</small>
-                        </button>
-                      `,
-                    )}
-                  </div>
-                </div>
-              </div>
-            `
-          : ''}
-      </div>
+      <div class="note-pop-stack" id="note-pop-stack" aria-label="${c.notesTitle}"></div>
 
-      ${this.#episodesOpen && art.series
+      ${art.series
         ? html`
-            <div class="episode-mask" data-act="close-episodes">
-              <div class="episode-modal" data-stop>
-                <div class="episode-head">
+            <div class="episodes-dock" id="episodes-dock">
+              <div class="episodes-popover" id="episodes-popover" role="dialog" aria-label="${c.episodesTitle}">
+                <div class="episodes-head">
                   <h3>${art.series.name}</h3>
-                  <span class="episode-open-pos">共 ${this.#seriesChapters.length} 篇</span>
-                  <button type="button" class="episode-close" data-act="close-episodes" aria-label="关闭">×</button>
+                  <span class="episodes-fab-pos">${currentPos ? `${currentPos}/` : ''}${art.series.total}</span>
                 </div>
-                <div class="episode-grid">
-                  ${this.#seriesChapters.map(
-                    (ch, idx) => html`
-                      <a
-                        class="ep ${ch.slug === art.slug ? 'now' : ''}"
-                        href="/articles/${ch.slug}"
-                        data-spa
-                      >
-                        <span class="no">${String(idx + 1).padStart(2, '0')}</span>
-                        <span class="t">${ch.seriesTitle || ch.title}</span>
-                      </a>
-                    `,
-                  )}
+                <div class="episodes-list" id="episodes-list"></div>
+                <div class="episodes-foot">
+                  <a class="episodes-all-link" href="/series/${encodeURIComponent(art.series.slug)}" data-spa>${c.seriesViewAll} →</a>
                 </div>
               </div>
+              <button
+                type="button"
+                class="episodes-fab"
+                id="episodes-fab"
+                data-tip="${art.series.name}"
+                aria-label="${c.episodesTitle}"
+              >
+                <yukilog-icon name="series" size="17"></yukilog-icon>
+                <span class="episodes-fab-text">${c.episodesButton}</span>
+                <span class="episodes-fab-pos">${currentPos ? `${currentPos}/` : ''}${art.series.total}</span>
+              </button>
             </div>
           `
         : ''}
+
+      <div class="reading-dock" id="reading-dock">
+        <button
+          type="button"
+          class="dock-btn"
+          id="jump-comments-btn"
+          data-tip="${c.jumpComments}"
+          aria-label="${c.jumpComments}"
+        >
+          <yukilog-icon name="comment" size="18"></yukilog-icon>
+          <span class="dock-count" id="dock-comments-count" ${this.#comments.length ? '' : 'hidden'}>${this.#comments.length}</span>
+        </button>
+
+        <button
+          type="button"
+          class="dock-btn"
+          id="tools-fab"
+          data-tip="${c.toolsAria}"
+          aria-label="${c.toolsAria}"
+        >
+          <yukilog-icon name="sliders" size="18"></yukilog-icon>
+        </button>
+
+        <div class="tools-popover" id="tools-popover" role="menu">
+          <div class="tools-section">
+            <p class="tools-kicker">${c.toolsLayoutHeading}</p>
+            <div class="preset-grid">
+              ${LAYOUT_PRESETS.map(
+                (p) => html`
+                  <button
+                    type="button"
+                    class="preset-btn ${readingPrefs.layout === p.id ? 'is-active' : ''}"
+                    data-layout-opt="${p.id}"
+                  >
+                    <span>${p.label}</span>
+                    <small>${p.hint}</small>
+                  </button>
+                `,
+              )}
+            </div>
+          </div>
+
+          <div class="tools-section">
+            <p class="tools-kicker">${c.toolsFontHeading}</p>
+            <div class="preset-grid">
+              ${FONT_PRESETS.map(
+                (p) => html`
+                  <button
+                    type="button"
+                    class="preset-btn ${readingPrefs.font === p.id ? 'is-active' : ''}"
+                    data-font-opt="${p.id}"
+                  >
+                    <span>${p.label}</span>
+                    <small>${p.hint}</small>
+                  </button>
+                `,
+              )}
+            </div>
+          </div>
+
+          <button type="button" class="tools-copy-btn" data-act="copy-link">
+            <yukilog-icon name="copy" size="14"></yukilog-icon>
+            <span>${c.copyLink}</span>
+          </button>
+        </div>
+      </div>
     `;
   }
 
   onRendered() {
+    if (!this.#article) return;
+
     const prose = this.$('yukilog-prose');
-    if (prose && this.#article) {
+    if (prose) {
+      prose.style.setProperty('--lm-prose-scale', String(readingPrefs.fontScale));
       const hl = parseQuery().get('hl') || '';
       const anchor = decodeURIComponent((window.location.hash || '').replace(/^#/, ''));
       const hlKey = `${this.#article.slug}|${hl}|${anchor}`;
       const shouldLocate = (hl || anchor) && this.#appliedHighlightKey !== hlKey;
-      if (shouldLocate) {
-        this.#appliedHighlightKey = hlKey;
-        prose.addEventListener(
-          'prose-ready',
-          () => {
+
+      prose.addEventListener(
+        'prose-ready',
+        () => {
+          this.#bindSidenoteInteractions();
+          this.#relayoutSidenotes();
+
+          this.#resizeObserver?.disconnect();
+          if (typeof ResizeObserver === 'function') {
+            this.#resizeObserver = new ResizeObserver(() => this.#relayoutSidenotes());
+            const artEl = prose.root?.querySelector('article');
+            if (artEl) this.#resizeObserver.observe(artEl);
+          }
+          for (const img of prose.root?.querySelectorAll('img') || []) {
+            if (!img.complete) img.addEventListener('load', () => this.#relayoutSidenotes(), { once: true });
+          }
+
+          if (shouldLocate) {
+            this.#appliedHighlightKey = hlKey;
             if (hl) {
               scrollAndHighlightInRoot(prose.root, hl, { fallbackAnchor: anchor });
             } else if (anchor) {
               scrollAndHighlightInRoot(prose.root, '', { fallbackAnchor: anchor });
             }
-          },
-          { once: true, signal: this.signal },
-        );
-      }
-      prose.contentHtml = this.#article.html;
-      if (!hl) scrollToHashTarget(this.root);
+          }
+        },
+        { once: true, signal: this.signal },
+      );
+
       prose.addEventListener(
         'note-click',
         (e) => {
-          const card = this.$(`[data-note="${CSS.escape(e.detail.anchor)}"]`);
-          if (!card) return;
-          card.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          card.classList.add('is-flash');
-          setTimeout(() => card.classList.remove('is-flash'), 1200);
+          this.#openNotePop(e.detail.anchor, e.detail.rect, 0);
+        },
+        { signal: this.signal },
+      );
+
+      prose.contentHtml = this.#article.html;
+      if (!hl && anchor) scrollToHashTarget(this.root);
+    }
+
+    // 目录点击：平滑滚动到对应标题，绝不修改地址栏 URL
+    for (const btn of this.$$('.post-toc-item')) {
+      btn.addEventListener(
+        'click',
+        () => {
+          const target = this.$('yukilog-prose')?.root?.getElementById(btn.dataset.target);
+          target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          const mobileToc = this.$('.post-toc-mobile');
+          if (mobileToc?.open) mobileToc.open = false;
         },
         { signal: this.signal },
       );
     }
 
-    for (const link of this.$$('.post-toc-item')) {
-      link.addEventListener(
-        'click',
-        (event) => {
-          event.preventDefault();
-          const target = this.$('yukilog-prose')?.root?.getElementById(link.dataset.target);
-          target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        },
-        { signal: this.signal },
-      );
+    // 顶部 & 底部双返回胶囊：无损回到站内来源与滚动进度
+    const fallbackBack = this.#article.series?.slug
+      ? `/series/${encodeURIComponent(this.#article.series.slug)}`
+      : '/articles';
+    for (const btn of this.$$('[data-act="back"]')) {
+      btn.addEventListener('click', () => navigateBackOr(fallbackBack), { signal: this.signal });
+    }
+
+    for (const btn of this.$$('[data-act="copy-link"]')) {
+      btn.addEventListener('click', () => void this.#copyCanonicalUrl(), { signal: this.signal });
     }
 
     this.$('[data-act="like"]')?.addEventListener('click', () => void this.#toggleLike(), { signal: this.signal });
-    this.$('[data-act="open-compose"]')?.addEventListener('click', () => { this.#composeOpen = true; this.requestRender(); }, { signal: this.signal });
-    this.$('[data-act="close-compose"]')?.addEventListener('click', () => { this.#composeOpen = false; this.#replyTo = null; this.requestRender(); }, { signal: this.signal });
-    this.$('[data-act="cancel-reply"]')?.addEventListener('click', () => { this.#replyTo = null; this.requestRender(); }, { signal: this.signal });
-    this.$('[data-act="toggle-tools"]')?.addEventListener('click', () => { this.#toolsOpen = !this.#toolsOpen; this.requestRender(); }, { signal: this.signal });
-    this.$('[data-act="open-episodes"]')?.addEventListener('click', () => { this.#toolsOpen = false; this.#episodesOpen = true; this.requestRender(); }, { signal: this.signal });
-    for (const el of this.$$('[data-act="close-episodes"]')) {
-      el.addEventListener('click', () => { this.#episodesOpen = false; this.requestRender(); }, { signal: this.signal });
-    }
-    this.$('[data-stop]')?.addEventListener('click', (e) => e.stopPropagation(), { signal: this.signal });
+
+    // 右下角评论区跳转 / 回跳正文
+    this.$('#jump-comments-btn')?.addEventListener(
+      'click',
+      () => {
+        const cmSection = this.$('#comments');
+        if (!cmSection) return;
+        if (this.#inCommentsZone && this.#savedScrollBeforeComments !== null) {
+          const y = this.#savedScrollBeforeComments;
+          this.#savedScrollBeforeComments = null;
+          window.scrollTo({ top: y, behavior: 'smooth' });
+          this.#syncCommentJumpButton();
+        } else {
+          this.#savedScrollBeforeComments = window.scrollY;
+          cmSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          this.#inCommentsZone = true;
+          this.#syncCommentJumpButton();
+        }
+      },
+      { signal: this.signal },
+    );
+
+    // 右下角工具菜单
+    this.$('#tools-fab')?.addEventListener(
+      'click',
+      () => {
+        this.#toolsOpen = !this.#toolsOpen;
+        this.#episodesOpen = false;
+        this.#syncPopovers();
+      },
+      { signal: this.signal },
+    );
 
     for (const btn of this.$$('[data-layout-opt]')) {
-      btn.addEventListener('click', () => {
-        this.#layout = btn.dataset.layoutOpt;
-        try { localStorage.setItem(LAYOUT_KEY, this.#layout); } catch {}
-        this.#toolsOpen = false;
-        this.requestRender();
-      }, { signal: this.signal });
+      btn.addEventListener('click', () => readingPrefs.setLayout(btn.dataset.layoutOpt), { signal: this.signal });
+    }
+    for (const btn of this.$$('[data-font-opt]')) {
+      btn.addEventListener('click', () => readingPrefs.setFont(btn.dataset.fontOpt), { signal: this.signal });
     }
 
-    const form = this.$('#comment-form');
-    if (form) {
+    // 左下角系列选集浮窗
+    this.$('#episodes-fab')?.addEventListener(
+      'click',
+      () => {
+        this.#episodesOpen = !this.#episodesOpen;
+        this.#toolsOpen = false;
+        this.#syncPopovers();
+      },
+      { signal: this.signal },
+    );
+
+    // 评论区纯 CSS 失焦收起表单绑定
+    const form = this.$('#compose-box');
+    const ta = this.$('#compose-textarea');
+    if (form && ta) {
+      ta.addEventListener('focus', () => {
+        clearTimeout(this.#composeBlurTimer);
+        this.#composeOpen = true;
+        this.#syncComposeState();
+      }, { signal: this.signal });
+
+      form.addEventListener('focusin', () => clearTimeout(this.#composeBlurTimer), { signal: this.signal });
+      form.addEventListener('focusout', () => this.#scheduleComposeAutoCollapse(), { signal: this.signal });
+
       for (const key of ['display_name', 'email', 'website', 'content']) {
-        form.querySelector(`[data-cf="${key}"]`)?.addEventListener('input', (e) => { this.#form[key] = e.target.value; }, { signal: this.signal });
+        form.querySelector(`[data-cf="${key}"]`)?.addEventListener(
+          'input',
+          (e) => { this.#form[key] = e.target.value; },
+          { signal: this.signal },
+        );
       }
+      this.$('#cancel-reply-btn')?.addEventListener('click', () => {
+        this.#replyTo = null;
+        this.#syncComposeState();
+        this.#scheduleComposeAutoCollapse();
+      }, { signal: this.signal });
       form.addEventListener('submit', (e) => void this.#submitComment(e), { signal: this.signal });
     }
 
-    for (const btn of this.$$('[data-reply]')) {
-      btn.addEventListener('click', () => {
-        this.#replyTo = { id: btn.dataset.reply, name: btn.dataset.rname };
-        this.#composeOpen = true;
-        this.requestRender();
-      }, { signal: this.signal });
+    for (const a of this.$$('a[data-spa]')) {
+      a.addEventListener(
+        'click',
+        (event) => {
+          if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+          event.preventDefault();
+          navigatePath(a.getAttribute('href'));
+        },
+        { signal: this.signal },
+      );
     }
 
-    for (const a of this.$$('a[data-spa]')) {
-      a.addEventListener('click', (e) => {
-        if (e.metaKey || e.ctrlKey || e.shiftKey) return;
-        e.preventDefault();
-        this.#episodesOpen = false;
-        navigatePath(a.getAttribute('href'));
-      }, { signal: this.signal });
-    }
+    this.#renderCommentsList();
+    if (this.#seriesChapters.length) this.#renderEpisodesList();
   }
 }
 

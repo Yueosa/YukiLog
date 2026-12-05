@@ -1,7 +1,16 @@
-/* 公开站全局入口样式（仅引入基础 Token 重置，全部样式收敛于 Token 与 <yukilog-*> 组件内） */
+/* 公开站全局入口样式：全站柔和「雪霁微光」阅读纸底 + 基础平滑滚动 */
 
 @import url('/static/shared/tokens/base.css');
 
 html {
   scroll-behavior: smooth;
+}
+
+body {
+  background-color: #f3f6f9;
+  background-image:
+    radial-gradient(62% 48% at 10% 0%, rgb(126 182 217 / 13%) 0%, transparent 72%),
+    radial-gradient(56% 44% at 92% 10%, rgb(232 164 180 / 11%) 0%, transparent 72%),
+    radial-gradient(50% 45% at 50% 100%, rgb(126 182 217 / 7%) 0%, transparent 75%);
+  background-attachment: fixed;
 }

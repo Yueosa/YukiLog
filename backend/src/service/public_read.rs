@@ -104,6 +104,7 @@ pub struct ArticleListResponse {
 pub struct ArticleLink {
     pub slug: String,
     pub title: String,
+    pub cover_url: String,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -556,6 +557,22 @@ pub async fn article_detail(
         Some(series_id) => series_nav(db, series_id, article.id, article.series_order).await?,
         None => None,
     };
+    let prev_link = match prev {
+        Some(a) => Some(ArticleLink {
+            cover_url: cover_media_url(db, a.cover_media_id).await?,
+            slug: a.slug,
+            title: a.title,
+        }),
+        None => None,
+    };
+    let next_link = match next {
+        Some(a) => Some(ArticleLink {
+            cover_url: cover_media_url(db, a.cover_media_id).await?,
+            slug: a.slug,
+            title: a.title,
+        }),
+        None => None,
+    };
     let item = article_item(db, article).await?;
     Ok(ArticleDetailResponse {
         item,
@@ -564,14 +581,8 @@ pub async fn article_detail(
         notes: rendered.notes,
         updated_at,
         allow_comments,
-        prev: prev.map(|a| ArticleLink {
-            slug: a.slug,
-            title: a.title,
-        }),
-        next: next.map(|a| ArticleLink {
-            slug: a.slug,
-            title: a.title,
-        }),
+        prev: prev_link,
+        next: next_link,
         series: series_nav,
     })
 }

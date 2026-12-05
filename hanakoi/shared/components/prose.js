@@ -56,8 +56,10 @@ export class YukilogProse extends YukilogElement {
     article.className = 'prose lm-prose';
     article.innerHTML = this.#html;
 
+    // 仅给正文顶层 h2[id] 注入序号，跳过容器块内标题以与服务端 TOC 100% 对齐
     let h2Index = 0;
     for (const h2 of article.querySelectorAll('h2[id]')) {
+      if (h2.closest('.lm-cols, .lm-fold, .lm-callout, .lm-card, blockquote')) continue;
       if (h2.querySelector('.h-no')) continue;
       const num = document.createElement('span');
       num.className = 'h-no';
@@ -79,12 +81,42 @@ export class YukilogProse extends YukilogElement {
     const { stripLayouts } = await enhanceProse(article, {
       vendorBase: '/static/vendor',
       signal: this.#enhanceAbort.signal,
+      bindWheel: true,
     });
     this.#stripLayouts = stripLayouts;
 
     article.addEventListener(
       'click',
       (event) => {
+        // 1. 旁注上标点击：拦掉默认跳转绝不改地址栏 URL，把锚点与点击坐标抛给宿主弹出多级旁注卡
+        const noteLink = event.target.closest('.lm-noteref a');
+        if (noteLink) {
+          event.preventDefault();
+          event.stopPropagation();
+          const anchor = noteLink.getAttribute('href')?.replace(/^#/, '') || '';
+          this.emit('note-click', {
+            anchor,
+            rect: noteLink.getBoundingClientRect(),
+            link: noteLink,
+          });
+          return;
+        }
+
+        // 2. 文内任意 #anchor 跳转：平滑滚到目标元素且绝不污染地址栏 URL
+        const hashLink = event.target.closest('a[href^="#"]');
+        if (hashLink && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+          let id = hashLink.getAttribute('href')?.slice(1) || '';
+          try { id = decodeURIComponent(id); } catch { /* 保持原字面量 */ }
+          const target = id ? this.root.getElementById(id) : null;
+          if (target) {
+            event.preventDefault();
+            event.stopPropagation();
+            target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            return;
+          }
+        }
+
+        // 3. 图片与 Mermaid 流程图灯箱
         const img = event.target.closest('img[src]');
         if (img && !event.target.closest('a')) {
           const group = img.dataset.group;
@@ -93,13 +125,6 @@ export class YukilogProse extends YukilogElement {
             : [img];
           const items = imgs.map((el) => ({ src: el.dataset.zoomSrc || el.src, alt: el.alt || '' }));
           openImageViewer(items, Math.max(0, imgs.indexOf(img)));
-          return;
-        }
-        const noteLink = event.target.closest('.lm-noteref a');
-        if (noteLink) {
-          event.preventDefault();
-          const anchor = noteLink.getAttribute('href')?.replace(/^#/, '') || '';
-          this.emit('note-click', { anchor, rect: noteLink.getBoundingClientRect() });
         }
       },
       { signal: this.#enhanceAbort.signal },

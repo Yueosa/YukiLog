@@ -121,8 +121,9 @@ UUID 必须存在于媒体库，数组顺序即 `position` 展示顺序，传 `[
   { name, slug } | null, tags: [{ name, slug }], publishedAt, views, likes,
   featured }`；`id` 是文章 UUID，写端点（view/metrics/like/comments）按它寻址；
 - `GET /api/public/articles/{slug}` → `ArticleItem` 展平后另加 `{ html, headings:
-  [{ level, text, id }], updatedAt, allowComments, prev: { slug, title } | null,
-  next: { slug, title } | null, series }`；`prev` 是发布时间更晚（较新）的一篇、`next` 是
+  [{ level, text, id }], notes: [{ anchor, html }], updatedAt, allowComments,
+  prev: { slug, title, coverUrl } | null, next: { slug, title, coverUrl } | null,
+  series }`；`prev` 是发布时间更晚（较新）的一篇、`next` 是
   更早的一篇；`series` 为 `null`（不属于系列）或 `{ slug, name, order | null, total,
   prev: { slug, title, seriesTitle | null } | null, next: 同左 | null }`——系列上下文
   只计已发布章节，`order` 是当前章的 `series_order`（未排序成员为 null 且没有前后章），
