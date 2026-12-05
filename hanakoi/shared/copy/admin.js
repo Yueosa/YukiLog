@@ -231,6 +231,7 @@ export const ADMIN_COPY = Object.freeze({
     copyMarkup: '复制 .ly',
     copiedMarkup: '已复制 LianMarkup 引用',
     groupCount: (n) => `${n} 个文件`,
+    resultSummary: (total, page, pages) => (pages > 1 ? `共 ${total} 个文件 · 第 ${page}/${pages} 页` : `共 ${total} 个文件`),
     emptyCategory: '该分类下暂无媒体文件。',
     emptyExternal: '文章与动态正文中没有外链图片引用，所有媒体均已本地托管。',
     fetchExternalOne: '拉取入库',

@@ -1,14 +1,15 @@
 /**
  * 管理端媒体库页：<yukilog-admin-media>
  * - 顶栏：毛玻璃胶囊滑块 <yukilog-tabs>（媒体库 / 正文外链扫描）+ 实时搜索；
- * - 双联入库工作舱：左侧点击/拖拽/粘贴多文件上传，右侧 URL 输入即实时预览图 + 服务端拉取入库；
+ * - 双联入库工作舱：左侧点击/拖拽/粘贴多文件上传，右侧 URL 输入即弹出悬浮毛玻璃实时预览框（零挤压下方列表）；
  * - 按真实用途自动分类（全部 / 未使用 / 首屏背景 / 刊头背景 / 文章封面 / 系列封面 / 动态配图 / 正文插图 / 头像），
- *   「全部」模式下自动按用途分组展示；卡片支持画廊灯箱、一键复制 URL / .ly 引用与自定义删除确认弹窗。
+ *   采用 6×2 卡片网格 + 全站共享 <yukilog-pager> 毛玻璃翻页与键盘 ←/→ 翻页；支持画廊灯箱与引用保护删除。
  */
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html, renderInto } from '../../shared/core/html.js';
 import { formatBytes } from '../../shared/core/format.js';
+import { animateStagger } from '../../shared/core/motion.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
 import { toast } from '../../shared/components/toast.js';
@@ -18,9 +19,13 @@ import { adminStore } from '../state/store.js';
 import {
   MEDIA_GROUP_ORDER,
   buildMediaCategoryOptions,
-  categoryLabel,
   classifyMediaList,
 } from '../state/media-usage.js';
+
+const PAGE_SIZE = 12;
+const GROUP_RANK = Object.freeze(
+  Object.fromEntries(MEDIA_GROUP_ORDER.map((key, idx) => [key, idx])),
+);
 
 const sheet = await loadStyleSheet(new URL('./media.css', import.meta.url));
 
@@ -55,7 +60,10 @@ export class YukilogAdminMedia extends YukilogElement {
   #tab = 'library';
   #category = 'all';
   #query = '';
+  #page = 1;
+  #totalPages = 1;
   #fetchUrl = '';
+  #fetchPreviewOpen = false;
   #fetching = false;
   #uploadingText = '';
   #freshIds = new Set();
@@ -72,7 +80,44 @@ export class YukilogAdminMedia extends YukilogElement {
         if (kind === 'busy' || kind === 'overview' || kind === 'identity') return;
         if (this.#mounted) {
           this.#syncTabs();
-          if (this.#tab === 'library') this.#renderLibrary();
+          if (this.#tab === 'library') this.#renderLibrary(0, false);
+        }
+      },
+      { signal: this.signal },
+    );
+
+    // 点击 URL 拉取区外部自动收起悬浮预览框
+    document.addEventListener(
+      'mousedown',
+      (event) => {
+        if (!this.#fetchPreviewOpen) return;
+        const zone = this.$('#fetch-zone');
+        if (zone && !event.composedPath().includes(zone)) {
+          this.#closeFetchPreview();
+        }
+      },
+      { signal: this.signal },
+    );
+
+    // 键盘 ← / → 翻页 + ESC 收起 URL 预览浮窗
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.key === 'Escape' && this.#fetchPreviewOpen) {
+          this.#closeFetchPreview();
+          return;
+        }
+        if (this.#tab !== 'library' || e.metaKey || e.ctrlKey || e.altKey) return;
+        if (this.$('#media-delete-modal')?.open) return;
+        const target = e.composedPath?.()[0];
+        const tag = target?.tagName || '';
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || target?.isContentEditable) return;
+        if (e.key === 'ArrowLeft' && this.#page > 1) {
+          e.preventDefault();
+          this.#goPage(this.#page - 1);
+        } else if (e.key === 'ArrowRight' && this.#page < this.#totalPages) {
+          e.preventDefault();
+          this.#goPage(this.#page + 1);
         }
       },
       { signal: this.signal },
@@ -102,6 +147,14 @@ export class YukilogAdminMedia extends YukilogElement {
     if (this.#previewTimer) clearTimeout(this.#previewTimer);
   }
 
+  #goPage(next) {
+    const clamped = Math.max(1, Math.min(this.#totalPages, next));
+    if (clamped === this.#page) return;
+    const dir = clamped > this.#page ? 1 : -1;
+    this.#page = clamped;
+    this.#renderLibrary(dir, true);
+  }
+
   #markFresh(id) {
     if (!id) return;
     this.#freshIds.add(id);
@@ -125,6 +178,7 @@ export class YukilogAdminMedia extends YukilogElement {
         done += 1;
         uploaded.push(created);
         this.#markFresh(created.id);
+        this.#page = 1;
         adminStore.addMedia(created);
         this.#uploadingText = c.uploadingProgress(done, files.length);
         this.#syncDropStatus();
@@ -155,8 +209,9 @@ export class YukilogAdminMedia extends YukilogElement {
       this.#fetchUrl = '';
       const urlInput = this.$('#fetch-url-input');
       if (urlInput) urlInput.value = '';
-      this.#renderFetchPreview();
+      this.#closeFetchPreview();
       this.#markFresh(created.id);
+      this.#page = 1;
       adminStore.addMedia(created);
       toast.success(c.fetchedToast);
     } catch (error) {
@@ -227,33 +282,50 @@ export class YukilogAdminMedia extends YukilogElement {
     else btn.removeAttribute('loading');
   }
 
+  #closeFetchPreview() {
+    this.#fetchPreviewOpen = false;
+    const pop = this.$('#fetch-preview-popover');
+    if (pop) {
+      pop.classList.remove('is-visible');
+      pop.replaceChildren();
+    }
+  }
+
   #scheduleFetchPreview() {
     if (this.#previewTimer) clearTimeout(this.#previewTimer);
     this.#previewTimer = setTimeout(() => {
       this.#previewTimer = 0;
       this.#renderFetchPreview();
-    }, 220);
+    }, 200);
   }
 
   #renderFetchPreview() {
-    const host = this.$('#fetch-preview-host');
-    if (!host) return;
+    const pop = this.$('#fetch-preview-popover');
+    if (!pop) return;
     const raw = this.#fetchUrl.trim();
     if (!raw) {
-      host.replaceChildren();
-      host.classList.remove('is-visible');
+      this.#closeFetchPreview();
       return;
     }
 
+    this.#fetchPreviewOpen = true;
     const c = ADMIN_COPY.media;
     const parsed = parseHttpUrl(raw);
-    host.classList.add('is-visible');
+    pop.classList.add('is-visible');
 
     if (!parsed) {
       renderInto(
-        host,
-        html`<div class="fetch-preview-note is-warn">${c.fetchPreviewInvalid}</div>`,
+        pop,
+        html`
+          <div class="fetch-popover-card">
+            <div class="fetch-preview-note is-warn">${c.fetchPreviewInvalid}</div>
+            <button class="pop-close" type="button" data-close-pop aria-label="${COMMON_COPY.actions.close}">
+              <yukilog-icon name="close" size="14"></yukilog-icon>
+            </button>
+          </div>
+        `,
       );
+      pop.querySelector('[data-close-pop]')?.addEventListener('click', () => this.#closeFetchPreview());
       return;
     }
 
@@ -261,9 +333,9 @@ export class YukilogAdminMedia extends YukilogElement {
     const video = isVideoUrl(href);
 
     renderInto(
-      host,
+      pop,
       html`
-        <div class="fetch-preview-card">
+        <div class="fetch-popover-card">
           <div class="fetch-thumb-box" id="fetch-thumb-box">
             ${video
               ? html`<video class="fetch-thumb-media" src="${href}" muted controls preload="metadata"></video>`
@@ -273,19 +345,24 @@ export class YukilogAdminMedia extends YukilogElement {
             <div class="fetch-host">${parsed.hostname}</div>
             <div class="fetch-status" id="fetch-status-text">${c.fetchPreviewLoading}</div>
           </div>
+          <button class="pop-close" type="button" data-close-pop aria-label="${COMMON_COPY.actions.close}">
+            <yukilog-icon name="close" size="14"></yukilog-icon>
+          </button>
         </div>
       `,
     );
 
+    pop.querySelector('[data-close-pop]')?.addEventListener('click', () => this.#closeFetchPreview());
+
     if (video) {
-      const status = host.querySelector('#fetch-status-text');
+      const status = pop.querySelector('#fetch-status-text');
       if (status) status.textContent = c.fetchPreviewReady(0, 0);
       return;
     }
 
-    const img = host.querySelector('#fetch-preview-img');
-    const status = host.querySelector('#fetch-status-text');
-    const box = host.querySelector('#fetch-thumb-box');
+    const img = pop.querySelector('#fetch-preview-img');
+    const status = pop.querySelector('#fetch-status-text');
+    const box = pop.querySelector('#fetch-thumb-box');
     if (!img) return;
 
     img.addEventListener('load', () => {
@@ -392,15 +469,19 @@ export class YukilogAdminMedia extends YukilogElement {
     `;
   }
 
-  #renderLibrary() {
+  #renderLibrary(direction = 0, animate = false) {
     const catHost = this.$('#media-cat-bar');
     const bodyHost = this.$('#media-library-body');
-    if (!catHost || !bodyHost) return;
+    const footHost = this.$('#media-foot-host');
+    if (!catHost || !bodyHost || !footHost) return;
 
     const c = ADMIN_COPY.media;
     const classified = classifyMediaList(adminStore.media, adminStore);
     const catOpts = buildMediaCategoryOptions(classified);
-    if (!catOpts.some((opt) => opt.key === this.#category)) this.#category = 'all';
+    if (!catOpts.some((opt) => opt.key === this.#category)) {
+      this.#category = 'all';
+      this.#page = 1;
+    }
 
     renderInto(
       catHost,
@@ -427,12 +508,13 @@ export class YukilogAdminMedia extends YukilogElement {
         const next = btn.dataset.cat || 'all';
         if (next === this.#category) return;
         this.#category = next;
-        this.#renderLibrary();
+        this.#page = 1;
+        this.#renderLibrary(0, true);
       });
     }
 
     const q = this.#query.trim().toLowerCase();
-    const filtered = classified.filter((item) => {
+    let filtered = classified.filter((item) => {
       if (this.#category !== 'all' && !item._usages.includes(this.#category)) return false;
       if (q) {
         const hay = `${item.original_name || ''} ${item.source_url || ''} ${(item._refs || []).join(' ')}`.toLowerCase();
@@ -441,15 +523,36 @@ export class YukilogAdminMedia extends YukilogElement {
       return true;
     });
 
-    if (!filtered.length) {
+    // 「全部」视图下按用途优先级（未使用 → 首屏 → 刊头 → 文章封面 → 系列封面 → 动态 → 正文 → 头像）有序排列
+    if (this.#category === 'all') {
+      filtered = [...filtered].sort((a, b) => {
+        const freshDiff = (this.#freshIds.has(b.id) ? 1 : 0) - (this.#freshIds.has(a.id) ? 1 : 0);
+        if (freshDiff) return freshDiff;
+        const ra = GROUP_RANK[a._primaryCategory] ?? 99;
+        const rb = GROUP_RANK[b._primaryCategory] ?? 99;
+        return ra - rb;
+      });
+    }
+
+    const total = filtered.length;
+    const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    this.#totalPages = totalPages;
+    if (this.#page > totalPages) this.#page = totalPages;
+
+    if (!total) {
       renderInto(
         bodyHost,
         html`<div class="empty-card"><yukilog-empty text="${c.emptyCategory}"></yukilog-empty></div>`,
       );
+      renderInto(footHost, html`<span class="foot-count">${c.resultSummary(0, 1, 1)}</span>`);
       return;
     }
 
-    const byId = new Map(filtered.map((item) => [item.id, item]));
+    const start = (this.#page - 1) * PAGE_SIZE;
+    const pageItems = filtered.slice(start, start + PAGE_SIZE);
+    const byId = new Map(pageItems.map((item) => [item.id, item]));
+
+    // 灯箱画廊涵盖当前筛选全集，允许跨页连贯左右浏览
     const gallery = [];
     const galleryIndexById = new Map();
     for (const item of filtered) {
@@ -459,44 +562,25 @@ export class YukilogAdminMedia extends YukilogElement {
       }
     }
 
-    const showGrouped = this.#category === 'all' && !q;
-    if (showGrouped) {
-      const groups = [];
-      for (const key of MEDIA_GROUP_ORDER) {
-        const items = filtered.filter((item) => item._primaryCategory === key);
-        if (items.length) groups.push({ key, label: categoryLabel(key), items });
-      }
+    renderInto(
+      bodyHost,
+      html`
+        <div class="media-grid">
+          ${pageItems.map((item) => this.#renderCard(item, galleryIndexById.get(item.id) ?? 0))}
+        </div>
+      `,
+    );
 
-      renderInto(
-        bodyHost,
-        html`
-          <div class="group-stack">
-            ${groups.map(
-              (group) => html`
-                <section class="media-group">
-                  <header class="group-head">
-                    <h2 class="group-title ${group.key === 'unused' ? 'is-unused' : ''}">${group.label}</h2>
-                    <span class="group-count">${c.groupCount(group.items.length)}</span>
-                  </header>
-                  <div class="media-grid">
-                    ${group.items.map((item) => this.#renderCard(item, galleryIndexById.get(item.id) ?? 0))}
-                  </div>
-                </section>
-              `,
-            )}
-          </div>
-        `,
-      );
-    } else {
-      renderInto(
-        bodyHost,
-        html`
-          <div class="media-grid">
-            ${filtered.map((item) => this.#renderCard(item, galleryIndexById.get(item.id) ?? 0))}
-          </div>
-        `,
-      );
-    }
+    renderInto(
+      footHost,
+      html`
+        <span class="foot-count">${c.resultSummary(total, this.#page, totalPages)}</span>
+        ${totalPages > 1
+          ? html`<yukilog-pager scope="admin-media" page="${this.#page}" total-pages="${totalPages}"></yukilog-pager>`
+          : ''}
+        <span class="foot-spacer" aria-hidden="true"></span>
+      `,
+    );
 
     for (const box of bodyHost.querySelectorAll('[data-gallery-idx]')) {
       box.addEventListener('click', () => {
@@ -523,6 +607,14 @@ export class YukilogAdminMedia extends YukilogElement {
         const item = byId.get(btn.dataset.delId);
         if (item) this.#openDeleteModal(item);
       });
+    }
+
+    footHost.querySelector('yukilog-pager')?.addEventListener('page-change', (e) => {
+      this.#goPage(Number(e.detail?.page) || 1);
+    });
+
+    if (animate) {
+      animateStagger(bodyHost.querySelectorAll('.media-card'), { direction, stagger: 16, distance: 12, duration: 240 });
     }
   }
 
@@ -635,7 +727,7 @@ export class YukilogAdminMedia extends YukilogElement {
             </div>
           </div>
 
-          <div class="fetch-zone">
+          <div class="fetch-zone" id="fetch-zone">
             <div class="fetch-row">
               <yukilog-input
                 id="fetch-url-input"
@@ -645,12 +737,14 @@ export class YukilogAdminMedia extends YukilogElement {
               ></yukilog-input>
               <yukilog-button id="fetch-submit" tone="ink" pill>${c.fetchAction}</yukilog-button>
             </div>
-            <div class="fetch-preview-host" id="fetch-preview-host"></div>
+            <!-- 悬浮毛玻璃预览浮窗：绝对定位漂浮在下方列表上方，绝不挤压页面布局 -->
+            <div class="fetch-preview-popover" id="fetch-preview-popover"></div>
           </div>
         </div>
 
         <div id="media-cat-bar"></div>
-        <div id="media-library-body"></div>
+        <div class="library-stage" id="media-library-body"></div>
+        <footer class="media-foot" id="media-foot-host"></footer>
       </section>
 
       <section class="external-pane is-hidden" id="external-pane"></section>
@@ -669,7 +763,7 @@ export class YukilogAdminMedia extends YukilogElement {
   onRendered() {
     this.#syncTabs();
     this.#syncTabPanes();
-    this.#renderLibrary();
+    this.#renderLibrary(0, false);
 
     this.$('#media-tabs')?.addEventListener(
       'change',
@@ -677,9 +771,10 @@ export class YukilogAdminMedia extends YukilogElement {
         const next = e.detail?.value || 'library';
         if (next === this.#tab) return;
         this.#tab = next;
+        this.#closeFetchPreview();
         this.#syncTabPanes();
         if (this.#tab === 'external') void this.#loadExternalRefs();
-        else this.#renderLibrary();
+        else this.#renderLibrary(0, false);
       },
       { signal: this.signal },
     );
@@ -688,7 +783,8 @@ export class YukilogAdminMedia extends YukilogElement {
       'input',
       (e) => {
         this.#query = e.detail?.value ?? '';
-        this.#renderLibrary();
+        this.#page = 1;
+        this.#renderLibrary(0, false);
       },
       { signal: this.signal },
     );
@@ -742,8 +838,17 @@ export class YukilogAdminMedia extends YukilogElement {
       { signal: this.signal },
     );
 
-    // URL 实时预览与拉取
+    // URL 悬浮实时预览与拉取
     const fetchInput = this.$('#fetch-url-input');
+    fetchInput?.addEventListener(
+      'focusin',
+      () => {
+        if (this.#fetchUrl.trim() && !this.#fetchPreviewOpen) {
+          this.#renderFetchPreview();
+        }
+      },
+      { signal: this.signal },
+    );
     fetchInput?.addEventListener(
       'input',
       (e) => {
