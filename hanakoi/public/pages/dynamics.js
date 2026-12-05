@@ -6,8 +6,10 @@
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html, rawHtml, renderInto } from '../../shared/core/html.js';
+import { scrollAndHighlightInRoot } from '../../shared/core/highlight.js';
 import { animateStagger, scrollToHashTarget } from '../../shared/core/motion.js';
 import { formatDate, relTime } from '../../shared/core/format.js';
+import { parseQuery } from '../../shared/core/router.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
 import { paletteFor } from '../../shared/components/cover.js';
@@ -89,7 +91,26 @@ export class YukilogPageDynamics extends YukilogElement {
         await this.#loadSelectedMetaAndComments(targetId);
       }
       if (matched) {
+        const hl = parseQuery().get('hl') || '';
         scrollToHashTarget(this.root);
+        if (hl) {
+          const card = this.$(`#dynamic-${CSS.escape(matched.id)}`);
+          const proseEl = card?.querySelector('yukilog-prose');
+          const applyHit = () => {
+            const foundInProse = proseEl?.root
+              ? scrollAndHighlightInRoot(proseEl.root, hl, { scroll: true })
+              : false;
+            if (!foundInProse && card) {
+              scrollAndHighlightInRoot(card, hl, { scroll: true });
+            }
+          };
+          if (proseEl) {
+            proseEl.addEventListener('prose-ready', applyHit, { once: true, signal: this.signal });
+            setTimeout(applyHit, 180);
+          } else {
+            applyHit();
+          }
+        }
       }
     } catch (err) {
       toast.error(err?.message || COMMON_COPY.status.networkError);

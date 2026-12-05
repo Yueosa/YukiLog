@@ -12,14 +12,14 @@ use serde::Deserialize;
 
 pub use crate::service::public_read::{
     ArticleDetailResponse, ArticleListResponse, CommentListResponse, DynamicListResponse,
-    FriendListResponse, PublicSiteResponse, PulseResponse, SearchResponse, SeriesDetailResponse,
-    SeriesListResponse,
+    FriendListResponse, PublicSiteResponse, PulseResponse, SearchFacetsResponse, SearchQueryInput,
+    SearchResponse, SeriesDetailResponse, SeriesListResponse,
 };
 
 use crate::{AppState, content::client_ip, error::AppError, service::public_read};
 
 const LIST_COOLDOWN: Duration = Duration::from_millis(300);
-const SEARCH_COOLDOWN: Duration = Duration::from_millis(800);
+const SEARCH_COOLDOWN: Duration = Duration::from_millis(250);
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -42,7 +42,15 @@ pub struct PageParams {
 #[serde(rename_all = "camelCase")]
 pub struct SearchParams {
     q: Option<String>,
+    scope: Option<String>,
+    sort: Option<String>,
+    category: Option<String>,
+    tag: Option<String>,
+    series: Option<String>,
+    from: Option<String>,
+    to: Option<String>,
     page: Option<u64>,
+    page_size: Option<u64>,
 }
 
 pub async fn site(State(state): State<AppState>) -> Result<Json<PublicSiteResponse>, AppError> {
@@ -136,6 +144,12 @@ pub async fn pulse(
     Ok(Json(public_read::pulse(&state.database).await?))
 }
 
+pub async fn search_facets(
+    State(state): State<AppState>,
+) -> Result<Json<SearchFacetsResponse>, AppError> {
+    Ok(Json(public_read::search_facets(&state.database).await?))
+}
+
 pub async fn search(
     State(state): State<AppState>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
@@ -144,7 +158,22 @@ pub async fn search(
 ) -> Result<Json<SearchResponse>, AppError> {
     rate_limit(&state, &headers, peer, "public-search", SEARCH_COOLDOWN).await?;
     Ok(Json(
-        public_read::search(&state.database, params.q.as_deref(), params.page).await?,
+        public_read::search(
+            &state.database,
+            SearchQueryInput {
+                query: params.q.as_deref(),
+                scope: params.scope.as_deref(),
+                sort: params.sort.as_deref(),
+                category: params.category.as_deref(),
+                tag: params.tag.as_deref(),
+                series: params.series.as_deref(),
+                from: params.from.as_deref(),
+                to: params.to.as_deref(),
+                page: params.page,
+                page_size: params.page_size,
+            },
+        )
+        .await?,
     ))
 }
 

@@ -2,9 +2,10 @@
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html, rawHtml } from '../../shared/core/html.js';
+import { scrollAndHighlightInRoot } from '../../shared/core/highlight.js';
 import { scrollToHashTarget } from '../../shared/core/motion.js';
 import { formatDate, formatDotDate } from '../../shared/core/format.js';
-import { navigatePath } from '../../shared/core/router.js';
+import { navigatePath, parseQuery } from '../../shared/core/router.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
 import { toast } from '../../shared/components/toast.js';
@@ -25,6 +26,7 @@ export class YukilogPageArticle extends YukilogElement {
   #activeHeading = '';
   #readPct = 0;
   #composeOpen = false;
+  #appliedHighlightKey = '';
   #replyTo = null;
   #toolsOpen = false;
   #episodesOpen = false;
@@ -465,8 +467,26 @@ export class YukilogPageArticle extends YukilogElement {
   onRendered() {
     const prose = this.$('yukilog-prose');
     if (prose && this.#article) {
+      const hl = parseQuery().get('hl') || '';
+      const anchor = decodeURIComponent((window.location.hash || '').replace(/^#/, ''));
+      const hlKey = `${this.#article.slug}|${hl}|${anchor}`;
+      const shouldLocate = (hl || anchor) && this.#appliedHighlightKey !== hlKey;
+      if (shouldLocate) {
+        this.#appliedHighlightKey = hlKey;
+        prose.addEventListener(
+          'prose-ready',
+          () => {
+            if (hl) {
+              scrollAndHighlightInRoot(prose.root, hl, { fallbackAnchor: anchor });
+            } else if (anchor) {
+              scrollAndHighlightInRoot(prose.root, '', { fallbackAnchor: anchor });
+            }
+          },
+          { once: true, signal: this.signal },
+        );
+      }
       prose.contentHtml = this.#article.html;
-      scrollToHashTarget(this.root);
+      if (!hl) scrollToHashTarget(this.root);
       prose.addEventListener(
         'note-click',
         (e) => {

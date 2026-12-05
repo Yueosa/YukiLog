@@ -13,6 +13,7 @@ pub mod markup;
 pub mod notifications;
 pub mod overview;
 pub mod public_read;
+pub mod search_snippet;
 pub mod seo;
 pub mod series;
 pub mod settings;

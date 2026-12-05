@@ -59,6 +59,13 @@ impl ContentState {
         let mut entries = self.limiter.entries.lock().await;
         if entries.len() > 10_000 {
             entries.retain(|_, seen| now.duration_since(*seen) < Duration::from_secs(3600));
+            // 防极端随机 IP 洪峰攻击：若清理过期条目后仍超硬上限，收紧窗口并兜底清空旧表防 OOM
+            if entries.len() > 50_000 {
+                entries.retain(|_, seen| now.duration_since(*seen) < Duration::from_secs(120));
+            }
+            if entries.len() > 50_000 {
+                entries.clear();
+            }
         }
         let key = RateKey {
             address,

@@ -23,8 +23,22 @@ export const publicApi = Object.freeze({
 
   friends: () => apiRequest('/api/public/friends'),
   pulse: () => apiRequest('/api/public/pulse'),
-  search: (q, page = 1) =>
-    apiRequest(`/api/public/search?q=${encodeURIComponent(q)}&page=${page}`),
+  searchFacets: () => apiRequest('/api/public/search/facets'),
+  search: (input = {}, legacyPage = 1) => {
+    const opts = typeof input === 'string' ? { q: input, page: legacyPage } : (input || {});
+    const params = new URLSearchParams();
+    if (opts.q) params.set('q', opts.q);
+    if (opts.scope && opts.scope !== 'all') params.set('scope', opts.scope);
+    if (opts.sort && opts.sort !== 'relevance') params.set('sort', opts.sort);
+    if (opts.category) params.set('category', opts.category);
+    if (opts.tag) params.set('tag', opts.tag);
+    if (opts.series) params.set('series', opts.series);
+    if (opts.from) params.set('from', opts.from);
+    if (opts.to) params.set('to', opts.to);
+    if (opts.page && opts.page > 1) params.set('page', String(opts.page));
+    if (opts.pageSize) params.set('pageSize', String(opts.pageSize));
+    return apiRequest(`/api/public/search?${params}`);
+  },
 
   /* 访客互动端点 */
   recordArticleView: (id) => apiRequest(`/api/articles/${id}/view`, { method: 'POST' }),

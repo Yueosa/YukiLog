@@ -91,6 +91,7 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/public/pulse", get(public_api::pulse))
         .route("/api/public/search", get(public_api::search))
+        .route("/api/public/search/facets", get(public_api::search_facets))
         .route(
             "/api/friend-link-applications",
             post(public::apply_friend_link),

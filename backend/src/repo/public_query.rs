@@ -1,17 +1,19 @@
 //! 公开站只读查询 Repo：封装已发布内容过滤、排序、分页、搜索、相邻章节与站点脉搏查询。
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use chrono::{DateTime, FixedOffset, Utc};
 use sea_orm::{
-    ColumnTrait, ConnectionTrait, EntityTrait, JoinType, PaginatorTrait, QueryFilter, QueryOrder,
-    QuerySelect, RelationTrait, Select, prelude::Uuid, sea_query::Expr,
+    ColumnTrait, ConnectionTrait, DatabaseBackend, EntityTrait, JoinType, PaginatorTrait,
+    QueryFilter, QueryOrder, QuerySelect, RelationTrait, Select, Statement, prelude::Uuid,
+    sea_query::{Condition, Expr, PostgresQueryBuilder, Query as SeaQuery},
 };
 
 use crate::{
     domain::status::{ArticleSort, CommentStatus, ContentStatus},
     entities::{
-        article_tags, articles, comments, dynamic_metrics, dynamics, friend_links,
+        article_tags, articles, categories, comments, dynamic_metrics, dynamics, friend_links,
+        series, tags,
     },
     error::AppError,
 };
@@ -248,46 +250,6 @@ pub async fn recent_visible_friends(
         .await?)
 }
 
-pub async fn search_published_articles(
-    db: &impl ConnectionTrait,
-    like_pattern: &str,
-    offset: u64,
-    limit: u64,
-) -> Result<(Vec<articles::Model>, u64), AppError> {
-    let query = published_articles_query(Utc::now().fixed_offset()).filter(
-        Expr::col(articles::Column::Title)
-            .like(like_pattern)
-            .or(Expr::col(articles::Column::Summary).like(like_pattern))
-            .or(Expr::col(articles::Column::BodyMarkdown).like(like_pattern)),
-    );
-    let total = query.clone().count(db).await?;
-    let models = query
-        .order_by_desc(articles::Column::PublishedAt)
-        .offset(offset)
-        .limit(limit)
-        .all(db)
-        .await?;
-    Ok((models, total))
-}
-
-pub async fn search_published_dynamics(
-    db: &impl ConnectionTrait,
-    like_pattern: &str,
-    offset: u64,
-    limit: u64,
-) -> Result<(Vec<dynamics::Model>, u64), AppError> {
-    let query = published_dynamics_query(Utc::now().fixed_offset())
-        .filter(Expr::col(dynamics::Column::ContentMarkdown).like(like_pattern));
-    let total = query.clone().count(db).await?;
-    let models = query
-        .order_by_desc(dynamics::Column::PublishedAt)
-        .offset(offset)
-        .limit(limit)
-        .all(db)
-        .await?;
-    Ok((models, total))
-}
-
 /// 统计每个分类下已发布且到点的公开文章数。
 pub async fn list_published_category_counts(
     db: &impl ConnectionTrait,
@@ -304,4 +266,193 @@ pub async fn list_published_category_counts(
         .into_iter()
         .map(|(id, count)| (id, count.max(0) as u64))
         .collect())
+}
+
+/// 统计每个标签下已发布且到点的公开文章数。
+pub async fn list_published_tag_counts(
+    db: &impl ConnectionTrait,
+) -> Result<HashMap<Uuid, u64>, AppError> {
+    let now = Utc::now().fixed_offset();
+    let rows = db
+        .query_all(Statement::from_sql_and_values(
+            DatabaseBackend::Postgres,
+            r#"
+SELECT at.tag_id, COUNT(*)::bigint AS cnt
+FROM article_tags at
+JOIN articles a ON a.id = at.article_id
+WHERE a.status = $1 AND a.published_at <= $2
+GROUP BY at.tag_id
+"#,
+            [ContentStatus::Published.as_str().into(), now.into()],
+        ))
+        .await?;
+    let mut map = HashMap::with_capacity(rows.len());
+    for row in rows {
+        let id: Uuid = row.try_get("", "tag_id")?;
+        let cnt: i64 = row.try_get("", "cnt")?;
+        map.insert(id, cnt.max(0) as u64);
+    }
+    Ok(map)
+}
+
+/// 收集全站已发布文章与动态的有序去重年月列表（`YYYY-MM`，东八区自然月）。
+pub async fn list_published_year_months(
+    db: &impl ConnectionTrait,
+) -> Result<Vec<String>, AppError> {
+    let now = Utc::now().fixed_offset();
+    let rows = db
+        .query_all(Statement::from_sql_and_values(
+            DatabaseBackend::Postgres,
+            r#"
+SELECT DISTINCT to_char(published_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM') AS ym
+FROM (
+    SELECT published_at FROM articles WHERE status = $1 AND published_at <= $2
+    UNION ALL
+    SELECT published_at FROM dynamics WHERE status = $1 AND published_at <= $2
+) combined
+WHERE published_at IS NOT NULL
+ORDER BY ym ASC
+"#,
+            [ContentStatus::Published.as_str().into(), now.into()],
+        ))
+        .await?;
+    let mut months = BTreeSet::new();
+    for row in rows {
+        if let Ok(ym) = row.try_get::<String>("", "ym") {
+            if !ym.is_empty() {
+                months.insert(ym);
+            }
+        }
+    }
+    Ok(months.into_iter().collect())
+}
+
+pub struct ArticleSearchCriteria<'a> {
+    pub patterns: &'a [String],
+    pub category_id: Option<Uuid>,
+    pub tag_id: Option<Uuid>,
+    pub series_id: Option<Uuid>,
+    pub published_from: Option<DateTime<FixedOffset>>,
+    pub published_to: Option<DateTime<FixedOffset>>,
+    pub max_candidates: u64,
+}
+
+/// 多词大小写无关 + 分类/标签/系列/时间复合检索已发布文章。
+/// 每词匹配：标题 / 摘要 / 正文 / 分类名 / 标签名 / 系列名。
+pub async fn search_published_articles_advanced(
+    db: &impl ConnectionTrait,
+    criteria: &ArticleSearchCriteria<'_>,
+) -> Result<Vec<articles::Model>, AppError> {
+    let mut query = published_articles_query(Utc::now().fixed_offset());
+    if let Some(category_id) = criteria.category_id {
+        query = query.filter(articles::Column::CategoryId.eq(category_id));
+    }
+    if let Some(tag_id) = criteria.tag_id {
+        let tag_articles = SeaQuery::select()
+            .column(article_tags::Column::ArticleId)
+            .from(article_tags::Entity)
+            .and_where(Expr::col(article_tags::Column::TagId).eq(tag_id))
+            .to_owned();
+        query = query.filter(articles::Column::Id.in_subquery(tag_articles));
+    }
+    if let Some(series_id) = criteria.series_id {
+        query = query.filter(articles::Column::SeriesId.eq(series_id));
+    }
+    if let Some(from) = criteria.published_from {
+        query = query.filter(articles::Column::PublishedAt.gte(from));
+    }
+    if let Some(to) = criteria.published_to {
+        query = query.filter(articles::Column::PublishedAt.lt(to));
+    }
+
+    for pattern in criteria.patterns {
+        let cat_match = SeaQuery::select()
+            .column(categories::Column::Id)
+            .from(categories::Entity)
+            .and_where(Expr::cust_with_values(
+                "categories.name ILIKE $1 ESCAPE '\\'",
+                [pattern.clone()],
+            ))
+            .to_owned();
+        let series_match = SeaQuery::select()
+            .column(series::Column::Id)
+            .from(series::Entity)
+            .and_where(Expr::cust_with_values(
+                "series.name ILIKE $1 ESCAPE '\\'",
+                [pattern.clone()],
+            ))
+            .to_owned();
+        let tag_ids = SeaQuery::select()
+            .column(tags::Column::Id)
+            .from(tags::Entity)
+            .and_where(Expr::cust_with_values(
+                "tags.name ILIKE $1 ESCAPE '\\'",
+                [pattern.clone()],
+            ))
+            .to_owned();
+        let tag_article_match = SeaQuery::select()
+            .column(article_tags::Column::ArticleId)
+            .from(article_tags::Entity)
+            .and_where(Expr::col(article_tags::Column::TagId).in_subquery(tag_ids))
+            .to_owned();
+
+        let term_cond = Condition::any()
+            .add(Expr::cust_with_values(
+                "articles.title ILIKE $1 ESCAPE '\\'",
+                [pattern.clone()],
+            ))
+            .add(Expr::cust_with_values(
+                "COALESCE(articles.summary, '') ILIKE $1 ESCAPE '\\'",
+                [pattern.clone()],
+            ))
+            .add(Expr::cust_with_values(
+                "articles.body_markdown ILIKE $1 ESCAPE '\\'",
+                [pattern.clone()],
+            ))
+            .add(articles::Column::CategoryId.in_subquery(cat_match))
+            .add(articles::Column::SeriesId.in_subquery(series_match))
+            .add(articles::Column::Id.in_subquery(tag_article_match));
+        query = query.filter(term_cond);
+    }
+
+    let _ = PostgresQueryBuilder;
+    Ok(query
+        .order_by_desc(articles::Column::PublishedAt)
+        .limit(criteria.max_candidates)
+        .all(db)
+        .await?)
+}
+
+/// 多词大小写无关 + 时间区间检索已发布动态（正文 + 心情）。
+pub async fn search_published_dynamics_advanced(
+    db: &impl ConnectionTrait,
+    patterns: &[String],
+    published_from: Option<DateTime<FixedOffset>>,
+    published_to: Option<DateTime<FixedOffset>>,
+    max_candidates: u64,
+) -> Result<Vec<dynamics::Model>, AppError> {
+    let mut query = published_dynamics_query(Utc::now().fixed_offset());
+    if let Some(from) = published_from {
+        query = query.filter(dynamics::Column::PublishedAt.gte(from));
+    }
+    if let Some(to) = published_to {
+        query = query.filter(dynamics::Column::PublishedAt.lt(to));
+    }
+    for pattern in patterns {
+        let cond = Condition::any()
+            .add(Expr::cust_with_values(
+                "dynamics.content_markdown ILIKE $1 ESCAPE '\\'",
+                [pattern.clone()],
+            ))
+            .add(Expr::cust_with_values(
+                "COALESCE(dynamics.mood, '') ILIKE $1 ESCAPE '\\'",
+                [pattern.clone()],
+            ));
+        query = query.filter(cond);
+    }
+    Ok(query
+        .order_by_desc(dynamics::Column::PublishedAt)
+        .limit(max_candidates)
+        .all(db)
+        .await?)
 }

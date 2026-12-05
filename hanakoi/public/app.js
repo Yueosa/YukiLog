@@ -90,6 +90,23 @@ export class YukilogApp extends YukilogElement {
     window.addEventListener('yukilog:navigate', onRoute, { signal: this.signal });
     window.addEventListener('scroll', this.#onScroll, { passive: true, signal: this.signal });
     window.addEventListener('resize', () => this.#syncNavThumb(), { passive: true, signal: this.signal });
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        const isCmdK = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k';
+        const tag = e.composedPath?.()[0]?.tagName || '';
+        const editing = tag === 'INPUT' || tag === 'TEXTAREA' || e.composedPath?.()[0]?.isContentEditable;
+        if (isCmdK || (!editing && !e.ctrlKey && !e.metaKey && !e.altKey && e.key === '/')) {
+          e.preventDefault();
+          if (window.location.pathname !== '/search') {
+            navigatePath('/search');
+          } else {
+            window.dispatchEvent(new CustomEvent('yukilog:focus-search'));
+          }
+        }
+      },
+      { signal: this.signal },
+    );
 
     void publicApi.site().then((data) => {
       this.#site = data;
