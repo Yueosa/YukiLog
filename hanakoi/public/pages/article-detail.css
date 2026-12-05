@@ -191,15 +191,15 @@
 
 .post-toc {
   position: absolute;
-  top: 56px;
+  top: 0;
   right: calc(100% + 36px);
   width: 212px;
-  height: calc(100% - 56px);
+  height: 100%;
 }
 
 .post-toc-sticky {
   position: sticky;
-  top: 104px;
+  top: 108px;
   max-height: calc(100dvh - 144px);
   overflow-y: auto;
   overflow-x: hidden;
@@ -376,8 +376,9 @@
 
 .post-note {
   position: relative;
-  padding: 2px 0 2px 16px;
+  padding: 4px 8px 4px 18px;
   margin-inline-start: calc(var(--note-depth, 0) * 10px);
+  border-radius: 8px;
   font-size: 12.5px;
   line-height: 1.72;
   color: color-mix(in srgb, var(--yk-color-ink-muted) 92%, var(--yk-color-ink));
@@ -388,8 +389,8 @@
 .post-note::before {
   content: '◆';
   position: absolute;
-  left: 0;
-  top: 4px;
+  left: 4px;
+  top: 7px;
   font-size: 8px;
   color: var(--yk-color-secondary);
   transition: color 200ms ease, transform 200ms ease;
@@ -397,16 +398,12 @@
 
 .post-note.is-hl {
   color: var(--yk-color-ink);
-  background: color-mix(in srgb, var(--yk-color-secondary-soft) 70%, transparent);
-  border-radius: 8px;
-  padding: 4px 8px 4px 18px;
+  background: color-mix(in srgb, var(--yk-color-secondary-soft) 78%, transparent);
 }
 
 .post-note.is-hl::before {
-  left: 4px;
-  top: 7px;
   color: var(--yk-color-secondary-strong);
-  transform: scale(1.25);
+  transform: scale(1.22);
 }
 
 .post-note.is-dim {
@@ -455,20 +452,33 @@
   background: color-mix(in srgb, var(--yk-color-secondary) 24%, transparent);
 }
 
-/* ===== 正文/旁注点击弹出的多级叠层旁注栈 ===== */
+/* ===== 正文/旁注点击弹出的多级叠层旁注栈（原生 Top-Layer popover，零滚动条零抖动） ===== */
 .note-pop-stack {
   position: fixed;
-  z-index: 260;
+  inset: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
   width: min(336px, calc(100vw - 24px));
   max-height: calc(100dvh - 28px);
   overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+
+.note-pop-stack::-webkit-scrollbar {
+  display: none;
+}
+
+.note-pop-stack:popover-open {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  scrollbar-width: thin;
 }
 
-.note-pop-stack:empty {
+.note-pop-stack:not(:popover-open) {
   display: none;
 }
 

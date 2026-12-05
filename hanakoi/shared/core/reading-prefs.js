@@ -13,9 +13,9 @@ export const LAYOUT_PRESETS = Object.freeze([
 ]);
 
 export const FONT_PRESETS = Object.freeze([
-  { id: 'sm', label: '小', hint: '92%', scale: 0.92 },
+  { id: 'sm', label: '小', hint: '88%', scale: 0.88 },
   { id: 'md', label: '标', hint: '100%', scale: 1 },
-  { id: 'lg', label: '大', hint: '112%', scale: 1.12 },
+  { id: 'lg', label: '大', hint: '118%', scale: 1.18 },
 ]);
 
 function readStorage(key, allowed, fallback) {

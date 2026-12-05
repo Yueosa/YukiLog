@@ -172,6 +172,8 @@ fn sanitize(html: &str) -> String {
         .link_rel(Some("noopener noreferrer"))
         .add_tags(["input", "section", "span", "details", "summary", "ruby", "rp", "rt", "video", "audio"])
         .add_tag_attributes("input", ["type", "checked", "disabled"])
+        .add_tag_attributes("ol", ["start"])
+        .add_tag_attributes("li", ["value", "data-list-label"])
         .add_tag_attributes("details", ["open"])
         .add_tag_attributes("pre", ["style", "data-lang"])
         .add_tag_attributes("span", ["style"])
@@ -187,6 +189,21 @@ fn sanitize(html: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ordered_list_custom_value_and_label_survive_sanitizer() {
+        let rendered = render("1. 第一项\n    2. 自定义序号\n    1.2 多段点号\n");
+        assert!(
+            rendered.html.contains("start=\"2\"") || rendered.html.contains("value=\"2\""),
+            "{}",
+            rendered.html
+        );
+        assert!(
+            rendered.html.contains("data-list-label=\"1.2\""),
+            "{}",
+            rendered.html
+        );
+    }
 
     #[test]
     fn latest_markup_preserves_native_media_nested_notes_and_relative_toc() {

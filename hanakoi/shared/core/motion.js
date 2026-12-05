@@ -72,12 +72,14 @@ export function animatePageEnter(el, direction = 0) {
   if (!el || REDUCED() || typeof el.animate !== 'function') return;
   const dx = direction > 0 ? 34 : direction < 0 ? -34 : 0;
   const dy = direction === 0 ? 14 : 0;
+  // 严禁使用 fill: 'both'，否则动画结束后会残留 transform: translate3d(0,0,0)，
+  // 把元素变成 Fixed Containing Block 导致页内 position: fixed 浮件全部掉到文档底部！
   el.animate(
     [
       { opacity: 0, transform: `translate3d(${dx}px, ${dy}px, 0)` },
       { opacity: 1, transform: 'translate3d(0, 0, 0)' },
     ],
-    { duration: 360, easing: EASE_SPRING, fill: 'both' },
+    { duration: 360, easing: EASE_SPRING, fill: 'backwards' },
   );
 }
 
@@ -103,7 +105,7 @@ export function animateStagger(elements, opts = {}) {
         duration,
         delay: Math.min(index * stagger, 220),
         easing: EASE_SPRING,
-        fill: 'both',
+        fill: 'backwards',
       },
     );
     index += 1;

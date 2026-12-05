@@ -72,6 +72,7 @@ export class YukilogPageArticle extends YukilogElement {
 
   #noteMap = new Map();
   #notePopOrigin = null;
+  #notePopScrollY = 0;
   #resizeObserver = null;
   #railMedia = null;
 
@@ -154,7 +155,21 @@ export class YukilogPageArticle extends YukilogElement {
     }
   }
 
+  #captureReadingAnchor() {
+    const artEl = this.$('yukilog-prose')?.root?.querySelector('article');
+    if (!artEl) return null;
+    const blocks = artEl.querySelectorAll('h2, h3, p, pre, .lm-cols, .lm-callout, .lm-fold, blockquote, table');
+    for (const el of blocks) {
+      const rect = el.getBoundingClientRect();
+      if (rect.bottom > 96 && rect.top < window.innerHeight) {
+        return { el, top: rect.top };
+      }
+    }
+    return null;
+  }
+
   #applyReadingPrefs = () => {
+    const anchor = this.#captureReadingAnchor();
     const inner = this.$('.inner-page');
     const page = this.$('.article-page');
     const prose = this.$('yukilog-prose');
@@ -167,6 +182,15 @@ export class YukilogPageArticle extends YukilogElement {
     }
     for (const btn of this.$$('[data-font-opt]')) {
       btn.classList.toggle('is-active', btn.dataset.fontOpt === readingPrefs.font);
+    }
+
+    // 同步补偿当前阅读锚点位移，调节布局/字号时视野稳停在正在读的那一行，绝不跳动
+    if (anchor && anchor.el.isConnected) {
+      const afterTop = anchor.el.getBoundingClientRect().top;
+      const delta = afterTop - anchor.top;
+      if (Math.abs(delta) > 1) {
+        window.scrollBy({ top: delta, behavior: 'instant' });
+      }
     }
     requestAnimationFrame(() => {
       prose?.relayout?.();
@@ -189,9 +213,9 @@ export class YukilogPageArticle extends YukilogElement {
     const pctEl = this.$('.toc-foot b');
     if (pctEl) pctEl.textContent = `${pct}%`;
 
-    // 滚动超过一小段距离时自动收起正文行内旁注栈，避免遮挡新段落
+    // 主动滚动超过 48px 时才自动收起旁注栈，绝不会因点击微抖 1px 被误杀
     const pop = this.$('#note-pop-stack');
-    if (pop && pop.childElementCount > 0) {
+    if (pop && pop.childElementCount > 0 && Math.abs(window.scrollY - this.#notePopScrollY) > 48) {
       this.#closeNotePopFrom(0);
     }
 
@@ -375,17 +399,24 @@ export class YukilogPageArticle extends YukilogElement {
     const allNotes = [...aside.querySelectorAll('.post-note')];
     const noteById = new Map(allNotes.map((n) => [n.dataset.noteId, n]));
 
-    for (const refLink of prose.root.querySelectorAll('.lm-noteref a')) {
+    // 同时绑定正文与右侧旁注栏内部的所有 .lm-noteref a（含嵌套子旁注 [1.1] / [4.1]！）
+    const refLinks = [
+      ...prose.root.querySelectorAll('.lm-noteref a'),
+      ...aside.querySelectorAll('.lm-noteref a'),
+    ];
+    for (const refLink of refLinks) {
       const anchor = refLink.getAttribute('href')?.replace(/^#/, '') || '';
-      const noteEl = noteById.get(anchor);
-      if (!noteEl) continue;
+      const targetNote = noteById.get(anchor);
+      if (!targetNote) continue;
+      const hostNote = refLink.closest('.post-note');
 
       refLink.addEventListener(
         'mouseenter',
         () => {
-          noteEl.classList.add('is-hl');
+          targetNote.classList.add('is-hl');
           for (const other of allNotes) {
-            if (other !== noteEl) other.classList.add('is-dim');
+            if (other !== targetNote && other !== hostNote) other.classList.add('is-dim');
+            else other.classList.remove('is-dim');
           }
         },
         { signal: this.signal },
@@ -393,13 +424,13 @@ export class YukilogPageArticle extends YukilogElement {
       refLink.addEventListener(
         'mouseleave',
         () => {
-          noteEl.classList.remove('is-hl');
+          targetNote.classList.remove('is-hl');
           for (const other of allNotes) other.classList.remove('is-dim');
         },
         { signal: this.signal },
       );
-      noteEl.addEventListener('mouseenter', () => refLink.classList.add('hl'), { signal: this.signal });
-      noteEl.addEventListener('mouseleave', () => refLink.classList.remove('hl'), { signal: this.signal });
+      targetNote.addEventListener('mouseenter', () => refLink.classList.add('hl'), { signal: this.signal });
+      targetNote.addEventListener('mouseleave', () => refLink.classList.remove('hl'), { signal: this.signal });
     }
 
     // 右侧旁注内点击子旁注上标 -> 弹出子旁注卡片（绝不改 URL）；点图片进灯箱
@@ -423,12 +454,15 @@ export class YukilogPageArticle extends YukilogElement {
     );
   }
 
-  /* ===== 正文/旁注点击弹出多级叠层旁注卡片 ===== */
+  /* ===== 正文/旁注点击弹出多级叠层旁注卡片（原生 Top-Layer popover） ===== */
   #closeNotePopFrom(level) {
     const stack = this.$('#note-pop-stack');
     if (!stack) return;
     while (stack.children.length > level) {
       stack.lastElementChild?.remove();
+    }
+    if (stack.children.length === 0 && stack.matches?.(':popover-open')) {
+      try { stack.hidePopover(); } catch { /* 静默兼容 */ }
     }
   }
 
@@ -439,6 +473,7 @@ export class YukilogPageArticle extends YukilogElement {
 
     if (level === 0 && originRect) {
       this.#notePopOrigin = originRect;
+      this.#notePopScrollY = window.scrollY;
     }
     this.#closeNotePopFrom(level);
 
@@ -489,6 +524,10 @@ export class YukilogPageArticle extends YukilogElement {
 
     card.append(head, body);
     stack.append(card);
+
+    if (typeof stack.showPopover === 'function' && !stack.matches(':popover-open')) {
+      try { stack.showPopover(); } catch { /* 已打开时忽略 */ }
+    }
 
     // 定位在首次触发上标正下方，边界安全贴合视口
     const rect = this.#notePopOrigin;
@@ -965,7 +1004,7 @@ export class YukilogPageArticle extends YukilogElement {
         </div>
       </main>
 
-      <div class="note-pop-stack" id="note-pop-stack" aria-label="${c.notesTitle}"></div>
+      <div class="note-pop-stack" id="note-pop-stack" popover="manual" aria-label="${c.notesTitle}"></div>
 
       ${art.series
         ? html`
