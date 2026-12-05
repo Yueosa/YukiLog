@@ -15,7 +15,7 @@ import './pages/subscriptions.js';
 import './pages/settings.js';
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../shared/core/element.js';
-import { html } from '../shared/core/html.js';
+import { html, renderInto } from '../shared/core/html.js';
 import { ADMIN_COPY } from '../shared/copy/admin.js';
 import { COMMON_COPY } from '../shared/copy/common.js';
 import { adminStore } from './state/store.js';
@@ -79,6 +79,8 @@ export class YukilogAdmin extends YukilogElement {
   #loginUser = '';
   #loginPass = '';
   #loginError = '';
+  #loginMounted = false;
+  #bgPickIndex = Math.floor(Math.random() * 12);
 
   onConnect() {
     window.addEventListener(
@@ -89,12 +91,75 @@ export class YukilogAdmin extends YukilogElement {
       },
       { signal: this.signal },
     );
-    adminStore.addEventListener('change', () => this.requestRender(), { signal: this.signal });
+    adminStore.addEventListener(
+      'change',
+      () => {
+        // 登录页已挂载且仍未登录时，只局部刷新站点背景/头像与按钮态，绝不重建表单打断输入！
+        if (!this.#checking && !adminStore.admin && this.#loginMounted) {
+          this.#syncLoginStage();
+          return;
+        }
+        this.#loginMounted = false;
+        this.requestRender();
+      },
+      { signal: this.signal },
+    );
     void adminStore.loadPublicIdentity();
     void adminStore.restoreSession().finally(() => {
       this.#checking = false;
       this.requestRender();
     });
+  }
+
+  #pickLoginBackdrop(site) {
+    const list = site?.heroBackgrounds || [];
+    if (list.length) {
+      return list[this.#bgPickIndex % list.length]?.url || '';
+    }
+    return site?.mastheadUrl || '';
+  }
+
+  #syncLoginStage() {
+    const site = adminStore.publicSite;
+    const bgUrl = this.#pickLoginBackdrop(site);
+    const backdrop = this.$('#login-backdrop');
+    if (backdrop && bgUrl && backdrop.dataset.src !== bgUrl) {
+      backdrop.dataset.src = bgUrl;
+      const img = new Image();
+      img.onload = () => {
+        backdrop.style.backgroundImage = `url("${bgUrl}")`;
+        backdrop.classList.add('is-ready');
+      };
+      img.src = bgUrl;
+    }
+
+    const avatarHost = this.$('#login-avatar');
+    if (avatarHost && site) {
+      const name = site.ownerName || site.siteTitle || ADMIN_COPY.brand;
+      renderInto(
+        avatarHost,
+        site.avatarUrl
+          ? html`<img src="${site.avatarUrl}" alt="${name}">`
+          : html`${name.slice(0, 1)}`,
+      );
+    }
+
+    const titleEl = this.$('#login-title');
+    if (titleEl && site?.siteTitle) {
+      titleEl.textContent = site.siteTitle;
+    }
+
+    const errEl = this.$('#login-err');
+    if (errEl) {
+      errEl.textContent = this.#loginError;
+      errEl.classList.toggle('is-hidden', !this.#loginError);
+    }
+
+    const submitBtn = this.$('#login-submit');
+    if (submitBtn) {
+      if (adminStore.busy) submitBtn.setAttribute('loading', '');
+      else submitBtn.removeAttribute('loading');
+    }
   }
 
   #activeNavKey() {
@@ -129,38 +194,65 @@ export class YukilogAdmin extends YukilogElement {
   template() {
     if (this.#checking) {
       return html`
-        <div class="checking-box">
+        <div class="checking-stage">
           <yukilog-empty text="${ADMIN_COPY.auth.checking}"></yukilog-empty>
         </div>
       `;
     }
 
     if (!adminStore.admin) {
+      this.#loginMounted = true;
       const site = adminStore.publicSite;
-      const bg = site?.mastheadUrl || site?.heroBackgrounds?.[0]?.url || '';
+      const auth = ADMIN_COPY.auth;
+      const ownerInitial = (site?.ownerName || site?.siteTitle || ADMIN_COPY.brand).slice(0, 1);
+
       return html`
-        <section class="login-wrap">
-          <div class="login-art">
-            ${bg ? html`<img class="backdrop" src="${bg}" alt="">` : ''}
-            <div class="login-sig">
-              ${site?.avatarUrl ? html`<img src="${site.avatarUrl}" alt="">` : ''}
-              <div>
-                <h2>${site?.siteTitle || ADMIN_COPY.brand}</h2>
-                <p>${site?.siteDescription || ADMIN_COPY.auth.subtitle}</p>
+        <section class="login-stage">
+          <div class="login-backdrop" id="login-backdrop" aria-hidden="true"></div>
+          <div class="login-scrim" aria-hidden="true"></div>
+
+          <header class="login-corners">
+            <a class="login-pill" href="/">
+              <yukilog-icon name="chevron-left" size="14"></yukilog-icon>
+              <span>${auth.backToSite}</span>
+            </a>
+            <span class="login-pill is-traits">${auth.traits}</span>
+          </header>
+
+          <div class="login-card">
+            <div class="login-brand">
+              <div class="login-avatar-ring">
+                <span class="login-avatar" id="login-avatar">${ownerInitial}</span>
               </div>
+              <p class="login-kicker">${auth.consoleTag}</p>
+              <h1 id="login-title">${site?.siteTitle || ADMIN_COPY.brand}</h1>
+              <p>${auth.subtitle}</p>
             </div>
-          </div>
-          <div class="login-form-box">
-            <div class="login-heading">
-              <h1>${ADMIN_COPY.auth.title}</h1>
-              <p>${ADMIN_COPY.auth.subtitle}</p>
-            </div>
+
             <form class="login-form" id="login-form">
-              <yukilog-input label="${ADMIN_COPY.auth.username}" name="username" autocomplete="username" required value="${this.#loginUser}"></yukilog-input>
-              <yukilog-input label="${ADMIN_COPY.auth.password}" name="password" type="password" autocomplete="current-password" required value="${this.#loginPass}"></yukilog-input>
-              ${this.#loginError ? html`<p class="login-err">${this.#loginError}</p>` : ''}
-              <yukilog-button tone="primary" type="submit" full ${adminStore.busy ? 'loading' : ''}>${ADMIN_COPY.auth.login}</yukilog-button>
-              <yukilog-button tone="ghost" size="sm" href="/">← 返回公开站</yukilog-button>
+              <yukilog-input
+                label="${auth.username}"
+                name="username"
+                autocomplete="username"
+                placeholder="${auth.usernamePlaceholder}"
+                required
+                value="${this.#loginUser}"
+              ></yukilog-input>
+              <yukilog-input
+                label="${auth.password}"
+                name="password"
+                type="password"
+                autocomplete="current-password"
+                placeholder="${auth.passwordPlaceholder}"
+                required
+                value="${this.#loginPass}"
+              ></yukilog-input>
+              <p class="login-err ${this.#loginError ? '' : 'is-hidden'}" id="login-err">${this.#loginError}</p>
+              <div class="login-submit-row">
+                <yukilog-button id="login-submit" tone="ink" size="lg" pill full type="submit" ${adminStore.busy ? 'loading' : ''}>
+                  ${auth.login}
+                </yukilog-button>
+              </div>
             </form>
           </div>
         </section>
@@ -168,14 +260,17 @@ export class YukilogAdmin extends YukilogElement {
       `;
     }
 
+    this.#loginMounted = false;
     const active = this.#activeNavKey();
     const unread = adminStore.unreadNotifications;
     const isEditor = this.#route.name === 'article-edit';
+    const siteAvatar = adminStore.publicSite?.avatarUrl || '';
 
     return html`
       <div class="shell">
         <aside class="sidebar">
           <a class="brand" href="#/">
+            ${siteAvatar ? html`<img class="brand-avatar" src="${siteAvatar}" alt="">` : ''}
             <strong>${ADMIN_COPY.brand}</strong>
             <span>${ADMIN_COPY.brandSub}</span>
           </a>
@@ -223,26 +318,31 @@ export class YukilogAdmin extends YukilogElement {
   onRendered() {
     const form = this.$('#login-form');
     if (form) {
-      this.$('yukilog-input[name="username"]')?.addEventListener('input', (e) => { this.#loginUser = e.detail.value; }, { signal: this.signal });
-      this.$('yukilog-input[name="password"]')?.addEventListener('input', (e) => { this.#loginPass = e.detail.value; }, { signal: this.signal });
+      this.#syncLoginStage();
+      const userInput = this.$('yukilog-input[name="username"]');
+      const passInput = this.$('yukilog-input[name="password"]');
+      userInput?.addEventListener('input', (e) => { this.#loginUser = e.detail.value; }, { signal: this.signal });
+      passInput?.addEventListener('input', (e) => { this.#loginPass = e.detail.value; }, { signal: this.signal });
       form.addEventListener(
         'submit',
         (event) => {
           event.preventDefault();
           this.#loginError = '';
+          this.#syncLoginStage();
           void adminStore.run(async () => {
             try {
               await adminStore.login(this.#loginUser.trim(), this.#loginPass);
               this.#loginPass = '';
             } catch (err) {
               this.#loginError = err?.message || ADMIN_COPY.auth.loginFailed;
-              this.requestRender();
+              this.#syncLoginStage();
               throw err;
             }
           });
         },
         { signal: this.signal },
       );
+      requestAnimationFrame(() => userInput?.focus?.());
       return;
     }
 
