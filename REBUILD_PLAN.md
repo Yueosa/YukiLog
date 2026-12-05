@@ -197,3 +197,18 @@ YukiLog/
   - 整目录移除旧 `web/`、`package.json`、`pnpm-lock.yaml`、`pnpm-workspace.yaml`（净删约 2.6 万行旧代码），升级 `ops/build-release.sh`、`ops/yukilog-deploy`、`ops/bootstrap-host.sh`、`ops/nginx/yukilog.conf`、`ops/dev-local.sh` 全面实现零 Node.js 开发与部署。
   - 新增 `ops/deploy-from-git.sh`：云端 `git pull` 后运行，自动判定【首次安装模式】与【平滑更新模式】，包含脚本/systemd/Nginx 模板安全同步、增量编译缓存、全量备份、顺序 SQL 迁移、原子切换与健康检查自动回滚。
   - 验收通过：55 个自研 JS 模块语法 0 错误、`cargo test --workspace` 233 项全绿 0 警告、独立临时 PG 导入真实线上快照（`000→001→002` + `verify`）23 个 HTTP 端点全 `200 OK`；同步更新全部项目文档。
+- **2026-12-05（第 9 轮：公开站全页面精雕收官 + 上游 CodeMirror 6 零 Node 回归）**：
+  - 公开站全部页面精雕验收完成：寒蝉全圆 & FiraCode 字体体系、夜航开屏与三层波浪、顶部三胶囊（「重构 · 叙事 · 幻想」+ 订阅铃铛）、首页双栏（移除 `owner_bio`，`003_drop_owner_bio.sql`）、100dvh 文章展柜（3×2/2×3 FLIP）、100dvh 无限循环横向卷轴系列页、100dvh 双栏动态工作台、友链名片墙 + 24 小时自动健康巡检与自动下架/复活（`004_friend_health_and_series_sub.sql`）、全站统一订阅中心（文章/系列/动态独立订阅 + 防重与防风暴）、高级搜索工作台（隐私排除评论/友链 + 双端年月滑块 + 跨页 `TreeWalker` 精准定位高亮）、文章详情页（Tufte 挂边多级旁注 + Top-Layer 叠层旁注栈 + `CC BY-NC-SA 4.0` 小卡片 + 封面上下篇 + `nav-state.js` 无损进度恢复 + `reading-prefs.js` 三档布局/字号 + 左下角双形态章节浮窗）、双形态系列详情页与共享 `<yukilog-back-pill>`。
+  - 上游 `../LianMarkup` 将原版满血 CodeMirror 6 打包为锁死版本单文件 ESM vendor（`vendor/codemirror/lianmarkup-cm6.esm.js`），恢复 `View Transitions` 与全部正文漂移修复，并已成功部署至生产 `https://ly.yeastar.xin/`。
+
+## 生产库上线变更清单（部署前必核对，防止漏迁数据！）
+
+### 1. 自动执行部分（`sudo ./ops/deploy-from-git.sh` 自动备份并幂等执行）
+- 顺序数据库迁移 `000_base`（旧库自动登记基线）→ `001_add_series_chapters` → `002_cleanup_legacy_appearance` → `003_drop_owner_bio` → `004_friend_health_and_series_sub`（含校验和 `verify`）；
+- Nginx 静态资源强缓存（`/static/vendor/`、`/static/shared/assets/fonts/`）与三层限流（`yukilog_api` / `yukilog_search` / `yukilog_writes`）。
+
+### 2. 需站长在生产环境同步的 3 项真实业务数据（此前仅放在本地 `.build-tmp/local-seed/` 演练）
+1. **新建系列 `Arch Linux: 折腾日记`（`slug: arch-linux-notes`）**：上传竖屏封面图 `arch-linux-cover.jpg`，并将 4 篇 Arch 相关文章（`archlinux-guide`、`arch-linux-mihomo-webui-clash`、`hyprland-linuxqq-fcitx`、`hyprland-layout-bug-1`）按序归入该系列（不设章，保持纯篇形态）；
+2. **补齐 2 位友链的真实头像 URL**：为 `Fuhao574` 与 `Levy的博客` 补填真实头像外链；
+3. **为 `ShellStory: 贝壳的故事` 编排 3 个章与 11 节**：建立 `第零章 · 贝壳的故事`（1 节）、`第一章 · 价值和交换`（4 节）、`第二章 · 创造货币`（6 节），并填入各篇 `series_title` 精简短标题（可通过后续完善的管理端 `#/series` 分章编排界面操作，或由站长审核幂等 SQL 脚本在生产库执行）。
+

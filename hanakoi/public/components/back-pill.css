@@ -1,0 +1,34 @@
+:host {
+  display: inline-flex;
+  align-self: flex-start;
+  flex: none;
+}
+
+.back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 16px 7px 12px;
+  border: 1px solid var(--yk-color-border);
+  border-radius: var(--yk-radius-pill);
+  background: var(--yk-color-surface-glass);
+  backdrop-filter: blur(10px);
+  color: var(--yk-color-ink-muted);
+  font-size: var(--yk-text-xs);
+  font-weight: 600;
+  box-shadow: var(--yk-shadow-xs);
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    color var(--yk-dur-fast) var(--yk-ease-out),
+    border-color var(--yk-dur-fast) var(--yk-ease-out),
+    background var(--yk-dur-fast) var(--yk-ease-out),
+    transform var(--yk-dur-fast) var(--yk-ease-out);
+}
+
+.back-btn:hover {
+  border-color: var(--yk-color-primary);
+  background: var(--yk-color-surface);
+  color: var(--yk-color-primary-strong);
+  transform: translateX(-3px);
+}

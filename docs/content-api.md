@@ -138,9 +138,9 @@ UUID 必须存在于媒体库，数组顺序即 `position` 展示顺序，传 `[
 - `GET /api/public/series/{slug}` → `{ slug, name, description | null,
   coverUrl | null, chapters: [{ chapterLabel | null, sectionNumber | null, slug,
   title, seriesTitle | null, summary | null, coverUrl | null, seriesOrder | null,
-  publishedAt }] }`；`chapters` 只含已发布章节，按 `seriesOrder` 升序（未排序成员
-  排最后，平局按发布时间次序）；已编排章/节时附带 `chapterLabel`（如 `第 1 章 · ...`）
-  与 `sectionNumber`；不存在返回 404；
+  publishedAt, views, likes }] }`；`chapters` 只含已发布章节，按 `seriesOrder` 升序（未排序成员
+  排最后，平局按发布时间次序）；已编排章/节时 `chapterLabel` 直接返回站长原始章标题并附带
+  `sectionNumber`；不存在返回 404；
 - `GET /api/public/articles/{slug}/comments` → `{ items: [CommentItem], total }`，
   只含 visible、按时间升序；`CommentItem = { id, parentId | null, displayName,
   avatarUrl, website | null, contentHtml, createdAt }`，`contentHtml` 是转义后

@@ -162,6 +162,8 @@ pub struct SeriesChapterItem {
     pub cover_url: Option<String>,
     pub series_order: Option<i32>,
     pub published_at: String,
+    pub views: i64,
+    pub likes: i64,
 }
 
 #[derive(Debug, Serialize)]
@@ -649,6 +651,7 @@ pub async fn series_detail(
             .published_at
             .expect("published article has timestamp");
         let cover_url = cover_media_url(db, chapter.cover_media_id).await?;
+        let metrics = repo::articles::find_metrics(db, chapter.id).await?;
         let (chapter_label, section_number) = labels.remove(&chapter.id).unzip();
         chapter_items.push(SeriesChapterItem {
             chapter_label,
@@ -660,6 +663,8 @@ pub async fn series_detail(
             cover_url: (!cover_url.is_empty()).then_some(cover_url),
             series_order: chapter.series_order,
             published_at: published_at.to_rfc3339(),
+            views: metrics.as_ref().map(|m| m.view_count).unwrap_or(0),
+            likes: metrics.as_ref().map(|m| m.like_count).unwrap_or(0),
         });
     }
     Ok(SeriesDetailResponse {

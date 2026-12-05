@@ -173,16 +173,15 @@ pub async fn outline(
     Ok(chapters)
 }
 
-/// 按文章 ID 索引章名与节号，仅对调用方已筛出可见文章使用。
+/// 按文章 ID 索引站长原始章名与节号，仅对调用方已筛出可见文章使用。
 pub async fn section_labels(
     db: &impl ConnectionTrait,
     series_id: Uuid,
 ) -> Result<HashMap<Uuid, (String, i32)>, AppError> {
     let mut labels = HashMap::new();
-    for (index, group) in outline(db, series_id).await?.into_iter().enumerate() {
-        let title = format!("第 {} 章 · {}", index + 1, group.title);
+    for group in outline(db, series_id).await? {
         for section in group.sections {
-            labels.insert(section.article_id, (title.clone(), section.number));
+            labels.insert(section.article_id, (group.title.clone(), section.number));
         }
     }
     Ok(labels)

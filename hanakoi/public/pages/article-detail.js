@@ -11,10 +11,9 @@ import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core
 import { html, rawHtml, renderInto } from '../../shared/core/html.js';
 import { scrollAndHighlightInRoot } from '../../shared/core/highlight.js';
 import { scrollToHashTarget } from '../../shared/core/motion.js';
-import { getBackLabel } from '../../shared/core/nav-state.js';
 import { FONT_PRESETS, LAYOUT_PRESETS, readingPrefs } from '../../shared/core/reading-prefs.js';
 import { formatDate, formatDotDate } from '../../shared/core/format.js';
-import { navigateBackOr, navigatePath, parseQuery } from '../../shared/core/router.js';
+import { navigatePath, parseQuery } from '../../shared/core/router.js';
 import { paletteFor } from '../../shared/components/cover.js';
 import { openImageViewer } from '../../shared/components/image-viewer.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
@@ -586,34 +585,79 @@ export class YukilogPageArticle extends YukilogElement {
     }
   }
 
-  /* ===== 左下角系列选集浮窗局部渲染 ===== */
+  /* ===== 左下角系列章节浮窗局部渲染（无章平铺 vs 有章可折叠两级树，默认仅展开当前所在章） ===== */
   #renderEpisodesList() {
     const host = this.$('#episodes-list');
     if (!host || !this.#article) return;
     const art = this.#article;
     const chapters = this.#seriesChapters;
     const hasGroups = chapters.some((ch) => Boolean(ch.chapterLabel));
-    let lastGroup = '';
 
-    renderInto(
-      host,
-      html`${chapters.map((ch, idx) => {
-        const group = ch.chapterLabel || PUBLIC_COPY.series.unassignedGroup;
-        const header = hasGroups && group !== lastGroup
-          ? ((lastGroup = group), html`<div class="ep-group-label">${group}</div>`)
-          : '';
-        const no = ch.sectionNumber
-          ? String(ch.sectionNumber).padStart(2, '0')
-          : String(idx + 1).padStart(2, '0');
-        return html`
-          ${header}
-          <a class="ep-item ${ch.slug === art.slug ? 'is-now' : ''}" href="/articles/${encodeURIComponent(ch.slug)}" data-spa>
-            <span class="ep-no">${no}</span>
-            <span>${ch.seriesTitle || ch.title}</span>
-          </a>
-        `;
-      })}`,
-    );
+    if (!hasGroups) {
+      renderInto(
+        host,
+        html`${chapters.map((ch, idx) => {
+          const no = String(idx + 1).padStart(2, '0');
+          return html`
+            <a class="ep-item ${ch.slug === art.slug ? 'is-now' : ''}" href="/articles/${encodeURIComponent(ch.slug)}" data-spa>
+              <span class="ep-no">${no}</span>
+              <span>${ch.seriesTitle || ch.title}</span>
+            </a>
+          `;
+        })}`,
+      );
+    } else {
+      const grouped = [];
+      const byTitle = new Map();
+      for (const ch of chapters) {
+        const key = ch.chapterLabel || PUBLIC_COPY.series.unassignedGroup;
+        let bucket = byTitle.get(key);
+        if (!bucket) {
+          bucket = { title: key, items: [], hasCurrent: false };
+          byTitle.set(key, bucket);
+          grouped.push(bucket);
+        }
+        if (ch.slug === art.slug) bucket.hasCurrent = true;
+        bucket.items.push(ch);
+      }
+      // 默认仅展开当前正在读的那一章（若都不匹配则展开第一章）
+      const anyCurrent = grouped.some((g) => g.hasCurrent);
+      renderInto(
+        host,
+        html`${grouped.map((g, gIdx) => {
+          const openByDefault = g.hasCurrent || (!anyCurrent && gIdx === 0);
+          return html`
+            <section class="ep-group ${openByDefault ? 'is-open' : ''} ${g.hasCurrent ? 'is-current-group' : ''}">
+              <button type="button" class="ep-group-btn" data-toggle-ep-group>
+                <span>${g.title}</span>
+                <span class="ep-group-meta">
+                  <span>${g.items.length} ${PUBLIC_COPY.series.sectionUnit}</span>
+                  <span class="ep-group-chevron"><yukilog-icon name="chevron-down" size="13"></yukilog-icon></span>
+                </span>
+              </button>
+              <div class="ep-group-body">
+                ${g.items.map((ch, idx) => {
+                  const no = ch.sectionNumber
+                    ? String(ch.sectionNumber).padStart(2, '0')
+                    : String(idx + 1).padStart(2, '0');
+                  return html`
+                    <a class="ep-item ${ch.slug === art.slug ? 'is-now' : ''}" href="/articles/${encodeURIComponent(ch.slug)}" data-spa>
+                      <span class="ep-no">${no}</span>
+                      <span>${ch.seriesTitle || ch.title}</span>
+                    </a>
+                  `;
+                })}
+              </div>
+            </section>
+          `;
+        })}`,
+      );
+      for (const btn of host.querySelectorAll('[data-toggle-ep-group]')) {
+        btn.addEventListener('click', () => {
+          btn.closest('.ep-group')?.classList.toggle('is-open');
+        });
+      }
+    }
 
     for (const a of host.querySelectorAll('a[data-spa]')) {
       a.addEventListener('click', (e) => {
@@ -811,7 +855,10 @@ export class YukilogPageArticle extends YukilogElement {
 
     const noteGroups = groupNotes(art.notes || []);
     const currentPos = art.series?.order != null ? art.series.order + 1 : null;
-    const backLabel = getBackLabel(c.backToList);
+    const fallbackBack = art.series?.slug
+      ? `/series/${encodeURIComponent(art.series.slug)}`
+      : '/articles';
+    const fallbackBackLabel = art.series?.slug ? PUBLIC_COPY.series.backToList : c.backToList;
     const authorName = this.#site?.ownerName || this.#site?.siteTitle || COMMON_COPY.brand;
     const canonicalUrl = `${window.location.origin}/articles/${art.slug}`;
 
@@ -845,10 +892,7 @@ export class YukilogPageArticle extends YukilogElement {
             : ''}
 
           <div class="post-top-bar">
-            <button type="button" class="back-pill" data-act="back">
-              <yukilog-icon name="chevron-left" size="14"></yukilog-icon>
-              <span>${backLabel}</span>
-            </button>
+            <yukilog-back-pill fallback="${fallbackBack}" fallback-label="${fallbackBackLabel}"></yukilog-back-pill>
           </div>
 
           <div class="article-sheet">
@@ -946,11 +990,8 @@ export class YukilogPageArticle extends YukilogElement {
             </section>
 
             <div class="back-pill-row">
-              <button type="button" class="back-pill" data-act="back">
-                <yukilog-icon name="chevron-left" size="14"></yukilog-icon>
-                <span>${backLabel}</span>
-              </button>
-              <button type="button" class="back-pill" data-act="copy-link">
+              <yukilog-back-pill fallback="${fallbackBack}" fallback-label="${fallbackBackLabel}"></yukilog-back-pill>
+              <button type="button" class="copy-link-pill" data-act="copy-link">
                 <yukilog-icon name="copy" size="13"></yukilog-icon>
                 <span>${c.copyLink}</span>
               </button>
@@ -1226,14 +1267,6 @@ export class YukilogPageArticle extends YukilogElement {
         },
         { signal: this.signal },
       );
-    }
-
-    // 顶部 & 底部双返回胶囊：无损回到站内来源与滚动进度
-    const fallbackBack = this.#article.series?.slug
-      ? `/series/${encodeURIComponent(this.#article.series.slug)}`
-      : '/articles';
-    for (const btn of this.$$('[data-act="back"]')) {
-      btn.addEventListener('click', () => navigateBackOr(fallbackBack), { signal: this.signal });
     }
 
     for (const btn of this.$$('[data-act="copy-link"]')) {
