@@ -557,6 +557,13 @@
 }
 
 @media (max-width: 680px) {
+  .toolbar-row > * {
+    max-width: 100%;
+  }
+  .ctrl-search {
+    max-width: none;
+    width: 100%;
+  }
   .tag-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

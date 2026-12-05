@@ -581,8 +581,12 @@
   .targets-scroll {
     max-height: 220px;
   }
+  .toolbar-row > * {
+    max-width: 100%;
+  }
   .ctrl-selects {
     margin-left: 0;
+    flex-wrap: wrap;
   }
   .showcase-foot {
     grid-template-columns: 1fr;

@@ -14,25 +14,29 @@
 .topbar {
   flex: none;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px 12px;
 }
 
 .topbar-left {
   display: flex;
   align-items: center;
   gap: 10px;
+  min-width: 0;
 }
 
 .dyn-stats {
   font-family: var(--yk-font-mono);
   font-size: var(--yk-text-xs);
   color: var(--yk-color-ink-faint);
+  white-space: nowrap;
 }
 
 .topbar-right {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
@@ -412,6 +416,12 @@ input[type='file'] {
   opacity: 1;
 }
 
+@media (hover: none) {
+  .gallery-order {
+    opacity: 1;
+  }
+}
+
 .gallery-order button {
   pointer-events: auto;
   width: 22px;
@@ -467,5 +477,19 @@ input[type='file'] {
   }
   .editor-pane yukilog-editor {
     min-height: 360px;
+  }
+}
+
+@media (max-width: 680px) {
+  .topbar-left {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .topbar-right {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .side-foot {
+    flex-wrap: wrap;
   }
 }

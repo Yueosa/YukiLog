@@ -190,6 +190,12 @@
   opacity: 1;
 }
 
+@media (hover: none) {
+  .zoom-btn {
+    opacity: 1;
+  }
+}
+
 .zoom-btn:hover {
   background: rgb(16 24 34 / 86%);
 }

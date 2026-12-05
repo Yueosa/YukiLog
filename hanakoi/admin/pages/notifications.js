@@ -235,7 +235,9 @@ export class YukilogAdminNotifications extends YukilogElement {
         if (item && !item.read_at) {
           void adminApi
             .markNotificationRead(id)
-            .then((updated) => adminStore.patchNotification(updated))
+            .then(() => {
+              adminStore.patchNotification({ ...item, read_at: new Date().toISOString() });
+            })
             .catch(() => {});
         }
         if (target) navigateHash(target);
@@ -244,37 +246,50 @@ export class YukilogAdminNotifications extends YukilogElement {
 
     for (const btn of scope.querySelectorAll('[data-read]')) {
       btn.addEventListener('click', () => {
+        const id = btn.dataset.read;
+        const item = adminStore.notifications.find((n) => n.id === id);
+        if (!item) return;
         btn.setAttribute('loading', '');
         void adminStore
           .runQuiet(async () => {
-            const updated = await adminApi.markNotificationRead(btn.dataset.read);
-            adminStore.patchNotification(updated);
+            await adminApi.markNotificationRead(id);
+            adminStore.patchNotification({ ...item, read_at: new Date().toISOString() });
           })
-          .catch(() => btn.removeAttribute('loading'));
+          .finally(() => btn.removeAttribute('loading'));
       });
     }
 
     for (const btn of scope.querySelectorAll('[data-retry]')) {
       btn.addEventListener('click', () => {
+        const id = btn.dataset.retry;
         btn.setAttribute('loading', '');
         void adminStore
           .runQuiet(async () => {
-            const updated = await adminApi.retryNotificationEmail(btn.dataset.retry);
-            adminStore.patchNotification(updated);
+            await adminApi.retryNotificationEmail(id);
+            const list = await adminApi.listNotifications();
+            adminStore.notifications = list;
+            const latest = list.find((n) => n.id === id);
+            if (latest) adminStore.patchNotification(latest);
+            else adminStore.notify({ kind: 'notification-all-read' });
           }, c.retryToast)
-          .catch(() => btn.removeAttribute('loading'));
+          .finally(() => btn.removeAttribute('loading'));
       });
     }
 
     for (const btn of scope.querySelectorAll('[data-cancel]')) {
       btn.addEventListener('click', () => {
+        const id = btn.dataset.cancel;
         btn.setAttribute('loading', '');
         void adminStore
           .runQuiet(async () => {
-            const updated = await adminApi.cancelNotificationEmail(btn.dataset.cancel);
-            adminStore.patchNotification(updated);
+            await adminApi.cancelNotificationEmail(id);
+            const list = await adminApi.listNotifications();
+            adminStore.notifications = list;
+            const latest = list.find((n) => n.id === id);
+            if (latest) adminStore.patchNotification(latest);
+            else adminStore.notify({ kind: 'notification-all-read' });
           }, c.cancelToast)
-          .catch(() => btn.removeAttribute('loading'));
+          .finally(() => btn.removeAttribute('loading'));
       });
     }
   }

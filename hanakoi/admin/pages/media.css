@@ -815,8 +815,31 @@ input[type='file'] {
 }
 
 @media (max-width: 640px) {
+  .media-head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .media-search {
+    width: 100%;
+  }
+  .fetch-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
   .media-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .media-card {
+    min-width: 0;
+  }
+  .card-meta {
+    padding: 8px;
+    gap: 4px;
+  }
+  .card-ops {
+    flex-wrap: wrap;
+    gap: 4px;
   }
   .media-foot {
     grid-template-columns: 1fr;

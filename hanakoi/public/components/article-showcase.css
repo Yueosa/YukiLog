@@ -262,6 +262,10 @@
   .view-switch {
     display: none;
   }
+  .shelf-wrap {
+    flex: none;
+    min-height: auto;
+  }
   .shelf.layout-grid-3,
   .shelf.layout-grid-2 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -274,6 +278,7 @@
     display: flex;
     flex-direction: column;
     height: auto;
+    min-height: auto;
   }
   .shelf.layout-grid-2 .card-cover,
   .shelf.layout-grid-3 .card-cover {

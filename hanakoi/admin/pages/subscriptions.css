@@ -47,6 +47,10 @@
   backdrop-filter: blur(12px);
 }
 
+.filter-bar > * {
+  max-width: 100%;
+}
+
 .filter-sel {
   width: 148px;
   flex: none;
@@ -497,5 +501,21 @@ a.del-target:hover {
   .foot-count,
   .foot-spacer {
     justify-self: center;
+  }
+}
+
+@media (max-width: 640px) {
+  .subs-head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .subs-search,
+  .filter-sel {
+    width: 100%;
+  }
+  .sub-card,
+  .del-row {
+    min-width: 0;
+    max-width: 100%;
   }
 }

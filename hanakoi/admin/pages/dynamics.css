@@ -417,6 +417,23 @@
 }
 
 @media (max-width: 560px) {
+  .toolbar-row > * {
+    max-width: 100%;
+  }
+  .ctrl-search {
+    width: 100%;
+  }
+  .ctrl-selects {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+  .ctrl-selects yukilog-select {
+    max-width: none;
+  }
+  .ctrl-right {
+    width: 100%;
+    justify-content: flex-end;
+  }
   .card-grid {
     grid-template-columns: 1fr;
   }

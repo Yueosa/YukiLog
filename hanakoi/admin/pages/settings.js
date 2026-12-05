@@ -569,11 +569,11 @@ export class YukilogAdminSettings extends YukilogElement {
             <div class="panel-body">
               <div class="avatar-strip" id="avatar-box-host"></div>
               <div class="field-pair">
-                <yukilog-input label="${c.fieldSiteTitle}" data-f="siteTitle"></yukilog-input>
-                <yukilog-input label="${c.fieldOwnerName}" data-f="ownerName"></yukilog-input>
+                <yukilog-input label="${c.fieldSiteTitle}" autocomplete="off" data-f="siteTitle"></yukilog-input>
+                <yukilog-input label="${c.fieldOwnerName}" autocomplete="off" data-f="ownerName"></yukilog-input>
               </div>
-              <yukilog-input label="${c.fieldAvatarUrl}" type="url" data-f="avatarExternalUrl"></yukilog-input>
-              <yukilog-input label="${c.fieldSiteDesc}" maxlength="300" data-f="siteDescription"></yukilog-input>
+              <yukilog-input label="${c.fieldAvatarUrl}" type="url" autocomplete="off" data-f="avatarExternalUrl"></yukilog-input>
+              <yukilog-input label="${c.fieldSiteDesc}" maxlength="300" autocomplete="off" data-f="siteDescription"></yukilog-input>
             </div>
           </section>
 
@@ -608,10 +608,10 @@ export class YukilogAdminSettings extends YukilogElement {
             <div class="panel-body">
               <div id="hero-live-preview"></div>
               <div class="field-pair">
-                <yukilog-input label="${c.fieldHeroTitle}" maxlength="40" data-f="heroTitle"></yukilog-input>
-                <yukilog-input label="${c.fieldHeroAccent}" maxlength="8" data-f="heroTitleAccent"></yukilog-input>
+                <yukilog-input label="${c.fieldHeroTitle}" maxlength="40" autocomplete="off" data-f="heroTitle"></yukilog-input>
+                <yukilog-input label="${c.fieldHeroAccent}" maxlength="8" autocomplete="off" data-f="heroTitleAccent"></yukilog-input>
               </div>
-              <yukilog-input label="${c.fieldHeroQuote}" maxlength="120" data-f="heroQuote"></yukilog-input>
+              <yukilog-input label="${c.fieldHeroQuote}" maxlength="120" autocomplete="off" data-f="heroQuote"></yukilog-input>
               <div id="hero-grid-host"></div>
             </div>
           </section>
@@ -630,11 +630,9 @@ export class YukilogAdminSettings extends YukilogElement {
       <yukilog-media-picker images-only></yukilog-media-picker>
       <yukilog-focal-picker></yukilog-focal-picker>
 
+      <!-- 改密弹窗内部表单仅在打开时按需挂载，彻底防止浏览器把前面的“首屏语录”误认成登录用户名自动填入 -->
       <yukilog-modal id="pw-modal" title="${ADMIN_COPY.auth.changePassword}" size="sm">
-        <div class="pw-stack">
-          <yukilog-input label="${ADMIN_COPY.auth.currentPassword}" type="password" data-pw="current"></yukilog-input>
-          <yukilog-input label="${ADMIN_COPY.auth.newPassword}" type="password" data-pw="next"></yukilog-input>
-        </div>
+        <div id="pw-form-host"></div>
         <div slot="footer" class="modal-ops">
           <yukilog-button tone="ghost" pill data-act="close-pw">${COMMON_COPY.actions.cancel}</yukilog-button>
           <yukilog-button id="btn-do-pw" tone="ink" pill>${COMMON_COPY.actions.confirm}</yukilog-button>
@@ -734,24 +732,52 @@ export class YukilogAdminSettings extends YukilogElement {
     );
     this.$('#btn-save-settings')?.addEventListener('click', () => void this.#save(), { signal: this.signal });
 
-    // 修改密码弹窗
+    // 修改密码弹窗（按需挂载/销毁密码输入框，绝不触发浏览器对设置页表单误填充管理员用户名）
     const pwModal = this.$('#pw-modal');
+    const pwHost = this.$('#pw-form-host');
+    const unmountPwForm = () => {
+      this.#pwCurrent = '';
+      this.#pwNext = '';
+      pwHost?.replaceChildren();
+    };
+    const mountPwForm = () => {
+      if (!pwHost) return;
+      this.#pwCurrent = '';
+      this.#pwNext = '';
+      renderInto(
+        pwHost,
+        html`
+          <form class="pw-stack" id="pw-inner-form">
+            <input type="text" autocomplete="username" value="${adminStore.admin?.username || ''}" hidden>
+            <yukilog-input label="${ADMIN_COPY.auth.currentPassword}" type="password" autocomplete="current-password" data-pw="current"></yukilog-input>
+            <yukilog-input label="${ADMIN_COPY.auth.newPassword}" type="password" autocomplete="new-password" data-pw="next"></yukilog-input>
+          </form>
+        `,
+      );
+      pwHost.querySelector('[data-pw="current"]')?.addEventListener('input', (e) => { this.#pwCurrent = e.detail?.value ?? ''; });
+      pwHost.querySelector('[data-pw="next"]')?.addEventListener('input', (e) => { this.#pwNext = e.detail?.value ?? ''; });
+      pwHost.querySelector('#pw-inner-form')?.addEventListener('submit', (e) => {
+        e.preventDefault();
+        void this.#changePassword();
+      });
+    };
+    pwModal?.addEventListener('close', unmountPwForm, { signal: this.signal });
     this.$('[data-act="open-pw"]')?.addEventListener(
       'click',
       () => {
-        this.#pwCurrent = '';
-        this.#pwNext = '';
-        const cur = this.$('[data-pw="current"]');
-        const nxt = this.$('[data-pw="next"]');
-        if (cur) cur.value = '';
-        if (nxt) nxt.value = '';
+        mountPwForm();
         if (pwModal) pwModal.open = true;
       },
       { signal: this.signal },
     );
-    this.$('[data-act="close-pw"]')?.addEventListener('click', () => { if (pwModal) pwModal.open = false; }, { signal: this.signal });
-    this.$('[data-pw="current"]')?.addEventListener('input', (e) => { this.#pwCurrent = e.detail?.value ?? ''; }, { signal: this.signal });
-    this.$('[data-pw="next"]')?.addEventListener('input', (e) => { this.#pwNext = e.detail?.value ?? ''; }, { signal: this.signal });
+    this.$('[data-act="close-pw"]')?.addEventListener(
+      'click',
+      () => {
+        unmountPwForm();
+        if (pwModal) pwModal.open = false;
+      },
+      { signal: this.signal },
+    );
     this.$('#btn-do-pw')?.addEventListener('click', () => void this.#changePassword(), { signal: this.signal });
   }
 }

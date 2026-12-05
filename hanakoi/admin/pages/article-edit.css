@@ -9,9 +9,10 @@
 /* ===== 顶操作栏 ===== */
 .topbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--yk-space-3);
+  gap: 8px 12px;
   flex: none;
 }
 
@@ -19,16 +20,19 @@
   display: flex;
   align-items: center;
   gap: 10px;
+  min-width: 0;
 }
 
 .word-count {
   font-family: var(--yk-font-mono);
   font-size: var(--yk-text-xs);
   color: var(--yk-color-ink-faint);
+  white-space: nowrap;
 }
 
 .topbar-right {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
@@ -252,6 +256,17 @@
   }
   .meta-panel {
     overflow: visible;
+  }
+}
+
+@media (max-width: 680px) {
+  .topbar-left {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .topbar-right {
+    width: 100%;
+    justify-content: space-between;
   }
 }
 

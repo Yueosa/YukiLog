@@ -204,6 +204,14 @@
 
 @media (max-width: 680px) {
   .inner-page {
-    width: calc(100% - 32px);
+    width: calc(100% - 28px);
+  }
+  .toolbar-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .toolbar-right {
+    align-self: flex-end;
   }
 }

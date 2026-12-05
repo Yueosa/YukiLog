@@ -1,5 +1,7 @@
 :host {
   display: inline-flex;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .group {
@@ -7,10 +9,17 @@
   display: inline-flex;
   align-items: center;
   gap: 2px;
+  max-width: 100%;
   padding: 3px;
   border: 1px solid var(--yk-color-border);
   border-radius: var(--yk-radius-pill);
   background: var(--yk-color-surface-muted);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.group::-webkit-scrollbar {
+  display: none;
 }
 
 /* 亮色默认（管理端）：白色滑块 + 主色文字 */
@@ -32,6 +41,7 @@
 .item {
   position: relative;
   z-index: 1;
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 5px;

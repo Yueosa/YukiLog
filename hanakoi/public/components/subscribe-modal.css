@@ -351,7 +351,41 @@
 }
 
 @media (max-width: 740px) {
+  .mask {
+    padding: 12px;
+    align-items: flex-end;
+  }
+  .dialog {
+    max-height: 88dvh;
+    border-radius: 20px;
+  }
+  .head {
+    padding: 14px 16px 12px;
+  }
   .body {
-    grid-template-columns: 1fr;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    padding: 16px 16px 24px;
+    overflow-y: auto;
+    scrollbar-width: none;
+  }
+  .body::-webkit-scrollbar {
+    display: none;
+  }
+  .col {
+    flex: none;
+    min-height: auto;
+  }
+  .mail-card {
+    flex: none;
+    padding: 16px;
+  }
+  .rss-series-scroll {
+    max-height: 150px;
+  }
+  .rss-row {
+    flex-wrap: wrap;
+    gap: 8px;
   }
 }

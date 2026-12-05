@@ -1159,7 +1159,7 @@ export class YukilogPageArticle extends YukilogElement {
         </button>
 
         <div class="tools-popover" id="tools-popover" role="menu">
-          <div class="tools-section">
+          <div class="tools-section is-layout-section">
             <p class="tools-kicker">${c.toolsLayoutHeading}</p>
             <div class="preset-grid">
               ${LAYOUT_PRESETS.map(

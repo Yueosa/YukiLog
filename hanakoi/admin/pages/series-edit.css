@@ -14,15 +14,17 @@
 .topbar {
   flex: none;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px 12px;
 }
 
 .topbar-left {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 8px 10px;
   min-width: 0;
 }
 
@@ -36,6 +38,9 @@
   font-weight: 600;
   color: var(--yk-color-ink-muted);
   white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .mode-badge.is-chapters {
@@ -46,8 +51,10 @@
 
 .topbar-right {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+  flex: none;
 }
 
 .public-btn {
@@ -62,6 +69,7 @@
   font-size: var(--yk-text-xs);
   font-weight: 600;
   text-decoration: none;
+  white-space: nowrap;
   transition: border-color 150ms ease, color 150ms ease, background 150ms ease;
 }
 
@@ -699,6 +707,14 @@
 }
 
 @media (max-width: 720px) {
+  .topbar-left {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .topbar-right {
+    width: 100%;
+    justify-content: flex-end;
+  }
   .sec-row {
     grid-template-columns: 1fr;
   }

@@ -1710,4 +1710,7 @@
   .episodes-fab-text {
     display: none;
   }
+  .tools-section.is-layout-section {
+    display: none;
+  }
 }

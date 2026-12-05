@@ -606,6 +606,8 @@
     height: clamp(320px, 56vh, 460px);
   }
   .chapter-reel-stage {
+    flex: none;
+    min-height: auto;
     overflow: visible;
     padding: 0;
   }
@@ -619,6 +621,8 @@
     height: auto;
   }
   .chapter-book-scroll {
+    flex: none;
+    min-height: auto;
     overflow: visible;
   }
 }

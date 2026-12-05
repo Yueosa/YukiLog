@@ -380,6 +380,20 @@
 }
 
 @media (max-width: 560px) {
+  .toolbar-row > * {
+    max-width: 100%;
+  }
+  .ctrl-search {
+    width: 100%;
+    max-width: none;
+  }
+  .ctrl-sort {
+    width: 100%;
+  }
+  .ctrl-right {
+    width: 100%;
+    justify-content: flex-end;
+  }
   .card-grid {
     grid-template-columns: 1fr;
   }
