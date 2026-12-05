@@ -298,7 +298,7 @@ export class YukilogAdmin extends YukilogElement {
     const main = this.$('.admin-main');
     if (main) {
       const isEditor = this.#route.name === 'article-edit';
-      const isShowcase = this.#route.name === 'articles';
+      const isShowcase = this.#route.name === 'articles' || this.#route.name === 'media';
       main.classList.toggle('is-editor', isEditor);
       main.classList.toggle('is-showcase', isShowcase);
     }
@@ -549,7 +549,7 @@ export class YukilogAdmin extends YukilogElement {
 
         <div id="mobile-drawer-host"></div>
 
-        <main class="admin-main ${this.#route.name === 'article-edit' ? 'is-editor' : ''} ${this.#route.name === 'articles' ? 'is-showcase' : ''}">
+        <main class="admin-main ${this.#route.name === 'article-edit' ? 'is-editor' : ''} ${this.#route.name === 'articles' || this.#route.name === 'media' ? 'is-showcase' : ''}">
           <div class="admin-stage" id="admin-stage"></div>
         </main>
       </div>

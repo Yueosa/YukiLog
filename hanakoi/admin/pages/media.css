@@ -1,7 +1,7 @@
 :host {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
 }
 
 .is-hidden {
@@ -10,6 +10,7 @@
 
 /* ===== 顶栏：胶囊 Tab + 实时搜索 ===== */
 .media-head {
+  flex: none;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -25,15 +26,17 @@
 .library-pane {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
+  min-height: 0;
 }
 
 .ingest-grid {
   position: relative;
   z-index: 20;
+  flex: none;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
+  gap: 12px;
   align-items: stretch;
 }
 
@@ -169,12 +172,14 @@ input[type='file'] {
 }
 
 .fetch-thumb-box {
-  width: 104px;
-  height: 70px;
+  width: 112px;
+  height: 112px;
+  padding: 4px;
   border-radius: var(--yk-radius-sm);
   overflow: hidden;
   border: 1px solid var(--yk-color-border);
-  background: var(--yk-color-surface-muted);
+  background:
+    repeating-conic-gradient(var(--yk-color-surface-subtle) 0% 25%, #ffffff 0% 50%) 50% / 14px 14px;
   display: grid;
   place-items: center;
   color: var(--yk-color-ink-faint);
@@ -186,9 +191,12 @@ input[type='file'] {
 }
 
 .fetch-thumb-media {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: 5px;
   display: block;
 }
 
@@ -301,20 +309,24 @@ input[type='file'] {
   opacity: 0.78;
 }
 
-/* ===== 6×2 卡片网格与底部翻页 ===== */
+/* ===== 6×3 卡片网格与底部翻页 ===== */
 .library-stage {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
+  min-height: 0;
 }
 
 .media-grid {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 14px;
+  gap: 12px;
 }
 
 .media-card {
   display: flex;
   flex-direction: column;
+  min-height: 0;
   border: 1px solid var(--yk-color-border);
   border-radius: var(--yk-radius-card);
   background: rgb(255 255 255 / 94%);
@@ -339,6 +351,8 @@ input[type='file'] {
 
 .thumb-box {
   position: relative;
+  aspect-ratio: 4 / 3;
+  flex: none;
   border-radius: calc(var(--yk-radius-card) - 1px) calc(var(--yk-radius-card) - 1px) 0 0;
   background: var(--yk-color-surface-muted);
   cursor: zoom-in;
@@ -350,7 +364,7 @@ input[type='file'] {
 
 .thumb {
   width: 100%;
-  aspect-ratio: 4 / 3;
+  height: 100%;
   object-fit: cover;
   display: block;
   border-radius: calc(var(--yk-radius-card) - 1px) calc(var(--yk-radius-card) - 1px) 0 0;
@@ -447,6 +461,7 @@ input[type='file'] {
 
 /* 底部翻页与统计条 */
 .media-foot {
+  flex: none;
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
@@ -571,8 +586,38 @@ input[type='file'] {
   gap: 8px;
 }
 
+/* ===== 桌面大屏 100dvh 零滚动满屏 6×3 网格 ===== */
+@media (min-width: 1181px) and (min-height: 760px) {
+  :host(:not(.is-external-tab)) {
+    height: calc(100dvh - 94px);
+  }
+  :host(:not(.is-external-tab)) .library-pane {
+    flex: 1;
+    min-height: 0;
+  }
+  :host(:not(.is-external-tab)) .library-stage {
+    flex: 1;
+    min-height: 0;
+  }
+  :host(:not(.is-external-tab)) .media-grid {
+    flex: 1;
+    min-height: 0;
+    grid-template-rows: repeat(3, minmax(0, 1fr));
+  }
+  :host(:not(.is-external-tab)) .thumb-box {
+    aspect-ratio: auto;
+    flex: 1 1 0;
+    min-height: 82px;
+  }
+  :host(:not(.is-external-tab)) .card-meta {
+    flex: none;
+    gap: 4px;
+    padding: 7px 9px 8px;
+  }
+}
+
 /* ===== 响应式自适应 ===== */
-@media (max-width: 1360px) {
+@media (max-width: 1180px) {
   .media-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }

@@ -22,7 +22,7 @@ import {
   classifyMediaList,
 } from '../state/media-usage.js';
 
-const PAGE_SIZE = 12;
+const PAGE_SIZE = 18;
 const GROUP_RANK = Object.freeze(
   Object.fromEntries(MEDIA_GROUP_ORDER.map((key, idx) => [key, idx])),
 );
@@ -259,6 +259,7 @@ export class YukilogAdminMedia extends YukilogElement {
 
   #syncTabPanes() {
     const isLib = this.#tab === 'library';
+    this.classList.toggle('is-external-tab', !isLib);
     this.$('#media-search')?.classList.toggle('is-hidden', !isLib);
     this.$('#library-pane')?.classList.toggle('is-hidden', !isLib);
     this.$('#external-pane')?.classList.toggle('is-hidden', isLib);
