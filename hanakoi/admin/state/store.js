@@ -195,6 +195,28 @@ class AdminStore extends EventTarget {
     void this.refreshOverviewQuiet();
   }
 
+  /** 原地更新单条通知（已读/邮件重发/取消发信）并静默同步概览。 */
+  patchNotification(updated) {
+    if (!updated?.id) return;
+    this.notifications = this.notifications.map((n) => (n.id === updated.id ? updated : n));
+    this.notify({ kind: 'notification-patch', notification: updated });
+    void this.refreshOverviewQuiet();
+  }
+
+  /** 原地将全部通知标记为已读并静默同步概览。 */
+  markAllNotificationsReadLocal() {
+    const now = new Date().toISOString();
+    this.notifications = this.notifications.map((n) => (n.read_at ? n : { ...n, read_at: now }));
+    this.notify({ kind: 'notification-all-read' });
+    void this.refreshOverviewQuiet();
+  }
+
+  /** 静默更新通知邮件设置。 */
+  setNotificationSettings(updated) {
+    this.notificationSettings = updated;
+    this.notify({ kind: 'notification-settings', settings: updated });
+  }
+
   async refreshOverviewQuiet() {
     try {
       this.overview = await adminApi.overview();
