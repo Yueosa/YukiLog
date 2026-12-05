@@ -90,7 +90,7 @@
 .dyn-card {
   display: flex;
   flex-direction: column;
-  min-height: 248px;
+  min-height: 210px;
   border: 1px solid var(--yk-color-border);
   border-radius: var(--yk-radius-card);
   background: rgb(255 255 255 / 94%);
@@ -202,7 +202,7 @@
 .card-body {
   flex: 1 1 0;
   min-height: 0;
-  padding: 12px 14px 8px;
+  padding: 10px 14px 6px;
   cursor: pointer;
   overflow: hidden;
 }
@@ -210,11 +210,11 @@
 .card-excerpt {
   margin: 0;
   font-size: var(--yk-text-sm);
-  line-height: 1.65;
+  line-height: 1.55;
   color: var(--yk-color-ink);
   white-space: pre-line;
   display: -webkit-box;
-  -webkit-line-clamp: 5;
+  -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
@@ -222,8 +222,8 @@
 /* 固定高度配图条（有图展最多 4 张方图可点灯箱，无图显示淡雅标记，保证全部卡片绝对齐平） */
 .card-media-strip {
   flex: none;
-  padding: 0 14px 10px;
-  height: 70px;
+  padding: 0 14px 8px;
+  height: 58px;
   display: flex;
   align-items: flex-end;
 }
@@ -247,7 +247,7 @@
 .thumb-btn {
   position: relative;
   width: 100%;
-  height: 58px;
+  height: 50px;
   padding: 0;
   border: 1px solid var(--yk-color-border);
   border-radius: var(--yk-radius-xs);
@@ -368,8 +368,8 @@
   gap: 8px;
 }
 
-/* ===== 桌面大屏 100dvh 零滚动严格对齐 4×2 展柜 ===== */
-@media (min-width: 1120px) and (min-height: 700px) {
+/* ===== 桌面大屏 100dvh 零滚动严格对齐 4×3 展柜 ===== */
+@media (min-width: 1120px) and (min-height: 740px) {
   :host {
     height: calc(100dvh - 94px);
   }
@@ -380,7 +380,7 @@
   .card-grid {
     flex: 1;
     min-height: 0;
-    grid-template-rows: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(3, minmax(0, 1fr));
   }
   .dyn-card {
     min-height: 0;

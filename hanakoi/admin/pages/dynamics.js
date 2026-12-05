@@ -16,7 +16,7 @@ import { openImageViewer } from '../../shared/components/image-viewer.js';
 import { adminApi } from '../api/client.js';
 import { adminStore } from '../state/store.js';
 
-const PAGE_SIZE = 8;
+const PAGE_SIZE = 12;
 
 const sheet = await loadStyleSheet(new URL('./dynamics.css', import.meta.url));
 
