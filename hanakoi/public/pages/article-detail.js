@@ -60,7 +60,8 @@ export class YukilogPageArticle extends YukilogElement {
   #appliedHighlightKey = '';
   #savedScrollBeforeComments = null;
   #inCommentsZone = false;
-  #programmaticScrollUntil = 0;
+  #programmaticScrolling = false;
+  #programmaticIdleTimer = null;
 
   #toolsOpen = false;
   #episodesOpen = false;
@@ -84,6 +85,13 @@ export class YukilogPageArticle extends YukilogElement {
 
   onConnect() {
     window.addEventListener('scroll', this.#onScroll, { passive: true, signal: this.signal });
+    window.addEventListener('scrollend', this.#endProgrammaticScroll, { passive: true, signal: this.signal });
+    const yieldControl = () => {
+      if (this.#programmaticScrolling) this.#endProgrammaticScroll();
+    };
+    window.addEventListener('wheel', yieldControl, { passive: true, signal: this.signal });
+    window.addEventListener('touchstart', yieldControl, { passive: true, signal: this.signal });
+    window.addEventListener('pointerdown', yieldControl, { passive: true, signal: this.signal });
     window.addEventListener('resize', this.#relayoutAll, { passive: true, signal: this.signal });
     readingPrefs.addEventListener('change', this.#applyReadingPrefs, { signal: this.signal });
 
@@ -137,9 +145,23 @@ export class YukilogPageArticle extends YukilogElement {
 
   onDisconnect() {
     clearTimeout(this.#composeBlurTimer);
+    clearTimeout(this.#programmaticIdleTimer);
     this.#resizeObserver?.disconnect();
     this.#resizeObserver = null;
   }
+
+  #beginProgrammaticScroll() {
+    this.#programmaticScrolling = true;
+    clearTimeout(this.#programmaticIdleTimer);
+    // 兜底：若目标已在当前位置或浏览器不支持 scrollend，260ms 无新 scroll 事件自动结束锁定
+    this.#programmaticIdleTimer = setTimeout(this.#endProgrammaticScroll, 260);
+  }
+
+  #endProgrammaticScroll = () => {
+    clearTimeout(this.#programmaticIdleTimer);
+    this.#programmaticIdleTimer = null;
+    this.#programmaticScrolling = false;
+  };
 
   attributeChangedCallback(name, oldVal, newVal) {
     if (name === 'slug' && oldVal !== newVal && this.isConnected) {
@@ -233,9 +255,16 @@ export class YukilogPageArticle extends YukilogElement {
       }
     }
 
-    // 判定当前是否停留在评论区（编程平滑滚动期间锁定状态，防止第一帧就被误重置！）
+    // 编程平滑滚动期间不断续期静止检测，绝不在半路（如 99% 处）提前解锁覆盖原正文高度！
+    if (this.#programmaticScrolling) {
+      clearTimeout(this.#programmaticIdleTimer);
+      this.#programmaticIdleTimer = setTimeout(this.#endProgrammaticScroll, 220);
+      return;
+    }
+
+    // 仅在用户主动滚动离开评论区时才重置「回到正文」状态
     const cmSection = this.$('#comments');
-    if (cmSection && performance.now() >= this.#programmaticScrollUntil) {
+    if (cmSection) {
       const rect = cmSection.getBoundingClientRect();
       const inZone = rect.top <= window.innerHeight * 0.65;
       if (inZone !== this.#inCommentsZone) {
@@ -929,43 +958,63 @@ export class YukilogPageArticle extends YukilogElement {
           </div>
 
           ${art.series
-            ? html`
-                <section class="series-box">
-                  <a class="series-box-head" href="/series/${encodeURIComponent(art.series.slug)}" data-spa>
-                    <span class="series-box-kicker">${PUBLIC_COPY.nav.series}</span>
-                    <span class="series-box-name">${art.series.name}</span>
-                    <span class="series-box-pos">${currentPos ? `${currentPos} / ` : ''}${art.series.total} ${PUBLIC_COPY.series.chapterUnit}</span>
-                  </a>
-                  <div class="series-box-nav">
-                    ${art.series.prev
-                      ? html`<a class="series-box-item prev" href="/articles/${encodeURIComponent(art.series.prev.slug)}" data-spa><span class="series-box-item-kicker">← ${c.seriesPrev}</span><span class="series-box-item-title">${art.series.prev.seriesTitle || art.series.prev.title}</span></a>`
-                      : html`<div class="series-box-item is-empty"><span class="series-box-item-kicker">← ${c.seriesPrev}</span><span class="series-box-item-title">${c.seriesStartEmpty}</span></div>`}
-                    ${art.series.next
-                      ? html`<a class="series-box-item next" href="/articles/${encodeURIComponent(art.series.next.slug)}" data-spa><span class="series-box-item-kicker">${c.seriesNext} →</span><span class="series-box-item-title">${art.series.next.seriesTitle || art.series.next.title}</span></a>`
-                      : html`<div class="series-box-item next is-empty"><span class="series-box-item-kicker">${c.seriesNext} →</span><span class="series-box-item-title">${c.seriesEndEmpty}</span></div>`}
-                  </div>
-                </section>
-              `
+            ? (() => {
+                const serBg = art.series.coverUrl
+                  ? `background-image:url('${art.series.coverUrl}')`
+                  : `background:${paletteFor(art.series.slug)}`;
+                const progressPct = currentPos && art.series.total
+                  ? Math.min(100, Math.max(4, Math.round((currentPos / art.series.total) * 100)))
+                  : 0;
+                return html`
+                  <section class="series-box">
+                    <a class="series-box-head" href="/series/${encodeURIComponent(art.series.slug)}" data-spa>
+                      <span class="series-box-bg" style="${serBg}" aria-hidden="true"></span>
+                      ${art.series.coverUrl
+                        ? html`<img class="series-box-thumb" src="${art.series.coverUrl}" alt="${art.series.name}" loading="lazy">`
+                        : html`<span class="series-box-thumb-fallback" style="background:${paletteFor(art.series.slug)}">${art.series.name.slice(0, 1)}</span>`}
+                      <div class="series-box-info">
+                        <div class="series-box-kicker-row">
+                          <span class="series-box-kicker">SERIES</span>
+                          <span class="series-box-pos">${currentPos ? `第 ${currentPos} / ` : ''}${art.series.total} ${PUBLIC_COPY.series.chapterUnit}</span>
+                        </div>
+                        <span class="series-box-name">${art.series.name}</span>
+                      </div>
+                      <span class="series-box-all">${c.episodesTitle} ↗</span>
+                    </a>
+                    ${progressPct
+                      ? html`<div class="series-box-progress"><div class="series-box-progress-fill" style="width:${progressPct}%"></div></div>`
+                      : ''}
+                    <div class="series-box-nav">
+                      ${art.series.prev
+                        ? html`<a class="series-box-item prev" href="/articles/${encodeURIComponent(art.series.prev.slug)}" data-spa><span class="series-box-item-kicker">← ${c.seriesPrev}</span><span class="series-box-item-title">${art.series.prev.seriesTitle || art.series.prev.title}</span></a>`
+                        : html`<div class="series-box-item is-empty"><span class="series-box-item-kicker">← ${c.seriesPrev}</span><span class="series-box-item-title">${c.seriesStartEmpty}</span></div>`}
+                      ${art.series.next
+                        ? html`<a class="series-box-item next" href="/articles/${encodeURIComponent(art.series.next.slug)}" data-spa><span class="series-box-item-kicker">${c.seriesNext} →</span><span class="series-box-item-title">${art.series.next.seriesTitle || art.series.next.title}</span></a>`
+                        : html`<div class="series-box-item next is-empty"><span class="series-box-item-kicker">${c.seriesNext} →</span><span class="series-box-item-title">${c.seriesEndEmpty}</span></div>`}
+                    </div>
+                  </section>
+                `;
+              })()
             : ''}
 
           ${art.prev || art.next
             ? html`
                 <nav class="post-nav" aria-label="相邻文章">
-                  ${art.prev
+                  ${art.next
                     ? html`
-                        <a class="post-nav-item" href="/articles/${encodeURIComponent(art.prev.slug)}" data-spa>
-                          <span class="post-nav-bg" style="${navBgStyle(art.prev)}" aria-hidden="true"></span>
+                        <a class="post-nav-item" href="/articles/${encodeURIComponent(art.next.slug)}" data-spa>
+                          <span class="post-nav-bg" style="${navBgStyle(art.next)}" aria-hidden="true"></span>
                           <span class="post-nav-kicker">← ${c.prevArticle}</span>
-                          <span class="post-nav-title">${art.prev.title}</span>
+                          <span class="post-nav-title">${art.next.title}</span>
                         </a>
                       `
                     : html`<div></div>`}
-                  ${art.next
+                  ${art.prev
                     ? html`
-                        <a class="post-nav-item older" href="/articles/${encodeURIComponent(art.next.slug)}" data-spa>
-                          <span class="post-nav-bg" style="${navBgStyle(art.next)}" aria-hidden="true"></span>
+                        <a class="post-nav-item older" href="/articles/${encodeURIComponent(art.prev.slug)}" data-spa>
+                          <span class="post-nav-bg" style="${navBgStyle(art.prev)}" aria-hidden="true"></span>
                           <span class="post-nav-kicker">${c.nextArticle} →</span>
-                          <span class="post-nav-title">${art.next.title}</span>
+                          <span class="post-nav-title">${art.prev.title}</span>
                         </a>
                       `
                     : html`<div></div>`}
@@ -1193,7 +1242,7 @@ export class YukilogPageArticle extends YukilogElement {
 
     this.$('[data-act="like"]')?.addEventListener('click', () => void this.#toggleLike(), { signal: this.signal });
 
-    // 右下角评论区跳转 / 回跳正文（900ms 编程滚动锁保护状态不被首帧滚动误重置）
+    // 右下角评论区跳转 / 回跳正文（scrollend + 静止防抖全程护航，任意长文绝不中途中断！）
     this.$('#jump-comments-btn')?.addEventListener(
       'click',
       () => {
@@ -1204,14 +1253,14 @@ export class YukilogPageArticle extends YukilogElement {
           const targetY = this.#savedScrollBeforeComments;
           this.#savedScrollBeforeComments = null;
           this.#inCommentsZone = false;
-          this.#programmaticScrollUntil = performance.now() + 900;
           this.#syncCommentJumpButton();
+          this.#beginProgrammaticScroll();
           window.scrollTo({ top: targetY, behavior: 'smooth' });
         } else {
           this.#savedScrollBeforeComments = window.scrollY;
           this.#inCommentsZone = true;
-          this.#programmaticScrollUntil = performance.now() + 900;
           this.#syncCommentJumpButton();
+          this.#beginProgrammaticScroll();
           cmSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
         }
       },

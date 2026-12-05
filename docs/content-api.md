@@ -124,7 +124,7 @@ UUID 必须存在于媒体库，数组顺序即 `position` 展示顺序，传 `[
   [{ level, text, id }], notes: [{ anchor, html }], updatedAt, allowComments,
   prev: { slug, title, coverUrl } | null, next: { slug, title, coverUrl } | null,
   series }`；`prev` 是发布时间更晚（较新）的一篇、`next` 是
-  更早的一篇；`series` 为 `null`（不属于系列）或 `{ slug, name, order | null, total,
+  更早的一篇（前端按时间轴展示为左侧 `← 上一篇` = `next`、右侧 `下一篇 →` = `prev`，与系列顺序同向）；`series` 为 `null`（不属于系列）或 `{ slug, name, coverUrl | null, order | null, total,
   prev: { slug, title, seriesTitle | null } | null, next: 同左 | null }`——系列上下文
   只计已发布章节，`order` 是当前章的 `series_order`（未排序成员为 null 且没有前后章），
   `total` 是系列已发布章节总数，`prev`/`next` 按 `series_order` 相邻；不存在或未发布

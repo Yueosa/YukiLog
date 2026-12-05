@@ -734,51 +734,147 @@
   color: var(--yk-color-ink-faint);
 }
 
-/* ===== 系列文末卡片 ===== */
+/* ===== 系列文末沉浸海报卡片（带系列封面柔焦暗角 + 进度细轨，辨识度鲜明） ===== */
 .series-box {
   margin-top: 28px;
   overflow: hidden;
-  border: 1px solid var(--yk-color-border);
-  border-radius: 16px;
-  background: rgb(255 255 255 / 92%);
+  border: 1px solid color-mix(in srgb, var(--yk-color-border-strong) 75%, transparent);
+  border-radius: 18px;
+  background: rgb(255 255 255 / 94%);
+  box-shadow: 0 16px 40px -26px rgb(16 24 34 / 26%);
 }
 
 .series-box-head {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 13px 18px;
-  border-bottom: 1px dashed var(--yk-color-border);
-  background: color-mix(in srgb, var(--yk-color-primary-soft) 38%, var(--yk-color-surface));
-  transition: background 200ms ease;
+  gap: 14px;
+  padding: 18px 20px;
+  color: #ffffff;
+  overflow: hidden;
+  isolation: isolate;
 }
 
-.series-box-head:hover {
-  background: var(--yk-color-primary-soft);
+.series-box-bg {
+  position: absolute;
+  inset: -10px;
+  z-index: -2;
+  background-size: cover;
+  background-position: center;
+  filter: blur(8px) saturate(1.1);
+  transform: scale(1.06);
+  transition: transform 360ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.series-box-head::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(
+    105deg,
+    rgb(16 24 34 / 78%) 0%,
+    rgb(16 24 34 / 58%) 58%,
+    rgb(16 24 34 / 72%) 100%
+  );
+}
+
+.series-box-head:hover .series-box-bg {
+  transform: scale(1.12);
+}
+
+.series-box-thumb {
+  width: 52px;
+  height: 52px;
+  flex: none;
+  border-radius: 11px;
+  object-fit: cover;
+  border: 1.5px solid rgb(255 255 255 / 42%);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 28%);
+}
+
+.series-box-thumb-fallback {
+  width: 52px;
+  height: 52px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 11px;
+  border: 1.5px solid rgb(255 255 255 / 42%);
+  color: #ffffff;
+  font-family: var(--yk-font-serif);
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.series-box-info {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.series-box-kicker-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .series-box-kicker {
   padding: 2px 8px;
   border-radius: 999px;
-  background: var(--yk-color-primary-strong);
+  background: linear-gradient(90deg, var(--yk-color-primary), var(--yk-color-secondary));
   color: #ffffff;
   font-family: var(--yk-font-mono);
   font-size: 10px;
   font-weight: 700;
+  letter-spacing: 0.08em;
 }
 
 .series-box-name {
   font-family: var(--yk-font-serif);
-  font-size: 15px;
+  font-size: 17px;
   font-weight: 700;
-  color: var(--yk-color-ink);
+  color: #ffffff;
+  text-shadow: 0 2px 10px rgb(0 0 0 / 28%);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .series-box-pos {
-  margin-left: auto;
   font-family: var(--yk-font-mono);
   font-size: 11.5px;
-  color: var(--yk-color-ink-faint);
+  color: rgb(255 255 255 / 82%);
+}
+
+.series-box-all {
+  flex: none;
+  padding: 5px 12px;
+  border: 1px solid rgb(255 255 255 / 32%);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 14%);
+  backdrop-filter: blur(8px);
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 600;
+  transition: background 180ms ease, border-color 180ms ease;
+}
+
+.series-box-head:hover .series-box-all {
+  background: rgb(255 255 255 / 26%);
+  border-color: rgb(255 255 255 / 55%);
+}
+
+.series-box-progress {
+  height: 3px;
+  background: var(--yk-color-surface-muted);
+}
+
+.series-box-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--yk-color-primary), var(--yk-color-secondary));
 }
 
 .series-box-nav {
@@ -790,7 +886,7 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 15px 18px;
+  padding: 15px 20px;
   transition: background 200ms ease;
 }
 
@@ -808,12 +904,17 @@
 }
 
 .series-box-item.is-empty {
-  opacity: 0.55;
+  opacity: 0.52;
 }
 
 .series-box-item-kicker {
   font-family: var(--yk-font-mono);
   font-size: 11px;
+  color: var(--yk-color-primary-strong);
+  font-weight: 600;
+}
+
+.series-box-item.is-empty .series-box-item-kicker {
   color: var(--yk-color-ink-faint);
 }
 

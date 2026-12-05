@@ -120,6 +120,7 @@ pub struct SeriesChapterLink {
 pub struct ArticleSeriesNav {
     pub slug: String,
     pub name: String,
+    pub cover_url: Option<String>,
     pub order: Option<i32>,
     pub total: i64,
     pub prev: Option<SeriesChapterLink>,
@@ -1221,12 +1222,9 @@ async fn series_nav(
         return Ok(None);
     };
     let chapters = repo::public_query::list_published_series_chapters(db, series_id).await?;
-    Ok(Some(series_nav_from(
-        &model,
-        &chapters,
-        current_id,
-        current_order,
-    )))
+    let mut nav = series_nav_from(&model, &chapters, current_id, current_order);
+    nav.cover_url = series_cover_url(db, &model).await?;
+    Ok(Some(nav))
 }
 
 fn series_nav_from(
@@ -1256,6 +1254,7 @@ fn series_nav_from(
     ArticleSeriesNav {
         slug: model.slug.clone(),
         name: model.name.clone(),
+        cover_url: None,
         order: current_order,
         total: chapters.len() as i64,
         prev,
