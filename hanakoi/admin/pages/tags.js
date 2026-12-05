@@ -14,7 +14,7 @@ import { toast } from '../../shared/components/toast.js';
 import { adminApi } from '../api/client.js';
 import { adminStore } from '../state/store.js';
 
-const TAG_PAGE_SIZE = 18;
+const TAG_PAGE_SIZE = 27;
 
 const sheet = await loadStyleSheet(new URL('./tags.css', import.meta.url));
 
@@ -49,6 +49,7 @@ export class YukilogAdminTags extends YukilogElement {
   #savingEdit = false;
   #mergingTag = null;
   #mergeTargetId = '';
+  #mergeQuery = '';
   #merging = false;
   #pendingDelete = null;
   #cleaningUnused = false;
@@ -233,6 +234,7 @@ export class YukilogAdminTags extends YukilogElement {
 
     const count = adminStore.articles.filter((a) => (a.tag_ids || []).includes(tag.id)).length;
     this.#mergingTag = tag;
+    this.#mergeQuery = '';
     this.#mergeTargetId = others[0].id;
 
     const modal = this.$('#tag-merge-modal');
@@ -243,10 +245,73 @@ export class YukilogAdminTags extends YukilogElement {
     const hint = this.$('#tag-merge-hint');
     if (hint) hint.textContent = c.mergeHint(count, tag.name);
 
-    const sel = this.$('#tag-merge-target');
-    if (sel) {
-      sel.options = others.map((t) => ({ value: t.id, label: `#${t.name}`, meta: `/${t.slug}` }));
-      sel.value = this.#mergeTargetId;
+    const search = this.$('#tag-merge-search');
+    if (search) search.value = '';
+    this.#renderMergeCandidates();
+  }
+
+  #renderMergeCandidates() {
+    const host = this.$('#tag-merge-list');
+    const preview = this.$('#tag-merge-preview');
+    const confirmBtn = this.$('#btn-confirm-merge');
+    if (!host || !this.#mergingTag) return;
+
+    const c = ADMIN_COPY.tags;
+    const counts = this.#tagCountMap();
+    const q = this.#mergeQuery.trim().toLowerCase();
+    const others = adminStore.tags
+      .filter((t) => t.id !== this.#mergingTag.id)
+      .filter((t) => !q || `${t.name} ${t.slug}`.toLowerCase().includes(q))
+      .sort((a, b) => (counts.get(b.id) || 0) - (counts.get(a.id) || 0) || String(a.name || '').localeCompare(String(b.name || ''), 'zh-CN'));
+
+    const target = adminStore.tags.find((t) => t.id === this.#mergeTargetId);
+    if (preview) {
+      renderInto(
+        preview,
+        target
+          ? html`
+              <div class="merge-flow">
+                <span class="merge-src">#${this.#mergingTag.name}</span>
+                <span class="merge-arrow" aria-hidden="true">→</span>
+                <span class="merge-dst">#${target.name}</span>
+              </div>
+            `
+          : '',
+      );
+    }
+    if (confirmBtn) {
+      if (target) confirmBtn.removeAttribute('disabled');
+      else confirmBtn.setAttribute('disabled', '');
+    }
+
+    if (!others.length) {
+      renderInto(host, html`<div class="merge-empty">${c.emptyFiltered}</div>`);
+      return;
+    }
+
+    renderInto(
+      host,
+      html`
+        <div class="merge-grid">
+          ${others.map((t) => {
+            const active = t.id === this.#mergeTargetId;
+            const cnt = counts.get(t.id) || 0;
+            return html`
+              <button class="merge-opt ${active ? 'is-active' : ''}" type="button" data-merge-id="${t.id}">
+                <span class="merge-opt-name">#${t.name}</span>
+                <span class="merge-opt-meta">${cnt} 篇</span>
+              </button>
+            `;
+          })}
+        </div>
+      `,
+    );
+
+    for (const btn of host.querySelectorAll('[data-merge-id]')) {
+      btn.addEventListener('click', () => {
+        this.#mergeTargetId = btn.dataset.mergeId || '';
+        this.#renderMergeCandidates();
+      });
     }
   }
 
@@ -608,11 +673,13 @@ export class YukilogAdminTags extends YukilogElement {
         </div>
       </yukilog-modal>
 
-      <!-- 标签合并弹窗 -->
-      <yukilog-modal id="tag-merge-modal" size="sm" title="${c.mergeTag}">
+      <!-- 标签合并弹窗（内置实时搜索 + 网格快选，彻底告别下拉裁切） -->
+      <yukilog-modal id="tag-merge-modal" size="md" title="${c.mergeTag}">
         <div class="form-stack">
           <p class="modal-desc" id="tag-merge-hint"></p>
-          <yukilog-select id="tag-merge-target" label="${c.mergeTargetLabel}"></yukilog-select>
+          <div id="tag-merge-preview"></div>
+          <yukilog-input id="tag-merge-search" placeholder="${c.searchPlaceholder}"></yukilog-input>
+          <div id="tag-merge-list"></div>
         </div>
         <div slot="footer" class="modal-ops">
           <yukilog-button tone="ghost" pill data-act="close-merge">${COMMON_COPY.actions.cancel}</yukilog-button>
@@ -708,7 +775,14 @@ export class YukilogAdminTags extends YukilogElement {
 
     // 合并弹窗
     const mergeModal = this.$('#tag-merge-modal');
-    this.$('#tag-merge-target')?.addEventListener('change', (e) => { this.#mergeTargetId = e.detail?.value || ''; }, { signal: this.signal });
+    this.$('#tag-merge-search')?.addEventListener(
+      'input',
+      (e) => {
+        this.#mergeQuery = e.detail?.value ?? '';
+        this.#renderMergeCandidates();
+      },
+      { signal: this.signal },
+    );
     this.$('[data-act="close-merge"]')?.addEventListener('click', () => { if (mergeModal) mergeModal.open = false; }, { signal: this.signal });
     this.$('#btn-confirm-merge')?.addEventListener('click', () => void this.#confirmMerge(), { signal: this.signal });
 

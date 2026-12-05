@@ -13,7 +13,7 @@ import { toast } from '../../shared/components/toast.js';
 import { adminApi } from '../api/client.js';
 import { adminStore } from '../state/store.js';
 
-const ART_PAGE_SIZE = 7;
+const ART_PAGE_SIZE = 10;
 
 const sheet = await loadStyleSheet(new URL('./categories.css', import.meta.url));
 
@@ -154,10 +154,38 @@ export class YukilogAdminCategories extends YukilogElement {
     const hint = this.$('#cat-batch-hint');
     if (hint) hint.textContent = c.batchMoveHint(articles.length);
 
-    const sel = this.$('#cat-batch-target');
-    if (sel) {
-      sel.options = others.map((item) => ({ value: item.id, label: item.name }));
-      sel.value = this.#batchTargetId;
+    this.#renderBatchTargetList(others);
+  }
+
+  #renderBatchTargetList(others) {
+    const host = this.$('#cat-batch-list');
+    if (!host) return;
+    const counts = this.#articleCountMap();
+    const c = ADMIN_COPY.categories;
+    renderInto(
+      host,
+      html`
+        <div class="choice-list">
+          ${others.map((item) => {
+            const active = item.id === this.#batchTargetId;
+            return html`
+              <button class="choice-row ${active ? 'is-active' : ''}" type="button" data-batch-id="${item.id}">
+                <span class="choice-radio" aria-hidden="true">
+                  ${active ? html`<yukilog-icon name="check" size="12"></yukilog-icon>` : ''}
+                </span>
+                <span class="choice-name">${item.name}</span>
+                <span class="choice-meta">/${item.slug} · ${c.articleCount(counts.get(item.id) || 0)}</span>
+              </button>
+            `;
+          })}
+        </div>
+      `,
+    );
+    for (const btn of host.querySelectorAll('[data-batch-id]')) {
+      btn.addEventListener('click', () => {
+        this.#batchTargetId = btn.dataset.batchId || '';
+        this.#renderBatchTargetList(others);
+      });
     }
   }
 
@@ -554,10 +582,10 @@ export class YukilogAdminCategories extends YukilogElement {
       </yukilog-modal>
 
       <!-- 批量迁出文章弹窗 -->
-      <yukilog-modal id="cat-batch-modal" size="sm" title="${c.batchMove}">
+      <yukilog-modal id="cat-batch-modal" size="md" title="${c.batchMove}">
         <div class="form-stack">
           <p class="modal-desc" id="cat-batch-hint"></p>
-          <yukilog-select id="cat-batch-target" label="${c.batchMoveTarget}"></yukilog-select>
+          <div id="cat-batch-list"></div>
         </div>
         <div slot="footer" class="modal-ops">
           <yukilog-button tone="ghost" pill data-act="close-batch">${COMMON_COPY.actions.cancel}</yukilog-button>
@@ -622,7 +650,6 @@ export class YukilogAdminCategories extends YukilogElement {
 
     // 批量迁移弹窗
     const batchModal = this.$('#cat-batch-modal');
-    this.$('#cat-batch-target')?.addEventListener('change', (e) => { this.#batchTargetId = e.detail?.value || ''; }, { signal: this.signal });
     this.$('[data-act="close-batch"]')?.addEventListener('click', () => { if (batchModal) batchModal.open = false; }, { signal: this.signal });
     this.$('#btn-confirm-batch')?.addEventListener('click', () => void this.#confirmBatchMove(), { signal: this.signal });
 
