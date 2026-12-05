@@ -3,6 +3,7 @@
   min-height: 100dvh;
   background: var(--yk-color-page);
   color: var(--yk-color-ink);
+  overflow-x: clip;
 }
 
 /* ===== 工作台雪霁微光底纸与主舞台 ===== */
