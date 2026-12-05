@@ -212,3 +212,17 @@ YukiLog/
 2. **补齐 2 位友链的真实头像 URL**：为 `Fuhao574` 与 `Levy的博客` 补填真实头像外链；
 3. **为 `ShellStory: 贝壳的故事` 编排 3 个章与 11 节**：建立 `第零章 · 贝壳的故事`（1 节）、`第一章 · 价值和交换`（4 节）、`第二章 · 创造货币`（6 节），并填入各篇 `series_title` 精简短标题（可通过后续完善的管理端 `#/series` 分章编排界面操作，或由站长审核幂等 SQL 脚本在生产库执行）。
 
+## 下一阶段交接清单：管理后台（`hanakoi/admin/`）精雕与验收
+
+当前状态：**公开站沉浸版 + 书简版（`?ssr=1`）+ 上游 `LianMarkup`（含零 Node CodeMirror 6 并已部署至 `ly.yeastar.xin`）+ 管理台登录页均已验收完成**。下一步逐页打磨管理台（12 个页面，最新 commit `9473354`）：
+
+1. **核心功能缺口（优先补齐）**：
+   - **`#/series`（`hanakoi/admin/pages/series.js`）**：目前只实现了平铺文章排序，**尚未接入可视化「建章 + 归节 + 调整章序/节号 + 编辑 `series_title`」编排**（后端 `GET/PUT /api/admin/series/{id}/chapters` 已完备，只需前端升级即可让生产库直接可视化管理 `ShellStory` 三章十一节！）；
+   - **`#/articles/new` & `#/articles/:id`（`article-edit.js`）**：全面实测新同步的真 CodeMirror 6 `<yukilog-editor>`（浅/深色样式、Shadow DOM 滚动条、7:3 实时预览、Front Matter 一键回填、插入媒体库图片/封面选择、快捷键与局部更新防丢焦）。
+2. **视觉与交互统一精雕**：
+   - 统一管理端外壳（`admin/app.{js,css}`）与 12 页的视觉精致度、间距与 `hanakoi/shared/components/` 复用度；
+   - 逐页验收：`dashboard`（概览）、`articles`（文章列表/筛选/精选）、`dynamics`（动态多图与心情）、`taxonomy`（分类/标签）、`comments`（两级楼中楼评论审核）、`media`（上传/外链拉取/站外引用扫描）、`friends`（24 小时健康巡检徽标与「立即检测」按钮）、`notifications`（站内消息与邮件频率）、`subscriptions`（含文章/系列/动态三类订阅徽标与投递重试/取消）、`settings`（站点信息、首屏多图 `<yukilog-focal-picker>`、管理员改密）。
+3. **上线前终检**：
+   - 全量 `cargo test --workspace`（0 警告）+ 前端 JS 语法全检 + `ops/deploy-from-git.sh` 演练核对 + 按上方生产库清单同步 3 项业务数据。
+
+
