@@ -10,12 +10,12 @@
 
 ## 目录结构（`hanakoi/admin/`）
 
-- `app.js`：`<yukilog-admin>` 顶层外壳（侧边导航、未读通知角标、移动端抽屉、Hash 路由分发、登录屏）；
+- `app.js`：`<yukilog-admin>` 顶层外壳（全屏沉浸式登录页 + 登录后持久化三胶囊浮动顶栏：左「站长身份信息 → 前往公开站」、中「11 项 Tab 导航面板含物理弹簧黑滑块与未读角标」、右「退出登录」；窄屏自动降级为紧凑胶囊 + 底部弹出抽屉；路由切换走局部舞台替换与方向淡入，彻底移除冗余顶栏与刷新按钮）；
 - `api/client.js`：完整封装全部 `/api/admin/*` 与登录态所需的 `/api/public/site`；
 - `state/store.js`：独立会话、站点信息与未读通知计数状态仓库；
-- `styles.css`：引入 `hanakoi/shared/tokens/base.css` 与 `tokens.css`；
+- `styles.css`：引入 `hanakoi/shared/tokens/base.css` 与 `tokens.css`（采用自然窗口滚动配合顶部悬浮三胶囊）；
 - `pages/`（12 个模块）：
-  - `dashboard.js`（`#/`）：站务概览统计与快捷入口；
+  - `dashboard.js`（`#/`）：工作室时段问候条与待办提醒、写新文章/发新动态快捷入口、可交互 6 宫格 KPI 晶卡、2×2 内容画布（热门文章阅读/点赞分段排行 + 相对进度条直达编辑、最新消息、热门动态、最新评论）；
   - `articles.js`（`#/articles`）：文章检索、状态筛选、一键发布/撤回/精选切换与删除；
   - `article-edit.js`（`#/articles/new`、`#/articles/:id`）：7:3 写作工作台，左侧挂载共享原生 `.ly` 源码编辑器 `<yukilog-editor>` 与原位后端实时预览（`POST /api/admin/markup-preview`），支持解析正文 Front Matter 一键回填元数据，右侧集中管理 Slug、摘要、封面（支持媒体选择器与外链拉取）、分类、标签、所属系列与发布设置；
   - `series.js`（`#/series`）：系列列表与章节大纲编排（支持 `GET/PUT /api/admin/series/{id}/chapters` 管理章/节结构与顺序）；

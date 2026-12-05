@@ -1,4 +1,9 @@
-/** 管理端入口外壳：<yukilog-admin>（登录页 + 左侧深色侧栏导航 + Hash 路由装配） */
+/**
+ * 管理端入口外壳：<yukilog-admin>
+ * - 登录页：全屏柔暗风景 + 顶角胶囊 + 居中高透毛玻璃护照卡
+ * - 工作台：顶部三胶囊浮动顶栏（左信息显示 → 公开站 · 中 Tab 导航面板含弹簧滑块 · 右退出登录）
+ * - 持久化外壳架构：仅在 checking / login / shell 切换时重建外壳，store 更新与路由切换均走局部更新，绝不打断子页输入或状态。
+ */
 
 import '../shared/components/index.js';
 import './pages/dashboard.js';
@@ -16,23 +21,27 @@ import './pages/settings.js';
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../shared/core/element.js';
 import { html, renderInto } from '../shared/core/html.js';
+import { animatePageEnter, syncPillThumb } from '../shared/core/motion.js';
 import { ADMIN_COPY } from '../shared/copy/admin.js';
-import { COMMON_COPY } from '../shared/copy/common.js';
 import { adminStore } from './state/store.js';
 
 const NAV_ITEMS = Object.freeze([
-  { key: 'dashboard', label: ADMIN_COPY.nav.dashboard, href: '#/', icon: 'dashboard' },
-  { key: 'articles', label: ADMIN_COPY.nav.articles, href: '#/articles', icon: 'article' },
-  { key: 'series', label: ADMIN_COPY.nav.series, href: '#/series', icon: 'series' },
-  { key: 'dynamics', label: ADMIN_COPY.nav.dynamics, href: '#/dynamics', icon: 'dynamic' },
-  { key: 'taxonomy', label: ADMIN_COPY.nav.taxonomy, href: '#/taxonomy', icon: 'tag' },
-  { key: 'comments', label: ADMIN_COPY.nav.comments, href: '#/comments', icon: 'comment' },
-  { key: 'media', label: ADMIN_COPY.nav.media, href: '#/media', icon: 'media' },
-  { key: 'friends', label: ADMIN_COPY.nav.friends, href: '#/friends', icon: 'link' },
-  { key: 'notifications', label: ADMIN_COPY.nav.notifications, href: '#/notifications', icon: 'bell' },
-  { key: 'subscriptions', label: ADMIN_COPY.nav.subscriptions, href: '#/subscriptions', icon: 'mail' },
-  { key: 'settings', label: ADMIN_COPY.nav.settings, href: '#/settings', icon: 'settings' },
+  { key: 'dashboard', label: ADMIN_COPY.navShort.dashboard, fullLabel: ADMIN_COPY.nav.dashboard, href: '#/', icon: 'dashboard' },
+  { key: 'articles', label: ADMIN_COPY.navShort.articles, fullLabel: ADMIN_COPY.nav.articles, href: '#/articles', icon: 'article' },
+  { key: 'series', label: ADMIN_COPY.navShort.series, fullLabel: ADMIN_COPY.nav.series, href: '#/series', icon: 'series' },
+  { key: 'dynamics', label: ADMIN_COPY.navShort.dynamics, fullLabel: ADMIN_COPY.nav.dynamics, href: '#/dynamics', icon: 'dynamic' },
+  { key: 'taxonomy', label: ADMIN_COPY.navShort.taxonomy, fullLabel: ADMIN_COPY.nav.taxonomy, href: '#/taxonomy', icon: 'tag' },
+  { key: 'comments', label: ADMIN_COPY.navShort.comments, fullLabel: ADMIN_COPY.nav.comments, href: '#/comments', icon: 'comment' },
+  { key: 'media', label: ADMIN_COPY.navShort.media, fullLabel: ADMIN_COPY.nav.media, href: '#/media', icon: 'media' },
+  { key: 'friends', label: ADMIN_COPY.navShort.friends, fullLabel: ADMIN_COPY.nav.friends, href: '#/friends', icon: 'link' },
+  { key: 'notifications', label: ADMIN_COPY.navShort.notifications, fullLabel: ADMIN_COPY.nav.notifications, href: '#/notifications', icon: 'bell' },
+  { key: 'subscriptions', label: ADMIN_COPY.navShort.subscriptions, fullLabel: ADMIN_COPY.nav.subscriptions, href: '#/subscriptions', icon: 'mail' },
+  { key: 'settings', label: ADMIN_COPY.navShort.settings, fullLabel: ADMIN_COPY.nav.settings, href: '#/settings', icon: 'settings' },
 ]);
+
+const NAV_ORDER = Object.freeze(
+  Object.fromEntries(NAV_ITEMS.map((item, index) => [item.key, index])),
+);
 
 function parseHash() {
   let hash = location.hash.replace(/^#/, '');
@@ -62,7 +71,7 @@ function parseHash() {
     case 'subscriptions':
       return { name: 'subscriptions' };
     case 'settings':
-    case 'appearance': // 旧书签平滑落入精简站点设置页
+    case 'appearance': // 旧书签平滑落入站点设置页
       return { name: 'settings' };
     default:
       return { name: 'dashboard' };
@@ -76,39 +85,97 @@ export class YukilogAdmin extends YukilogElement {
 
   #route = parseHash();
   #checking = true;
+  #renderedMode = '';
+  #currentRouteKey = '';
+  #mobileOpen = false;
   #loginUser = '';
   #loginPass = '';
   #loginError = '';
-  #loginMounted = false;
   #bgPickIndex = Math.floor(Math.random() * 12);
 
   onConnect() {
     window.addEventListener(
       'hashchange',
       () => {
+        const prevNav = this.#activeNavKey();
         this.#route = parseHash();
-        this.requestRender();
+        const nextNav = this.#activeNavKey();
+        this.#mobileOpen = false;
+        if (this.#renderedMode === 'shell') {
+          this.#syncRouteView(this.#routeDirection(prevNav, nextNav), true);
+          this.#syncMobileDrawer();
+          window.scrollTo({ top: 0, behavior: 'instant' });
+        }
       },
       { signal: this.signal },
     );
+
+    window.addEventListener(
+      'resize',
+      () => {
+        if (this.#renderedMode === 'shell') this.#syncNavThumb();
+      },
+      { passive: true, signal: this.signal },
+    );
+
+    document.fonts?.ready?.then(() => {
+      if (this.isConnected && this.#renderedMode === 'shell') {
+        this.#syncNavThumb();
+      }
+    });
+
     adminStore.addEventListener(
       'change',
       () => {
-        // 登录页已挂载且仍未登录时，只局部刷新站点背景/头像与按钮态，绝不重建表单打断输入！
-        if (!this.#checking && !adminStore.admin && this.#loginMounted) {
-          this.#syncLoginStage();
+        const nextMode = this.#desiredMode();
+        if (nextMode !== this.#renderedMode) {
+          this.#currentRouteKey = '';
+          this.requestRender();
           return;
         }
-        this.#loginMounted = false;
-        this.requestRender();
+        if (nextMode === 'login') {
+          this.#syncLoginStage();
+        } else if (nextMode === 'shell') {
+          this.#syncShellChrome();
+        }
       },
       { signal: this.signal },
     );
+
     void adminStore.loadPublicIdentity();
     void adminStore.restoreSession().finally(() => {
       this.#checking = false;
-      this.requestRender();
+      const nextMode = this.#desiredMode();
+      if (nextMode !== this.#renderedMode) {
+        this.#currentRouteKey = '';
+        this.requestRender();
+      } else if (nextMode === 'shell') {
+        this.#syncShellChrome();
+      }
     });
+  }
+
+  #desiredMode() {
+    if (this.#checking) return 'checking';
+    return adminStore.admin ? 'shell' : 'login';
+  }
+
+  #activeNavKey() {
+    return this.#route.name === 'article-edit' ? 'articles' : this.#route.name;
+  }
+
+  #routeDirection(prevKey, nextKey) {
+    if (prevKey === nextKey) return 0;
+    const a = NAV_ORDER[prevKey];
+    const b = NAV_ORDER[nextKey];
+    if (a === undefined || b === undefined) return 0;
+    return b > a ? 1 : -1;
+  }
+
+  #syncNavThumb() {
+    const pill = this.$('.admin-pill-center');
+    const activeEl = pill?.querySelector('.nav-item.active');
+    syncPillThumb(pill, activeEl, 'admin:topnav');
   }
 
   #pickLoginBackdrop(site) {
@@ -162,37 +229,175 @@ export class YukilogAdmin extends YukilogElement {
     }
   }
 
-  #activeNavKey() {
-    return this.#route.name === 'article-edit' ? 'articles' : this.#route.name;
-  }
+  #syncShellChrome() {
+    const site = adminStore.publicSite;
+    const admin = adminStore.admin;
+    const displayName = admin?.display_name || site?.ownerName || ADMIN_COPY.brand;
+    const username = admin?.username ? `@${admin.username}` : (site?.siteTitle || ADMIN_COPY.brandSub);
+    const avatarUrl = site?.avatarUrl || '';
 
-  #viewTitle() {
-    if (this.#route.name === 'article-edit') {
-      return this.#route.id ? ADMIN_COPY.articles.editArticle : ADMIN_COPY.articles.newArticle;
+    const avatarSlot = this.$('#admin-avatar-slot');
+    if (avatarSlot) {
+      renderInto(
+        avatarSlot,
+        avatarUrl
+          ? html`<img class="pill-avatar" src="${avatarUrl}" alt="${displayName}">`
+          : html`<span class="pill-avatar">${displayName.slice(0, 1)}</span>`,
+      );
     }
-    return NAV_ITEMS.find((item) => item.key === this.#activeNavKey())?.label || '';
+
+    const nameEl = this.$('#admin-pill-name');
+    if (nameEl) nameEl.textContent = displayName;
+
+    const handleEl = this.$('#admin-pill-handle');
+    if (handleEl) handleEl.textContent = username;
+
+    const unread = adminStore.unreadNotifications;
+    const unreadEl = this.$('#nav-unread-badge');
+    if (unreadEl) {
+      unreadEl.textContent = unread > 99 ? '99+' : String(unread);
+      unreadEl.classList.toggle('is-hidden', !unread);
+    }
+
+    if (this.#mobileOpen) {
+      this.#syncMobileDrawer();
+    }
+    requestAnimationFrame(() => this.#syncNavThumb());
   }
 
-  #renderView() {
+  #pageTagForRoute() {
     switch (this.#route.name) {
-      case 'dashboard': return html`<yukilog-admin-dashboard></yukilog-admin-dashboard>`;
-      case 'articles': return html`<yukilog-admin-articles></yukilog-admin-articles>`;
-      case 'article-edit': return html`<yukilog-admin-article-edit article-id="${this.#route.id || ''}"></yukilog-admin-article-edit>`;
-      case 'series': return html`<yukilog-admin-series></yukilog-admin-series>`;
-      case 'dynamics': return html`<yukilog-admin-dynamics></yukilog-admin-dynamics>`;
-      case 'taxonomy': return html`<yukilog-admin-taxonomy></yukilog-admin-taxonomy>`;
-      case 'comments': return html`<yukilog-admin-comments></yukilog-admin-comments>`;
-      case 'media': return html`<yukilog-admin-media></yukilog-admin-media>`;
-      case 'friends': return html`<yukilog-admin-friends></yukilog-admin-friends>`;
-      case 'notifications': return html`<yukilog-admin-notifications></yukilog-admin-notifications>`;
-      case 'subscriptions': return html`<yukilog-admin-subscriptions></yukilog-admin-subscriptions>`;
-      case 'settings': return html`<yukilog-admin-settings></yukilog-admin-settings>`;
-      default: return html`<yukilog-admin-dashboard></yukilog-admin-dashboard>`;
+      case 'dashboard': return ['yukilog-admin-dashboard', null];
+      case 'articles': return ['yukilog-admin-articles', null];
+      case 'article-edit': return ['yukilog-admin-article-edit', this.#route.id || ''];
+      case 'series': return ['yukilog-admin-series', null];
+      case 'dynamics': return ['yukilog-admin-dynamics', null];
+      case 'taxonomy': return ['yukilog-admin-taxonomy', null];
+      case 'comments': return ['yukilog-admin-comments', null];
+      case 'media': return ['yukilog-admin-media', null];
+      case 'friends': return ['yukilog-admin-friends', null];
+      case 'notifications': return ['yukilog-admin-notifications', null];
+      case 'subscriptions': return ['yukilog-admin-subscriptions', null];
+      case 'settings': return ['yukilog-admin-settings', null];
+      default: return ['yukilog-admin-dashboard', null];
+    }
+  }
+
+  #syncRouteView(direction = 0, animate = true) {
+    const active = this.#activeNavKey();
+    for (const el of this.$$('[data-nav-key]')) {
+      const isCurrent = el.dataset.navKey === active;
+      el.classList.toggle('active', isCurrent);
+      el.setAttribute('aria-current', isCurrent ? 'page' : 'false');
+    }
+
+    const currentItem = NAV_ITEMS.find((item) => item.key === active) || NAV_ITEMS[0];
+    const mobileLabel = this.$('#mobile-nav-current');
+    if (mobileLabel) mobileLabel.textContent = currentItem.label;
+
+    const main = this.$('.admin-main');
+    if (main) main.classList.toggle('is-editor', this.#route.name === 'article-edit');
+
+    requestAnimationFrame(() => this.#syncNavThumb());
+
+    const routeKey = `${this.#route.name}:${this.#route.id || ''}`;
+    if (routeKey === this.#currentRouteKey) return;
+
+    const isInitial = !this.#currentRouteKey;
+    this.#currentRouteKey = routeKey;
+    const stage = this.$('#admin-stage');
+    if (!stage) return;
+
+    const [tag, articleId] = this.#pageTagForRoute();
+    const existing = stage.firstElementChild;
+    if (existing && existing.tagName.toLowerCase() === tag) {
+      if (articleId !== null) existing.setAttribute('article-id', articleId);
+    } else {
+      const el = document.createElement(tag);
+      if (articleId !== null) el.setAttribute('article-id', articleId);
+      stage.replaceChildren(el);
+    }
+
+    const page = stage.firstElementChild;
+    if (animate && !isInitial && page) {
+      animatePageEnter(page, direction);
+    }
+  }
+
+  #syncMobileDrawer() {
+    const host = this.$('#mobile-drawer-host');
+    if (!host) return;
+    if (!this.#mobileOpen) {
+      host.replaceChildren();
+      return;
+    }
+
+    const active = this.#activeNavKey();
+    const unread = adminStore.unreadNotifications;
+    const siteTitle = adminStore.publicSite?.siteTitle || ADMIN_COPY.brand;
+
+    renderInto(
+      host,
+      html`
+        <div class="mobile-menu-overlay" data-act="close-menu">
+          <section class="mobile-menu" data-stop>
+            <header class="mobile-menu-header">
+              <strong>${siteTitle} · ${ADMIN_COPY.brandSub}</strong>
+              <button class="mobile-close" type="button" data-act="close-menu" aria-label="${ADMIN_COPY.shell.closeMenu}">
+                <yukilog-icon name="close" size="18"></yukilog-icon>
+              </button>
+            </header>
+            <nav class="mobile-menu-nav" aria-label="${ADMIN_COPY.shell.navAria}">
+              ${NAV_ITEMS.map(
+                (item) => html`
+                  <a
+                    class="mobile-nav-item ${item.key === active ? 'active' : ''}"
+                    href="${item.href}"
+                    data-mobile-nav
+                  >
+                    <yukilog-icon name="${item.icon}" size="18"></yukilog-icon>
+                    <span>${item.label}</span>
+                    ${item.key === 'notifications' && unread
+                      ? html`<span class="mobile-unread">${unread > 99 ? '99+' : unread}</span>`
+                      : ''}
+                  </a>
+                `,
+              )}
+            </nav>
+          </section>
+        </div>
+      `,
+    );
+
+    for (const el of host.querySelectorAll('[data-act="close-menu"]')) {
+      el.addEventListener(
+        'click',
+        () => {
+          this.#mobileOpen = false;
+          this.#syncMobileDrawer();
+        },
+        { signal: this.signal },
+      );
+    }
+    host.querySelector('[data-stop]')?.addEventListener('click', (e) => e.stopPropagation(), { signal: this.signal });
+    for (const a of host.querySelectorAll('a[data-mobile-nav]')) {
+      a.addEventListener(
+        'click',
+        () => {
+          this.#mobileOpen = false;
+          this.#syncMobileDrawer();
+        },
+        { signal: this.signal },
+      );
     }
   }
 
   template() {
-    if (this.#checking) {
+    const mode = this.#desiredMode();
+    if (mode === this.#renderedMode) return null;
+    this.#renderedMode = mode;
+
+    if (mode === 'checking') {
       return html`
         <div class="checking-stage">
           <yukilog-empty text="${ADMIN_COPY.auth.checking}"></yukilog-empty>
@@ -200,8 +405,7 @@ export class YukilogAdmin extends YukilogElement {
       `;
     }
 
-    if (!adminStore.admin) {
-      this.#loginMounted = true;
+    if (mode === 'login') {
       const site = adminStore.publicSite;
       const auth = ADMIN_COPY.auth;
       const ownerInitial = (site?.ownerName || site?.siteTitle || ADMIN_COPY.brand).slice(0, 1);
@@ -260,54 +464,88 @@ export class YukilogAdmin extends YukilogElement {
       `;
     }
 
-    this.#loginMounted = false;
     const active = this.#activeNavKey();
+    const currentItem = NAV_ITEMS.find((item) => item.key === active) || NAV_ITEMS[0];
     const unread = adminStore.unreadNotifications;
-    const isEditor = this.#route.name === 'article-edit';
-    const siteAvatar = adminStore.publicSite?.avatarUrl || '';
+    const site = adminStore.publicSite;
+    const admin = adminStore.admin;
+    const displayName = admin?.display_name || site?.ownerName || ADMIN_COPY.brand;
+    const handleText = admin?.username ? `@${admin.username}` : (site?.siteTitle || ADMIN_COPY.brandSub);
 
     return html`
-      <div class="shell">
-        <aside class="sidebar">
-          <a class="brand" href="#/">
-            ${siteAvatar ? html`<img class="brand-avatar" src="${siteAvatar}" alt="">` : ''}
-            <strong>${ADMIN_COPY.brand}</strong>
-            <span>${ADMIN_COPY.brandSub}</span>
+      <div class="admin-shell">
+        <header class="admin-nav-bar">
+          <!-- 左胶囊：身份与站点信息显示（点击返回公开站） -->
+          <a
+            class="admin-pill admin-pill-identity"
+            href="/"
+            data-tip="${ADMIN_COPY.shell.visitSite}"
+            data-tip-pos="bottom"
+            aria-label="${ADMIN_COPY.shell.visitSite}"
+          >
+            <span id="admin-avatar-slot">
+              ${site?.avatarUrl
+                ? html`<img class="pill-avatar" src="${site.avatarUrl}" alt="${displayName}">`
+                : html`<span class="pill-avatar">${displayName.slice(0, 1)}</span>`}
+            </span>
+            <span class="pill-identity-meta">
+              <strong class="pill-name" id="admin-pill-name">${displayName}</strong>
+              <span class="pill-handle" id="admin-pill-handle">${handleText}</span>
+            </span>
+            <span class="pill-visit-arrow" aria-hidden="true">
+              <yukilog-icon name="arrow-up-right" size="14"></yukilog-icon>
+            </span>
           </a>
-          <nav class="nav" aria-label="管理导航">
-            ${NAV_ITEMS.map(
-              (item) => html`
-                <a href="${item.href}" aria-current="${item.key === active ? 'page' : 'false'}">
-                  <yukilog-icon name="${item.icon}" size="17"></yukilog-icon>
-                  <span>${item.label}</span>
-                  ${item.key === 'notifications' && unread ? html`<span class="unread">${unread}</span>` : ''}
-                </a>
-              `,
-            )}
-          </nav>
-          <div class="me">
-            <div>
-              <div class="me-name">${adminStore.admin.display_name}</div>
-              <div class="me-user">@${adminStore.admin.username}</div>
-            </div>
-            <yukilog-button size="sm" tone="ghost" data-act="logout">${ADMIN_COPY.auth.logout}</yukilog-button>
-          </div>
-        </aside>
 
-        <main class="main">
-          ${isEditor
-            ? ''
-            : html`<header class="topline">
-                <h1>${this.#viewTitle()}</h1>
-                <div class="topline-ops">
-                  <yukilog-button size="sm" tone="ghost" href="/">访问公开站</yukilog-button>
-                  <yukilog-button size="sm" data-act="refresh" ${adminStore.busy ? 'loading' : ''}>
-                    <yukilog-icon name="refresh" size="14"></yukilog-icon>
-                    ${COMMON_COPY.actions.refresh}
-                  </yukilog-button>
-                </div>
-              </header>`}
-          ${this.#renderView()}
+          <!-- 中胶囊：Tab 导航面板（共享弹簧黑滑块 + 窄屏自动切换紧凑菜单胶囊） -->
+          <nav class="admin-pill admin-pill-center" aria-label="${ADMIN_COPY.shell.navAria}">
+            <span class="yk-pill-thumb" aria-hidden="true"></span>
+            <div class="nav-links">
+              ${NAV_ITEMS.map(
+                (item) => html`
+                  <a
+                    class="nav-item ${item.key === active ? 'active' : ''}"
+                    data-nav-key="${item.key}"
+                    href="${item.href}"
+                    aria-current="${item.key === active ? 'page' : 'false'}"
+                  >
+                    <span>${item.label}</span>
+                    ${item.key === 'notifications'
+                      ? html`<span class="nav-unread ${unread ? '' : 'is-hidden'}" id="nav-unread-badge">${unread > 99 ? '99+' : unread}</span>`
+                      : ''}
+                  </a>
+                `,
+              )}
+            </div>
+            <button
+              class="nav-mobile-trigger"
+              type="button"
+              data-act="menu"
+              aria-label="${ADMIN_COPY.shell.openMenu}"
+            >
+              <yukilog-icon name="menu" size="16"></yukilog-icon>
+              <span id="mobile-nav-current">${currentItem.label}</span>
+            </button>
+          </nav>
+
+          <!-- 右胶囊：退出登录 -->
+          <button
+            class="admin-pill admin-pill-logout"
+            type="button"
+            data-act="logout"
+            data-tip="${ADMIN_COPY.shell.logoutTip}"
+            data-tip-pos="bottom"
+            aria-label="${ADMIN_COPY.shell.logout}"
+          >
+            <yukilog-icon name="logout" size="15"></yukilog-icon>
+            <span class="logout-label">${ADMIN_COPY.shell.logout}</span>
+          </button>
+        </header>
+
+        <div id="mobile-drawer-host"></div>
+
+        <main class="admin-main ${this.#route.name === 'article-edit' ? 'is-editor' : ''}">
+          <div class="admin-stage" id="admin-stage"></div>
         </main>
       </div>
       <yukilog-image-viewer></yukilog-image-viewer>
@@ -316,8 +554,9 @@ export class YukilogAdmin extends YukilogElement {
   }
 
   onRendered() {
-    const form = this.$('#login-form');
-    if (form) {
+    if (this.#renderedMode === 'login') {
+      const form = this.$('#login-form');
+      if (!form) return;
       this.#syncLoginStage();
       const userInput = this.$('yukilog-input[name="username"]');
       const passInput = this.$('yukilog-input[name="password"]');
@@ -350,12 +589,20 @@ export class YukilogAdmin extends YukilogElement {
       return;
     }
 
-    this.$('[data-act="logout"]')?.addEventListener('click', () => void adminStore.logout(), { signal: this.signal });
-    this.$('[data-act="refresh"]')?.addEventListener(
-      'click',
-      () => void adminStore.run(() => adminStore.refreshAll(), '数据已刷新'),
-      { signal: this.signal },
-    );
+    if (this.#renderedMode === 'shell') {
+      this.#syncShellChrome();
+      this.#syncRouteView(0, false);
+
+      this.$('[data-act="logout"]')?.addEventListener('click', () => void adminStore.logout(), { signal: this.signal });
+      this.$('[data-act="menu"]')?.addEventListener(
+        'click',
+        () => {
+          this.#mobileOpen = !this.#mobileOpen;
+          this.#syncMobileDrawer();
+        },
+        { signal: this.signal },
+      );
+    }
   }
 }
 
