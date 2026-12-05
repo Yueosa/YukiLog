@@ -1,17 +1,81 @@
-:host { display: contents; }
+:host {
+  display: contents;
+}
+
 .toolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--yk-space-3);
-  margin-bottom: var(--yk-space-4);
+  margin-bottom: 12px;
 }
-.toolbar yukilog-input { flex: 1; }
+
+.toolbar yukilog-input {
+  flex: 1;
+}
+
+/* 分类筛选胶囊栏 */
+.cat-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 14px;
+}
+
+.cat-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border: 1px solid var(--yk-color-border);
+  border-radius: var(--yk-radius-pill);
+  background: var(--yk-color-surface-subtle);
+  color: var(--yk-color-ink-muted);
+  font: inherit;
+  font-size: var(--yk-text-xs);
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease,
+    transform 140ms ease;
+}
+
+.cat-pill:hover {
+  border-color: var(--yk-color-border-strong);
+  color: var(--yk-color-ink);
+}
+
+.cat-pill.is-unused {
+  border-color: color-mix(in srgb, var(--yk-color-secondary) 40%, var(--yk-color-border));
+  background: color-mix(in srgb, var(--yk-color-secondary-soft) 60%, #ffffff);
+  color: var(--yk-color-secondary-strong);
+}
+
+.cat-pill.is-active {
+  border-color: var(--yk-color-ink);
+  background: var(--yk-color-ink);
+  color: #ffffff;
+}
+
+.cat-count {
+  font-family: var(--yk-font-mono);
+  font-size: 10.5px;
+  opacity: 0.78;
+}
+
+.grid-host {
+  min-height: 220px;
+}
+
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(146px, 1fr));
-  gap: var(--yk-space-3);
+  grid-template-columns: repeat(auto-fill, minmax(154px, 1fr));
+  gap: 12px;
 }
+
 .item {
   display: flex;
   flex-direction: column;
@@ -22,29 +86,107 @@
   padding: 0;
   text-align: left;
   cursor: pointer;
-  transition: border-color var(--yk-dur-fast) var(--yk-ease-out), transform var(--yk-dur-fast) var(--yk-ease-out);
+  user-select: none;
+  transition:
+    border-color var(--yk-dur-fast) var(--yk-ease-out),
+    box-shadow var(--yk-dur-fast) var(--yk-ease-out),
+    transform var(--yk-dur-fast) var(--yk-ease-out);
 }
+
 .item:hover {
   border-color: var(--yk-color-primary);
-  transform: translateY(-1px);
+  transform: translateY(-2px);
+  box-shadow: var(--yk-shadow-xs);
 }
+
 .item.is-selected {
   border-color: var(--yk-color-primary-strong);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--yk-color-primary) 30%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--yk-color-primary) 30%, transparent);
 }
+
+.thumb-wrap {
+  position: relative;
+  overflow: hidden;
+  background: var(--yk-color-surface-muted);
+}
+
 .thumb {
   width: 100%;
   aspect-ratio: 4 / 3;
   object-fit: cover;
-  background: var(--yk-color-surface-muted);
   display: block;
 }
+
+.usage-chip {
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  padding: 2px 7px;
+  border-radius: var(--yk-radius-pill);
+  background: rgb(255 255 255 / 88%);
+  backdrop-filter: blur(8px);
+  color: var(--yk-color-ink);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.4;
+  box-shadow: 0 2px 8px rgb(16 24 34 / 14%);
+  pointer-events: none;
+}
+
+.usage-chip.is-unused {
+  background: rgb(213 127 149 / 92%);
+  color: #ffffff;
+}
+
+.check-badge {
+  position: absolute;
+  right: 6px;
+  top: 6px;
+  display: grid;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--yk-color-primary-strong);
+  color: #ffffff;
+  box-shadow: 0 4px 10px rgb(74 147 194 / 45%);
+  pointer-events: none;
+}
+
+.zoom-btn {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  display: grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  border: 1px solid rgb(255 255 255 / 35%);
+  border-radius: 50%;
+  background: rgb(16 24 34 / 58%);
+  backdrop-filter: blur(8px);
+  color: #ffffff;
+  opacity: 0;
+  transition: opacity 160ms ease, background 160ms ease;
+}
+
+.item:hover .zoom-btn,
+.zoom-btn:focus-visible {
+  opacity: 1;
+}
+
+.zoom-btn:hover {
+  background: rgb(16 24 34 / 86%);
+}
+
 .meta {
-  padding: 8px;
+  padding: 8px 9px;
   display: flex;
   flex-direction: column;
   gap: 2px;
+  min-width: 0;
 }
+
 .name {
   font-size: var(--yk-text-xs);
   font-weight: 600;
@@ -53,8 +195,18 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
 .size {
   font-family: var(--yk-font-mono);
-  font-size: 11px;
+  font-size: 10.5px;
   color: var(--yk-color-ink-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.footer-ops {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }

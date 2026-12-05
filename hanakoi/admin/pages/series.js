@@ -8,6 +8,7 @@ import { COMMON_COPY } from '../../shared/copy/common.js';
 import { toast } from '../../shared/components/toast.js';
 import { adminApi } from '../api/client.js';
 import { adminStore } from '../state/store.js';
+import { classifyMediaList } from '../state/media-usage.js';
 
 const sheet = await loadStyleSheet(new URL('./series.css', import.meta.url));
 
@@ -227,7 +228,7 @@ export class YukilogAdminSeries extends YukilogElement {
 
     const picker = this.$('yukilog-media-picker');
     if (picker) {
-      picker.media = adminStore.media;
+      picker.media = classifyMediaList(adminStore.media, adminStore);
       picker.addEventListener(
         'pick',
         (e) => {

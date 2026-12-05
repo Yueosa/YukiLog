@@ -88,6 +88,24 @@ class AdminStore extends EventTarget {
     void this.refreshOverviewQuiet();
   }
 
+  /** 原地新增或置顶单条媒体，并后台静默同步概览统计。 */
+  addMedia(item) {
+    if (!item?.id) return;
+    const exists = this.media.some((m) => m.id === item.id);
+    this.media = exists
+      ? this.media.map((m) => (m.id === item.id ? item : m))
+      : [item, ...this.media];
+    this.notify({ kind: 'media-patch', media: item });
+    void this.refreshOverviewQuiet();
+  }
+
+  /** 原地移除单条媒体，并后台静默同步概览统计。 */
+  removeMedia(id) {
+    this.media = this.media.filter((m) => m.id !== id);
+    this.notify({ kind: 'media-remove', id });
+    void this.refreshOverviewQuiet();
+  }
+
   async refreshOverviewQuiet() {
     try {
       this.overview = await adminApi.overview();

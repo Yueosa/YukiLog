@@ -1,41 +1,79 @@
-:host { display: block; }
-.tabs {
-  display: flex;
-  align-items: center;
-  gap: var(--yk-space-1);
-  border-bottom: 1px solid var(--yk-color-border);
-  overflow-x: auto;
+:host {
+  display: inline-block;
+  max-width: 100%;
 }
-.tab {
+
+.tabs {
   position: relative;
   display: inline-flex;
   align-items: center;
+  gap: 2px;
+  max-width: 100%;
+  padding: 4px;
+  border: 1px solid var(--yk-color-border);
+  border-radius: var(--yk-radius-pill);
+  background: rgb(255 255 255 / 92%);
+  box-shadow: var(--yk-shadow-xs);
+  backdrop-filter: blur(12px);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.tab {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
   gap: 6px;
-  padding: var(--yk-space-2) var(--yk-space-4);
+  height: 32px;
+  padding: 0 15px;
   border: 0;
+  border-radius: var(--yk-radius-pill);
   background: transparent;
   color: var(--yk-color-ink-muted);
   font: inherit;
   font-size: var(--yk-text-sm);
-  font-weight: 600;
+  font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
-  transition: color var(--yk-dur-fast) var(--yk-ease-out);
+  transition: color 220ms ease, transform 140ms ease;
 }
-.tab:hover { color: var(--yk-color-ink); }
-.tab[aria-selected='true'] { color: var(--yk-color-primary-strong); }
-.tab[aria-selected='true']::after {
-  content: '';
-  position: absolute;
-  left: var(--yk-space-3);
-  right: var(--yk-space-3);
-  bottom: 0;
-  height: 2px;
-  border-radius: 2px;
-  background: var(--yk-color-primary-strong);
+
+.tab:hover {
+  color: var(--yk-color-ink);
 }
+
+.tab:active {
+  transform: scale(0.96);
+}
+
+.tab[aria-selected='true'] {
+  color: #ffffff;
+  font-weight: 600;
+}
+
 .count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--yk-radius-pill);
+  background: var(--yk-color-surface-muted);
+  color: var(--yk-color-ink-muted);
   font-family: var(--yk-font-mono);
   font-size: 11px;
-  opacity: 0.72;
+  font-weight: 600;
+  line-height: 1;
+  transition: background 220ms ease, color 220ms ease;
+}
+
+.tab[aria-selected='true'] .count {
+  background: rgb(255 255 255 / 20%);
+  color: #ffffff;
 }
