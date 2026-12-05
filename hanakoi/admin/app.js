@@ -13,7 +13,8 @@ import './pages/series.js';
 import './pages/series-edit.js';
 import './pages/dynamics.js';
 import './pages/dynamic-edit.js';
-import './pages/taxonomy.js';
+import './pages/categories.js';
+import './pages/tags.js';
 import './pages/comments.js';
 import './pages/media.js';
 import './pages/friends.js';
@@ -37,7 +38,8 @@ const NAV_ITEMS = Object.freeze([
   { key: 'articles', label: ADMIN_COPY.navShort.articles, fullLabel: ADMIN_COPY.nav.articles, href: '#/articles', icon: 'article' },
   { key: 'series', label: ADMIN_COPY.navShort.series, fullLabel: ADMIN_COPY.nav.series, href: '#/series', icon: 'series' },
   { key: 'dynamics', label: ADMIN_COPY.navShort.dynamics, fullLabel: ADMIN_COPY.nav.dynamics, href: '#/dynamics', icon: 'dynamic' },
-  { key: 'taxonomy', label: ADMIN_COPY.navShort.taxonomy, fullLabel: ADMIN_COPY.nav.taxonomy, href: '#/taxonomy', icon: 'tag' },
+  { key: 'categories', label: ADMIN_COPY.navShort.categories, fullLabel: ADMIN_COPY.nav.categories, href: '#/categories', icon: 'grid-2' },
+  { key: 'tags', label: ADMIN_COPY.navShort.tags, fullLabel: ADMIN_COPY.nav.tags, href: '#/tags', icon: 'tag' },
   { key: 'comments', label: ADMIN_COPY.navShort.comments, fullLabel: ADMIN_COPY.nav.comments, href: '#/comments', icon: 'comment' },
   { key: 'media', label: ADMIN_COPY.navShort.media, fullLabel: ADMIN_COPY.nav.media, href: '#/media', icon: 'media' },
   { key: 'friends', label: ADMIN_COPY.navShort.friends, fullLabel: ADMIN_COPY.nav.friends, href: '#/friends', icon: 'link' },
@@ -71,8 +73,11 @@ function parseHash() {
       if (second === 'new') return { name: 'dynamic-edit', id: '' };
       if (second) return { name: 'dynamic-edit', id: second };
       return { name: 'dynamics' };
-    case 'taxonomy':
-      return { name: 'taxonomy' };
+    case 'categories':
+    case 'taxonomy': // 旧书签平滑落入分类管理页
+      return { name: 'categories' };
+    case 'tags':
+      return { name: 'tags' };
     case 'comments':
       return { name: 'comments' };
     case 'media':
@@ -302,7 +307,8 @@ export class YukilogAdmin extends YukilogElement {
       case 'series-edit': return ['yukilog-admin-series-edit', { attr: 'series-id', val: this.#route.id || '' }];
       case 'dynamics': return ['yukilog-admin-dynamics', null];
       case 'dynamic-edit': return ['yukilog-admin-dynamic-edit', { attr: 'dynamic-id', val: this.#route.id || '' }];
-      case 'taxonomy': return ['yukilog-admin-taxonomy', null];
+      case 'categories': return ['yukilog-admin-categories', null];
+      case 'tags': return ['yukilog-admin-tags', null];
       case 'comments': return ['yukilog-admin-comments', null];
       case 'media': return ['yukilog-admin-media', { attr: 'tab', val: this.#route.tab || 'library' }];
       case 'friends': return ['yukilog-admin-friends', null];
@@ -335,6 +341,8 @@ export class YukilogAdmin extends YukilogElement {
         this.#route.name === 'articles' ||
         this.#route.name === 'series' ||
         this.#route.name === 'dynamics' ||
+        this.#route.name === 'categories' ||
+        this.#route.name === 'tags' ||
         this.#route.name === 'comments' ||
         this.#route.name === 'friends' ||
         this.#route.name === 'notifications' ||
@@ -592,7 +600,7 @@ export class YukilogAdmin extends YukilogElement {
 
         <div id="mobile-drawer-host"></div>
 
-        <main class="admin-main ${this.#route.name === 'article-edit' || this.#route.name === 'series-edit' || this.#route.name === 'dynamic-edit' ? 'is-editor' : ''} ${this.#route.name === 'articles' || this.#route.name === 'series' || this.#route.name === 'dynamics' || this.#route.name === 'comments' || this.#route.name === 'friends' || this.#route.name === 'notifications' || this.#route.name === 'subscriptions' || this.#route.name === 'media' ? 'is-showcase' : ''}">
+        <main class="admin-main ${this.#route.name === 'article-edit' || this.#route.name === 'series-edit' || this.#route.name === 'dynamic-edit' ? 'is-editor' : ''} ${this.#route.name === 'articles' || this.#route.name === 'series' || this.#route.name === 'dynamics' || this.#route.name === 'categories' || this.#route.name === 'tags' || this.#route.name === 'comments' || this.#route.name === 'friends' || this.#route.name === 'notifications' || this.#route.name === 'subscriptions' || this.#route.name === 'media' ? 'is-showcase' : ''}">
           <div class="admin-stage" id="admin-stage"></div>
         </main>
       </div>

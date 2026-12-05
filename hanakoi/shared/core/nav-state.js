@@ -41,8 +41,11 @@ export function describeHashOrigin(rawHash = window.location.hash) {
       return second ? '返回系列编排' : '返回系列列表';
     case 'dynamics':
       return second ? '返回动态编辑' : '返回动态列表';
+    case 'categories':
     case 'taxonomy':
-      return '返回分类标签';
+      return '返回分类管理';
+    case 'tags':
+      return '返回标签管理';
     case 'comments':
       return '返回评论';
     case 'media':

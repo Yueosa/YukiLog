@@ -232,6 +232,51 @@ class AdminStore extends EventTarget {
     void this.refreshOverviewQuiet();
   }
 
+  /** 原地更新或新增单个分类。 */
+  patchCategory(updated) {
+    if (!updated?.id) return;
+    const idx = this.categories.findIndex((c) => c.id === updated.id);
+    if (idx >= 0) {
+      this.categories = [
+        ...this.categories.slice(0, idx),
+        updated,
+        ...this.categories.slice(idx + 1),
+      ];
+    } else {
+      this.categories = [...this.categories, updated];
+    }
+    this.notify({ kind: 'category-patch', category: updated });
+  }
+
+  /** 原地移除单个分类。 */
+  removeCategory(id) {
+    this.categories = this.categories.filter((c) => c.id !== id);
+    this.notify({ kind: 'category-remove', id });
+  }
+
+  /** 原地更新或新增单个标签。 */
+  patchTag(updated) {
+    if (!updated?.id) return;
+    const idx = this.tags.findIndex((t) => t.id === updated.id);
+    if (idx >= 0) {
+      this.tags = [
+        ...this.tags.slice(0, idx),
+        updated,
+        ...this.tags.slice(idx + 1),
+      ];
+    } else {
+      this.tags = [...this.tags, updated];
+    }
+    this.notify({ kind: 'tag-patch', tag: updated });
+  }
+
+  /** 原地移除一个或多个标签。 */
+  removeTags(ids) {
+    const set = new Set(Array.isArray(ids) ? ids : [ids]);
+    this.tags = this.tags.filter((t) => !set.has(t.id));
+    this.notify({ kind: 'tag-remove', ids: [...set] });
+  }
+
   async refreshOverviewQuiet() {
     try {
       this.overview = await adminApi.overview();

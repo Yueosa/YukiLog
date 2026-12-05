@@ -57,6 +57,7 @@ export class YukilogAdminFriends extends YukilogElement {
   #totalPages = 1;
   #checkingIds = new Set();
   #batchProgress = null; // null | { done, total }
+  #reordering = false;
   #editing = null;
   #savingEdit = false;
   #pendingDelete = null;
@@ -163,15 +164,10 @@ export class YukilogAdminFriends extends YukilogElement {
       }
     }
 
-    const orderBadge =
-      item.sort_order > 0
-        ? html`<span class="f-badge is-order" data-tip="${c.orderTip}">${c.orderBadge(item.sort_order)}</span>`
-        : '';
-
-    return html`${visBadge}${healthBadge}${orderBadge}`;
+    return html`${visBadge}${healthBadge}`;
   }
 
-  #renderCardOps(item) {
+  #renderCardOps(item, orderCtx = null) {
     const c = ADMIN_COPY.friends;
     const checking = this.#checkingIds.has(item.id);
     const pending = isPendingApplication(item);
@@ -190,20 +186,93 @@ export class YukilogAdminFriends extends YukilogElement {
 
       <yukilog-button size="sm" tone="ghost" data-edit="${item.id}">${COMMON_COPY.actions.edit}</yukilog-button>
 
-      <button
-        class="icon-del-btn"
-        type="button"
-        data-del="${item.id}"
-        data-name="${item.name}"
-        data-tip="${COMMON_COPY.actions.delete}"
-        aria-label="${COMMON_COPY.actions.delete}"
-      >
-        <yukilog-icon name="trash" size="14"></yukilog-icon>
-      </button>
+      <div class="ops-tail">
+        ${orderCtx
+          ? html`
+              <button
+                class="mini-order-btn"
+                type="button"
+                data-move-friend="${item.id}"
+                data-dir="-1"
+                ${orderCtx.isFirst ? 'disabled' : ''}
+                data-tip="${c.moveEarlierTip}"
+                aria-label="${c.moveEarlierTip}"
+              >‹</button>
+              <button
+                class="mini-order-btn"
+                type="button"
+                data-move-friend="${item.id}"
+                data-dir="1"
+                ${orderCtx.isLast ? 'disabled' : ''}
+                data-tip="${c.moveLaterTip}"
+                aria-label="${c.moveLaterTip}"
+              >›</button>
+            `
+          : ''}
+        <button
+          class="icon-del-btn"
+          type="button"
+          data-del="${item.id}"
+          data-name="${item.name}"
+          data-tip="${COMMON_COPY.actions.delete}"
+          aria-label="${COMMON_COPY.actions.delete}"
+        >
+          <yukilog-icon name="trash" size="14"></yukilog-icon>
+        </button>
+      </div>
     `;
   }
 
+  #orderContextFor(item) {
+    if (this.#hasActiveFilters()) return null;
+    const ordered = this.#filteredSorted();
+    const idx = ordered.findIndex((f) => f.id === item.id);
+    if (idx < 0 || ordered.length <= 1) return null;
+    return { isFirst: idx === 0, isLast: idx === ordered.length - 1 };
+  }
+
+  async #reorderFriend(friendId, delta) {
+    if (this.#reordering || this.#hasActiveFilters()) return;
+    const ordered = this.#filteredSorted();
+    const idx = ordered.findIndex((f) => f.id === friendId);
+    const nextIdx = idx + delta;
+    if (idx < 0 || nextIdx < 0 || nextIdx >= ordered.length) return;
+
+    const nextList = [...ordered];
+    [nextList[idx], nextList[nextIdx]] = [nextList[nextIdx], nextList[idx]];
+
+    this.#reordering = true;
+    try {
+      await adminStore.runQuiet(async () => {
+        const updates = [];
+        nextList.forEach((f, i) => {
+          const nextOrder = i + 1;
+          if (f.sort_order !== nextOrder) {
+            updates.push(
+              adminApi
+                .updateFriend(f.id, {
+                  avatar_media_id: f.avatar_media_id || null,
+                  avatar_url: f.avatar_url || null,
+                  name: f.name,
+                  url: f.url,
+                  description: f.description || null,
+                  sort_order: nextOrder,
+                  is_visible: Boolean(f.is_visible),
+                })
+                .then((saved) => adminStore.patchFriend(saved)),
+            );
+          }
+        });
+        await Promise.all(updates);
+      }, ADMIN_COPY.friends.reorderedToast);
+      this.#renderContent(0, false);
+    } finally {
+      this.#reordering = false;
+    }
+  }
+
   #handleFriendPatch(item) {
+    if (this.#reordering) return;
     this.#syncControls();
     const card = this.$(`article.friend-card[data-friend-id="${item.id}"]`);
     if (card && this.#matchesFilters(item)) {
@@ -255,7 +324,7 @@ export class YukilogAdminFriends extends YukilogElement {
 
     const opsHost = card.querySelector('.friend-ops');
     if (opsHost) {
-      renderInto(opsHost, this.#renderCardOps(item));
+      renderInto(opsHost, this.#renderCardOps(item, this.#orderContextFor(item)));
       this.#bindOpsEvents(opsHost);
     }
   }
@@ -353,7 +422,7 @@ export class YukilogAdminFriends extends YukilogElement {
     if (card) {
       const ops = card.querySelector('.friend-ops');
       if (ops) {
-        renderInto(ops, this.#renderCardOps(item));
+        renderInto(ops, this.#renderCardOps(item, this.#orderContextFor(item)));
         this.#bindOpsEvents(ops);
       }
     }
@@ -456,6 +525,11 @@ export class YukilogAdminFriends extends YukilogElement {
         if (item) this.#openEditModal(item);
       });
     }
+    for (const btn of scope.querySelectorAll('[data-move-friend]')) {
+      btn.addEventListener('click', () => {
+        void this.#reorderFriend(btn.dataset.moveFriend, Number(btn.dataset.dir));
+      });
+    }
     for (const btn of scope.querySelectorAll('[data-del]')) {
       btn.addEventListener('click', () => {
         this.#openDeleteModal(btn.dataset.del, btn.dataset.name || '');
@@ -537,7 +611,7 @@ export class YukilogAdminFriends extends YukilogElement {
                 </div>
 
                 <footer class="friend-foot">
-                  <div class="friend-ops">${this.#renderCardOps(item)}</div>
+                  <div class="friend-ops">${this.#renderCardOps(item, this.#orderContextFor(item))}</div>
                 </footer>
               </article>
             `;
@@ -623,7 +697,6 @@ export class YukilogAdminFriends extends YukilogElement {
     this.$('[data-ff="url"]').value = this.#editing.url;
     this.$('[data-ff="avatar_url"]').value = this.#editing.avatar_url;
     this.$('[data-ff="description"]').value = this.#editing.description;
-    this.$('[data-ff="sort_order"]').value = String(this.#editing.sort_order);
 
     const toggle = this.$('#friend-visible-toggle');
     if (toggle) {
@@ -792,7 +865,6 @@ export class YukilogAdminFriends extends YukilogElement {
           </div>
           <yukilog-input label="${c.fieldAvatarUrl}" type="url" data-ff="avatar_url"></yukilog-input>
           <yukilog-input label="${c.fieldDesc}" data-ff="description"></yukilog-input>
-          <yukilog-input label="${c.fieldSort}" type="number" data-ff="sort_order"></yukilog-input>
           <yukilog-toggle id="friend-visible-toggle" label="${c.fieldVisible}"></yukilog-toggle>
         </div>
         <div slot="footer" class="modal-ops">
@@ -854,7 +926,7 @@ export class YukilogAdminFriends extends YukilogElement {
     );
     this.$('#btn-save-friend')?.addEventListener('click', () => void this.#saveEdit(), { signal: this.signal });
 
-    for (const key of ['name', 'url', 'avatar_url', 'description', 'sort_order']) {
+    for (const key of ['name', 'url', 'avatar_url', 'description']) {
       this.$(`[data-ff="${key}"]`)?.addEventListener(
         'input',
         (e) => {
