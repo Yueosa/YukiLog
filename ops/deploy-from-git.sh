@@ -89,31 +89,48 @@ done
 # 探测仓库属主与 cargo/rustup 工具链（sudo 常会重置 PATH）
 readonly REPO_OWNER="$(stat -c '%U' "$ROOT")"
 detect_cargo_in_path() {
-    if command -v cargo >/dev/null 2>&1; then
-        return 0
-    fi
-    local candidates=()
+    local sudo_home="" owner_home=""
     if [[ -n "${SUDO_USER:-}" ]]; then
-        local sudo_home
         sudo_home="$(getent passwd "$SUDO_USER" | cut -d: -f6 || true)"
-        [[ -n "$sudo_home" ]] && candidates+=("$sudo_home/.cargo/bin")
     fi
     if [[ -n "$REPO_OWNER" && "$REPO_OWNER" != "root" ]]; then
-        local owner_home
         owner_home="$(getent passwd "$REPO_OWNER" | cut -d: -f6 || true)"
-        [[ -n "$owner_home" ]] && candidates+=("$owner_home/.cargo/bin")
     fi
-    candidates+=("/root/.cargo/bin" "/usr/local/cargo/bin")
 
-    local dir
-    for dir in "${candidates[@]}"; do
-        if [[ -x "$dir/cargo" ]]; then
-            export PATH="$dir:$PATH"
-            info "已自动定位 Rust 工具链：$dir"
-            return 0
-        fi
-    done
-    die "未找到 cargo！请先安装 Rust 工具链（如 rustup），或把 cargo 所在目录加入 PATH。"
+    if ! command -v cargo >/dev/null 2>&1; then
+        local candidates=()
+        [[ -n "$sudo_home" ]] && candidates+=("$sudo_home/.cargo/bin")
+        [[ -n "$owner_home" ]] && candidates+=("$owner_home/.cargo/bin")
+        candidates+=("/root/.cargo/bin" "/usr/local/cargo/bin")
+
+        local dir found=false
+        for dir in "${candidates[@]}"; do
+            if [[ -x "$dir/cargo" ]]; then
+                export PATH="$dir:$PATH"
+                info "已自动定位 Rust 工具链：$dir"
+                found=true
+                break
+            fi
+        done
+        [[ "$found" == true ]] || die "未找到 cargo！请先安装 Rust 工具链（如 rustup），或把 cargo 所在目录加入 PATH。"
+    fi
+
+    # sudo 下 HOME 常为 /root，导致 rustup 找不到原用户的默认工具链；自动补齐 RUSTUP_HOME
+    if [[ -z "${RUSTUP_HOME:-}" ]]; then
+        local r_candidates=()
+        [[ -n "$sudo_home" ]] && r_candidates+=("$sudo_home/.rustup")
+        [[ -n "$owner_home" ]] && r_candidates+=("$owner_home/.rustup")
+        r_candidates+=("/root/.rustup" "/usr/local/rustup")
+
+        local rdir
+        for rdir in "${r_candidates[@]}"; do
+            if [[ -f "$rdir/settings.toml" || -d "$rdir/toolchains" ]]; then
+                export RUSTUP_HOME="$rdir"
+                info "已自动定位 RUSTUP_HOME：$rdir"
+                break
+            fi
+        done
+    fi
 }
 
 git_pull_if_requested() {
