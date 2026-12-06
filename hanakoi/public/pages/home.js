@@ -13,11 +13,7 @@ import { paletteFor } from '../../shared/components/cover.js';
 import { toast } from '../../shared/components/toast.js';
 import { publicApi } from '../api/client.js';
 
-const SORT_TITLES = Object.freeze({
-  featured: '精选文章',
-  popular: '最热文章',
-  recent: '最近文章',
-});
+const SORT_TITLES = PUBLIC_COPY.home.sortTitles;
 
 const SORT_ORDER = Object.freeze({ featured: 0, popular: 1, recent: 2 });
 
@@ -326,6 +322,7 @@ export class YukilogPageHome extends YukilogElement {
 
     const pulseHost = this.$('#rail-pulse-list');
     if (pulseHost) {
+      const idCopy = PUBLIC_COPY.identity;
       renderInto(
         pulseHost,
         this.#pulse.length
@@ -342,19 +339,19 @@ export class YukilogPageHome extends YukilogElement {
                   </span>
                   <div class="pulse-body">
                     <div class="pulse-meta">
-                      <span class="pulse-tag is-${item.kind}">${item.kind === 'comment' ? '评论' : '友链'}</span>
+                      <span class="pulse-tag is-${item.kind}">${item.kind === 'comment' ? idCopy.pulseTagComment : idCopy.pulseTagFriend}</span>
                       <time>${relTime(item.createdAt)}</time>
                     </div>
                     <span class="pulse-text">
                       ${item.kind === 'comment'
-                        ? html`<strong>${item.author}</strong> 评论了${item.targetTitle ? html`《${item.targetTitle}》` : '一条动态'}`
-                        : html`<strong>${item.author}</strong> 加入了友链`}
+                        ? html`<strong>${item.author}</strong> ${idCopy.pulseCommentVerb}${item.targetTitle ? html`《${item.targetTitle}》` : idCopy.pulseDynamicTarget}`
+                        : html`<strong>${item.author}</strong> ${idCopy.pulseFriendVerb}`}
                     </span>
                   </div>
                 </a>
               `,
             )}`
-          : html`<yukilog-empty text="还没有新动静。"></yukilog-empty>`,
+          : html`<yukilog-empty text="${idCopy.pulseEmpty}"></yukilog-empty>`,
       );
       for (const img of pulseHost.querySelectorAll('img[data-fallback-img]')) {
         img.addEventListener('error', () => img.remove(), { once: true, signal: this.signal });
@@ -426,7 +423,7 @@ export class YukilogPageHome extends YukilogElement {
           <header class="masthead-minimal">
             <span class="sec-no">01</span>
             <h2 id="sort-title">${SORT_TITLES[this.#sort] || SORT_TITLES.featured}</h2>
-            <div class="sort-tabs" role="group" aria-label="文章排序">
+            <div class="sort-tabs" role="group" aria-label="${PUBLIC_COPY.home.sortAria}">
               <span class="yk-pill-thumb" aria-hidden="true"></span>
               ${[
                 ['featured', artCopy.sortFeatured],

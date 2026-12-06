@@ -79,7 +79,7 @@ export class YukilogMediaPicker extends YukilogElement {
     }
     if (name === 'title') {
       const modal = this.$('yukilog-modal');
-      if (modal) modal.setAttribute('title', this.getAttribute('title') || '从媒体库选择');
+      if (modal) modal.setAttribute('title', this.getAttribute('title') || COMMON_COPY.picker.mediaTitle);
       return;
     }
     this.#syncContent();
@@ -224,7 +224,7 @@ export class YukilogMediaPicker extends YukilogElement {
                     class="zoom-btn"
                     type="button"
                     data-zoom-idx="${idx}"
-                    aria-label="大图预览"
+                    aria-label="${COMMON_COPY.picker.previewLargeAria}"
                   >
                     <yukilog-icon name="zoom-in" size="13"></yukilog-icon>
                   </button>
@@ -300,7 +300,7 @@ export class YukilogMediaPicker extends YukilogElement {
   template() {
     if (this.#mounted) return null;
     this.#mounted = true;
-    const title = this.getAttribute('title') || '从媒体库选择';
+    const title = this.getAttribute('title') || COMMON_COPY.picker.mediaTitle;
 
     return html`
       <yukilog-modal title="${title}" size="xl" ${this.open ? 'open' : ''}>

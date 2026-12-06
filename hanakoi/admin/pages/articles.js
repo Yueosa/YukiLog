@@ -330,18 +330,18 @@ export class YukilogAdminArticles extends YukilogElement {
     const c = ADMIN_COPY.articles;
     if (this.#sort === 'published_desc' || this.#sort === 'published_asc') {
       return art.published_at
-        ? { short: `${c.publishedLabel} ${formatDate(art.published_at)}`, full: `${c.publishedLabel}于 ${formatDate(art.published_at, { withTime: true })}` }
-        : { short: c.draftUnpublished, full: `${c.updatedLabel}于 ${formatDate(art.updated_at, { withTime: true })}` };
+        ? { short: `${c.publishedLabel} ${formatDate(art.published_at)}`, full: c.timeAt(c.publishedLabel, formatDate(art.published_at, { withTime: true })) }
+        : { short: c.draftUnpublished, full: c.timeAt(c.updatedLabel, formatDate(art.updated_at, { withTime: true })) };
     }
     if (this.#sort === 'created_desc') {
       return {
         short: `${c.createdLabel} ${formatDate(art.created_at)}`,
-        full: `${c.createdLabel}于 ${formatDate(art.created_at, { withTime: true })}`,
+        full: c.timeAt(c.createdLabel, formatDate(art.created_at, { withTime: true })),
       };
     }
     return {
       short: `${c.updatedLabel} ${formatDate(art.updated_at)}`,
-      full: `${c.updatedLabel}于 ${formatDate(art.updated_at, { withTime: true })}`,
+      full: c.timeAt(c.updatedLabel, formatDate(art.updated_at, { withTime: true })),
     };
   }
 

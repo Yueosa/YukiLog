@@ -293,10 +293,10 @@ export class YukilogPageSeries extends YukilogElement {
     return html`
       <main class="inner-page is-reel-mode ${bg ? '' : 'no-head-bg'}">
         <yukilog-page-head kicker="YukiLog — Series" title="${c.title}" lead="${c.lead}" bg="${bg}" compact>
-          <span slot="top-right" class="head-stat">共 ${this.#items.length} 个系列</span>
+          <span slot="top-right" class="head-stat">${c.totalStat(this.#items.length)}</span>
           <button slot="bottom-right" type="button" class="head-sub-btn" data-act="open-subscribe">
             <yukilog-icon name="rss" size="14"></yukilog-icon>
-            <span>订阅系列</span>
+            <span>${c.subscribeButton}</span>
           </button>
         </yukilog-page-head>
 
@@ -305,7 +305,7 @@ export class YukilogPageSeries extends YukilogElement {
             ? html`<yukilog-skeleton lines="4" height="32"></yukilog-skeleton>`
             : this.#items.length
               ? html`
-                  <div class="series-reel" tabindex="0" aria-label="系列横向无限卷轴">
+                  <div class="series-reel" tabindex="0" aria-label="${c.reelAria}">
                     ${segments.map(({ seg, list }) =>
                       list.map(
                         (ser, idx) => html`
@@ -326,16 +326,16 @@ export class YukilogPageSeries extends YukilogElement {
           ? html`
               <div class="reel-bar-wrap">
                 <div class="reel-bar">
-                  <button type="button" class="reel-step" data-step="-1" data-tip="向左翻卷" aria-label="向左翻卷">
+                  <button type="button" class="reel-step" data-step="-1" data-tip="${c.reelPrev}" aria-label="${c.reelPrev}">
                     <yukilog-icon name="chevron-left" size="15"></yukilog-icon>
                   </button>
-                  <div class="reel-track" role="slider" aria-label="按住拖动浏览系列卷轴" tabindex="0">
+                  <div class="reel-track" role="slider" aria-label="${c.reelTrackAria}" tabindex="0">
                     <div class="reel-track-rail">
                       <span class="reel-thumb"></span>
                       <span class="reel-thumb-wrap" aria-hidden="true"></span>
                     </div>
                   </div>
-                  <button type="button" class="reel-step" data-step="1" data-tip="向右翻卷" aria-label="向右翻卷">
+                  <button type="button" class="reel-step" data-step="1" data-tip="${c.reelNext}" aria-label="${c.reelNext}">
                     <yukilog-icon name="chevron-right" size="15"></yukilog-icon>
                   </button>
                 </div>

@@ -7,6 +7,7 @@
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html } from '../../shared/core/html.js';
+import { PUBLIC_COPY } from '../../shared/copy/public.js';
 
 const sheet = await loadStyleSheet(new URL('./prelude.css', import.meta.url));
 
@@ -88,7 +89,7 @@ export class YukilogPrelude extends YukilogElement {
   template() {
     if (this.#done) return '';
     return html`
-      <div class="prelude ${this.#leaving ? 'is-leaving' : ''}" role="status" aria-label="正在展开页面">
+      <div class="prelude ${this.#leaving ? 'is-leaving' : ''}" role="status" aria-label="${PUBLIC_COPY.hero.preludeAria}">
         <span class="orb orb-blue" aria-hidden="true"></span>
         <span class="orb orb-pink" aria-hidden="true"></span>
 

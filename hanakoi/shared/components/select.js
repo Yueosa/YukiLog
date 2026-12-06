@@ -3,6 +3,7 @@
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../core/element.js';
 import { html } from '../core/html.js';
+import { COMMON_COPY } from '../copy/common.js';
 import './icon.js';
 
 const sheet = await loadStyleSheet(new URL('./select.css', import.meta.url));
@@ -71,7 +72,7 @@ export class YukilogSelect extends YukilogElement {
 
   template() {
     const label = this.getAttribute('label') || '';
-    const placeholder = this.getAttribute('placeholder') || '请选择';
+    const placeholder = this.getAttribute('placeholder') || COMMON_COPY.picker.selectPlaceholder;
     const disabled = this.hasAttribute('disabled');
     const selected = this.#options.find((opt) => String(opt.value) === this.#value);
 

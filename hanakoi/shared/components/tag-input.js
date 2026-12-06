@@ -6,6 +6,7 @@
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../core/element.js';
 import { html, renderInto } from '../core/html.js';
+import { COMMON_COPY } from '../copy/common.js';
 import './icon.js';
 
 const sheet = await loadStyleSheet(new URL('./tag-input.css', import.meta.url));
@@ -85,7 +86,7 @@ export class YukilogTagInput extends YukilogElement {
         (tag) => html`
           <span class="chip">
             #${tag.name}
-            <button type="button" data-remove="${tag.id}" aria-label="移除 ${tag.name}">
+            <button type="button" data-remove="${tag.id}" aria-label="${COMMON_COPY.picker.removeTagAria(tag.name)}">
               <yukilog-icon name="close" size="12"></yukilog-icon>
             </button>
           </span>
@@ -128,7 +129,7 @@ export class YukilogTagInput extends YukilogElement {
           )}
           ${q && !exactMatch
             ? html`<button class="sug is-create" type="button" data-create="${this.#query.trim()}">
-                ＋ 创建标签「${this.#query.trim()}」
+                ${COMMON_COPY.picker.createTag(this.#query.trim())}
               </button>`
             : ''}
         </div>
@@ -161,7 +162,7 @@ export class YukilogTagInput extends YukilogElement {
     if (this.#mounted) return null;
     this.#mounted = true;
     const label = this.getAttribute('label') || '';
-    const placeholder = this.getAttribute('placeholder') || '点击或输入搜索标签…';
+    const placeholder = this.getAttribute('placeholder') || COMMON_COPY.picker.tagPlaceholder;
 
     return html`
       <div class="wrap">

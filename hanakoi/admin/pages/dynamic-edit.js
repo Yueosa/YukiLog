@@ -147,7 +147,7 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
       };
       if (this.#mounted) this.#syncAllFields();
     } catch (error) {
-      toast.error(error?.message || '加载动态失败');
+      toast.error(error?.message || ADMIN_COPY.dynamics.loadFailed);
     }
   }
 
@@ -185,7 +185,7 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
         </yukilog-badge>
         <span class="foot-time">
           ${this.#draft.updated_at
-            ? `${c.updatedLabel}于 ${formatDate(this.#draft.updated_at, { withTime: true })}`
+            ? c.timeAt(c.updatedLabel, formatDate(this.#draft.updated_at, { withTime: true }))
             : c.draftUnpublished}
         </span>
       `,
@@ -287,7 +287,7 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
                   class="gallery-thumb-btn"
                   type="button"
                   data-zoom-idx="${idx}"
-                  aria-label="放大查看 ${item.name}"
+                  aria-label="${c.zoomMediaAria(item.name)}"
                 >
                   <img src="${item.thumb}" alt="${item.name}" loading="lazy">
                 </button>
@@ -296,7 +296,7 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
                   class="gallery-rm"
                   type="button"
                   data-rm-idx="${idx}"
-                  aria-label="移除配图"
+                  aria-label="${c.removeMediaAria}"
                 >
                   <yukilog-icon name="close" size="12"></yukilog-icon>
                 </button>
@@ -306,14 +306,14 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
                     data-move-idx="${idx}"
                     data-dir="-1"
                     ${idx === 0 ? 'disabled' : ''}
-                    aria-label="左移"
+                    aria-label="${COMMON_COPY.order.moveLeft}"
                   >‹</button>
                   <button
                     type="button"
                     data-move-idx="${idx}"
                     data-dir="1"
                     ${idx === items.length - 1 ? 'disabled' : ''}
-                    aria-label="右移"
+                    aria-label="${COMMON_COPY.order.moveRight}"
                   >›</button>
                 </div>
               </div>
@@ -379,7 +379,7 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
         <div class="preview-media-grid count-${Math.min(items.length, 3)}">
           ${items.map(
             (m, idx) => html`
-              <button class="preview-img-btn" type="button" data-prev-zoom="${idx}" aria-label="大图预览">
+              <button class="preview-img-btn" type="button" data-prev-zoom="${idx}" aria-label="${COMMON_COPY.picker.previewLargeAria}">
                 <img src="${m.card_url || m.url}" alt="${m.original_name || ''}">
               </button>
             `,
@@ -403,7 +403,7 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
       this.#previewHtml = res.html;
       this.#renderPreviewCard();
     } catch (error) {
-      toast.error(error?.message || '预览渲染失败');
+      toast.error(error?.message || ADMIN_COPY.dynamics.previewFailed);
     }
   }
 
@@ -439,9 +439,9 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
         this.#renderMediaGallery();
       }
       if (this.#mode === 'preview') this.#renderPreviewCard();
-      toast.success(`已上传并添加 ${done} 张配图`);
+      toast.success(c.uploadedMediaToast(done));
     } catch (error) {
-      toast.error(error?.message || '图片上传失败');
+      toast.error(error?.message || c.uploadMediaFailed);
     } finally {
       this.#uploadingText = '';
       this.#syncDropStatus();
@@ -478,7 +478,7 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
     if (this.#saving) return;
     const c = ADMIN_COPY.dynamics;
     if (!this.#draft.content_markdown.trim()) {
-      return toast.error('动态内容不能为空');
+      return toast.error(c.contentRequired);
     }
 
     const payload = {
@@ -576,7 +576,7 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
             <header class="panel-head">
               <div class="panel-title-group">
                 <h2>${c.fieldMedia}</h2>
-                <span class="count-pill" id="media-count-badge">0 / 9 张</span>
+                <span class="count-pill" id="media-count-badge">${c.mediaCount(0)}</span>
               </div>
               <yukilog-button size="sm" tone="secondary" pill data-act="pick-media">
                 <yukilog-icon name="media" size="13"></yukilog-icon>
@@ -603,7 +603,7 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
         </aside>
       </div>
 
-      <yukilog-media-picker multiple images-only title="选择动态配图"></yukilog-media-picker>
+      <yukilog-media-picker multiple images-only title="${c.pickerTitle}"></yukilog-media-picker>
     `;
   }
 

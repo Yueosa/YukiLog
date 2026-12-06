@@ -119,7 +119,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
       };
       if (this.#mounted) this.#syncAllFields();
     } catch (error) {
-      toast.error(error?.message || '加载文章失败');
+      toast.error(error?.message || ADMIN_COPY.articles.loadFailed);
     }
   }
 
@@ -197,7 +197,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
               : ''}
           </div>
           <div class="cover-time">
-            ${this.#draft.updated_at ? `${c.updatedLabel}于 ${formatDate(this.#draft.updated_at, { withTime: true })}` : c.unsavedHint}
+            ${this.#draft.updated_at ? c.timeAt(c.updatedLabel, formatDate(this.#draft.updated_at, { withTime: true })) : c.unsavedHint}
           </div>
           <div class="cover-ops">
             <yukilog-button size="sm" tone="secondary" data-act="pick-cover">${cover ? c.changeCover : c.pickCover}</yukilog-button>
@@ -310,7 +310,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
       if (prose) prose.contentHtml = this.#previewHtml;
       this.#syncMatterBanner();
     } catch (error) {
-      toast.error(error?.message || '预览渲染失败');
+      toast.error(error?.message || ADMIN_COPY.articles.previewFailed);
     }
   }
 
@@ -338,14 +338,14 @@ export class YukilogAdminArticleEdit extends YukilogElement {
   async #save(publishAfter = false) {
     if (this.#saving) return;
     const c = ADMIN_COPY.articles;
-    if (!this.#draft.title.trim()) return toast.error('请填写文章标题');
+    if (!this.#draft.title.trim()) return toast.error(c.titleRequired);
     if (!this.#draft.slug.trim()) {
       this.#draft.slug = slugify(this.#draft.title);
       const slugInput = this.$('[data-field="slug"]');
       if (slugInput) slugInput.value = this.#draft.slug;
     }
-    if (!this.#draft.category_id) return toast.error('请选择主分类');
-    if (!this.#draft.body_markdown.trim()) return toast.error('正文不能为空');
+    if (!this.#draft.category_id) return toast.error(c.categoryRequired);
+    if (!this.#draft.body_markdown.trim()) return toast.error(c.bodyRequired);
 
     const payload = {
       category_id: this.#draft.category_id,
@@ -393,7 +393,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
     return html`
       <div class="topbar">
         <div class="topbar-left">
-          <yukilog-back-pill id="edit-back-pill" fallback="#/articles" fallback-label="返回文章列表"></yukilog-back-pill>
+          <yukilog-back-pill id="edit-back-pill" fallback="#/articles" fallback-label="${ADMIN_COPY.navOrigins.articles}"></yukilog-back-pill>
           <span class="word-count" id="word-count"></span>
         </div>
 
@@ -545,7 +545,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
           adminStore.tags = [...adminStore.tags, created];
           this.#draft.tag_ids = [...new Set([...this.#draft.tag_ids, created.id])];
           this.#syncOptionsFromStore();
-        }, `已创建标签「${name}」`);
+        }, ADMIN_COPY.articles.tagCreatedToast(name));
       },
       { signal: this.signal },
     );

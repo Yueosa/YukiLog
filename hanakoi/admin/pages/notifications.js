@@ -351,7 +351,7 @@ export class YukilogAdminNotifications extends YukilogElement {
 
                   <p class="noti-msg">${item.message}</p>
                   ${item.email_last_error
-                    ? html`<p class="noti-err">邮件错误：${item.email_last_error}</p>`
+                    ? html`<p class="noti-err">${c.emailErrorPrefix(item.email_last_error)}</p>`
                     : ''}
                 </div>
 

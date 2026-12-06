@@ -5,6 +5,10 @@
  * - 后退/点击 <yukilog-back-pill> 时精确恢复原页面的滚动进度，并实时提供来源标签（如「返回首页」「返回正文外链扫描」）。
  */
 
+import { COMMON_COPY } from '../copy/common.js';
+import { PUBLIC_COPY } from '../copy/public.js';
+import { ADMIN_COPY } from '../copy/admin.js';
+
 const scrollMemory = new Map();
 let navSeq = 0;
 let activeRestoreCleanup = null;
@@ -15,15 +19,16 @@ function nextNavId() {
 
 export function describeRouteOrigin(pathname = window.location.pathname) {
   const path = pathname.replace(/\/+$/, '') || '/';
-  if (path === '/') return '返回首页';
-  if (path === '/articles') return '返回文章列表';
-  if (path.startsWith('/articles/')) return '返回文章';
-  if (path === '/series') return '返回系列';
-  if (path.startsWith('/series/')) return '返回系列目录';
-  if (path === '/dynamics') return '返回动态';
-  if (path === '/friends') return '返回友链';
-  if (path === '/search') return '返回搜索结果';
-  return '返回上一页';
+  const o = PUBLIC_COPY.navOrigins;
+  if (path === '/') return o.home;
+  if (path === '/articles') return o.articles;
+  if (path.startsWith('/articles/')) return o.article;
+  if (path === '/series') return o.series;
+  if (path.startsWith('/series/')) return o.seriesDetail;
+  if (path === '/dynamics') return o.dynamics;
+  if (path === '/friends') return o.friends;
+  if (path === '/search') return o.search;
+  return COMMON_COPY.nav.backPrev;
 }
 
 export function describeHashOrigin(rawHash = window.location.hash) {
@@ -31,36 +36,37 @@ export function describeHashOrigin(rawHash = window.location.hash) {
   const [pathPart = '', queryPart = ''] = cleaned.split('?');
   const [head, second] = pathPart.split('/').filter(Boolean);
   const params = new URLSearchParams(queryPart);
+  const o = ADMIN_COPY.navOrigins;
 
   switch (head) {
     case undefined:
-      return '返回概览';
+      return o.dashboard;
     case 'articles':
-      return second ? '返回文章编辑' : '返回文章列表';
+      return second ? o.articleEdit : o.articles;
     case 'series':
-      return second ? '返回系列编排' : '返回系列列表';
+      return second ? o.seriesEdit : o.series;
     case 'dynamics':
-      return second ? '返回动态编辑' : '返回动态列表';
+      return second ? o.dynamicEdit : o.dynamics;
     case 'categories':
     case 'taxonomy':
-      return '返回分类管理';
+      return o.categories;
     case 'tags':
-      return '返回标签管理';
+      return o.tags;
     case 'comments':
-      return '返回评论';
+      return o.comments;
     case 'media':
-      return params.get('tab') === 'external' ? '返回正文外链扫描' : '返回媒体库';
+      return params.get('tab') === 'external' ? o.mediaExternal : o.media;
     case 'friends':
-      return '返回友链';
+      return o.friends;
     case 'notifications':
-      return '返回消息';
+      return o.notifications;
     case 'subscriptions':
-      return '返回订阅';
+      return o.subscriptions;
     case 'settings':
     case 'appearance':
-      return '返回站点设置';
+      return o.settings;
     default:
-      return '返回上一页';
+      return COMMON_COPY.nav.backPrev;
   }
 }
 
@@ -136,7 +142,7 @@ export function hasInSiteBackTarget() {
 }
 
 /** 获取当前返回按钮应当显示的来源文案。 */
-export function getBackLabel(fallbackLabel = '返回文章列表') {
+export function getBackLabel(fallbackLabel = PUBLIC_COPY.navOrigins.articles) {
   return history.state?.fromLabel || fallbackLabel;
 }
 

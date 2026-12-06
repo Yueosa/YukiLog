@@ -1016,7 +1016,7 @@ export class YukilogPageArticle extends YukilogElement {
                       <div class="series-box-info">
                         <div class="series-box-kicker-row">
                           <span class="series-box-kicker">SERIES</span>
-                          <span class="series-box-pos">${currentPos ? `第 ${currentPos} / ` : ''}${art.series.total} ${PUBLIC_COPY.series.chapterUnit}</span>
+                          <span class="series-box-pos">${c.seriesPosition(currentPos, art.series.total)}</span>
                         </div>
                         <span class="series-box-name">${art.series.name}</span>
                       </div>
@@ -1040,7 +1040,7 @@ export class YukilogPageArticle extends YukilogElement {
 
           ${art.prev || art.next
             ? html`
-                <nav class="post-nav" aria-label="相邻文章">
+                <nav class="post-nav" aria-label="${c.adjacentNavAria}">
                   ${art.next
                     ? html`
                         <a class="post-nav-item" href="/articles/${encodeURIComponent(art.next.slug)}" data-spa>

@@ -187,7 +187,7 @@ export class YukilogApp extends YukilogElement {
 
   #syncSiteIdentity() {
     const siteTitle = this.#site?.siteTitle || COMMON_COPY.brand;
-    const owner = this.#site?.ownerName || '恋';
+    const owner = this.#site?.ownerName || PUBLIC_COPY.identity.defaultOwner;
     const avatar = this.#site?.avatarUrl || '';
 
     const brand = this.$('.nav-corners .brand');
@@ -269,7 +269,7 @@ export class YukilogApp extends YukilogElement {
           <section class="mobile-menu" data-stop>
             <header class="mobile-menu-header">
               <strong>${siteTitle}</strong>
-              <button class="nav-action" type="button" data-act="close-menu" aria-label="关闭菜单">
+              <button class="nav-action" type="button" data-act="close-menu" aria-label="${PUBLIC_COPY.nav.closeMenu}">
                 <yukilog-icon name="close" size="18"></yukilog-icon>
               </button>
             </header>
@@ -319,7 +319,8 @@ export class YukilogApp extends YukilogElement {
 
     const active = this.#activeNavKey();
     const siteTitle = this.#site?.siteTitle || COMMON_COPY.brand;
-    const owner = this.#site?.ownerName || '恋';
+    const owner = this.#site?.ownerName || PUBLIC_COPY.identity.defaultOwner;
+    const navCopy = PUBLIC_COPY.nav;
     const url = new URL(window.location.href);
     const fromSsrSwitch = url.searchParams.get('render_preference') === 'spa';
     if (fromSsrSwitch) {
@@ -335,16 +336,16 @@ export class YukilogApp extends YukilogElement {
 
       <div class="nav-corners ${this.#pastHero ? 'hidden' : ''}">
         <a class="brand" href="/" data-spa>${siteTitle}</a>
-        <nav class="nav-links" aria-label="主导航">
+        <nav class="nav-links" aria-label="${navCopy.ariaMain}">
           ${NAV.map(
             (item) => html`<a class="nav-item ${item.key === active ? 'active' : ''}" data-nav-key="${item.key}" href="${item.href}" data-spa>${item.label}</a>`,
           )}
         </nav>
         <div class="nav-actions">
-          <a class="nav-action" href="/search" data-spa data-tip="${PUBLIC_COPY.nav.search}" data-tip-pos="bottom" aria-label="${PUBLIC_COPY.nav.search}">
+          <a class="nav-action" href="/search" data-spa data-tip="${navCopy.search}" data-tip-pos="bottom" aria-label="${navCopy.search}">
             <yukilog-icon name="search" size="18"></yukilog-icon>
           </a>
-          <button class="nav-action nav-hamburger" type="button" data-act="menu" aria-label="打开菜单">
+          <button class="nav-action nav-hamburger" type="button" data-act="menu" aria-label="${navCopy.openMenu}">
             <yukilog-icon name="menu" size="20"></yukilog-icon>
           </button>
         </div>
@@ -355,9 +356,9 @@ export class YukilogApp extends YukilogElement {
           <a
             class="nav-pill nav-pill-identity"
             href="/admin"
-            data-tip="进入管理台"
+            data-tip="${navCopy.enterAdmin}"
             data-tip-pos="bottom"
-            aria-label="进入管理台"
+            aria-label="${navCopy.enterAdmin}"
           >
             <span id="pill-avatar-slot"><span class="pill-avatar">${owner.slice(0, 1)}</span></span>
             <span class="pill-name">${owner}</span>
@@ -366,35 +367,35 @@ export class YukilogApp extends YukilogElement {
           <a
             class="nav-pill nav-pill-ssr"
             href="${this.#ssrHref()}"
-            data-tip="切换书简版"
+            data-tip="${navCopy.switchSsr}"
             data-tip-pos="bottom"
-            aria-label="切换书简版"
+            aria-label="${navCopy.switchSsr}"
           ><yukilog-icon name="book" size="18"></yukilog-icon></a>
 
           <button
             type="button"
             class="nav-pill nav-pill-sub"
             data-act="open-subscribe"
-            data-tip="订阅更新"
+            data-tip="${navCopy.subscribeUpdates}"
             data-tip-pos="bottom"
-            aria-label="订阅更新"
+            aria-label="${navCopy.subscribeUpdates}"
           ><yukilog-icon name="bell" size="18"></yukilog-icon></button>
         </div>
 
-        <nav class="nav-pill nav-pill-center" aria-label="主导航">
+        <nav class="nav-pill nav-pill-center" aria-label="${navCopy.ariaMain}">
           <span class="yk-pill-thumb" aria-hidden="true"></span>
           <div class="nav-links">
             ${NAV.map(
               (item) => html`<a class="nav-item ${item.key === active ? 'active' : ''}" data-nav-key="${item.key}" href="${item.href}" data-spa>${item.label}</a>`,
             )}
           </div>
-          <a class="nav-search-text ${active === 'search' ? 'active' : ''}" data-nav-key="search" href="/search" data-spa>${PUBLIC_COPY.nav.search}</a>
-          <button class="nav-action nav-hamburger" type="button" data-act="menu" aria-label="打开菜单">
+          <a class="nav-search-text ${active === 'search' ? 'active' : ''}" data-nav-key="search" href="/search" data-spa>${navCopy.search}</a>
+          <button class="nav-action nav-hamburger" type="button" data-act="menu" aria-label="${navCopy.openMenu}">
             <yukilog-icon name="menu" size="18"></yukilog-icon>
           </button>
         </nav>
 
-        <div class="nav-pill nav-pill-traits" aria-label="站点特质">
+        <div class="nav-pill nav-pill-traits" aria-label="${navCopy.traitsAria}">
           <span>${PUBLIC_COPY.identity.traits}</span>
         </div>
       </div>
@@ -403,7 +404,7 @@ export class YukilogApp extends YukilogElement {
 
       <div class="content"></div>
 
-      <button class="to-top" type="button" data-act="top" data-tip="回到顶部" aria-label="回到顶部">
+      <button class="to-top" type="button" data-act="top" data-tip="${navCopy.backToTop}" aria-label="${navCopy.backToTop}">
         <svg class="ring" viewBox="0 0 46 46" aria-hidden="true">
           <circle class="ring-bg" cx="23" cy="23" r="20"></circle>
           <circle class="ring-fg" cx="23" cy="23" r="20"></circle>

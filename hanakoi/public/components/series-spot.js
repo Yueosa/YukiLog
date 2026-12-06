@@ -8,6 +8,7 @@ import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core
 import { html } from '../../shared/core/html.js';
 import { formatMonthDay } from '../../shared/core/format.js';
 import { navigatePath } from '../../shared/core/router.js';
+import { PUBLIC_COPY } from '../../shared/copy/public.js';
 import { paletteFor } from '../../shared/components/cover.js';
 
 const sheet = await loadStyleSheet(new URL('./series-spot.css', import.meta.url));
@@ -15,7 +16,9 @@ const sheet = await loadStyleSheet(new URL('./series-spot.css', import.meta.url)
 function seriesCountBadge(ser, chapters) {
   const articles = chapters?.length ?? ser.articleCount ?? ser.chapterCount ?? 0;
   const groups = ser.chapterGroupCount ?? 0;
-  return groups > 0 ? `${groups} 章 · ${articles} 篇` : `共 ${articles} 篇`;
+  return groups > 0
+    ? PUBLIC_COPY.series.statChaptersAndArticles(groups, articles)
+    : PUBLIC_COPY.series.statArticlesOnly(articles);
 }
 
 export class YukilogSeriesSpot extends YukilogElement {
@@ -44,8 +47,8 @@ export class YukilogSeriesSpot extends YukilogElement {
         <div class="poster-scrim" aria-hidden="true"></div>
 
         <div class="poster-top">
-          <span class="badge">连载系列 · ${countText}</span>
-          ${ser.latestAt ? html`<span class="date-chip">更新于 ${formatMonthDay(ser.latestAt)}</span>` : ''}
+          <span class="badge">${PUBLIC_COPY.series.spotBadge(countText)}</span>
+          ${ser.latestAt ? html`<span class="date-chip">${PUBLIC_COPY.series.spotUpdatedAt(formatMonthDay(ser.latestAt))}</span>` : ''}
         </div>
 
         <div class="poster-bottom">
@@ -53,7 +56,7 @@ export class YukilogSeriesSpot extends YukilogElement {
             <h3><span>${ser.name}</span></h3>
             ${ser.description ? html`<p class="summary">${ser.description}</p>` : ''}
           </div>
-          <span class="cta">去阅读 →</span>
+          <span class="cta">${PUBLIC_COPY.series.spotCta}</span>
         </div>
       </a>
     `;

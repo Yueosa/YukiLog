@@ -247,7 +247,7 @@ export class YukilogAdminCategories extends YukilogElement {
   async #saveEdit() {
     if (this.#savingEdit || !this.#editing) return;
     const d = this.#editing;
-    if (!d.name.trim()) return toast.error('请填写分类名称');
+    if (!d.name.trim()) return toast.error(ADMIN_COPY.categories.nameRequired);
 
     const body = {
       name: d.name.trim(),
@@ -340,8 +340,8 @@ export class YukilogAdminCategories extends YukilogElement {
                   <div class="cat-item-ops" data-stop>
                     ${canReorder
                       ? html`
-                          <button class="mini-btn" type="button" data-move-cat="${item.id}" data-dir="-1" ${idx === 0 ? 'disabled' : ''} aria-label="上移">↑</button>
-                          <button class="mini-btn" type="button" data-move-cat="${item.id}" data-dir="1" ${idx === list.length - 1 ? 'disabled' : ''} aria-label="下移">↓</button>
+                          <button class="mini-btn" type="button" data-move-cat="${item.id}" data-dir="-1" ${idx === 0 ? 'disabled' : ''} aria-label="${COMMON_COPY.order.moveUp}">↑</button>
+                          <button class="mini-btn" type="button" data-move-cat="${item.id}" data-dir="1" ${idx === list.length - 1 ? 'disabled' : ''} aria-label="${COMMON_COPY.order.moveDown}">↓</button>
                         `
                       : ''}
                     <button class="mini-btn" type="button" data-edit-cat="${item.id}" aria-label="${COMMON_COPY.actions.edit}">
@@ -516,7 +516,7 @@ export class YukilogAdminCategories extends YukilogElement {
       `,
     );
 
-    const moveOpts = otherCats.map((item) => ({ value: item.id, label: `迁至：${item.name}` }));
+    const moveOpts = otherCats.map((item) => ({ value: item.id, label: c.moveToOption(item.name) }));
     for (const sel of bodyHost.querySelectorAll('[data-move-art]')) {
       sel.options = moveOpts;
       sel.value = '';

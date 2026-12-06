@@ -44,7 +44,7 @@ function avatarUrlsForEmail(email) {
 
 function cleanSnippet(raw) {
   return String(raw || '')
-    .replace(/!\[[^\]]*\]\([^)]+\)/g, '[图片]')
+    .replace(/!\[[^\]]*\]\([^)]+\)/g, COMMON_COPY.mediaToken.imagePlaceholder)
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 42);
@@ -158,7 +158,7 @@ export class YukilogAdminSubscriptions extends YukilogElement {
         type="button"
         data-zoom-src="${full}"
         data-zoom-alt="${email}"
-        aria-label="查看大图头像"
+        aria-label="${ADMIN_COPY.subscriptions.avatarZoomAria}"
       >
         <img
           class="email-avatar size-${size}"
@@ -418,7 +418,7 @@ export class YukilogAdminSubscriptions extends YukilogElement {
 
   #deliveryContext(del, subMap, artMap, dynMap) {
     const c = ADMIN_COPY.subscriptions;
-    const recipient = del.recipient_email || subMap.get(del.subscriber_id)?.email || '未知收件人';
+    const recipient = del.recipient_email || subMap.get(del.subscriber_id)?.email || c.unknownRecipient;
     if (del.kind === 'confirmation') {
       return {
         recipient,
@@ -435,7 +435,7 @@ export class YukilogAdminSubscriptions extends YukilogElement {
         recipient,
         kindLabel: isSeries ? c.kindBadgeSeries : c.kindBadgeArticle,
         kindTone: isSeries ? 'is-indigo' : 'is-sky',
-        targetText: art ? `《${art.title}》` : '文章已删除',
+        targetText: art ? `《${art.title}》` : c.deletedArticle,
         targetHref: art ? `#/articles/${art.id}` : '',
       };
     }
@@ -445,7 +445,7 @@ export class YukilogAdminSubscriptions extends YukilogElement {
         recipient,
         kindLabel: c.kindBadgeDynamic,
         kindTone: 'is-rose',
-        targetText: dyn ? cleanSnippet(dyn.content_markdown) : '动态已删除',
+        targetText: dyn ? cleanSnippet(dyn.content_markdown) : c.deletedDynamic,
         targetHref: dyn ? `#/dynamics/${dyn.id}` : '',
       };
     }

@@ -3,19 +3,23 @@
  * 统一管理文章阅读宽度档位（compact / wide / full-compact）与正文字号档位（sm / md / lg）。
  */
 
+import { PUBLIC_COPY } from '../copy/public.js';
+
 const LAYOUT_KEY = 'yukilog-article-layout';
 const FONT_KEY = 'yukilog-article-font';
 
+const PREF_COPY = PUBLIC_COPY.readingPrefs;
+
 export const LAYOUT_PRESETS = Object.freeze([
-  { id: 'compact', label: '紧凑', hint: '720px' },
-  { id: 'wide', label: '宽松', hint: '880px' },
-  { id: 'full-compact', label: '全宽', hint: '三栏' },
+  { id: 'compact', label: PREF_COPY.layouts.compact.label, hint: PREF_COPY.layouts.compact.hint },
+  { id: 'wide', label: PREF_COPY.layouts.wide.label, hint: PREF_COPY.layouts.wide.hint },
+  { id: 'full-compact', label: PREF_COPY.layouts.fullCompact.label, hint: PREF_COPY.layouts.fullCompact.hint },
 ]);
 
 export const FONT_PRESETS = Object.freeze([
-  { id: 'sm', label: '小', hint: '88%', scale: 0.88 },
-  { id: 'md', label: '标', hint: '100%', scale: 1 },
-  { id: 'lg', label: '大', hint: '118%', scale: 1.18 },
+  { id: 'sm', label: PREF_COPY.fonts.sm.label, hint: PREF_COPY.fonts.sm.hint, scale: 0.88 },
+  { id: 'md', label: PREF_COPY.fonts.md.label, hint: PREF_COPY.fonts.md.hint, scale: 1 },
+  { id: 'lg', label: PREF_COPY.fonts.lg.label, hint: PREF_COPY.fonts.lg.hint, scale: 1.18 },
 ]);
 
 function readStorage(key, allowed, fallback) {

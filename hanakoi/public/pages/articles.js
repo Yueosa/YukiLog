@@ -135,20 +135,20 @@ export class YukilogPageArticles extends YukilogElement {
     return html`
       <main class="inner-page ${bg ? '' : 'no-head-bg'}">
         <yukilog-page-head kicker="YukiLog — Archive" title="${c.title}" lead="${c.lead}" bg="${bg}" compact>
-          <span slot="top-right" class="head-stat">共 ${this.#total} 篇</span>
+          <span slot="top-right" class="head-stat">${c.totalStat(this.#total)}</span>
           <button slot="bottom-right" type="button" class="head-sub-btn" data-act="open-subscribe">
             <yukilog-icon name="bell" size="14"></yukilog-icon>
-            <span>订阅更新</span>
+            <span>${c.subscribeButton}</span>
           </button>
         </yukilog-page-head>
 
         <div class="toolbar-row">
-          <div class="cat-bar" role="navigation" aria-label="分类筛选">
+          <div class="cat-bar" role="navigation" aria-label="${c.categoryFilterAria}">
             <span class="yk-pill-thumb" aria-hidden="true"></span>
             ${this.#categories.length
               ? html`
                   <button type="button" class="cat-chip ${!this.#category ? 'is-active' : ''}" data-cat="">
-                    <span>全部</span><span class="cnt">${this.#totalAll}</span>
+                    <span>${c.categoryAll}</span><span class="cnt">${this.#totalAll}</span>
                   </button>
                   ${this.#categories.map(
                     (cat) => html`
@@ -165,24 +165,24 @@ export class YukilogPageArticles extends YukilogElement {
           </div>
 
           <div class="toolbar-right">
-            <div class="view-switch" role="group" aria-label="卡片排布">
+            <div class="view-switch" role="group" aria-label="${c.viewSwitchAria}">
               <span class="yk-pill-thumb" aria-hidden="true"></span>
               <button
                 type="button"
                 data-layout="grid-3"
-                data-tip="三列两行"
-                aria-label="三列两行"
+                data-tip="${c.viewGrid3Tip}"
+                aria-label="${c.viewGrid3Tip}"
                 aria-pressed="${this.#layout === 'grid-3' ? 'true' : 'false'}"
               ><yukilog-icon name="grid-3" size="15"></yukilog-icon></button>
               <button
                 type="button"
                 data-layout="grid-2"
-                data-tip="两列三行"
-                aria-label="两列三行"
+                data-tip="${c.viewGrid2Tip}"
+                aria-label="${c.viewGrid2Tip}"
                 aria-pressed="${this.#layout === 'grid-2' ? 'true' : 'false'}"
               ><yukilog-icon name="grid-2" size="15"></yukilog-icon></button>
             </div>
-            <div class="sort-tabs" role="group" aria-label="排序方式">
+            <div class="sort-tabs" role="group" aria-label="${c.sortAria}">
               <span class="yk-pill-thumb" aria-hidden="true"></span>
               ${[
                 ['recent', c.sortRecent],

@@ -29,7 +29,7 @@ function tsOf(val) {
 /** 轻量剥离常见标记符号，让卡片摘要更清爽易读。 */
 function cleanExcerpt(raw) {
   return String(raw || '')
-    .replace(/!\[([^\]]*)\]\([^)]+\)(\{[^}]*\})?/g, ' [图片] ')
+    .replace(/!\[([^\]]*)\]\([^)]+\)(\{[^}]*\})?/g, ` ${COMMON_COPY.mediaToken.imagePlaceholder} `)
     .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
     .replace(/^[#>*\-\s]+/gm, '')
     .replace(/\n{2,}/g, '\n')
@@ -140,23 +140,23 @@ export class YukilogAdminDynamics extends YukilogElement {
     if (this.#sort === 'updated_desc') {
       return {
         short: `${c.updatedLabel} ${formatDate(item.updated_at)}`,
-        full: `${c.updatedLabel}于 ${formatDate(item.updated_at, { withTime: true })}`,
+        full: c.timeAt(c.updatedLabel, formatDate(item.updated_at, { withTime: true })),
       };
     }
     if (this.#sort === 'created_desc') {
       return {
         short: `${c.createdLabel} ${formatDate(item.created_at)}`,
-        full: `${c.createdLabel}于 ${formatDate(item.created_at, { withTime: true })}`,
+        full: c.timeAt(c.createdLabel, formatDate(item.created_at, { withTime: true })),
       };
     }
     return item.published_at
       ? {
           short: formatDate(item.published_at),
-          full: `${c.publishedLabel}于 ${formatDate(item.published_at, { withTime: true })}`,
+          full: c.timeAt(c.publishedLabel, formatDate(item.published_at, { withTime: true })),
         }
       : {
           short: c.draftUnpublished,
-          full: `${c.updatedLabel}于 ${formatDate(item.updated_at, { withTime: true })}`,
+          full: c.timeAt(c.updatedLabel, formatDate(item.updated_at, { withTime: true })),
         };
   }
 
@@ -401,7 +401,7 @@ export class YukilogAdminDynamics extends YukilogElement {
                               type="button"
                               data-dyn-zoom="${item.id}"
                               data-zoom-idx="${idx}"
-                              aria-label="放大预览配图"
+                              aria-label="${c.zoomThumbAria}"
                             >
                               <img src="${src}" alt="${m.original_name || ''}" loading="lazy">
                               ${isLastWithMore ? html`<span class="thumb-more">+${extraCount}</span>` : ''}
@@ -409,7 +409,7 @@ export class YukilogAdminDynamics extends YukilogElement {
                           `;
                         })}
                       </div>`
-                    : html`<span class="no-media-dot">纯文字随记</span>`}
+                    : html`<span class="no-media-dot">${c.textOnlyBadge}</span>`}
                 </div>
 
                 <footer class="card-foot">

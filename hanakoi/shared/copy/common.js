@@ -63,4 +63,33 @@ export const COMMON_COPY = Object.freeze({
     next: '下一张',
     hint: '滚轮缩放 · 拖拽平移 · 双击复位 · ESC 关闭',
   }),
+  nav: Object.freeze({
+    backPrev: '返回上一页',
+    paginationAria: '分页导航',
+  }),
+  picker: Object.freeze({
+    selectPlaceholder: '请选择',
+    mediaTitle: '从媒体库选择',
+    previewLargeAria: '大图预览',
+    tagPlaceholder: '点击或输入搜索标签…',
+    removeTagAria: (name) => `移除 ${name}`,
+    createTag: (name) => `＋ 创建标签「${name}」`,
+  }),
+  focalPicker: Object.freeze({
+    title: '框选首屏显示焦点与缩放',
+    hint: '在 16:9 画幅内点击或拖拽设定人物/主体焦点；拖动下方滑块或滚动滚轮可微调局部放大。',
+    zoomLabel: '缩放',
+    defaultFit: '默认铺满',
+    readout: (pos, zoom) => `焦点 ${pos} · 缩放 ${zoom > 100 ? `${zoom}%` : '默认铺满'}`,
+    resetDefault: '恢复默认',
+  }),
+  order: Object.freeze({
+    moveUp: '上移',
+    moveDown: '下移',
+    moveLeft: '左移',
+    moveRight: '右移',
+  }),
+  mediaToken: Object.freeze({
+    imagePlaceholder: '[图片]',
+  }),
 });

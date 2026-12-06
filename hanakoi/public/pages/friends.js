@@ -60,31 +60,33 @@ export class YukilogPageFriends extends YukilogElement {
   #wanderRandom() {
     if (!this.#items.length) return;
     const pick = this.#items[Math.floor(Math.random() * this.#items.length)];
-    toast.info(`正在前往「${pick.name}」串门 ↗`);
+    toast.info(PUBLIC_COPY.friends.randomVisitToast(pick.name));
     window.open(pick.url, '_blank', 'noopener,noreferrer');
   }
 
   async #copyMyCard() {
-    const title = this.#site?.siteTitle || 'YukiLog';
+    const c = PUBLIC_COPY.friends;
+    const title = this.#site?.siteTitle || COMMON_COPY.brand;
     const origin = window.location.origin;
     const avatar = this.#site?.avatarUrl || `${origin}/favicon.ico`;
     const desc = this.#site?.heroQuote || this.#site?.siteDescription || PUBLIC_COPY.hero.defaultQuote;
-    const text = `站点名称：${title}\n站点地址：${origin}\n头像链接：${avatar}\n站点简介：${desc}`;
+    const text = c.cardTemplate({ title, origin, avatar, desc });
     try {
       await navigator.clipboard.writeText(text);
-      toast.success('已复制本站友链名片，直接粘贴即可！');
+      toast.success(c.cardCopiedToast);
     } catch {
-      toast.error('复制失败，请手动复制');
+      toast.error(c.cardCopyFailedToast);
     }
   }
 
   #syncPreviewCard() {
     const box = this.$('#apply-preview');
     if (!box) return;
-    const name = this.#form.name.trim() || '你的站点名称';
+    const c = PUBLIC_COPY.friends;
+    const name = this.#form.name.trim() || c.previewNamePlaceholder;
     const host = hostOf(this.#form.url);
     const avatar = this.#form.avatar_url.trim();
-    const desc = this.#form.description.trim() || '这里会展示你的一句话简介…';
+    const desc = this.#form.description.trim() || c.previewDescPlaceholder;
 
     renderInto(
       box,
@@ -98,7 +100,7 @@ export class YukilogPageFriends extends YukilogElement {
           <span class="my-url">${host}</span>
           <p class="my-desc">${desc}</p>
         </div>
-        <span class="preview-tag">预览</span>
+        <span class="preview-tag">${c.previewTag}</span>
       `,
     );
     box.querySelector('img[data-fallback-img]')?.addEventListener('error', (e) => e.currentTarget.remove(), { once: true });
@@ -108,7 +110,7 @@ export class YukilogPageFriends extends YukilogElement {
     event.preventDefault();
     if (this.#submitting) return;
     if (!this.#form.name.trim() || !this.#form.url.trim() || !this.#form.email.trim()) {
-      return toast.error('请填写站点名称、地址和联系邮箱');
+      return toast.error(PUBLIC_COPY.friends.requiredFieldsToast);
     }
     this.#submitting = true;
     this.requestRender();
@@ -142,21 +144,21 @@ export class YukilogPageFriends extends YukilogElement {
     return html`
       <main class="inner-page ${bg ? '' : 'no-head-bg'}">
         <yukilog-page-head kicker="YukiLog — Friends" title="${c.title}" lead="${c.lead}" bg="${bg}" compact>
-          <span slot="top-right" class="head-stat">共 ${this.#items.length} 位同行者</span>
+          <span slot="top-right" class="head-stat">${c.totalStat(this.#items.length)}</span>
           <div slot="bottom-right" class="head-actions">
             <button type="button" class="wander-btn mobile-apply-btn" data-act="open-drawer">
               <yukilog-icon name="plus" size="14"></yukilog-icon>
-              <span>交换友链</span>
+              <span>${c.exchangeButton}</span>
             </button>
             <button type="button" class="wander-btn" data-act="wander" ${this.#items.length ? '' : 'disabled'}>
               <yukilog-icon name="shuffle" size="14"></yukilog-icon>
-              <span>随机串门 ↗</span>
+              <span>${c.randomVisit}</span>
             </button>
           </div>
         </yukilog-page-head>
 
         <div class="friends-stage">
-          <section class="wall-pane" aria-label="友链名片墙">
+          <section class="wall-pane" aria-label="${c.wallAria}">
             ${this.#loading
               ? html`<yukilog-skeleton lines="6" height="32"></yukilog-skeleton>`
               : this.#items.length
@@ -187,15 +189,15 @@ export class YukilogPageFriends extends YukilogElement {
 
           <div class="drawer-backdrop ${this.#mobileOpen ? 'is-open' : ''}" data-act="close-drawer"></div>
 
-          <aside class="exchange-pane ${this.#mobileOpen ? 'is-mobile-open' : ''}" id="apply" aria-label="交换友链">
+          <aside class="exchange-pane ${this.#mobileOpen ? 'is-mobile-open' : ''}" id="apply" aria-label="${c.exchangeAria}">
             <section class="side-card">
               <div class="side-head">
-                <h2>本站名片</h2>
+                <h2>${c.siteCardTitle}</h2>
                 <div class="side-head-actions">
                   <button type="button" class="copy-site-btn" data-act="copy-site">
-                    <yukilog-icon name="copy" size="12"></yukilog-icon>复制信息
+                    <yukilog-icon name="copy" size="12"></yukilog-icon>${c.copyCardBtn}
                   </button>
-                  <button type="button" class="drawer-close" data-act="close-drawer" aria-label="关闭">
+                  <button type="button" class="drawer-close" data-act="close-drawer" aria-label="${COMMON_COPY.actions.close}">
                     <yukilog-icon name="close" size="15"></yukilog-icon>
                   </button>
                 </div>
@@ -221,14 +223,14 @@ export class YukilogPageFriends extends YukilogElement {
               <div class="preview-box" id="apply-preview"></div>
 
               <form class="apply-form" id="friend-form">
-                <input data-ff="name" placeholder="站点名称 *" required value="${this.#form.name}">
-                <input type="url" data-ff="url" placeholder="站点地址 https:// *" required value="${this.#form.url}">
-                <input type="email" data-ff="email" placeholder="联系邮箱（不公开）*" required value="${this.#form.email}">
-                <input type="url" data-ff="avatar_url" placeholder="头像链接（可选）" value="${this.#form.avatar_url}">
-                <textarea class="wide" rows="2" data-ff="description" placeholder="一句话简介（可选）">${this.#form.description}</textarea>
+                <input data-ff="name" placeholder="${c.placeholderName}" required value="${this.#form.name}">
+                <input type="url" data-ff="url" placeholder="${c.placeholderUrl}" required value="${this.#form.url}">
+                <input type="email" data-ff="email" placeholder="${c.placeholderEmail}" required value="${this.#form.email}">
+                <input type="url" data-ff="avatar_url" placeholder="${c.placeholderAvatar}" value="${this.#form.avatar_url}">
+                <textarea class="wide" rows="2" data-ff="description" placeholder="${c.placeholderDesc}">${this.#form.description}</textarea>
                 <button type="submit" class="apply-submit" ${this.#submitting ? 'disabled' : ''}>${c.submit}</button>
               </form>
-              <p class="apply-note">提交后经审核展示，可先在贵站添加上方本站名片。</p>
+              <p class="apply-note">${c.applyNote}</p>
             </section>
           </aside>
         </div>

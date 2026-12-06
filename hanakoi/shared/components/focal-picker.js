@@ -69,7 +69,7 @@ export class YukilogFocalPicker extends YukilogElement {
       dot.style.top = `${this.#y}%`;
     }
     if (readout) {
-      readout.textContent = `焦点 ${posStr} · 缩放 ${this.#zoom > 100 ? `${this.#zoom}%` : '默认铺满'}`;
+      readout.textContent = COMMON_COPY.focalPicker.readout(posStr, this.#zoom);
     }
     if (slider && Number(slider.value) !== this.#zoom) {
       slider.value = String(this.#zoom);
@@ -80,21 +80,22 @@ export class YukilogFocalPicker extends YukilogElement {
     if (this.#mounted) return null;
     this.#mounted = true;
 
+    const fp = COMMON_COPY.focalPicker;
     return html`
-      <yukilog-modal title="框选首屏显示焦点与缩放" size="lg" ${this.open ? 'open' : ''}>
-        <p class="hint">在 16:9 画幅内点击或拖拽设定人物/主体焦点；拖动下方滑块或滚动滚轮可微调局部放大。</p>
+      <yukilog-modal title="${fp.title}" size="lg" ${this.open ? 'open' : ''}>
+        <p class="hint">${fp.hint}</p>
         <div class="canvas" id="focal-canvas">
           <span class="dot" id="focal-dot"></span>
         </div>
         <div class="controls">
-          <span class="readout" id="focal-readout">焦点 50% 50% · 缩放 默认铺满</span>
+          <span class="readout" id="focal-readout">${fp.readout('50% 50%', 100)}</span>
           <label class="zoom-bar">
-            <span>缩放</span>
+            <span>${fp.zoomLabel}</span>
             <input id="focal-zoom-range" type="range" min="100" max="350" step="5" value="100">
           </label>
         </div>
         <div slot="footer" class="foot-ops">
-          <yukilog-button tone="ghost" pill data-act="clear">恢复默认</yukilog-button>
+          <yukilog-button tone="ghost" pill data-act="clear">${fp.resetDefault}</yukilog-button>
           <div class="foot-right">
             <yukilog-button tone="secondary" pill data-act="cancel">${COMMON_COPY.actions.cancel}</yukilog-button>
             <yukilog-button tone="ink" pill data-act="save">${COMMON_COPY.actions.save}</yukilog-button>

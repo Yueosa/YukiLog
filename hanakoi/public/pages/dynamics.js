@@ -63,7 +63,7 @@ export class YukilogPageDynamics extends YukilogElement {
     const bg = this.#site?.mastheadUrl || '';
     if (pageEl) pageEl.classList.toggle('no-head-bg', !bg);
     if (head) head.setAttribute('bg', bg);
-    if (stat) stat.textContent = `共 ${this.#total} 条动态`;
+    if (stat) stat.textContent = PUBLIC_COPY.dynamics.totalStat(this.#total);
   }
 
   async #load() {
@@ -216,10 +216,10 @@ export class YukilogPageDynamics extends YukilogElement {
       this.#composerExpanded = true;
       this.#renderComposer();
       requestAnimationFrame(() => this.$('[data-cf="display_name"]')?.focus());
-      return toast.error('请先填写昵称');
+      return toast.error(PUBLIC_COPY.dynamics.nameRequired);
     }
     if (!this.#draft.content.trim()) {
-      return toast.error('请填写评论内容');
+      return toast.error(PUBLIC_COPY.dynamics.contentRequired);
     }
 
     this.#submitting = true;
@@ -249,7 +249,7 @@ export class YukilogPageDynamics extends YukilogElement {
     const host = this.$('#feed-pane');
     if (!host) return;
     const c = PUBLIC_COPY.dynamics;
-    const author = this.#site?.ownerName || '恋';
+    const author = this.#site?.ownerName || PUBLIC_COPY.identity.defaultOwner;
     const avatar = this.#site?.avatarUrl || '';
 
     renderInto(
@@ -304,7 +304,7 @@ export class YukilogPageDynamics extends YukilogElement {
                         </button>
                         <button type="button" class="act-pill ${isSelected ? 'is-active' : ''}" data-open-cm="${item.id}">
                           <yukilog-icon name="comment" size="14"></yukilog-icon>
-                          <span>${item.commentCount > 0 ? `${item.commentCount} 条评论` : '写评论'}</span>
+                          <span>${c.commentsToggle(item.commentCount)}</span>
                         </button>
                       </div>
                     </article>
@@ -366,11 +366,13 @@ export class YukilogPageDynamics extends YukilogElement {
   #renderCommentPane(animate = false) {
     const selected = this.#items.find((d) => d.id === this.#selectedId) || null;
     const comments = selected ? (this.#commentsCache.get(selected.id) || []) : [];
-    const ownerName = this.#site?.ownerName || '恋';
+    const c = PUBLIC_COPY.dynamics;
+    const cmCopy = PUBLIC_COPY.comments;
+    const ownerName = this.#site?.ownerName || PUBLIC_COPY.identity.defaultOwner;
 
     const countEl = this.$('#cm-pane-count');
     if (countEl) {
-      countEl.textContent = selected ? `${comments.length || selected.commentCount} 条` : '0 条';
+      countEl.textContent = cmCopy.count(selected ? (comments.length || selected.commentCount) : 0);
     }
 
     const scrollHost = this.$('#cm-scroll-host');
@@ -379,14 +381,14 @@ export class YukilogPageDynamics extends YukilogElement {
       renderInto(
         scrollHost,
         !selected
-          ? html`<div class="cm-empty"><span>选择左侧一条动态查看回应</span></div>`
+          ? html`<div class="cm-empty"><span>${c.selectToViewComments}</span></div>`
           : this.#commentsLoading
             ? html`<yukilog-skeleton lines="4" height="22"></yukilog-skeleton>`
             : !comments.length
               ? html`
                   <div class="cm-empty">
                     <yukilog-icon name="comment" size="26"></yukilog-icon>
-                    <span>还没有回应，来写下第一句吧</span>
+                    <span>${c.emptyComments}</span>
                   </div>
                 `
               : this.#buildCommentTreeHtml(comments, ownerName),
@@ -447,7 +449,7 @@ export class YukilogPageDynamics extends YukilogElement {
               ${cm.website
                 ? html`<a class="cm-name" href="${cm.website}" target="_blank" rel="noopener noreferrer">${cm.displayName}</a>`
                 : html`<span class="cm-name">${cm.displayName}</span>`}
-              ${isOwner ? html`<span class="owner-badge">博主</span>` : ''}
+              ${isOwner ? html`<span class="owner-badge">${PUBLIC_COPY.articles.ownerBadge}</span>` : ''}
               <time data-tip="${formatDate(cm.createdAt, { withTime: true })}">${relTime(cm.createdAt)}</time>
               <button
                 type="button"
@@ -455,7 +457,7 @@ export class YukilogPageDynamics extends YukilogElement {
                 data-reply="${rootId}"
                 data-rname="${cm.displayName}"
                 data-child="${isChild ? '1' : '0'}"
-              >回复</button>
+              >${PUBLIC_COPY.comments.reply}</button>
             </div>
             <p class="cm-text">${rawHtml(cm.contentHtml)}</p>
           </div>
@@ -501,6 +503,7 @@ export class YukilogPageDynamics extends YukilogElement {
       host.replaceChildren();
       return;
     }
+    const c = PUBLIC_COPY.dynamics;
     const cmCopy = PUBLIC_COPY.comments;
     const expanded = this.#composerExpanded || Boolean(this.#replyTo);
 
@@ -512,16 +515,16 @@ export class YukilogPageDynamics extends YukilogElement {
             ? html`
                 <div class="reply-bar">
                   <span>${cmCopy.replyingTo(this.#replyTo.name)}</span>
-                  <button type="button" data-act="cancel-reply">取消 ×</button>
+                  <button type="button" data-act="cancel-reply">${c.cancelReplyShort}</button>
                 </div>
               `
             : ''}
           <div class="composer-drawer composer-drawer-top">
             <div class="composer-drawer-inner">
               <div class="composer-meta">
-                <input data-cf="display_name" placeholder="昵称 *" required value="${this.#draft.display_name}">
-                <input type="email" data-cf="email" placeholder="邮箱（头像）" value="${this.#draft.email}">
-                <input type="url" data-cf="website" placeholder="网站 https://" value="${this.#draft.website}">
+                <input data-cf="display_name" placeholder="${c.fieldNameShort}" required value="${this.#draft.display_name}">
+                <input type="email" data-cf="email" placeholder="${c.fieldEmailShort}" value="${this.#draft.email}">
+                <input type="url" data-cf="website" placeholder="${c.fieldWebsiteShort}" value="${this.#draft.website}">
               </div>
             </div>
           </div>
@@ -530,13 +533,13 @@ export class YukilogPageDynamics extends YukilogElement {
               id="cm-textarea"
               rows="1"
               data-cf="content"
-              placeholder="${this.#replyTo ? `回复 @${this.#replyTo.name}…` : '写一句回应…'}"
+              placeholder="${this.#replyTo ? c.replyPlaceholder(this.#replyTo.name) : c.commentPlaceholder}"
             >${this.#draft.content}</textarea>
-            <button type="submit" class="send-btn" ${this.#submitting ? 'disabled' : ''}>寄出</button>
+            <button type="submit" class="send-btn" ${this.#submitting ? 'disabled' : ''}>${c.sendButton}</button>
           </div>
           <div class="composer-drawer composer-drawer-bottom">
             <div class="composer-drawer-inner">
-              <p class="composer-hint">评论审核后公开展示 · Ctrl+Enter 发送</p>
+              <p class="composer-hint">${c.composerHint}</p>
             </div>
           </div>
         </form>
@@ -605,24 +608,24 @@ export class YukilogPageDynamics extends YukilogElement {
     return html`
       <main class="inner-page ${bg ? '' : 'no-head-bg'}">
         <yukilog-page-head kicker="YukiLog — Dynamics" title="${c.title}" lead="${c.lead}" bg="${bg}" compact>
-          <span slot="top-right" class="head-stat" id="dyn-total-stat">共 ${this.#total} 条动态</span>
+          <span slot="top-right" class="head-stat" id="dyn-total-stat">${c.totalStat(this.#total)}</span>
           <button slot="bottom-right" type="button" class="head-sub-btn" data-act="open-subscribe">
             <yukilog-icon name="bell" size="14"></yukilog-icon>
-            <span>订阅动态</span>
+            <span>${c.subscribeButton}</span>
           </button>
         </yukilog-page-head>
 
         <div class="dyn-stage">
-          <section class="feed-pane" id="feed-pane" aria-label="动态时间线"></section>
+          <section class="feed-pane" id="feed-pane" aria-label="${c.timelineAria}"></section>
 
           <div class="drawer-backdrop" data-act="close-drawer"></div>
 
-          <aside class="comment-pane" aria-label="动态评论区">
+          <aside class="comment-pane" aria-label="${c.commentPaneAria}">
             <header class="comment-pane-head">
               <div class="pane-head-row">
                 <h2 class="pane-title">${cmCopy.title}</h2>
-                <span class="pane-count" id="cm-pane-count">0 条</span>
-                <button type="button" class="drawer-close" data-act="close-drawer" aria-label="关闭评论抽屉">
+                <span class="pane-count" id="cm-pane-count">${cmCopy.count(0)}</span>
+                <button type="button" class="drawer-close" data-act="close-drawer" aria-label="${c.closeDrawerAria}">
                   <yukilog-icon name="close" size="16"></yukilog-icon>
                 </button>
               </div>

@@ -113,8 +113,8 @@ export class YukilogAdminSettings extends YukilogElement {
       html`
         <div class="avatar-ring">
           ${avatarUrl
-            ? html`<button class="avatar-btn" type="button" data-zoom-avatar aria-label="查看头像大图">
-                <img class="avatar-img" src="${avatarUrl}" alt="头像" referrerpolicy="no-referrer">
+            ? html`<button class="avatar-btn" type="button" data-zoom-avatar aria-label="${c.avatarZoomAria}">
+                <img class="avatar-img" src="${avatarUrl}" alt="${c.avatarAlt}" referrerpolicy="no-referrer">
               </button>`
             : html`<span class="avatar-img is-fallback">${initial}</span>`}
         </div>
@@ -142,7 +142,7 @@ export class YukilogAdminSettings extends YukilogElement {
       else img.replaceWith(span);
     });
     host.querySelector('[data-zoom-avatar]')?.addEventListener('click', () => {
-      if (avatarUrl) openImageViewer([{ src: avatarUrl, alt: d.ownerName || '头像' }], 0);
+      if (avatarUrl) openImageViewer([{ src: avatarUrl, alt: d.ownerName || c.avatarAlt }], 0);
     });
     host.querySelector('[data-pick="avatar"]')?.addEventListener('click', () => this.#openMediaPicker('avatar'));
     host.querySelector('[data-clear="avatar"]')?.addEventListener('click', () => {
@@ -225,7 +225,7 @@ export class YukilogAdminSettings extends YukilogElement {
                   class="hero-thumb-btn"
                   type="button"
                   data-hero-zoom="${idx}"
-                  aria-label="大图预览首屏图 ${idx + 1}"
+                  aria-label="${c.heroZoomAria(idx + 1)}"
                 >
                   <div
                     class="hero-thumb-bg"
@@ -339,8 +339,8 @@ export class YukilogAdminSettings extends YukilogElement {
       host,
       html`
         ${imgUrl
-          ? html`<button class="masthead-thumb-btn" type="button" data-zoom-masthead aria-label="查看刊头大图">
-              <img src="${imgUrl}" alt="内页刊头预览">
+          ? html`<button class="masthead-thumb-btn" type="button" data-zoom-masthead aria-label="${c.mastheadZoomAria}">
+              <img src="${imgUrl}" alt="${c.mastheadPreviewAlt}">
               ${media?.media_type === 'image/gif' ? html`<span class="gif-tag">GIF</span>` : ''}
             </button>`
           : html`<div class="masthead-empty">${c.mastheadEmpty}</div>`}
@@ -360,7 +360,7 @@ export class YukilogAdminSettings extends YukilogElement {
     );
 
     host.querySelector('[data-zoom-masthead]')?.addEventListener('click', () => {
-      if (media?.url) openImageViewer([{ src: media.url, alt: media.original_name || '内页刊头' }], 0);
+      if (media?.url) openImageViewer([{ src: media.url, alt: media.original_name || c.mastheadAlt }], 0);
     });
     host.querySelector('[data-pick="masthead"]')?.addEventListener('click', () => this.#openMediaPicker('masthead'));
     host.querySelector('[data-clear="masthead"]')?.addEventListener('click', () => {
@@ -411,8 +411,8 @@ export class YukilogAdminSettings extends YukilogElement {
                   value="${link.url}"
                 ></yukilog-input>
                 <div class="social-ops">
-                  <button class="mini-btn" type="button" data-sl-move="${idx}" data-dir="-1" ${idx === 0 ? 'disabled' : ''} aria-label="上移">↑</button>
-                  <button class="mini-btn" type="button" data-sl-move="${idx}" data-dir="1" ${idx === links.length - 1 ? 'disabled' : ''} aria-label="下移">↓</button>
+                  <button class="mini-btn" type="button" data-sl-move="${idx}" data-dir="-1" ${idx === 0 ? 'disabled' : ''} aria-label="${COMMON_COPY.order.moveUp}">↑</button>
+                  <button class="mini-btn" type="button" data-sl-move="${idx}" data-dir="1" ${idx === links.length - 1 ? 'disabled' : ''} aria-label="${COMMON_COPY.order.moveDown}">↓</button>
                   <button class="mini-btn is-danger" type="button" data-sl-del="${idx}" aria-label="${COMMON_COPY.actions.delete}">
                     <yukilog-icon name="trash" size="13"></yukilog-icon>
                   </button>
@@ -513,7 +513,7 @@ export class YukilogAdminSettings extends YukilogElement {
 
   async #changePassword() {
     if (this.#changingPw) return;
-    if (this.#pwNext.length < 12) return toast.error('新密码至少 12 位');
+    if (this.#pwNext.length < 12) return toast.error(ADMIN_COPY.settings.passwordTooShort);
     const btn = this.$('#btn-do-pw');
     this.#changingPw = true;
     btn?.setAttribute('loading', '');

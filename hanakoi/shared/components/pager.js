@@ -21,7 +21,7 @@ export class YukilogPager extends YukilogElement {
     const nums = Array.from({ length: winEnd - winStart + 1 }, (_, i) => winStart + i);
 
     return html`
-      <nav class="pager" aria-label="分页导航">
+      <nav class="pager" aria-label="${COMMON_COPY.nav.paginationAria}">
         <span class="yk-pill-thumb" aria-hidden="true"></span>
         <button type="button" data-page="${page - 1}" ${page <= 1 ? 'disabled' : ''}>
           <yukilog-icon name="chevron-left" size="14"></yukilog-icon>

@@ -318,7 +318,7 @@ export class YukilogAdminFriends extends YukilogElement {
 
     const descEl = card.querySelector('.friend-desc');
     if (descEl) {
-      descEl.textContent = item.description || '暂无简介';
+      descEl.textContent = item.description || c.noDesc;
       descEl.classList.toggle('is-empty', !item.description);
     }
 
@@ -341,7 +341,7 @@ export class YukilogAdminFriends extends YukilogElement {
         type="button"
         data-avatar-zoom="${fullUrl || avatarUrl}"
         data-avatar-alt="${item.name}"
-        aria-label="查看大图头像"
+        aria-label="${ADMIN_COPY.friends.avatarZoomAria}"
       >
         <img
           class="friend-avatar"
@@ -603,7 +603,7 @@ export class YukilogAdminFriends extends YukilogElement {
                       </span>
                     </div>
 
-                    <p class="friend-desc ${item.description ? '' : 'is-empty'}">${item.description || '暂无简介'}</p>
+                    <p class="friend-desc ${item.description ? '' : 'is-empty'}">${item.description || c.noDesc}</p>
                     ${item.application_email && pending
                       ? html`<div class="friend-applicant">${c.applicantLabel(item.application_email)}</div>`
                       : ''}
@@ -770,7 +770,7 @@ export class YukilogAdminFriends extends YukilogElement {
     if (this.#savingEdit || !this.#editing) return;
     const d = this.#editing;
     if (!d.name.trim() || !d.url.trim()) {
-      return toast.error('站点名称和链接不能为空');
+      return toast.error(ADMIN_COPY.friends.nameUrlRequired);
     }
 
     const body = {

@@ -93,7 +93,7 @@ function dedupeUsages(usages) {
 }
 
 function buildLySnippet(item) {
-  const alt = (item.original_name || '媒体').replace(/\.[^.]+$/, '').replace(/[\[\]]/g, '');
+  const alt = (item.original_name || ADMIN_COPY.media.defaultAlt).replace(/\.[^.]+$/, '').replace(/[\[\]]/g, '');
   if (item.media_type?.startsWith('video/')) {
     return `![${alt}](${item.url}){type=video}`;
   }
@@ -279,7 +279,7 @@ export class YukilogAdminMedia extends YukilogElement {
       }
       toast.success(c.uploadedToast(uploaded.length));
     } catch (error) {
-      toast.error(error?.message || '上传失败');
+      toast.error(error?.message || c.uploadFailed);
     } finally {
       this.#uploadingText = '';
       this.#syncDropStatus();
@@ -309,7 +309,7 @@ export class YukilogAdminMedia extends YukilogElement {
       adminStore.addMedia(created);
       toast.success(c.fetchedToast);
     } catch (error) {
-      toast.error(error?.message || '拉取失败');
+      toast.error(error?.message || c.fetchFailed);
     } finally {
       this.#fetching = false;
       this.#syncFetchButton();
@@ -339,7 +339,7 @@ export class YukilogAdminMedia extends YukilogElement {
         };
       });
     } catch (error) {
-      toast.error(error?.message || '扫描外链失败');
+      toast.error(error?.message || ADMIN_COPY.media.scanExternalFailed);
       this.#externalRefs = [];
     } finally {
       this.#loadingExternal = false;
@@ -453,7 +453,7 @@ export class YukilogAdminMedia extends YukilogElement {
               ? html`<video class="fetch-thumb-media" src="${href}" muted controls preload="metadata"></video>`
               : kind === 'audio'
                 ? html`<span class="kind-fallback is-audio"><yukilog-icon name="music" size="24"></yukilog-icon><span>AUDIO</span></span>`
-                : html`<img class="fetch-thumb-media is-loading" id="fetch-preview-img" src="${href}" referrerpolicy="no-referrer" alt="预览">`}
+                : html`<img class="fetch-thumb-media is-loading" id="fetch-preview-img" src="${href}" referrerpolicy="no-referrer" alt="${c.previewAlt}">`}
           </div>
           <div class="fetch-preview-info">
             <div class="fetch-host">${parsed.hostname}${kind === 'gif' ? ' · GIF' : ''}</div>
@@ -871,7 +871,7 @@ export class YukilogAdminMedia extends YukilogElement {
                         <yukilog-icon name="media" size="22"></yukilog-icon>
                         <span>${c.extKindVideo}</span>
                       </a>`
-                    : html`<button class="ext-thumb-btn" type="button" data-ext-zoom="${imgIdx ?? 0}" aria-label="大图预览">
+                    : html`<button class="ext-thumb-btn" type="button" data-ext-zoom="${imgIdx ?? 0}" aria-label="${COMMON_COPY.picker.previewLargeAria}">
                         <img class="ext-thumb" src="${ref.url}" referrerpolicy="no-referrer" alt="" loading="lazy">
                         ${ref.kind === 'gif' ? html`<span class="ext-gif-tag">${c.gifBadge}</span>` : ''}
                       </button>`}
@@ -884,7 +884,7 @@ export class YukilogAdminMedia extends YukilogElement {
                     ${ref.usages.map((u) => {
                       const href = u.kind === 'article' ? `#/articles/${u.id}` : '#/dynamics';
                       return html`<a class="ext-usage-link is-${u.kind}" href="${href}">
-                        ${u.kind === 'article' ? '文章' : '动态'} · ${u.label}
+                        ${u.kind === 'article' ? c.refKindArticle : c.refKindDynamic} · ${u.label}
                       </a>`;
                     })}
                   </div>

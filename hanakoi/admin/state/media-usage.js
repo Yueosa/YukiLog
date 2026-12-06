@@ -64,6 +64,7 @@ export function classifyMediaList(mediaList, store) {
   const usageMap = new Map();
   const refMap = new Map();
 
+  const u = ADMIN_COPY.media.usageLabels;
   const settings = store?.settings;
   if (settings) {
     const heroList = Array.isArray(settings.heroBackgroundMediaIds) ? settings.heroBackgroundMediaIds : [];
@@ -75,44 +76,44 @@ export function classifyMediaList(mediaList, store) {
       addUsage(usageMap, refMap, settings.mastheadMediaId, 'masthead', categoryLabel('masthead'));
     }
     if (settings.avatarMediaId) {
-      addUsage(usageMap, refMap, settings.avatarMediaId, 'avatar', '站点头像');
+      addUsage(usageMap, refMap, settings.avatarMediaId, 'avatar', u.siteAvatar);
     }
   }
 
   for (const art of store?.articles || []) {
     if (art.cover_media_id) {
-      addUsage(usageMap, refMap, art.cover_media_id, 'article_cover', `文章封面：${art.title}`);
+      addUsage(usageMap, refMap, art.cover_media_id, 'article_cover', u.articleCover(art.title));
     }
   }
 
   for (const s of store?.series || []) {
     if (s.cover_media_id) {
-      addUsage(usageMap, refMap, s.cover_media_id, 'series_cover', `系列封面：${s.name}`);
+      addUsage(usageMap, refMap, s.cover_media_id, 'series_cover', u.seriesCover(s.name));
     }
   }
 
   for (const dyn of store?.dynamics || []) {
     const snippet = String(dyn.content_markdown || '').replace(/\s+/g, ' ').slice(0, 18);
     for (const m of dyn.media || []) {
-      addUsage(usageMap, refMap, m.id, 'dynamic', `动态配图：${snippet || dyn.id.slice(0, 8)}`);
+      addUsage(usageMap, refMap, m.id, 'dynamic', u.dynamicMedia(snippet || dyn.id.slice(0, 8)));
     }
   }
 
   for (const fr of store?.friends || []) {
     if (fr.avatar_media_id) {
-      addUsage(usageMap, refMap, fr.avatar_media_id, 'avatar', `友链头像：${fr.name}`);
+      addUsage(usageMap, refMap, fr.avatar_media_id, 'avatar', u.friendAvatar(fr.name));
     }
   }
 
   // 扫描文章与动态正文里的本地 /media/... 引用，避免把正文插图误判为“未使用”
   const inlineCorpus = [];
   for (const art of store?.articles || []) {
-    if (art.body_markdown) inlineCorpus.push({ text: art.body_markdown, label: `文章正文：${art.title}` });
+    if (art.body_markdown) inlineCorpus.push({ text: art.body_markdown, label: u.articleBody(art.title) });
   }
   for (const dyn of store?.dynamics || []) {
     if (dyn.content_markdown) {
       const snippet = dyn.content_markdown.replace(/\s+/g, ' ').slice(0, 18);
-      inlineCorpus.push({ text: dyn.content_markdown, label: `动态正文：${snippet}` });
+      inlineCorpus.push({ text: dyn.content_markdown, label: u.dynamicBody(snippet) });
     }
   }
 

@@ -164,7 +164,7 @@ export class YukilogHero extends YukilogElement {
       <section class="hero ${waiting ? 'is-waiting' : ''}">
         ${bgs.length
           ? html`
-              <div class="hero-bg-stage" role="img" aria-label="首屏背景">
+              <div class="hero-bg-stage" role="img" aria-label="${h.bgAria}">
                 ${bgs.map((item, idx) => {
                   const activeCls = idx === this.#bgIndex ? ' active' : '';
                   const bgRule = this.#decoded.has(item.url) ? `background-image:url("${item.url}");` : '';
@@ -195,7 +195,7 @@ export class YukilogHero extends YukilogElement {
           </h1>
           <div class="welcome-quote">
             <p class="quote-text">${quote}</p>
-            <nav class="social-row" aria-label="社交链接">
+            <nav class="social-row" aria-label="${h.socialAria}">
               ${socialLinks.map(
                 (link, idx) => html`
                   <a

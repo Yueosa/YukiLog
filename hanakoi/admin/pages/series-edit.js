@@ -183,7 +183,7 @@ export class YukilogAdminSeriesEdit extends YukilogElement {
       });
       this.#unassignedIds = members.map((a) => a.id).filter((aid) => !assigned.has(aid));
     } catch (error) {
-      toast.error(error?.message || '加载系列章节大纲失败');
+      toast.error(error?.message || ADMIN_COPY.series.outlineLoadFailed);
     } finally {
       this.#loadingOutline = false;
       if (this.#mounted) {
@@ -452,7 +452,7 @@ export class YukilogAdminSeriesEdit extends YukilogElement {
                 <div class="pick-main">
                   <div class="pick-title">${art.title}</div>
                   <div class="pick-meta">
-                    <span>${catMap.get(art.category_id) || '未分类'}</span>
+                    <span>${catMap.get(art.category_id) || ADMIN_COPY.articles.uncategorized}</span>
                     <span>/${art.slug}</span>
                     ${otherSeries ? html`<span class="pick-warn">${c.pickerInOtherSeries(otherSeries)}</span>` : ''}
                   </div>
@@ -558,7 +558,7 @@ export class YukilogAdminSeriesEdit extends YukilogElement {
             data-idx="${index}"
             data-dir="-1"
             ${index === 0 ? 'disabled' : ''}
-            aria-label="上移"
+            aria-label="${COMMON_COPY.order.moveUp}"
           >↑</button>
           <button
             class="mini-btn"
@@ -568,7 +568,7 @@ export class YukilogAdminSeriesEdit extends YukilogElement {
             data-idx="${index}"
             data-dir="1"
             ${index === total - 1 ? 'disabled' : ''}
-            aria-label="下移"
+            aria-label="${COMMON_COPY.order.moveDown}"
           >↓</button>
           <button
             class="mini-btn is-danger"
@@ -656,7 +656,7 @@ export class YukilogAdminSeriesEdit extends YukilogElement {
                       data-ch-move="${gIdx}"
                       data-dir="-1"
                       ${gIdx === 0 ? 'disabled' : ''}
-                      aria-label="章上移"
+                      aria-label="${c.chapterMoveUp}"
                     >↑</button>
                     <button
                       class="mini-btn"
@@ -664,7 +664,7 @@ export class YukilogAdminSeriesEdit extends YukilogElement {
                       data-ch-move="${gIdx}"
                       data-dir="1"
                       ${gIdx === this.#groups.length - 1 ? 'disabled' : ''}
-                      aria-label="章下移"
+                      aria-label="${c.chapterMoveDown}"
                     >↓</button>
                     <button
                       class="mini-btn is-danger"
@@ -789,7 +789,7 @@ export class YukilogAdminSeriesEdit extends YukilogElement {
     const c = ADMIN_COPY.series;
 
     const name = this.#draft.name.trim();
-    if (!name) return toast.error('请填写系列名称');
+    if (!name) return toast.error(c.nameRequired);
     let slug = this.#draft.slug.trim();
     if (!slug) {
       slug = slugify(name) || `series-${Date.now()}`;
@@ -800,8 +800,8 @@ export class YukilogAdminSeriesEdit extends YukilogElement {
 
     for (const [i, g] of this.#groups.entries()) {
       const t = g.title.trim();
-      if (!t) return toast.error(`第 ${i + 1} 章的章标题不能为空`);
-      if (t.length > 120) return toast.error(`第 ${i + 1} 章标题不能超过 120 字符`);
+      if (!t) return toast.error(c.chapterTitleRequired(i + 1));
+      if (t.length > 120) return toast.error(c.chapterTitleTooLong(i + 1));
     }
 
     const orderedMembers = this.#allMemberIds();

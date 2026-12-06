@@ -6,6 +6,7 @@
  */
 
 import { adminApi } from '../api/client.js';
+import { COMMON_COPY } from '../../shared/copy/common.js';
 import { toast } from '../../shared/components/toast.js';
 
 const LOCAL_ECHO_WINDOW_MS = 1800;
@@ -65,7 +66,7 @@ class AdminStore extends EventTarget {
       if (successMessage) toast.success(successMessage);
       return result;
     } catch (error) {
-      toast.error(error?.message || '操作失败');
+      toast.error(error?.message || COMMON_COPY.status.unknownError);
       throw error;
     } finally {
       this.busy = false;
@@ -83,7 +84,7 @@ class AdminStore extends EventTarget {
       if (successMessage) toast.success(successMessage);
       return result;
     } catch (error) {
-      toast.error(error?.message || '操作失败');
+      toast.error(error?.message || COMMON_COPY.status.unknownError);
       throw error;
     }
   }

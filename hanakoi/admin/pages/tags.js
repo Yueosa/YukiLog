@@ -198,7 +198,7 @@ export class YukilogAdminTags extends YukilogElement {
   async #saveEdit() {
     if (this.#savingEdit || !this.#editing) return;
     const d = this.#editing;
-    if (!d.name.trim()) return toast.error('请填写标签名称');
+    if (!d.name.trim()) return toast.error(ADMIN_COPY.tags.nameRequired);
 
     const body = {
       name: d.name.trim(),
@@ -230,7 +230,7 @@ export class YukilogAdminTags extends YukilogElement {
     const others = adminStore.tags
       .filter((t) => t.id !== tag.id)
       .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'zh-CN'));
-    if (!others.length) return toast.error('没有其他可供合并的目标标签');
+    if (!others.length) return toast.error(c.noMergeTargets);
 
     const count = adminStore.articles.filter((a) => (a.tag_ids || []).includes(tag.id)).length;
     this.#mergingTag = tag;
@@ -299,7 +299,7 @@ export class YukilogAdminTags extends YukilogElement {
             return html`
               <button class="merge-opt ${active ? 'is-active' : ''}" type="button" data-merge-id="${t.id}">
                 <span class="merge-opt-name">#${t.name}</span>
-                <span class="merge-opt-meta">${cnt} 篇</span>
+                <span class="merge-opt-meta">${c.articleCount(cnt)}</span>
               </button>
             `;
           })}

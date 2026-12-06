@@ -27,7 +27,7 @@ function tsOf(val) {
 
 function cleanSnippet(raw) {
   return String(raw || '')
-    .replace(/!\[[^\]]*\]\([^)]+\)/g, '[图片]')
+    .replace(/!\[[^\]]*\]\([^)]+\)/g, COMMON_COPY.mediaToken.imagePlaceholder)
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 34);
@@ -120,7 +120,7 @@ export class YukilogAdminComments extends YukilogElement {
       return {
         key: `dynamic:${item.dynamic_id}`,
         kind: 'dynamic',
-        label: dyn ? (cleanSnippet(dyn.content_markdown) || '动态') : c.deletedTarget,
+        label: dyn ? (cleanSnippet(dyn.content_markdown) || c.tagDynamic) : c.deletedTarget,
         publicHref: dyn?.status === 'published'
           ? `/dynamics#dynamic-${encodeURIComponent(item.dynamic_id)}`
           : '',
