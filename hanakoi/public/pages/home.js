@@ -21,6 +21,11 @@ const SORT_TITLES = Object.freeze({
 
 const SORT_ORDER = Object.freeze({ featured: 0, popular: 1, recent: 2 });
 
+function parseTimeMs(value) {
+  const ms = value ? Date.parse(value) : NaN;
+  return Number.isFinite(ms) ? ms : 0;
+}
+
 const sheet = await loadStyleSheet(new URL('./home.css', import.meta.url));
 
 export class YukilogPageHome extends YukilogElement {
@@ -30,8 +35,7 @@ export class YukilogPageHome extends YukilogElement {
   #sort = 'featured';
   #articles = [];
   #totalArticles = 0;
-  #featuredSeries = null;
-  #featuredChapters = null;
+  #featuredSeries = [];
   #dynamics = [];
   #pulse = [];
   #loading = true;
@@ -145,19 +149,12 @@ export class YukilogPageHome extends YukilogElement {
       ]);
       this.#articles = arts.items || [];
       this.#totalArticles = arts.total || this.#articles.length;
-      this.#featuredSeries = (sers.items || []).find((s) => s.featured) || null;
+      this.#featuredSeries = (sers.items || []).filter((s) => s.featured);
       this.#dynamics = dyns.items || [];
       this.#pulse = pls.items || [];
       this.#loading = false;
       this.#renderFeed();
       this.#renderRail();
-
-      if (this.#featuredSeries) {
-        void publicApi.seriesDetail(this.#featuredSeries.slug).then((detail) => {
-          this.#featuredChapters = detail.chapters || [];
-          this.#renderFeed();
-        }).catch(() => {});
-      }
     } catch (error) {
       this.#loading = false;
       this.#renderFeed();
@@ -185,13 +182,34 @@ export class YukilogPageHome extends YukilogElement {
     }
   }
 
-  #visibleArticles() {
-    let list = this.#articles;
-    if (this.#sort === 'featured' && this.#featuredChapters?.length) {
-      const slugSet = new Set(this.#featuredChapters.map((c) => c.slug));
-      list = list.filter((a) => !slugSet.has(a.slug));
+  #visibleEntries() {
+    if (this.#sort !== 'featured') {
+      return this.#articles.slice(0, 8).map((article) => ({ kind: 'article', item: article }));
     }
-    return list.slice(0, 8);
+    const featuredArticles = this.#articles.filter((a) => a.featured);
+    if (!this.#featuredSeries.length && !featuredArticles.length) {
+      return this.#articles.slice(0, 8).map((article) => ({ kind: 'article', item: article }));
+    }
+    const entries = [
+      ...this.#featuredSeries.map((series, order) => ({
+        kind: 'series',
+        item: series,
+        time: parseTimeMs(series.latestAt),
+        order,
+      })),
+      ...featuredArticles.map((article, order) => ({
+        kind: 'article',
+        item: article,
+        time: parseTimeMs(article.publishedAt),
+        order,
+      })),
+    ];
+    entries.sort((a, b) => {
+      if (b.time !== a.time) return b.time - a.time;
+      if (a.kind !== b.kind) return a.kind === 'series' ? -1 : 1;
+      return a.order - b.order;
+    });
+    return entries;
   }
 
   #syncSortHeader() {
@@ -220,21 +238,25 @@ export class YukilogPageHome extends YukilogElement {
     if (!host) return;
     const artCopy = PUBLIC_COPY.articles;
     const idCopy = PUBLIC_COPY.identity;
-    const feedItems = this.#visibleArticles();
-    const showSpot = this.#sort === 'featured' && Boolean(this.#featuredSeries);
+    const entries = this.#visibleEntries();
+    const shownArticles = entries.filter((entry) => entry.kind === 'article').length;
+    const firstIsSeries = entries[0]?.kind === 'series';
 
     renderInto(
       host,
       html`
-        ${showSpot ? html`<div class="spot-wrap"><yukilog-series-spot variant="banner"></yukilog-series-spot></div>` : ''}
         ${this.#loading
           ? html`<yukilog-skeleton lines="6" height="28"></yukilog-skeleton>`
-          : feedItems.length
+          : entries.length
             ? html`
                 <div class="feed-list">
-                  ${feedItems.map((art) => html`<yukilog-article-card data-slug="${art.slug}"></yukilog-article-card>`)}
+                  ${entries.map((entry) =>
+                    entry.kind === 'series'
+                      ? html`<yukilog-series-spot variant="banner" data-series-slug="${entry.item.slug}"></yukilog-series-spot>`
+                      : html`<yukilog-article-card data-slug="${entry.item.slug}"></yukilog-article-card>`,
+                  )}
                 </div>
-                ${this.#totalArticles > feedItems.length
+                ${this.#totalArticles > shownArticles
                   ? html`<div class="feed-more-wrap"><a class="feed-more" href="/articles" data-spa>${idCopy.allArticles} →</a></div>`
                   : ''}
               `
@@ -242,21 +264,24 @@ export class YukilogPageHome extends YukilogElement {
       `,
     );
 
-    const spot = host.querySelector('yukilog-series-spot');
-    if (spot && this.#featuredSeries) {
-      spot.data = { series: this.#featuredSeries, chapters: this.#featuredChapters };
-    }
-    const cards = [...host.querySelectorAll('yukilog-article-card')];
-    cards.forEach((card, index) => {
-      const article = feedItems[index];
-      if (article) {
-        card.data = { article, reversed: showSpot ? index % 2 === 0 : index % 2 === 1 };
+    const items = [...host.querySelectorAll('.feed-list > *')];
+    let articleIndex = 0;
+    items.forEach((el, index) => {
+      const entry = entries[index];
+      if (!entry) return;
+      if (entry.kind === 'series') {
+        el.data = { series: entry.item, chapters: null };
+      } else {
+        el.data = {
+          article: entry.item,
+          reversed: firstIsSeries ? articleIndex % 2 === 0 : articleIndex % 2 === 1,
+        };
+        articleIndex += 1;
       }
     });
     this.#bindSpaLinks(host);
     if (!this.#loading && animDir !== null) {
-      const targets = [spot, ...cards].filter(Boolean);
-      animateStagger(targets, { direction: animDir, stagger: 32, distance: 20 });
+      animateStagger(items, { direction: animDir, stagger: 32, distance: 20 });
     }
   }
 

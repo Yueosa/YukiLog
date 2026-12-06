@@ -80,15 +80,15 @@
   color: #ffffff;
 }
 
-.spot-wrap {
-  margin-bottom: 26px;
-}
-
-/* 清晰呼吸间距的独立文章卡片流 */
+/* 清晰呼吸间距的独立文章与精选系列卡片流 */
 .feed-list {
   display: flex;
   flex-direction: column;
   gap: 24px;
+}
+
+.feed-list yukilog-series-spot {
+  height: auto;
 }
 
 .feed-more-wrap {
