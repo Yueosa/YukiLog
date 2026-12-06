@@ -160,7 +160,7 @@ export class YukilogAdminFriends extends YukilogElement {
       } else if (item.consecutive_failures > 0) {
         healthBadge = html`<span class="f-badge is-warn">${c.healthFail(item.consecutive_failures, item.last_check_error)}</span>`;
       } else {
-        healthBadge = html`<span class="f-badge is-ok">${c.healthOk(item.last_check_status)}</span>`;
+        healthBadge = html`<span class="f-badge is-ok">${c.healthOk(item.last_check_status, item.last_check_error)}</span>`;
       }
     }
 
@@ -433,7 +433,7 @@ export class YukilogAdminFriends extends YukilogElement {
       adminStore.patchFriend(updated);
       if (!silent) {
         if (updated.consecutive_failures === 0) {
-          toast.success(c.checkedOk(updated.name, updated.last_check_status));
+          toast.success(c.checkedOk(updated.name, updated.last_check_status, updated.last_check_error));
         } else {
           toast.error(c.checkedFail(updated.name, updated.last_check_error));
         }

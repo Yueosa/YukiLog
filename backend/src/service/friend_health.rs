@@ -2,8 +2,8 @@
 //!
 //! - 严格复用 `ops::media` 的 URL 合法性与公网 IP（防 SSRF）校验，禁止跟随重定向至内网。
 //! - 仅巡检可见友链（`is_visible = true`）及系统自动下架友链（`auto_hidden = true`）；站长手动隐藏的友链不自动改写状态。
-//! - 探测成功（HTTP 2xx / 3xx）：连续失败计数清零，续期 24 小时；若此前为 `auto_hidden`，自动恢复上架并发送站内通知。
-//! - 探测失败（超时 / 连接失败 / 4xx / 5xx）：连续失败计数 +1，续期 24 小时后复测；当连续失败达到阈值（默认 3 次）时自动下架并发送站内通知。
+//! - 探测成功（HTTP 2xx / 3xx，或命中 Cloudflare / Vercel 等 CDN/WAF 防爬质询与 429 限流）：连续失败计数清零，续期 24 小时；若此前为 `auto_hidden`，自动恢复上架并发送站内通知。
+//! - 探测失败（超时 / 连接失败 / 裸 4xx / 5xx 如 CF 520-530 源站失联）：连续失败计数 +1，续期 24 小时后复测；当连续失败达到阈值（默认 3 次）时自动下架并发送站内通知。
 
 use std::time::Duration;
 
@@ -157,10 +157,12 @@ async fn check_and_record(
             .await;
         }
         PolicyEvent::AutoRestored => {
-            let status_note = probe
-                .status_code
-                .map(|code| format!("HTTP {code}"))
-                .unwrap_or_else(|| "可访问".to_owned());
+            let status_note = match (probe.status_code, probe.error.as_deref()) {
+                (Some(code), Some(note)) => format!("{note} · HTTP {code}"),
+                (Some(code), None) => format!("HTTP {code}"),
+                (None, Some(note)) => note.to_owned(),
+                (None, None) => "可访问".to_owned(),
+            };
             let _ = notifications::create(
                 db,
                 NewNotification {
@@ -281,19 +283,7 @@ async fn probe_url(raw_url: &str) -> ProbeOutcome {
             };
         }
 
-        if status.is_success() {
-            return ProbeOutcome {
-                reachable: true,
-                status_code: Some(code),
-                error: None,
-            };
-        }
-
-        return ProbeOutcome {
-            reachable: false,
-            status_code: Some(code),
-            error: Some(format!("HTTP {code}")),
-        };
+        return classify_response(status, response.headers());
     }
 
     ProbeOutcome {
@@ -301,6 +291,82 @@ async fn probe_url(raw_url: &str) -> ProbeOutcome {
         status_code: None,
         error: Some("重定向次数过多".to_owned()),
     }
+}
+
+/// 识别明确的 CDN/WAF 防爬质询或限流响应：站点仍在线，仅拦截自动化探测，不计入失联与自动下架。
+/// 注意：Cloudflare 源站故障返回 520–530 / 502 / 504（不含 `cf-mitigated`），不会被误判为在线。
+fn classify_response(
+    status: reqwest::StatusCode,
+    headers: &reqwest::header::HeaderMap,
+) -> ProbeOutcome {
+    let code = i32::from(status.as_u16());
+    if status.is_success() {
+        return ProbeOutcome {
+            reachable: true,
+            status_code: Some(code),
+            error: None,
+        };
+    }
+
+    if let Some(note) = detect_waf_protection(status.as_u16(), headers) {
+        return ProbeOutcome {
+            reachable: true,
+            status_code: Some(code),
+            error: Some(note.to_owned()),
+        };
+    }
+
+    ProbeOutcome {
+        reachable: false,
+        status_code: Some(code),
+        error: Some(format!("HTTP {code}")),
+    }
+}
+
+fn header_contains_ignore_ascii_case(
+    headers: &reqwest::header::HeaderMap,
+    name: &str,
+    needle: &str,
+) -> bool {
+    headers
+        .get(name)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.to_ascii_lowercase().contains(needle))
+}
+
+fn detect_waf_protection(
+    code: u16,
+    headers: &reqwest::header::HeaderMap,
+) -> Option<&'static str> {
+    // Cloudflare 托管质询 / Under Attack Mode（官方响应头 cf-mitigated: challenge）
+    if headers.contains_key("cf-mitigated") && matches!(code, 403 | 429 | 503) {
+        return Some("Cloudflare 质询");
+    }
+    // Vercel Security Checkpoint
+    if headers.contains_key("x-vercel-mitigated") && matches!(code, 403 | 429) {
+        return Some("Vercel 防护");
+    }
+    // Cloudflare Bot Fight Mode / 自定义 WAF 规则（仅 403/429，不覆盖 52x 源站故障）
+    if matches!(code, 403 | 429)
+        && (headers.contains_key("cf-ray")
+            || header_contains_ignore_ascii_case(headers, "server", "cloudflare"))
+    {
+        return Some("Cloudflare 防护");
+    }
+    // 其他常见 CDN/WAF（EdgeOne / AWS WAF / Sucuri）对探测 UA 的 403/429 拦截
+    if matches!(code, 403 | 429)
+        && (headers.contains_key("eo-log-uuid")
+            || header_contains_ignore_ascii_case(headers, "server", "edgeone")
+            || headers.contains_key("x-amzn-waf-action")
+            || headers.contains_key("x-sucuri-id"))
+    {
+        return Some("WAF 防护");
+    }
+    // 明确触发速率限制，站点本身存活
+    if code == 429 {
+        return Some("访问限流");
+    }
+    None
 }
 
 async fn send_probe(
@@ -356,5 +422,43 @@ mod tests {
     fn never_auto_shows_manually_hidden_friend() {
         let (f, v, ah, e) = apply_probe_policy(false, false, 0, true);
         assert_eq!((f, v, ah, e), (0, false, false, PolicyEvent::None));
+    }
+
+    #[test]
+    fn classifies_cloudflare_and_waf_challenges_as_reachable() {
+        use reqwest::{
+            StatusCode,
+            header::{HeaderMap, HeaderValue},
+        };
+
+        let mut cf_challenge = HeaderMap::new();
+        cf_challenge.insert("cf-mitigated", HeaderValue::from_static("challenge"));
+        cf_challenge.insert("server", HeaderValue::from_static("cloudflare"));
+        let res = classify_response(StatusCode::FORBIDDEN, &cf_challenge);
+        assert!(res.reachable);
+        assert_eq!(res.status_code, Some(403));
+        assert_eq!(res.error.as_deref(), Some("Cloudflare 质询"));
+
+        let mut cf_waf = HeaderMap::new();
+        cf_waf.insert("server", HeaderValue::from_static("cloudflare"));
+        cf_waf.insert("cf-ray", HeaderValue::from_static("8abc123-SIN"));
+        let res = classify_response(StatusCode::FORBIDDEN, &cf_waf);
+        assert!(res.reachable);
+        assert_eq!(res.error.as_deref(), Some("Cloudflare 防护"));
+
+        // Cloudflare 源站失联（522 / 502 无 cf-mitigated）必须仍判为不可达
+        let cf_origin_down = classify_response(StatusCode::from_u16(522).unwrap(), &cf_waf);
+        assert!(!cf_origin_down.reachable);
+        assert_eq!(cf_origin_down.status_code, Some(522));
+
+        // 无 WAF 头的裸 403（如删站空目录）必须仍判为不可达
+        let bare_403 = classify_response(StatusCode::FORBIDDEN, &HeaderMap::new());
+        assert!(!bare_403.reachable);
+        assert_eq!(bare_403.error.as_deref(), Some("HTTP 403"));
+
+        // 429 限流不误判为失联
+        let rate_limited = classify_response(StatusCode::TOO_MANY_REQUESTS, &HeaderMap::new());
+        assert!(rate_limited.reachable);
+        assert_eq!(rate_limited.error.as_deref(), Some("访问限流"));
     }
 }

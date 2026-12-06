@@ -494,9 +494,12 @@ export const ADMIN_COPY = Object.freeze({
     statusHidden: '已隐藏',
     statusAutoHidden: '失联下架',
     healthPending: '未探测',
-    healthOk: (code) => (code ? `正常 · ${code}` : '正常'),
+    healthOk: (code, note) => (note ? `${note}${code ? ` · ${code}` : ''}` : code ? `正常 · ${code}` : '正常'),
     healthFail: (n, reason) => `异常 ${n}/3${reason ? ` · ${reason}` : ''}`,
-    checkedOk: (name, code) => `「${name}」访问正常（HTTP ${code ?? '2xx'}）`,
+    checkedOk: (name, code, note) =>
+      note
+        ? `「${name}」在线（${note} · HTTP ${code ?? '—'}），不计入异常`
+        : `「${name}」访问正常（HTTP ${code ?? '2xx'}）`,
     checkedFail: (name, reason) => `「${name}」探测失败：${reason || '无法连接'}`,
     orderBadge: (n) => `顺位 ${n}`,
     orderTip: '展示顺位（数字越小排在公开页越前面）',
