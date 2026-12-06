@@ -426,11 +426,18 @@
 }
 
 :where(.lm-prose, .prose) pre.lm-diff {
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr);
   padding: 12px 0;
+}
+
+:where(.lm-prose, .prose) pre.lm-diff > code {
+  display: contents;
 }
 
 :where(.lm-prose, .prose) pre.lm-diff .dl {
   display: block;
+  box-sizing: border-box;
   padding: 1.5px 20px;
 }
 
@@ -1000,7 +1007,9 @@
   top: 50%;
   left: 50%;
   width: auto;
-  height: 305px;
+  height: auto;
+  max-height: 305px;
+  object-fit: contain;
   border-radius: 12px;
   box-shadow: 0 12px 32px rgb(28 39 51 / 22%);
   cursor: pointer;

@@ -378,25 +378,36 @@ function initStrip(strip, images, prev, next, counter, caption) {
     return { s: 0.6, o: 0, z: 0, sat: 0.5 };
   };
   const layout = () => {
-    const height = Math.min(305, Math.max(1, (strip.clientHeight - 16) / scaleOf(0)));
+    const maxHeight = Math.min(305, Math.max(1, (strip.clientHeight - 16) / scaleOf(0)));
     const availableWidth = Math.max(1, (strip.clientWidth - 16) / scaleOf(0));
-    const widths = images.map((img) => {
+    const sizes = images.map((img) => {
       const naturalW = img.naturalWidth || 4;
       const naturalH = img.naturalHeight || 3;
-      const naturalWidth = Math.min(height * 1.9, Math.max(height * 0.45, (height * naturalW) / naturalH));
-      const width = img.dataset.width ?? '';
-      if (!/^\d+(?:\.\d+)?(?:%|px|rem|em|vw)$/.test(width)) return Math.min(naturalWidth, availableWidth);
-      img.style.width = width;
-      return Math.min(img.offsetWidth || naturalWidth, availableWidth);
+      const ratio = naturalW / naturalH;
+      const widthAttr = img.dataset.width ?? '';
+      let targetWidth;
+      if (/^\d+(?:\.\d+)?(?:%|px|rem|em|vw)$/.test(widthAttr)) {
+        img.style.width = widthAttr;
+        img.style.height = 'auto';
+        targetWidth = Math.min(img.offsetWidth || maxHeight * ratio, availableWidth);
+      } else {
+        targetWidth = Math.min(maxHeight * ratio, availableWidth);
+      }
+      let targetHeight = targetWidth / ratio;
+      if (targetHeight > maxHeight) {
+        targetHeight = maxHeight;
+        targetWidth = maxHeight * ratio;
+      }
+      return { width: targetWidth, height: targetHeight };
     });
     const offsets = new Array(count).fill(0);
     const dists = new Array(count).fill(0);
     for (const side of [1, -1]) {
-      let edge = (widths[active] * scaleOf(0)) / 2;
+      let edge = (sizes[active].width * scaleOf(0)) / 2;
       const maxAd = side === 1 ? Math.floor(count / 2) : Math.floor((count - 1) / 2);
       for (let ad = 1; ad <= maxAd; ad += 1) {
         const index = (((active + side * ad) % count) + count) % count;
-        const half = (widths[index] * scaleOf(ad)) / 2;
+        const half = (sizes[index].width * scaleOf(ad)) / 2;
         const tuck = half * (ad === 1 ? 0.55 : 0.9);
         const off = edge + half - tuck;
         offsets[index] = side * off;
@@ -407,8 +418,8 @@ function initStrip(strip, images, prev, next, counter, caption) {
     images.forEach((img, index) => {
       const dist = dists[index];
       const state = stateOf(Math.abs(dist));
-      img.style.width = `${widths[index]}px`;
-      img.style.height = `${height}px`;
+      img.style.width = `${sizes[index].width}px`;
+      img.style.height = `${sizes[index].height}px`;
       img.style.setProperty('--off', `${offsets[index]}px`);
       img.style.setProperty('--s', String(state.s));
       img.style.setProperty('--o', String(state.o));
@@ -437,7 +448,7 @@ function initStrip(strip, images, prev, next, counter, caption) {
     layout();
   });
   images.forEach((img) => {
-    if (!img.complete) img.addEventListener('load', layout, { once: true });
+    if (!img.complete || !img.naturalWidth) img.addEventListener('load', layout, { once: true });
   });
   layout();
   return layout;
@@ -656,8 +667,11 @@ function enhanceCodeBlocks(root, { highlightCode, sanitizeHtml }) {
       serverLang ||
       (code && [...code.classList].find((name) => name.startsWith('language-'))?.slice(9)) ||
       'text';
-    const text = (code ?? pre).textContent ?? '';
-    if (text.endsWith('\n')) (code ?? pre).classList.add('keep-final-line');
+    const isServerDiff = pre.classList.contains('lm-diff') && !code;
+    const text = isServerDiff
+      ? [...pre.querySelectorAll(':scope > .dl')].map((row) => row.textContent ?? '').join('\n')
+      : (code ?? pre).textContent ?? '';
+    if (!isServerDiff && text.endsWith('\n')) (code ?? pre).classList.add('keep-final-line');
 
     const header = document.createElement('div');
     header.className = 'codebox-head';
