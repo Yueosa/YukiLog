@@ -103,6 +103,9 @@
 
   --yk-color-hero-bg-top: #122539;
   --yk-color-hero-bg-bottom: #0e1d30;
+  --yk-color-hero-glass: rgb(6 12 22 / 56%);
+  --yk-color-hero-glass-border: rgb(255 255 255 / 11%);
+  --yk-color-hero-accent-glow: #f4b7c6;
 
   --yk-color-success: #469661;
   --yk-color-success-soft: #eaf7ef;
@@ -185,6 +188,10 @@
   --yk-dur-fast: 150ms;
   --yk-dur-normal: 240ms;
   --yk-dur-slow: 420ms;
+  --yk-dur-hero-slide: 1400ms;
+  --yk-dur-hero-ken: 11.5s;
+  --yk-dur-hero-hop: 460ms;
   --yk-ease-out: cubic-bezier(0.22, 0.61, 0.36, 1);
   --yk-ease-spring: cubic-bezier(0.2, 0.75, 0.3, 1);
+  --yk-ease-wave: cubic-bezier(0.22, 1, 0.36, 1);
 }

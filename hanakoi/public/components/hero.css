@@ -9,31 +9,37 @@
   place-items: center;
   overflow: hidden;
   isolation: isolate;
+  --scroll-y: 0px;
+  --px-bg: 0;
+  --py-bg: 0;
+  --px-title: 0;
+  --py-title: 0;
+  --px-card: 0;
+  --py-card: 0;
   background:
-    radial-gradient(circle at 70% 18%, rgb(74 147 194 / 24%), transparent 46%),
+    radial-gradient(circle at 70% 18%, color-mix(in srgb, var(--yk-color-primary-strong) 24%, transparent), transparent 46%),
     linear-gradient(180deg, var(--yk-color-hero-bg-top), var(--yk-color-hero-bg-bottom));
   color: var(--yk-color-ink-inverse);
 }
 
-.hero::before {
+.hero.is-clean {
+  cursor: pointer;
+}
+
+/* ==================== 背景舞台：滚动视差 + 光标景深 + 慢呼吸 ==================== */
+.hero-bg-stage {
   position: absolute;
   z-index: 0;
   inset: 0;
-  content: '';
-  background: linear-gradient(
-    180deg,
-    rgb(6 14 26 / 28%),
-    rgb(6 14 26 / 8%) 45%,
-    rgb(9 17 30 / 40%) 100%
-  );
-  pointer-events: none;
+  transform: translate3d(0, var(--scroll-y), 0);
+  will-change: transform;
 }
 
-/* 统一背景舞台：焦点图与非焦点图同台平滑交叉淡入淡出 */
-.hero-bg-stage {
+.hero-bg-parallax {
   position: absolute;
-  z-index: -2;
   inset: 0;
+  transform: translate3d(calc(var(--px-bg) * -18px), calc(var(--py-bg) * -12px), 0);
+  scale: 1.048;
   will-change: transform;
 }
 
@@ -41,7 +47,7 @@
   position: absolute;
   inset: 0;
   opacity: 0;
-  transition: opacity 1400ms cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  transition: opacity var(--yk-dur-hero-slide) cubic-bezier(0.25, 0.46, 0.45, 0.94);
   pointer-events: none;
 }
 
@@ -52,9 +58,10 @@
 .hero-layer {
   position: absolute;
   inset: 0;
-  background-position: center;
-  background-size: cover;
+  background-position: var(--bg-pos, center);
+  background-size: var(--bg-size, cover);
   background-repeat: no-repeat;
+  will-change: transform;
 }
 
 .hero-layer.is-blur {
@@ -66,16 +73,73 @@
   background-size: contain;
 }
 
-/* 三层无缝流动波浪 */
-.hero-waves {
+/* 电影级慢推拉（Ken Burns）：偶/奇壁纸交替缓推与缓拉，交叉淡出期间不断崖回弹 */
+.hero-slide.is-ken .hero-layer:not(.is-blur) {
+  animation: hero-ken-in var(--yk-dur-hero-ken) cubic-bezier(0.25, 0.1, 0.25, 1) forwards;
+}
+
+.hero-slide.is-ken[data-ken-dir='out'] .hero-layer:not(.is-blur):not(.is-contain) {
+  animation-name: hero-ken-out;
+}
+
+.hero-slide.is-ken .hero-layer.is-contain {
+  animation-name: hero-ken-contain;
+}
+
+@keyframes hero-ken-in {
+  from {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+  to {
+    transform: scale(1.075) translate3d(-1.1%, -0.8%, 0);
+  }
+}
+
+@keyframes hero-ken-out {
+  from {
+    transform: scale(1.075) translate3d(1%, 0.6%, 0);
+  }
+  to {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
+
+@keyframes hero-ken-contain {
+  from {
+    transform: scale(1);
+  }
+  to {
+    transform: scale(1.05);
+  }
+}
+
+/* ==================== 电影暗角柔光遮罩 & 樱雪流萤氛围层 ==================== */
+.hero-overlay {
   position: absolute;
   z-index: 1;
-  right: 0;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 76% 68% at 50% 44%, transparent 32%, rgb(7 14 26 / 46%) 100%),
+    linear-gradient(180deg, rgb(6 14 26 / 30%), rgb(6 14 26 / 6%) 45%, rgb(9 17 30 / 42%) 100%);
+  pointer-events: none;
+}
+
+.hero-atmosphere {
+  z-index: 2;
+}
+
+/* ==================== 三层无缝流动波浪 ==================== */
+.hero-waves {
+  position: absolute;
+  z-index: 3;
+  right: -28px;
   bottom: 0;
-  left: 0;
+  left: -28px;
   height: 96px;
   overflow: hidden;
   pointer-events: none;
+  transform: translate3d(calc(var(--px-bg) * 9px), 0, 0);
+  will-change: transform;
 }
 
 .hero-waves .wave {
@@ -110,65 +174,175 @@
   }
 }
 
+/* ==================== 中央舞台：双前景独立景深平面 + 空白点击收起 ==================== */
 .hero-inner {
   position: relative;
-  z-index: 2;
+  z-index: 5;
   display: flex;
-  width: min(680px, 88vw);
+  width: min(720px, 88vw);
   align-items: center;
   flex-direction: column;
-  gap: 5.5vh;
+  gap: 5.2vh;
   text-align: center;
+  pointer-events: none;
+  transition:
+    opacity var(--yk-dur-slow) var(--yk-ease-out),
+    transform var(--yk-dur-slow) var(--yk-ease-out),
+    visibility var(--yk-dur-slow);
 }
 
-.hero h1 {
+.hero.is-clean .hero-inner {
+  opacity: 0;
+  transform: translate3d(0, 16px, 0) scale(0.975);
+  visibility: hidden;
+}
+
+/* 中景平面：主标题沉稳微移 */
+.hero-title-depth {
+  pointer-events: auto;
+  transform: perspective(1000px)
+    translate3d(calc(var(--px-title) * 7px), calc(var(--py-title) * 4.5px), 0)
+    rotateX(calc(var(--py-title) * -1.1deg))
+    rotateY(calc(var(--px-title) * 1.4deg));
+  will-change: transform;
+}
+
+/* 近景平面：语录玻璃卡悬浮于主标题更前方，位移与立体倾角更鲜明 */
+.hero-quote-depth {
+  max-width: 100%;
+  pointer-events: auto;
+  transform: perspective(840px)
+    translate3d(calc(var(--px-card) * 23px), calc(var(--py-card) * 13px), 0)
+    rotateX(calc(var(--py-card) * -4.2deg))
+    rotateY(calc(var(--px-card) * 5deg));
+  will-change: transform;
+}
+
+/* ==================== 主标题：字间距对称舒展 + 左右往返脆弹跳波 ==================== */
+.hero-title {
   margin: 0;
   font-family: var(--yk-font-serif);
   font-size: clamp(30px, 5.2vw, 64px);
   font-weight: 700;
   letter-spacing: 0.03em;
-  line-height: 1.18;
-  text-shadow: 0 6px 40px rgb(0 0 0 / 50%);
+  line-height: 1.22;
+  text-shadow: var(--yk-shadow-hero-text);
   white-space: nowrap;
+  user-select: none;
+}
+
+/* 外层槽位负责首屏进场动画与悬停字间距舒展，与内层跳动彻底解耦不冲突 */
+.hero-char-slot {
+  display: inline-block;
+  padding-inline: 0;
+  animation: hero-char-in 700ms var(--yk-ease-out) backwards;
+  animation-delay: calc(var(--char-index) * 55ms);
+  transition: padding-inline 460ms var(--yk-ease-spring);
+}
+
+.hero.is-waiting .hero-char-slot {
+  animation-play-state: paused;
+}
+
+.hero-title:hover .hero-char-slot,
+.hero-title.is-hovered .hero-char-slot {
+  padding-inline: 0.065em;
 }
 
 .hero-char {
   display: inline-block;
-  animation: hero-char-in 700ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
-  animation-delay: calc(var(--char-index) * 55ms);
-}
-
-.hero.is-waiting .hero-char {
-  animation-play-state: paused;
+  white-space: pre;
+  transition: color 260ms ease, text-shadow 260ms ease;
 }
 
 .hero-char.is-accent {
   color: var(--yk-color-secondary);
 }
 
+.hero-title:hover .hero-char.is-accent,
+.hero-title.is-hovered .hero-char.is-accent {
+  color: var(--yk-color-hero-accent-glow);
+  text-shadow:
+    0 0 18px color-mix(in srgb, var(--yk-color-secondary) 62%, transparent),
+    var(--yk-shadow-hero-text);
+}
+
+.hero-char.is-hopping {
+  animation: hero-char-hop var(--yk-dur-hero-hop) var(--yk-ease-wave) 1;
+}
+
+.hero-char.is-accent.is-hopping {
+  animation-name: hero-char-hop-accent;
+}
+
 @keyframes hero-char-in {
   from {
     opacity: 0;
-    translate: 0 22px;
+    transform: translate3d(0, 22px, 0);
   }
   to {
     opacity: 1;
-    translate: 0 0;
+    transform: translate3d(0, 0, 0);
   }
 }
 
-/* 原版通透深色玻璃卡：无 backdrop blur 糊化，背后插画清晰可见 */
+@keyframes hero-char-hop {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    text-shadow: var(--yk-shadow-hero-text);
+  }
+  40% {
+    transform: translate3d(0, -12px, 0) scale(1.08);
+    text-shadow:
+      0 0 18px color-mix(in srgb, var(--yk-color-primary) 65%, transparent),
+      0 10px 26px rgb(0 0 0 / 42%);
+  }
+  78% {
+    transform: translate3d(0, 1.5px, 0) scale(0.985);
+  }
+}
+
+@keyframes hero-char-hop-accent {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    text-shadow:
+      0 0 18px color-mix(in srgb, var(--yk-color-secondary) 62%, transparent),
+      var(--yk-shadow-hero-text);
+  }
+  40% {
+    transform: translate3d(0, -12px, 0) scale(1.08);
+    text-shadow:
+      0 0 22px color-mix(in srgb, var(--yk-color-secondary) 85%, transparent),
+      0 10px 26px rgb(0 0 0 / 42%);
+  }
+  78% {
+    transform: translate3d(0, 1.5px, 0) scale(0.985);
+  }
+}
+
+/* ==================== 语录通透深玻璃卡：追光边框 + 8秒循环打字机 + 磁吸社交 ==================== */
+/* 无 backdrop-filter 糊化，保持背后插画通透清晰 */
 .welcome-quote {
+  position: relative;
   display: flex;
   max-width: 100%;
   align-items: center;
   flex-direction: column;
   gap: 18px;
   padding: 24px 36px 20px;
-  border: 1px solid rgb(255 255 255 / 9%);
+  border: 1px solid var(--yk-color-hero-glass-border);
   border-radius: 24px;
-  background: rgb(6 12 22 / 55%);
-  transition: opacity 720ms ease, translate 720ms cubic-bezier(0.22, 0.61, 0.36, 1);
+  background: var(--yk-color-hero-glass);
+  box-shadow: 0 14px 40px rgb(4 10 20 / 30%);
+  --qx: 50%;
+  --qy: 50%;
+  transition:
+    opacity 720ms ease,
+    translate 720ms var(--yk-ease-out),
+    border-color 280ms ease,
+    box-shadow 320ms ease;
 }
 
 .hero.is-waiting .welcome-quote {
@@ -176,16 +350,105 @@
   translate: 0 18px;
 }
 
+/* 独立内嵌光晕层：保持社交图标上方气泡不被 overflow 裁切 */
+.quote-glow {
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 320ms ease;
+}
+
+.welcome-quote.is-pointer-near .quote-glow {
+  opacity: 1;
+}
+
+.quote-glow::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    260px circle at var(--qx) var(--qy),
+    color-mix(in srgb, var(--yk-color-primary) 20%, transparent),
+    color-mix(in srgb, var(--yk-color-secondary) 10%, transparent) 44%,
+    transparent 74%
+  );
+}
+
+.quote-glow::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  padding: 1.5px;
+  border-radius: inherit;
+  background: radial-gradient(
+    220px circle at var(--qx) var(--qy),
+    color-mix(in srgb, var(--yk-color-primary) 88%, #ffffff),
+    color-mix(in srgb, var(--yk-color-secondary) 64%, transparent) 42%,
+    transparent 72%
+  );
+  -webkit-mask:
+    linear-gradient(#ffffff 0 0) content-box,
+    linear-gradient(#ffffff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+}
+
 .quote-text {
+  position: relative;
+  z-index: 1;
   margin: 0;
+  display: grid;
   font-family: var(--yk-font-serif);
   font-size: 17px;
   line-height: 1.9;
-  color: rgb(255 255 255 / 90%);
+  color: rgb(255 255 255 / 92%);
   text-align: center;
+  cursor: pointer;
+}
+
+.quote-ghost {
+  grid-area: 1 / 1;
+  visibility: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+
+.quote-live {
+  grid-area: 1 / 1;
+}
+
+.quote-caret {
+  display: inline-block;
+  width: 2px;
+  height: 1.05em;
+  margin-left: 3px;
+  vertical-align: -0.15em;
+  border-radius: var(--yk-radius-pill);
+  background: linear-gradient(180deg, var(--yk-color-primary), var(--yk-color-secondary));
+  box-shadow: 0 0 10px color-mix(in srgb, var(--yk-color-primary) 75%, transparent);
+  animation: yk-caret-blink 1.05s ease-in-out infinite;
+}
+
+.quote-caret.is-hidden {
+  display: none;
+}
+
+@keyframes yk-caret-blink {
+  0%,
+  100% {
+    opacity: 0.92;
+  }
+  50% {
+    opacity: 0.16;
+  }
 }
 
 .social-row {
+  position: relative;
+  z-index: 2;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -199,31 +462,51 @@
   height: 34px;
   place-items: center;
   border-radius: 50%;
+  color: var(--social-color, var(--yk-color-ink-inverse));
+  --mx: 0px;
+  --my: 0px;
+  transform: translate3d(var(--mx), var(--my), 0);
   transition:
-    filter 280ms cubic-bezier(0.22, 0.61, 0.36, 1),
-    transform 280ms cubic-bezier(0.22, 0.61, 0.36, 1),
-    background 280ms ease;
+    filter 280ms var(--yk-ease-out),
+    transform 280ms var(--yk-ease-spring),
+    background 260ms ease,
+    box-shadow 260ms ease;
 }
 
 .social-icon:hover {
-  background: rgb(255 255 255 / 10%);
-  filter: brightness(1.3);
-  transform: translateY(-2px);
+  background: rgb(255 255 255 / 11%);
+  filter: brightness(1.26);
+  transform: translate3d(var(--mx), calc(var(--my) - 2px), 0) scale(1.08);
+  box-shadow: 0 0 18px -2px color-mix(in srgb, var(--social-color, var(--yk-color-primary)) 55%, transparent);
 }
 
+/* ==================== 底部 ENTER 引导（紧凑热区，周围空白点击即收起界面） ==================== */
 .enter-button {
   position: absolute;
-  inset: auto 0 0 0;
-  z-index: 2;
-  height: 24vh;
-  display: flex;
-  align-items: flex-end;
+  left: 50%;
+  bottom: 22px;
+  z-index: 5;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
   justify-content: center;
-  padding: 0 0 32px;
+  padding: 14px 36px 10px;
   border: 0;
+  border-radius: var(--yk-radius-pill);
   background: none;
   outline: none;
   cursor: pointer;
+  transition:
+    opacity 380ms ease,
+    transform 380ms var(--yk-ease-out),
+    visibility 380ms;
+}
+
+.hero.is-clean .enter-button {
+  opacity: 0;
+  transform: translateX(-50%) translateY(10px);
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .enter-button:focus-visible {
@@ -232,7 +515,7 @@
 
 .enter-button:focus-visible .enter-guide {
   padding: 6px 14px;
-  border-radius: 999px;
+  border-radius: var(--yk-radius-pill);
   background: rgb(255 255 255 / 14%);
 }
 
@@ -259,15 +542,38 @@
 
 @keyframes enter-bob {
   0%,
-  100% { transform: translateY(0); }
-  50% { transform: translateY(7px); }
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(7px);
+  }
 }
 
 @media (max-width: 640px) {
-  .hero-waves { height: 60px; }
-  .hero h1 { font-size: clamp(25px, 7.4vw, 48px); }
-  .welcome-quote { gap: 12px; padding: 14px 18px 12px; border-radius: 18px; }
-  .quote-text { font-size: 15px; }
-  .social-row { gap: 6px 10px; }
-  .social-icon { width: 30px; height: 30px; }
+  .hero-waves {
+    height: 60px;
+  }
+  .hero-title {
+    font-size: clamp(25px, 7.4vw, 48px);
+  }
+  .hero-title:hover .hero-char-slot,
+  .hero-title.is-hovered .hero-char-slot {
+    padding-inline: 0.03em;
+  }
+  .welcome-quote {
+    gap: 12px;
+    padding: 14px 18px 12px;
+    border-radius: 18px;
+  }
+  .quote-text {
+    font-size: 15px;
+  }
+  .social-row {
+    gap: 6px 10px;
+  }
+  .social-icon {
+    width: 30px;
+    height: 30px;
+  }
 }

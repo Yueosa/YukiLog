@@ -6,6 +6,7 @@
 
 import '../shared/components/index.js';
 import './components/prelude.js';
+import './components/atmosphere.js';
 import './components/page-head.js';
 import './components/subscribe-modal.js';
 import './components/hero.js';
@@ -100,6 +101,13 @@ export class YukilogApp extends YukilogElement {
     };
     window.addEventListener('popstate', onRoute, { signal: this.signal });
     window.addEventListener('yukilog:navigate', onRoute, { signal: this.signal });
+    window.addEventListener(
+      'yukilog:hero-clean',
+      (e) => {
+        this.$('.nav-corners')?.classList.toggle('is-hero-clean', Boolean(e.detail?.clean));
+      },
+      { signal: this.signal },
+    );
     window.addEventListener('scroll', this.#onScroll, { passive: true, signal: this.signal });
     window.addEventListener('resize', () => this.#syncNavThumb(), { passive: true, signal: this.signal });
     window.addEventListener(

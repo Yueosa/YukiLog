@@ -28,7 +28,8 @@
     visibility 380ms;
 }
 
-.nav-corners.hidden {
+.nav-corners.hidden,
+.nav-corners.is-hero-clean {
   opacity: 0;
   visibility: hidden;
   translate: 0 -10px;
@@ -38,7 +39,8 @@
   pointer-events: auto;
 }
 
-.nav-corners.hidden > * {
+.nav-corners.hidden > *,
+.nav-corners.is-hero-clean > * {
   pointer-events: none;
 }
 

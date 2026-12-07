@@ -18,7 +18,8 @@
 - `app.js`：`<yukilog-app>` 顶层外壳（首屏透明角落导航 ↔ 全站常驻顶部「三胶囊浮动顶栏」：左胶囊头像+名字直达 `/admin` + 书简版切换 + 订阅铃铛、中胶囊主导航、右胶囊「重构 · 叙事 · 幻想」+ 回到顶部 SVG 进度环 + 全局灯箱与 Toast）；
 - `components/`：公开站独立轻量 `<yukilog-*>` 组件（均 `.js` + `.css` 彻底分离）：
   - `prelude.{js,css}`（`<yukilog-prelude>`）：自研「夜航启幕」开屏动画兼首图加载屏（双极柔光 + 星轨雪晶几何描边 + 流光进度条，冷进入同步等待首图就绪，可点按跳过）；
-  - `hero.{js,css}`（`<yukilog-hero>`）：沉浸式全屏首屏（焦点图层/双层模糊填充同台 `1400ms` 交叉渐变轮播、轻量视差、逐字樱粉高亮标题、无糊化深玻璃语录卡、静态细线社交图标 + 统一夜航气泡 Tooltip、三层无缝波浪、ENTER）；
+  - `atmosphere.{js,css}`（`<yukilog-atmosphere>`）：独立可复用「樱雪流萤」Canvas 2D 氛围粒子组件（实时读取 `tokens.css` 冰蓝/樱粉/雪白色板，含透光花瓣飘落、柔光流萤微升与光标微风星尘尾迹，滚出视口/切后台自动停绘省电）；
+  - `hero.{js,css}`（`<yukilog-hero>`）：沉浸式全屏首屏（焦点图层/双层模糊填充同台 `1400ms` 交叉渐变轮播、电影级慢呼吸 Ken Burns、纵向滚动视差与背景/主标题/语录卡三层独立惯性光标 3D 视差、电影暗角遮罩 + `<yukilog-atmosphere>`、悬停主标题字间距对称舒展与左右往返脆弹跳波、通透无糊化深玻璃语录卡配光标追光边框与 8 秒循环回删重打字机、微磁吸细线社交图标 + 统一夜航气泡 Tooltip、三层无缝波浪、点击空白壁纸平滑收起/恢复全部首屏 UI 与 `ENTER`）；
   - `series-spot.{js,css}`（`<yukilog-series-spot>`）：全幅沉浸式海报/书封卡（文字与「去阅读 →」按钮直接叠加在封面柔暗幕上；首页 `variant="banner"` 高度克制在 252~296px，`/series` 书架页自动探测横/竖屏封面分别占 2 列宽幅海报与 1 列立式精装书封）；
   - （`<yukilog-pager>` 与 `<yukilog-back-pill>` 均已升格至 `hanakoi/shared/components/` 供公开站与管理后台共用）；
   - `article-card.{js,css}`（`<yukilog-article-card>`）：独立轻白卡片面、奇偶左右交替、竖图保留竖向并限高 `245px`、元信息底边贴齐、整卡联动 hover（轻浮 + 封面微缩放 + 标题下划线展开）；
