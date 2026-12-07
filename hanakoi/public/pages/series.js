@@ -6,8 +6,16 @@
  */
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
-import { html } from '../../shared/core/html.js';
-import { animateStagger, captureRects, playFlip, syncPillThumb } from '../../shared/core/motion.js';
+import { html, renderInto } from '../../shared/core/html.js';
+import {
+  animateStagger,
+  captureRects,
+  isReducedMotion,
+  onPageReveal,
+  playFlip,
+  scaleEnterMs,
+  syncPillThumb,
+} from '../../shared/core/motion.js';
 import { formatMonthDay } from '../../shared/core/format.js';
 import { navigatePath } from '../../shared/core/router.js';
 import { paletteFor } from '../../shared/components/cover.js';
@@ -30,6 +38,10 @@ export class YukilogPageSeries extends YukilogElement {
   #site = null;
   #items = [];
   #loading = true;
+  #shellMounted = false;
+  #revealed = isReducedMotion();
+  #reelEntered = false;
+  #enterTimer = 0;
   #loopMode = false;
   #loopInitialized = false;
 
@@ -43,17 +55,29 @@ export class YukilogPageSeries extends YukilogElement {
   set site(val) {
     if (val === this.#site) return;
     this.#site = val;
-    this.requestRender();
+    this.#syncHead();
   }
 
   onConnect() {
+    onPageReveal(() => this.#playEntrance(), { signal: this.signal });
     window.addEventListener('keydown', this.#onKeyDown, { signal: this.signal });
     void this.#load();
   }
 
   onDisconnect() {
+    clearTimeout(this.#enterTimer);
     this.#stopPhysics();
     this.#resizeObserver?.disconnect();
+  }
+
+  #syncHead() {
+    const pageEl = this.$('.inner-page');
+    const head = this.$('yukilog-page-head');
+    const stat = this.$('#series-total-stat');
+    const bg = this.#site?.mastheadUrl || '';
+    if (pageEl) pageEl.classList.toggle('no-head-bg', !bg);
+    if (head) head.setAttribute('bg', bg);
+    if (stat) stat.textContent = PUBLIC_COPY.series.totalStat(this.#items.length);
   }
 
   async #load() {
@@ -66,7 +90,8 @@ export class YukilogPageSeries extends YukilogElement {
       toast.error(err?.message || COMMON_COPY.status.networkError);
     } finally {
       this.#loading = false;
-      this.requestRender();
+      this.#syncHead();
+      this.#renderReelStage();
     }
   }
 
@@ -279,9 +304,81 @@ export class YukilogPageSeries extends YukilogElement {
     this.#syncVisuals();
   }
 
-  template() {
+  #ensureLoopStart = () => {
+    const reel = this.$('.series-reel');
+    if (!reel) return;
+    if (this.#loopMode && !this.#loopInitialized) {
+      const lw = this.#loopWidth();
+      if (lw > 0) {
+        this.#loopInitialized = true;
+        this.#pos = lw;
+        reel.scrollLeft = lw;
+      }
+    }
+    this.#syncVisuals();
+  };
+
+  /** 首进斜切揭示后的画廊书卷分幕入场：刊头揭幕 → 画廊视窗左向右展开 + 视口内书卷卡横向轻滑落位 → 底部进度轨舒展。 */
+  #playEntrance() {
+    if (this.#revealed) return;
+    this.#revealed = true;
+    this.$('.inner-page')?.classList.remove('is-staging');
+    this.$('yukilog-page-head')?.playEntrance();
+    if (!this.#loading && this.#items.length) {
+      this.#playReelEntrance();
+    }
+  }
+
+  #playReelEntrance() {
+    if (this.#reelEntered) return;
+    this.#reelEntered = true;
+    this.#ensureLoopStart();
+    if (isReducedMotion()) return;
+
+    const stage = this.$('.reel-stage');
+    const barWrap = this.$('.reel-bar-wrap');
+    clearTimeout(this.#enterTimer);
+    stage?.classList.remove('is-entering');
+    barWrap?.classList.remove('is-entering');
+    if (stage) void stage.offsetWidth;
+    stage?.classList.add('is-entering');
+    barWrap?.classList.add('is-entering');
+    this.#enterTimer = setTimeout(() => {
+      stage?.classList.remove('is-entering');
+      barWrap?.classList.remove('is-entering');
+    }, scaleEnterMs(960));
+
+    // 仅对当前视口可见卡片叠加独立 CSS `translate` 入场滑行，与 #syncVisuals 的 transform: scale(...) 完全正交零冲突
+    const reel = this.$('.series-reel');
+    if (!reel) return;
+    const viewL = reel.scrollLeft;
+    const viewR = viewL + reel.clientWidth;
+    const visibleSpots = this.$$('.series-reel yukilog-series-spot')
+      .filter((spot) => spot.offsetLeft + spot.offsetWidth > viewL - 40 && spot.offsetLeft < viewR + 80)
+      .sort((a, b) => a.offsetLeft - b.offsetLeft);
+
+    visibleSpots.forEach((spot, idx) => {
+      if (typeof spot.animate !== 'function') return;
+      spot.animate(
+        [
+          { translate: '56px 12px' },
+          { translate: '0 0' },
+        ],
+        {
+          duration: scaleEnterMs(640),
+          delay: scaleEnterMs(85 + Math.min(idx * 68, 280)),
+          easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+          fill: 'backwards',
+        },
+      );
+    });
+  }
+
+  #renderReelStage() {
+    const stage = this.$('#reel-stage');
+    const barWrap = this.$('#reel-bar-wrap');
+    if (!stage) return;
     const c = PUBLIC_COPY.series;
-    const bg = this.#site?.mastheadUrl || '';
     const segments = this.#loopMode
       ? [
           { seg: 'head', list: this.#items },
@@ -290,63 +387,33 @@ export class YukilogPageSeries extends YukilogElement {
         ]
       : [{ seg: 'main', list: this.#items }];
 
-    return html`
-      <main class="inner-page is-reel-mode ${bg ? '' : 'no-head-bg'}">
-        <yukilog-page-head kicker="YukiLog — Series" title="${c.title}" lead="${c.lead}" bg="${bg}" compact>
-          <span slot="top-right" class="head-stat">${c.totalStat(this.#items.length)}</span>
-          <button slot="bottom-right" type="button" class="head-sub-btn" data-act="open-subscribe">
-            <yukilog-icon name="rss" size="14"></yukilog-icon>
-            <span>${c.subscribeButton}</span>
-          </button>
-        </yukilog-page-head>
-
-        <div class="reel-stage">
-          ${this.#loading
-            ? html`<yukilog-skeleton lines="4" height="32"></yukilog-skeleton>`
-            : this.#items.length
-              ? html`
-                  <div class="series-reel" tabindex="0" aria-label="${c.reelAria}">
-                    ${segments.map(({ seg, list }) =>
-                      list.map(
-                        (ser, idx) => html`
-                          <yukilog-series-spot
-                            data-seg="${seg}"
-                            data-idx="${idx}"
-                            data-loop-anchor="${idx === 0 ? seg : ''}"
-                          ></yukilog-series-spot>
-                        `,
-                      ),
-                    )}
-                  </div>
-                `
-              : html`<yukilog-empty text="${c.empty}"></yukilog-empty>`}
-        </div>
-
-        ${!this.#loading && this.#items.length
+    renderInto(
+      stage,
+      this.#loading
+        ? html`<yukilog-skeleton lines="4" height="32"></yukilog-skeleton>`
+        : this.#items.length
           ? html`
-              <div class="reel-bar-wrap">
-                <div class="reel-bar">
-                  <button type="button" class="reel-step" data-step="-1" data-tip="${c.reelPrev}" aria-label="${c.reelPrev}">
-                    <yukilog-icon name="chevron-left" size="15"></yukilog-icon>
-                  </button>
-                  <div class="reel-track" role="slider" aria-label="${c.reelTrackAria}" tabindex="0">
-                    <div class="reel-track-rail">
-                      <span class="reel-thumb"></span>
-                      <span class="reel-thumb-wrap" aria-hidden="true"></span>
-                    </div>
-                  </div>
-                  <button type="button" class="reel-step" data-step="1" data-tip="${c.reelNext}" aria-label="${c.reelNext}">
-                    <yukilog-icon name="chevron-right" size="15"></yukilog-icon>
-                  </button>
-                </div>
+              <div class="series-reel" tabindex="0" aria-label="${c.reelAria}">
+                ${segments.map(({ seg, list }) =>
+                  list.map(
+                    (ser, idx) => html`
+                      <yukilog-series-spot
+                        data-seg="${seg}"
+                        data-idx="${idx}"
+                        data-loop-anchor="${idx === 0 ? seg : ''}"
+                      ></yukilog-series-spot>
+                    `,
+                  ),
+                )}
               </div>
             `
-          : ''}
-      </main>
-    `;
-  }
+          : html`<yukilog-empty text="${c.empty}"></yukilog-empty>`,
+    );
 
-  onRendered() {
+    if (barWrap) {
+      barWrap.classList.toggle('is-hidden', this.#loading || !this.#items.length);
+    }
+
     const spots = this.$$('.series-reel yukilog-series-spot');
     for (const spot of spots) {
       const idx = Number(spot.dataset.idx);
@@ -354,111 +421,147 @@ export class YukilogPageSeries extends YukilogElement {
     }
 
     const reel = this.$('.series-reel');
-    if (reel) {
-      reel.addEventListener('dragstart', (e) => e.preventDefault(), { signal: this.signal });
-      const ensureLoopStart = () => {
-        if (this.#loopMode && !this.#loopInitialized) {
-          const lw = this.#loopWidth();
-          if (lw > 0) {
-            this.#loopInitialized = true;
-            this.#pos = lw;
-            reel.scrollLeft = lw;
-          }
-        }
+    this.#resizeObserver?.disconnect();
+    if (!reel) return;
+
+    reel.addEventListener('dragstart', (e) => e.preventDefault(), { signal: this.signal });
+
+    // 鼠标滚轮注入物理速度，获得丝绒惯性与阻尼滑行
+    reel.addEventListener(
+      'wheel',
+      (event) => {
+        const max = reel.scrollWidth - reel.clientWidth;
+        if (max <= 2) return;
+        const rawDelta = Math.abs(event.deltaY) >= Math.abs(event.deltaX) ? event.deltaY : event.deltaX;
+        if (!rawDelta) return;
+        event.preventDefault();
+        const unit = event.deltaMode === 1 ? 32 : event.deltaMode === 2 ? reel.clientWidth * 0.8 : 1;
+        const pxDelta = rawDelta * unit;
+        this.#impulse(pxDelta * 0.34);
+      },
+      { passive: false, signal: this.signal },
+    );
+
+    // 鼠标按住卷轴画布拖拽，松手无缝延续惯性滑行
+    let dragging = false;
+    let dragged = false;
+    let lastX = 0;
+    let lastMoveTime = 0;
+    let dragVelocity = 0;
+
+    reel.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || reel.scrollWidth <= reel.clientWidth + 2) return;
+      dragging = true;
+      dragged = false;
+      lastX = e.clientX;
+      lastMoveTime = performance.now();
+      dragVelocity = 0;
+      this.#stopPhysics();
+      this.#pos = reel.scrollLeft;
+      reel.classList.add('is-dragging');
+    }, { signal: this.signal });
+
+    window.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      const now = performance.now();
+      const dx = e.clientX - lastX;
+      if (Math.abs(dx) > 4) dragged = true;
+      if (dragged) {
+        const dt = Math.max(8, now - lastMoveTime);
+        dragVelocity = (-dx / dt) * 16.667;
+        this.#pos -= dx;
+        reel.scrollLeft = this.#pos;
+        this.#wrapInfinitePos(reel);
         this.#syncVisuals();
-      };
+      }
+      lastX = e.clientX;
+      lastMoveTime = now;
+    }, { signal: this.signal });
 
-      // 鼠标滚轮注入物理速度，获得丝绒惯性与阻尼滑行
-      reel.addEventListener(
-        'wheel',
-        (event) => {
-          const max = reel.scrollWidth - reel.clientWidth;
-          if (max <= 2) return;
-          const rawDelta = Math.abs(event.deltaY) >= Math.abs(event.deltaX) ? event.deltaY : event.deltaX;
-          if (!rawDelta) return;
-          event.preventDefault();
-          const unit = event.deltaMode === 1 ? 32 : event.deltaMode === 2 ? reel.clientWidth * 0.8 : 1;
-          const pxDelta = rawDelta * unit;
-          this.#impulse(pxDelta * 0.34);
-        },
-        { passive: false, signal: this.signal },
-      );
+    const stopDrag = () => {
+      if (!dragging) return;
+      dragging = false;
+      reel.classList.remove('is-dragging');
+      if (dragged && Math.abs(dragVelocity) > 1.2) {
+        this.#velocity = Math.max(-110, Math.min(110, dragVelocity * 0.9));
+        this.#startPhysics();
+      }
+    };
+    window.addEventListener('pointerup', stopDrag, { signal: this.signal });
+    window.addEventListener('pointercancel', stopDrag, { signal: this.signal });
 
-      // 鼠标按住卷轴画布拖拽，松手无缝延续惯性滑行
-      let dragging = false;
-      let dragged = false;
-      let lastX = 0;
-      let lastMoveTime = 0;
-      let dragVelocity = 0;
-
-      reel.addEventListener('pointerdown', (e) => {
-        if (e.button !== 0 || reel.scrollWidth <= reel.clientWidth + 2) return;
-        dragging = true;
+    reel.addEventListener('click', (e) => {
+      if (dragged) {
+        e.preventDefault();
+        e.stopPropagation();
         dragged = false;
-        lastX = e.clientX;
-        lastMoveTime = performance.now();
-        dragVelocity = 0;
-        this.#stopPhysics();
-        this.#pos = reel.scrollLeft;
-        reel.classList.add('is-dragging');
-      }, { signal: this.signal });
+      }
+    }, { capture: true, signal: this.signal });
 
-      window.addEventListener('pointermove', (e) => {
-        if (!dragging) return;
-        const now = performance.now();
-        const dx = e.clientX - lastX;
-        if (Math.abs(dx) > 4) dragged = true;
-        if (dragged) {
-          const dt = Math.max(8, now - lastMoveTime);
-          dragVelocity = (-dx / dt) * 16.667;
-          this.#pos -= dx;
-          reel.scrollLeft = this.#pos;
+    reel.addEventListener(
+      'scroll',
+      () => {
+        if (!this.#rafId && !dragging) {
+          this.#pos = reel.scrollLeft;
           this.#wrapInfinitePos(reel);
           this.#syncVisuals();
         }
-        lastX = e.clientX;
-        lastMoveTime = now;
-      }, { signal: this.signal });
+      },
+      { passive: true, signal: this.signal },
+    );
 
-      const stopDrag = () => {
-        if (!dragging) return;
-        dragging = false;
-        reel.classList.remove('is-dragging');
-        if (dragged && Math.abs(dragVelocity) > 1.2) {
-          this.#velocity = Math.max(-110, Math.min(110, dragVelocity * 0.9));
-          this.#startPhysics();
-        }
-      };
-      window.addEventListener('pointerup', stopDrag, { signal: this.signal });
-      window.addEventListener('pointercancel', stopDrag, { signal: this.signal });
+    this.#resizeObserver = new ResizeObserver(() => this.#ensureLoopStart());
+    this.#resizeObserver.observe(reel);
+    for (const spot of spots) this.#resizeObserver.observe(spot);
+    requestAnimationFrame(() => {
+      this.#ensureLoopStart();
+      if (this.#revealed && !this.#reelEntered) {
+        this.#playReelEntrance();
+      }
+    });
+  }
 
-      reel.addEventListener('click', (e) => {
-        if (dragged) {
-          e.preventDefault();
-          e.stopPropagation();
-          dragged = false;
-        }
-      }, { capture: true, signal: this.signal });
+  template() {
+    if (this.#shellMounted) return null;
+    this.#shellMounted = true;
+    const c = PUBLIC_COPY.series;
+    const bg = this.#site?.mastheadUrl || '';
 
-      reel.addEventListener(
-        'scroll',
-        () => {
-          if (!this.#rafId && !dragging) {
-            this.#pos = reel.scrollLeft;
-            this.#wrapInfinitePos(reel);
-            this.#syncVisuals();
-          }
-        },
-        { passive: true, signal: this.signal },
-      );
+    return html`
+      <main class="inner-page is-reel-mode ${bg ? '' : 'no-head-bg'} ${this.#revealed ? '' : 'is-staging'}">
+        <yukilog-page-head kicker="YukiLog — Series" title="${c.title}" lead="${c.lead}" bg="${bg}" compact ${this.#revealed ? '' : 'staged'}>
+          <span slot="top-right" class="head-stat" id="series-total-stat">${c.totalStat(this.#items.length)}</span>
+          <button slot="bottom-right" type="button" class="head-sub-btn" data-act="open-subscribe">
+            <yukilog-icon name="rss" size="14"></yukilog-icon>
+            <span>${c.subscribeButton}</span>
+          </button>
+        </yukilog-page-head>
 
-      this.#resizeObserver?.disconnect();
-      this.#resizeObserver = new ResizeObserver(() => ensureLoopStart());
-      this.#resizeObserver.observe(reel);
-      for (const spot of spots) this.#resizeObserver.observe(spot);
-      requestAnimationFrame(() => ensureLoopStart());
-    }
+        <div class="reel-stage" id="reel-stage"></div>
 
+        <div class="reel-bar-wrap is-hidden" id="reel-bar-wrap">
+          <div class="reel-bar">
+            <button type="button" class="reel-step" data-step="-1" data-tip="${c.reelPrev}" aria-label="${c.reelPrev}">
+              <yukilog-icon name="chevron-left" size="15"></yukilog-icon>
+            </button>
+            <div class="reel-track" role="slider" aria-label="${c.reelTrackAria}" tabindex="0">
+              <div class="reel-track-rail">
+                <span class="reel-thumb"></span>
+                <span class="reel-thumb-wrap" aria-hidden="true"></span>
+              </div>
+            </div>
+            <button type="button" class="reel-step" data-step="1" data-tip="${c.reelNext}" aria-label="${c.reelNext}">
+              <yukilog-icon name="chevron-right" size="15"></yukilog-icon>
+            </button>
+          </div>
+        </div>
+      </main>
+    `;
+  }
+
+  onRendered() {
+    this.#syncHead();
+    this.#renderReelStage();
     this.$('[data-act="open-subscribe"]')?.addEventListener('click', () => openSubscribeModal(), { signal: this.signal });
 
     for (const btn of this.$$('[data-step]')) {

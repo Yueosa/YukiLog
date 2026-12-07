@@ -689,3 +689,13 @@ a.cm-name:hover {
     grid-template-columns: 1fr;
   }
 }
+
+.inner-page.is-staging .dyn-stage {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .inner-page.is-staging .dyn-stage {
+    opacity: 1;
+  }
+}

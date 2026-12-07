@@ -7,7 +7,7 @@
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html, rawHtml, renderInto } from '../../shared/core/html.js';
 import { scrollAndHighlightInRoot } from '../../shared/core/highlight.js';
-import { animateStagger, scrollToHashTarget } from '../../shared/core/motion.js';
+import { animateEntrance, animateStagger, isReducedMotion, onPageReveal, scrollToHashTarget } from '../../shared/core/motion.js';
 import { formatDate, relTime } from '../../shared/core/format.js';
 import { parseQuery } from '../../shared/core/router.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
@@ -30,6 +30,9 @@ export class YukilogPageDynamics extends YukilogElement {
   #totalPages = 1;
   #loading = true;
   #shellMounted = false;
+  #revealed = isReducedMotion();
+  #feedEntered = false;
+  #commentsEntered = false;
 
   #selectedId = '';
   #commentsCache = new Map();
@@ -53,7 +56,56 @@ export class YukilogPageDynamics extends YukilogElement {
   }
 
   onConnect() {
+    onPageReveal(() => this.#playEntrance(), { signal: this.signal });
     void this.#load();
+  }
+
+  /** 首进斜切揭示后的双栏工作台分幕入场：刊头揭幕 → 左动态流渐次浮起 + 右评论台对向滑入。 */
+  #playEntrance() {
+    if (this.#revealed) return;
+    this.#revealed = true;
+    this.$('.inner-page')?.classList.remove('is-staging');
+    this.$('yukilog-page-head')?.playEntrance();
+
+    const commentPane = this.$('.comment-pane');
+    if (commentPane && !commentPane.classList.contains('is-mobile-open') && getComputedStyle(commentPane).display !== 'none') {
+      animateEntrance([commentPane], {
+        dx: 34,
+        dy: 6,
+        duration: 560,
+        delayBase: 130,
+        scale: 0.985,
+      });
+    }
+
+    if (!this.#loading && this.#items.length) {
+      this.#playFeedEntrance(true);
+    }
+
+    const cmItems = this.$$('.cm-list > .cm-item');
+    if (cmItems.length && !this.#commentsEntered) {
+      this.#commentsEntered = true;
+      animateEntrance(cmItems.slice(0, 8), { dx: 12, dy: 10, stagger: 34, duration: 420, delayBase: 250, scale: 0.99 });
+    }
+  }
+
+  #playFeedEntrance(isInitial = false) {
+    const cards = this.$$('.moment-card').slice(0, 6);
+    if (!cards.length) return;
+    if (isInitial) {
+      this.#feedEntered = true;
+      animateEntrance(cards, {
+        dx: -18,
+        dy: 24,
+        stagger: 62,
+        duration: 520,
+        delayBase: 90,
+        maxStagger: 300,
+        scale: 0.975,
+      });
+      return;
+    }
+    animateStagger(cards, { dx: 0, dy: 20, stagger: 42, duration: 400, delayBase: 0, scale: 0.985 });
   }
 
   #syncHead() {
@@ -84,7 +136,7 @@ export class YukilogPageDynamics extends YukilogElement {
       const targetId = matched ? matched.id : (this.#items[0]?.id || '');
 
       this.#selectedId = targetId;
-      this.#renderFeed();
+      this.#renderFeed(true);
       this.#renderCommentPane();
 
       if (targetId) {
@@ -245,7 +297,7 @@ export class YukilogPageDynamics extends YukilogElement {
   }
 
   /** 仅在首屏加载或翻页时渲染左栏动态流，切换选中或点赞绝不碰左栏 DOM。 */
-  #renderFeed() {
+  #renderFeed(allowAnimate = false) {
     const host = this.$('#feed-pane');
     if (!host) return;
     const c = PUBLIC_COPY.dynamics;
@@ -360,6 +412,10 @@ export class YukilogPageDynamics extends YukilogElement {
       host.scrollTop = 0;
       void this.#load();
     }, { signal: this.signal });
+
+    if (allowAnimate && !this.#loading && this.#items.length && this.#revealed) {
+      this.#playFeedEntrance(!this.#feedEntered);
+    }
   }
 
   /** 局部更新右栏评论数、楼中楼评论树与输入框。 */
@@ -417,7 +473,8 @@ export class YukilogPageDynamics extends YukilogElement {
           });
         }, { signal: this.signal });
       }
-      if (animate && !this.#commentsLoading && comments.length) {
+      if (animate && !this.#commentsLoading && comments.length && this.#revealed) {
+        this.#commentsEntered = true;
         animateStagger(scrollHost.querySelectorAll('.cm-list > .cm-item'), { direction: 0, stagger: 28, distance: 12 });
       }
     }
@@ -606,8 +663,8 @@ export class YukilogPageDynamics extends YukilogElement {
     const bg = this.#site?.mastheadUrl || '';
 
     return html`
-      <main class="inner-page ${bg ? '' : 'no-head-bg'}">
-        <yukilog-page-head kicker="YukiLog — Dynamics" title="${c.title}" lead="${c.lead}" bg="${bg}" compact>
+      <main class="inner-page ${bg ? '' : 'no-head-bg'} ${this.#revealed ? '' : 'is-staging'}">
+        <yukilog-page-head kicker="YukiLog — Dynamics" title="${c.title}" lead="${c.lead}" bg="${bg}" compact ${this.#revealed ? '' : 'staged'}>
           <span slot="top-right" class="head-stat" id="dyn-total-stat">${c.totalStat(this.#total)}</span>
           <button slot="bottom-right" type="button" class="head-sub-btn" data-act="open-subscribe">
             <yukilog-icon name="bell" size="14"></yukilog-icon>

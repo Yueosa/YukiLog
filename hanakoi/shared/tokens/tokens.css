@@ -190,6 +190,8 @@
   --yk-dur-fast: 150ms;
   --yk-dur-normal: 240ms;
   --yk-dur-slow: 420ms;
+  --yk-enter-scale: 1.25;
+  --yk-dur-enter: calc(540ms * var(--yk-enter-scale));
   --yk-dur-hero-slide: 1400ms;
   --yk-dur-hero-ken: 11.5s;
   --yk-dur-hero-hop: 460ms;

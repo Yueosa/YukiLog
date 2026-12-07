@@ -1,12 +1,21 @@
 /**
  * 公开站文章页：<yukilog-page-articles>
- * - 桌面端 100dvh 杂志展柜（pageSize = 6），支持 3×2 画报竖卡与 2×3 紧凑横卡一键 FLIP 变形切换；
- * - 视图切换、排序、分类筛选、底部翻页全线配备弹簧滑动胶囊指示器 + 方向性卡片错落淡入。
+ * - 桌面端 100dvh 杂志展柜（pageSize = 6），持久化外壳 + 局部更新，切换排序/分类/翻页/布局零刊头重播；
+ * - 樱雪斜切后分幕编排：刊头揭幕 → 工具带左右对流落位 → 6 张画报卡斜角波浪铺陈 → 底部分页浮现；
+ * - 支持 3×2 画报竖卡与 2×3 紧凑横卡一键 FLIP 变形切换与方向性翻页错落滑入。
  */
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
-import { html } from '../../shared/core/html.js';
-import { animateStagger, captureRects, playFlip, syncPillThumb } from '../../shared/core/motion.js';
+import { html, renderInto } from '../../shared/core/html.js';
+import {
+  animateEntrance,
+  animateStagger,
+  captureRects,
+  isReducedMotion,
+  onPageReveal,
+  playFlip,
+  syncPillThumb,
+} from '../../shared/core/motion.js';
 import { formatMonthDay } from '../../shared/core/format.js';
 import { navigatePath, parseQuery } from '../../shared/core/router.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
@@ -37,18 +46,30 @@ export class YukilogPageArticles extends YukilogElement {
   #tag = '';
   #layout = 'grid-3';
   #loading = true;
+  #shellMounted = false;
+  #revealed = isReducedMotion();
+  #catsEntered = false;
+  #cardsEntered = false;
   #pendingDir = 0;
   #pendingFlip = null;
 
   set site(val) {
     if (val === this.#site) return;
     this.#site = val;
-    this.requestRender();
+    this.#syncHead();
   }
 
   onConnect() {
+    onPageReveal(() => this.#playEntrance(), { signal: this.signal });
     this.#readQueryAndLoad();
-    window.addEventListener('yukilog:navigate', () => this.#readQueryAndLoad(), { signal: this.signal });
+    window.addEventListener(
+      'yukilog:navigate',
+      () => {
+        if (window.location.pathname.replace(/\/+$/, '') !== '/articles') return;
+        this.#readQueryAndLoad();
+      },
+      { signal: this.signal },
+    );
     window.addEventListener('keydown', this.#onKeyDown, { signal: this.signal });
     window.addEventListener('resize', () => this.#syncAllThumbs(), { passive: true, signal: this.signal });
   }
@@ -63,6 +84,25 @@ export class YukilogPageArticles extends YukilogElement {
       this.#go({ page: this.#page + 1 });
     }
   };
+
+  #syncHead() {
+    const pageEl = this.$('.inner-page');
+    const head = this.$('yukilog-page-head');
+    const stat = this.$('#articles-total-stat');
+    const bg = this.#site?.mastheadUrl || '';
+    if (pageEl) pageEl.classList.toggle('no-head-bg', !bg);
+    if (head) head.setAttribute('bg', bg);
+    if (stat) stat.textContent = PUBLIC_COPY.articles.totalStat(this.#total);
+  }
+
+  #syncControlPressed() {
+    for (const btn of this.$$('[data-layout]')) {
+      btn.setAttribute('aria-pressed', this.#layout === btn.dataset.layout ? 'true' : 'false');
+    }
+    for (const btn of this.$$('[data-sort]')) {
+      btn.setAttribute('aria-pressed', this.#sort === btn.dataset.sort ? 'true' : 'false');
+    }
+  }
 
   #readQueryAndLoad() {
     const q = parseQuery();
@@ -81,12 +121,13 @@ export class YukilogPageArticles extends YukilogElement {
     this.#category = nextCategory;
     this.#tag = nextTag;
     this.#page = nextPage;
+    this.#syncControlPressed();
     void this.#load();
   }
 
   async #load() {
     this.#loading = true;
-    this.requestRender();
+    this.#renderShelf();
     try {
       const res = await publicApi.articles({
         sort: this.#sort,
@@ -104,7 +145,11 @@ export class YukilogPageArticles extends YukilogElement {
       toast.error(err?.message || COMMON_COPY.status.networkError);
     } finally {
       this.#loading = false;
-      this.requestRender();
+      this.#syncHead();
+      this.#renderCategories();
+      this.#renderPager();
+      this.#renderShelf();
+      requestAnimationFrame(() => this.#syncAllThumbs());
     }
   }
 
@@ -128,14 +173,209 @@ export class YukilogPageArticles extends YukilogElement {
     syncPillThumb(this.$('.cat-bar'), this.$('.cat-bar .cat-chip.is-active'), 'articles:cat');
   }
 
+  /** 首进斜切揭示后的杂志展柜分幕入场：刊头 → 工具带左右对流 → 卡片斜角波浪 → 底部分页。 */
+  #playEntrance() {
+    if (this.#revealed) return;
+    this.#revealed = true;
+    this.$('.inner-page')?.classList.remove('is-staging');
+    this.$('yukilog-page-head')?.playEntrance();
+    this.#syncAllThumbs();
+
+    const catItems = this.$$('.cat-bar .cat-chip, .cat-bar .tag-chip');
+    if (catItems.length) {
+      this.#playCatsEntrance(85);
+    }
+
+    const toolbarRight = this.$('.toolbar-right');
+    if (toolbarRight) {
+      animateEntrance([toolbarRight], { dx: 24, dy: 0, duration: 480, delayBase: 120, scale: 0.985 });
+    }
+
+    if (!this.#loading && this.#items.length) {
+      this.#playCardsEntrance(true);
+      this.#playPagerEntrance(285);
+    }
+  }
+
+  #playCatsEntrance(delayBase = 40) {
+    if (this.#catsEntered) return;
+    const catItems = this.$$('.cat-bar .cat-chip, .cat-bar .tag-chip');
+    if (!catItems.length) return;
+    this.#catsEntered = true;
+    animateEntrance(catItems, {
+      dx: -16,
+      dy: 6,
+      stagger: 28,
+      duration: 440,
+      delayBase,
+      scale: 0.96,
+    });
+    const catThumb = this.$('.cat-bar > .yk-pill-thumb');
+    if (catThumb) {
+      animateEntrance([catThumb], { dx: -10, dy: 0, duration: 420, delayBase: delayBase + 15, scale: 0.94 });
+    }
+  }
+
+  #playCardsEntrance(isInitial = false) {
+    const cards = this.$$('.shelf .card');
+    if (!cards.length) return;
+    if (isInitial) {
+      this.#cardsEntered = true;
+      const cols = this.#layout === 'grid-2' ? 2 : 3;
+      animateEntrance(cards, {
+        dx: -14,
+        dy: 24,
+        duration: 540,
+        delayBase: 135,
+        scale: 0.955,
+        delayForIndex: (i) => Math.min((Math.floor(i / cols) + (i % cols)) * 56, 280),
+      });
+      return;
+    }
+    animateStagger(cards, { direction: this.#pendingDir, stagger: 32, distance: 26 });
+    this.#pendingDir = 0;
+  }
+
+  #playPagerEntrance(delayBase = 160) {
+    const pager = this.$('.pager-wrap');
+    if (pager) {
+      animateEntrance([pager], { dx: 0, dy: 14, duration: 440, delayBase, scale: 0.985 });
+    }
+  }
+
+  #renderCategories() {
+    const bar = this.$('.cat-bar');
+    if (!bar) return;
+    const c = PUBLIC_COPY.articles;
+    renderInto(
+      bar,
+      html`
+        <span class="yk-pill-thumb" aria-hidden="true"></span>
+        ${this.#categories.length
+          ? html`
+              <button type="button" class="cat-chip ${!this.#category ? 'is-active' : ''}" data-cat="">
+                <span>${c.categoryAll}</span><span class="cnt">${this.#totalAll}</span>
+              </button>
+              ${this.#categories.map(
+                (cat) => html`
+                  <button type="button" class="cat-chip ${this.#category === cat.slug ? 'is-active' : ''}" data-cat="${cat.slug}">
+                    <span>${cat.name}</span><span class="cnt">${cat.count}</span>
+                  </button>
+                `,
+              )}
+            `
+          : ''}
+        ${this.#tag
+          ? html`<button type="button" class="tag-chip" data-act="clear-tag">#${this.#tag} ×</button>`
+          : ''}
+      `,
+    );
+
+    for (const btn of bar.querySelectorAll('[data-cat]')) {
+      btn.addEventListener('click', () => {
+        const nextCat = btn.dataset.cat;
+        this.#go({ category: nextCat === this.#category ? '' : nextCat, page: 1 });
+      }, { signal: this.signal });
+    }
+    bar.querySelector('[data-act="clear-tag"]')?.addEventListener('click', () => this.#go({ tag: '', page: 1 }), { signal: this.signal });
+
+    if (this.#revealed && !this.#catsEntered && this.#categories.length) {
+      requestAnimationFrame(() => {
+        this.#syncAllThumbs();
+        this.#playCatsEntrance(30);
+      });
+    }
+  }
+
+  #renderShelf() {
+    const wrap = this.$('.shelf-wrap');
+    if (!wrap) return;
+    const c = PUBLIC_COPY.articles;
+
+    renderInto(
+      wrap,
+      this.#loading
+        ? html`<yukilog-skeleton lines="6" height="28"></yukilog-skeleton>`
+        : this.#items.length
+          ? html`
+              <div class="shelf layout-${this.#layout}">
+                ${this.#items.map((art) => {
+                  const tagText = (art.tags || []).slice(0, 3).map((t) => `#${t.name}`).join(' ');
+                  return html`
+                    <a class="card" href="/articles/${art.slug}" data-flip-id="${art.slug}" data-spa>
+                      <div class="card-cover">
+                        ${art.coverUrl
+                          ? html`<img class="cover-img" src="${art.coverUrl}" alt="${art.title}" loading="lazy">`
+                          : html`<div class="cover-fallback" style="background:${paletteFor(art.slug)}"></div>`}
+                        ${art.category ? html`<span class="cover-cat">${art.category.name}</span>` : ''}
+                        <span class="cover-date">${formatMonthDay(art.publishedAt)}</span>
+                      </div>
+                      <div class="card-body">
+                        <h2 class="card-title"><span>${art.title}</span></h2>
+                        ${art.summary ? html`<p class="card-summary">${art.summary}</p>` : ''}
+                        <div class="card-foot">
+                          <span class="card-tags">${tagText}</span>
+                          <span class="card-stats">
+                            <span class="stat-item"><yukilog-icon name="eye" size="12"></yukilog-icon>${art.views}</span>
+                            <span class="stat-item"><yukilog-icon name="heart" size="12"></yukilog-icon>${art.likes}</span>
+                          </span>
+                        </div>
+                      </div>
+                    </a>
+                  `;
+                })}
+              </div>
+            `
+          : html`<yukilog-empty text="${c.empty}"></yukilog-empty>`,
+    );
+
+    for (const a of wrap.querySelectorAll('a[data-spa]')) {
+      a.addEventListener('click', (e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+        e.preventDefault();
+        navigatePath(a.getAttribute('href'));
+      }, { signal: this.signal });
+    }
+
+    if (this.#pendingFlip) {
+      const rects = this.#pendingFlip;
+      this.#pendingFlip = null;
+      playFlip(this.root, rects);
+    } else if (!this.#loading && this.#items.length && this.#revealed) {
+      const isInitial = !this.#cardsEntered;
+      this.#playCardsEntrance(isInitial);
+      if (isInitial) this.#playPagerEntrance(210);
+    }
+  }
+
+  #renderPager() {
+    const host = this.$('#articles-pager-host');
+    if (!host) return;
+    renderInto(
+      host,
+      this.#totalPages > 1
+        ? html`
+            <div class="pager-wrap">
+              <yukilog-pager scope="articles" page="${this.#page}" total-pages="${this.#totalPages}"></yukilog-pager>
+            </div>
+          `
+        : '',
+    );
+    host.querySelector('yukilog-pager')?.addEventListener('page-change', (e) => {
+      this.#go({ page: e.detail.page });
+    }, { signal: this.signal });
+  }
+
   template() {
+    if (this.#shellMounted) return null;
+    this.#shellMounted = true;
     const c = PUBLIC_COPY.articles;
     const bg = this.#site?.mastheadUrl || '';
 
     return html`
-      <main class="inner-page ${bg ? '' : 'no-head-bg'}">
-        <yukilog-page-head kicker="YukiLog — Archive" title="${c.title}" lead="${c.lead}" bg="${bg}" compact>
-          <span slot="top-right" class="head-stat">${c.totalStat(this.#total)}</span>
+      <main class="inner-page ${bg ? '' : 'no-head-bg'} ${this.#revealed ? '' : 'is-staging'}">
+        <yukilog-page-head kicker="YukiLog — Archive" title="${c.title}" lead="${c.lead}" bg="${bg}" compact ${this.#revealed ? '' : 'staged'}>
+          <span slot="top-right" class="head-stat" id="articles-total-stat">${c.totalStat(this.#total)}</span>
           <button slot="bottom-right" type="button" class="head-sub-btn" data-act="open-subscribe">
             <yukilog-icon name="bell" size="14"></yukilog-icon>
             <span>${c.subscribeButton}</span>
@@ -145,23 +385,6 @@ export class YukilogPageArticles extends YukilogElement {
         <div class="toolbar-row">
           <div class="cat-bar" role="navigation" aria-label="${c.categoryFilterAria}">
             <span class="yk-pill-thumb" aria-hidden="true"></span>
-            ${this.#categories.length
-              ? html`
-                  <button type="button" class="cat-chip ${!this.#category ? 'is-active' : ''}" data-cat="">
-                    <span>${c.categoryAll}</span><span class="cnt">${this.#totalAll}</span>
-                  </button>
-                  ${this.#categories.map(
-                    (cat) => html`
-                      <button type="button" class="cat-chip ${this.#category === cat.slug ? 'is-active' : ''}" data-cat="${cat.slug}">
-                        <span>${cat.name}</span><span class="cnt">${cat.count}</span>
-                      </button>
-                    `,
-                  )}
-                `
-              : ''}
-            ${this.#tag
-              ? html`<button type="button" class="tag-chip" data-act="clear-tag">#${this.#tag} ×</button>`
-              : ''}
           </div>
 
           <div class="toolbar-right">
@@ -197,95 +420,34 @@ export class YukilogPageArticles extends YukilogElement {
           </div>
         </div>
 
-        <div class="shelf-wrap">
-          ${this.#loading
-            ? html`<yukilog-skeleton lines="6" height="28"></yukilog-skeleton>`
-            : this.#items.length
-              ? html`
-                  <div class="shelf layout-${this.#layout}">
-                    ${this.#items.map((art) => {
-                      const tagText = (art.tags || []).slice(0, 3).map((t) => `#${t.name}`).join(' ');
-                      return html`
-                        <a class="card" href="/articles/${art.slug}" data-flip-id="${art.slug}" data-spa>
-                          <div class="card-cover">
-                            ${art.coverUrl
-                              ? html`<img class="cover-img" src="${art.coverUrl}" alt="${art.title}" loading="lazy">`
-                              : html`<div class="cover-fallback" style="background:${paletteFor(art.slug)}"></div>`}
-                            ${art.category ? html`<span class="cover-cat">${art.category.name}</span>` : ''}
-                            <span class="cover-date">${formatMonthDay(art.publishedAt)}</span>
-                          </div>
-                          <div class="card-body">
-                            <h2 class="card-title"><span>${art.title}</span></h2>
-                            ${art.summary ? html`<p class="card-summary">${art.summary}</p>` : ''}
-                            <div class="card-foot">
-                              <span class="card-tags">${tagText}</span>
-                              <span class="card-stats">
-                                <span class="stat-item"><yukilog-icon name="eye" size="12"></yukilog-icon>${art.views}</span>
-                                <span class="stat-item"><yukilog-icon name="heart" size="12"></yukilog-icon>${art.likes}</span>
-                              </span>
-                            </div>
-                          </div>
-                        </a>
-                      `;
-                    })}
-                  </div>
-                `
-              : html`<yukilog-empty text="${c.empty}"></yukilog-empty>`}
-        </div>
-
-        ${this.#totalPages > 1
-          ? html`
-              <div class="pager-wrap">
-                <yukilog-pager scope="articles" page="${this.#page}" total-pages="${this.#totalPages}"></yukilog-pager>
-              </div>
-            `
-          : ''}
+        <div class="shelf-wrap"></div>
+        <div class="pager-host" id="articles-pager-host"></div>
       </main>
     `;
   }
 
   onRendered() {
+    this.#syncHead();
+    this.#syncControlPressed();
+    this.#renderCategories();
+    this.#renderShelf();
+    this.#renderPager();
     requestAnimationFrame(() => this.#syncAllThumbs());
-
-    if (this.#pendingFlip) {
-      const rects = this.#pendingFlip;
-      this.#pendingFlip = null;
-      playFlip(this.root, rects);
-    } else if (!this.#loading && this.#items.length) {
-      animateStagger(this.$$('.shelf .card'), { direction: this.#pendingDir, stagger: 32, distance: 26 });
-      this.#pendingDir = 0;
-    }
 
     for (const btn of this.$$('[data-layout]')) {
       btn.addEventListener('click', () => {
         if (this.#layout === btn.dataset.layout) return;
         this.#pendingFlip = captureRects(this.root);
         this.#layout = btn.dataset.layout;
-        this.requestRender();
+        this.#syncControlPressed();
+        this.#renderShelf();
+        requestAnimationFrame(() => this.#syncAllThumbs());
       }, { signal: this.signal });
     }
     for (const btn of this.$$('[data-sort]')) {
       btn.addEventListener('click', () => this.#go({ sort: btn.dataset.sort, page: 1 }), { signal: this.signal });
     }
-    for (const btn of this.$$('[data-cat]')) {
-      btn.addEventListener('click', () => {
-        const nextCat = btn.dataset.cat;
-        this.#go({ category: nextCat === this.#category ? '' : nextCat, page: 1 });
-      }, { signal: this.signal });
-    }
     this.$('[data-act="open-subscribe"]')?.addEventListener('click', () => openSubscribeModal(), { signal: this.signal });
-    this.$('[data-act="clear-tag"]')?.addEventListener('click', () => this.#go({ tag: '', page: 1 }), { signal: this.signal });
-    this.$('yukilog-pager')?.addEventListener('page-change', (e) => {
-      this.#go({ page: e.detail.page });
-    }, { signal: this.signal });
-
-    for (const a of this.$$('a[data-spa]')) {
-      a.addEventListener('click', (e) => {
-        if (e.metaKey || e.ctrlKey || e.shiftKey) return;
-        e.preventDefault();
-        navigatePath(a.getAttribute('href'));
-      }, { signal: this.signal });
-    }
   }
 }
 

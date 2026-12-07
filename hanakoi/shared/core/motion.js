@@ -1,7 +1,7 @@
 /**
  * YukiLog 全站统一流体动效内核（纯原生 Web Animations API，零依赖，自动尊重 prefers-reduced-motion）。
  *
- * 提供 8 类核心动效原语：
+ * 提供 9 类核心动效原语：
  * 1. syncPillThumb            — 胶囊导航/排序/分类/分页的物理弹簧滑块（跨 re-render 自动记住上次位置平滑滑行）
  * 2. animatePageEnter         — 页面按导航顺序方向平滑横移 + 淡入
  * 3. animateStagger           — 卡片组微错落淡入/按方向滑入
@@ -10,10 +10,19 @@
  * 6. smoothScrollTo           — 可控 S 曲线电影运镜滚动（可被用户滚轮/触摸礼貌打断）
  * 7. runSceneTransition       — 调度 <yukilog-transition-stage> 执行全屏覆盖层转场（水波纹/斜切/双幕/柔雾）
  * 8. playHeroReveal           — 调度 <yukilog-transition-stage> 执行进入沉浸式首屏的专属入场揭示（水波纹/光圈/极光）
+ * 9. stagePageReveal / triggerPageReveal / onPageReveal — 协调斜切幕后暂候与内页分幕入场揭示时机
  */
 
 const REDUCED = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const EASE_SPRING = 'cubic-bezier(0.22, 1, 0.36, 1)';
+
+/** 内页斜切后入场节奏倍率（0.8x 播速 = 1.25x 时长与错落间隔）及斜切揭示触发时机。 */
+export const ENTER_TIME_SCALE = 1.25;
+export const PAGE_REVEAL_DELAY_MS = 205;
+
+export function scaleEnterMs(ms) {
+  return Math.round(ms * ENTER_TIME_SCALE);
+}
 
 /** 按 key 记忆每个胶囊组上次激活滑块的几何位置，保证即使组件 re-render 也能从旧位置丝滑滑向新按钮。 */
 const thumbMemory = new Map();
@@ -93,12 +102,26 @@ export function animatePageEnter(el, direction = 0) {
  */
 export function animateStagger(elements, opts = {}) {
   if (REDUCED()) return;
-  const { direction = 0, stagger = 36, distance = 22, duration = 340, delayBase = 0, scale = 0.985 } = opts;
-  const dx = direction > 0 ? distance : direction < 0 ? -distance : 0;
-  const dy = direction === 0 ? distance : 0;
+  const {
+    direction = 0,
+    stagger = 36,
+    distance = 22,
+    dx: customDx,
+    dy: customDy,
+    duration = 340,
+    delayBase = 0,
+    maxStagger = 260,
+    scale = 0.985,
+    delayForIndex = null,
+  } = opts;
+  const dx = customDx !== undefined ? customDx : direction > 0 ? distance : direction < 0 ? -distance : 0;
+  const dy = customDy !== undefined ? customDy : direction === 0 ? distance : 0;
   let index = 0;
   for (const el of elements) {
     if (!el || typeof el.animate !== 'function') continue;
+    const itemDelay = typeof delayForIndex === 'function'
+      ? delayForIndex(index)
+      : Math.min(index * stagger, maxStagger);
     el.animate(
       [
         { opacity: 0, transform: `translate3d(${dx}px, ${dy}px, 0) scale(${scale})` },
@@ -106,13 +129,33 @@ export function animateStagger(elements, opts = {}) {
       ],
       {
         duration,
-        delay: delayBase + Math.min(index * stagger, 260),
+        delay: delayBase + itemDelay,
         easing: EASE_SPRING,
         fill: 'backwards',
       },
     );
     index += 1;
   }
+}
+
+/** 内页首进编排专用封装：统一按 ENTER_TIME_SCALE（0.8x 速度）放大时长、错落步长与起步延迟，保持页内交互依旧干脆。 */
+export function animateEntrance(elements, opts = {}) {
+  const {
+    stagger = 36,
+    duration = 460,
+    delayBase = 0,
+    maxStagger = 280,
+    delayForIndex = null,
+    ...rest
+  } = opts;
+  animateStagger(elements, {
+    ...rest,
+    stagger: scaleEnterMs(stagger),
+    duration: scaleEnterMs(duration),
+    delayBase: scaleEnterMs(delayBase),
+    maxStagger: scaleEnterMs(maxStagger),
+    delayForIndex: typeof delayForIndex === 'function' ? (i) => scaleEnterMs(delayForIndex(i)) : null,
+  });
 }
 
 /** FLIP 第一步：记录按 data-flip-id 标记的元素旧屏幕矩形。 */
@@ -357,4 +400,71 @@ export function playHeroReveal(opts = {}) {
     x: Number.isFinite(opts.x) ? opts.x : Math.round(window.innerWidth * 0.5),
     y: Number.isFinite(opts.y) ? opts.y : Math.round(window.innerHeight * 0.5),
   });
+}
+
+/* ==================== 9. 樱雪斜切后内页统一揭示时机协调 ==================== */
+let pageRevealStaged = false;
+let pageRevealFailsafe = 0;
+
+export function isReducedMotion() {
+  return REDUCED();
+}
+
+/** 标记即将挂载的内页进入斜切幕后暂候态，待斜切划开瞬间再统一播放分幕入场。 */
+export function stagePageReveal() {
+  if (REDUCED()) {
+    pageRevealStaged = false;
+    return;
+  }
+  pageRevealStaged = true;
+  clearTimeout(pageRevealFailsafe);
+  pageRevealFailsafe = setTimeout(() => {
+    if (pageRevealStaged) triggerPageReveal();
+  }, 1600);
+}
+
+/** 清除暂候态但不派发内页揭示（用于中途改切回沉浸式首屏等场景）。 */
+export function clearPageRevealStage() {
+  clearTimeout(pageRevealFailsafe);
+  pageRevealFailsafe = 0;
+  pageRevealStaged = false;
+}
+
+/** 查询当前是否正处于转场斜切幕后暂候期。 */
+export function isPageRevealStaged() {
+  return pageRevealStaged && !REDUCED();
+}
+
+/** 解除暂候态并派发 yukilog:page-reveal，触发当前内页与刊头的统一入场编排。 */
+export function triggerPageReveal() {
+  clearTimeout(pageRevealFailsafe);
+  pageRevealFailsafe = 0;
+  pageRevealStaged = false;
+  window.dispatchEvent(new CustomEvent('yukilog:page-reveal'));
+}
+
+/**
+ * 注册内页入场编排回调：
+ * - 若正处于斜切幕后暂候期，则严格等到 yukilog:page-reveal 派发瞬间执行；
+ * - 若为直开/刷新/前进后退，则在下一动画帧立刻执行，保证绝不卡死在隐藏态。
+ */
+export function onPageReveal(callback, { signal } = {}) {
+  if (typeof callback !== 'function') return;
+  if (REDUCED()) {
+    if (!signal?.aborted) callback();
+    return;
+  }
+  if (!isPageRevealStaged()) {
+    requestAnimationFrame(() => {
+      if (!signal?.aborted) callback();
+    });
+    return;
+  }
+  window.addEventListener(
+    'yukilog:page-reveal',
+    () => {
+      if (!signal?.aborted) callback();
+    },
+    { once: true, signal },
+  );
 }

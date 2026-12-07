@@ -462,3 +462,20 @@
     padding: 72px 0 0;
   }
 }
+
+/* 斜切切入首页内容区前的幕后暂候态（仅隐藏子元素，绝不碰 .rail 的 sticky 与 transform） */
+.grid-feed-rail.is-staging .masthead-minimal,
+.grid-feed-rail.is-staging #feed-body,
+.grid-feed-rail.is-staging .rail-panel,
+.grid-feed-rail.is-staging .rail-sub {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .grid-feed-rail.is-staging .masthead-minimal,
+  .grid-feed-rail.is-staging #feed-body,
+  .grid-feed-rail.is-staging .rail-panel,
+  .grid-feed-rail.is-staging .rail-sub {
+    opacity: 1;
+  }
+}

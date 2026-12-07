@@ -5,8 +5,11 @@
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html, renderInto } from '../../shared/core/html.js';
 import {
+  PAGE_REVEAL_DELAY_MS,
+  animateEntrance,
   animateStagger,
   cancelSmoothScroll,
+  isReducedMotion,
   playHeroReveal,
   runSceneTransition,
   smoothScrollTo,
@@ -46,7 +49,9 @@ export class YukilogPageHome extends YukilogElement {
   #snapping = false;
   #wheelLockUntil = 0;
   #settleTimer = 0;
+  #revealTimer = 0;
   #contentRevealed = false;
+  #feedEntered = false;
   #visitedFeed = false;
   #subEmail = '';
   #subArticles = true;
@@ -76,6 +81,7 @@ export class YukilogPageHome extends YukilogElement {
   onDisconnect() {
     cancelSmoothScroll();
     clearTimeout(this.#settleTimer);
+    clearTimeout(this.#revealTimer);
   }
 
   #heroHeight() {
@@ -83,22 +89,65 @@ export class YukilogPageHome extends YukilogElement {
     return Math.round(hero?.getBoundingClientRect().height || window.innerHeight);
   }
 
-  /** 首页下方内容区首次进入时的三拍分幕编排（左刊头 → 左卡片流 → 右双面板，绝不碰 .rail 的 sticky 定位）。 */
+  /** 首页下方内容区斜切揭示后的分幕入场编排（01 刊头左右对流 → 左精选卡片流 → 右双面板与条目对向落座，绝不碰 .rail 的 sticky）。 */
   #playContentEntrance(force = false) {
+    clearTimeout(this.#revealTimer);
+    const main = this.$('#home-main');
+    main?.classList.remove('is-staging');
     if (this.#contentRevealed && !force) return;
     this.#contentRevealed = true;
     this.#visitedFeed = true;
-    const head = this.$('.masthead-minimal');
+    this.#syncSortHeader();
+
+    const headLeft = this.$$('.masthead-minimal .sec-no, .masthead-minimal #sort-title');
+    const sortTabs = this.$('.masthead-minimal .sort-tabs');
     const cards = this.$$('.feed-list > *');
-    const panels = this.$$('.rail > .rail-panel, .rail > .rail-sub');
-    if (head) {
-      animateStagger([head], { direction: 0, distance: 18, duration: 420, delayBase: 0, scale: 0.99 });
+    const panels = this.$$('.rail > .rail-panel, .rail #rail-sub-host > .rail-sub');
+
+    if (headLeft.length) {
+      animateEntrance(headLeft, { dx: -18, dy: 8, stagger: 45, duration: 480, delayBase: 0, scale: 0.99 });
     }
-    if (cards.length) {
-      animateStagger(cards.slice(0, 6), { direction: 0, stagger: 55, distance: 26, duration: 460, delayBase: 60, scale: 0.975 });
+    if (sortTabs) {
+      animateEntrance([sortTabs], { dx: 22, dy: 0, duration: 480, delayBase: 55, scale: 0.985 });
+    }
+    if (!this.#loading && cards.length) {
+      this.#feedEntered = true;
+      animateEntrance(cards.slice(0, 5), {
+        dx: -18,
+        dy: 30,
+        stagger: 76,
+        duration: 580,
+        delayBase: 85,
+        maxStagger: 320,
+        scale: 0.96,
+      });
+    } else if (force) {
+      this.#feedEntered = false;
     }
     if (panels.length) {
-      animateStagger(panels, { direction: 1, stagger: 70, distance: 22, duration: 480, delayBase: 110, scale: 0.985 });
+      animateEntrance(panels, {
+        dx: 36,
+        dy: 10,
+        stagger: 95,
+        duration: 560,
+        delayBase: 130,
+        scale: 0.978,
+      });
+    }
+    const railItems = [
+      ...this.$$('#rail-dynamics-list .dyn-card').slice(0, 4),
+      ...this.$$('#rail-pulse-list .pulse-row').slice(0, 4),
+    ];
+    if (railItems.length) {
+      animateEntrance(railItems, {
+        dx: 14,
+        dy: 8,
+        stagger: 34,
+        duration: 420,
+        delayBase: 245,
+        maxStagger: 240,
+        scale: 0.99,
+      });
     }
   }
 
@@ -109,10 +158,15 @@ export class YukilogPageHome extends YukilogElement {
     const targetY = goingDown ? h : 0;
     this.#snapping = true;
     clearTimeout(this.#settleTimer);
+    clearTimeout(this.#revealTimer);
 
     void runSceneTransition(
       () => {
-        if (!goingDown) {
+        if (goingDown) {
+          if (!isReducedMotion()) {
+            this.$('#home-main')?.classList.add('is-staging');
+          }
+        } else {
           window.dispatchEvent(new CustomEvent('yukilog:hero-stage', { detail: { staging: true } }));
         }
         window.scrollTo({ top: targetY, behavior: 'instant' });
@@ -123,7 +177,13 @@ export class YukilogPageHome extends YukilogElement {
         toHero: !goingDown,
         onRevealStart: () => {
           if (goingDown) {
-            this.#playContentEntrance(true);
+            if (isReducedMotion()) {
+              this.#playContentEntrance(true);
+            } else {
+              this.#revealTimer = setTimeout(() => {
+                this.#playContentEntrance(true);
+              }, PAGE_REVEAL_DELAY_MS);
+            }
           } else {
             setTimeout(() => {
               if (window.scrollY < 40) playHeroReveal();
@@ -132,6 +192,9 @@ export class YukilogPageHome extends YukilogElement {
         },
       },
     ).then(() => {
+      if (goingDown && this.$('#home-main')?.classList.contains('is-staging')) {
+        this.#playContentEntrance(true);
+      }
       this.#snapping = false;
       this.#wheelLockUntil = performance.now() + 360;
     });
@@ -355,6 +418,17 @@ export class YukilogPageHome extends YukilogElement {
     this.#bindSpaLinks(host);
     if (!this.#loading && animDir !== null) {
       animateStagger(items, { direction: animDir, stagger: 32, distance: 20 });
+    } else if (!this.#loading && items.length && this.#contentRevealed && !this.#feedEntered) {
+      this.#feedEntered = true;
+      animateEntrance(items.slice(0, 5), {
+        dx: -18,
+        dy: 30,
+        stagger: 76,
+        duration: 580,
+        delayBase: 40,
+        maxStagger: 320,
+        scale: 0.96,
+      });
     }
   }
 

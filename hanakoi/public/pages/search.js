@@ -8,7 +8,7 @@
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html, renderInto } from '../../shared/core/html.js';
 import { highlightTermsHtml } from '../../shared/core/highlight.js';
-import { animateStagger } from '../../shared/core/motion.js';
+import { animateEntrance, animateStagger, isReducedMotion, onPageReveal, scaleEnterMs } from '../../shared/core/motion.js';
 import { formatDotDate } from '../../shared/core/format.js';
 import { navigatePath, parseQuery } from '../../shared/core/router.js';
 import { paletteFor } from '../../shared/components/cover.js';
@@ -30,6 +30,10 @@ export class YukilogPageSearch extends YukilogElement {
   static styles = [sheet];
 
   #shellMounted = false;
+  #revealed = isReducedMotion();
+  #exploreEntered = false;
+  #haloTimer = 0;
+  #focusTimer = 0;
   #q = '';
   #scope = 'all';
   #sort = 'relevance';
@@ -49,6 +53,7 @@ export class YukilogPageSearch extends YukilogElement {
 
   onConnect() {
     this.#readUrlParams();
+    onPageReveal(() => this.#playEntrance(), { signal: this.signal });
     window.addEventListener(
       'yukilog:focus-search',
       () => {
@@ -79,6 +84,73 @@ export class YukilogPageSearch extends YukilogElement {
 
   onDisconnect() {
     clearTimeout(this.#debounceTimer);
+    clearTimeout(this.#haloTimer);
+    clearTimeout(this.#focusTimer);
+  }
+
+  /** 首进斜切揭示后的检索工作台分幕入场：刊头画线 → 搜索胶囊扩张并绽放一次聚焦光晕 → 控制带与探索卡片依次落位。 */
+  #playEntrance() {
+    if (this.#revealed) return;
+    this.#revealed = true;
+    this.$('.inner-page')?.classList.remove('is-staging');
+    this.$('yukilog-page-head')?.playEntrance();
+
+    const searchBox = this.$('.search-box');
+    if (searchBox) {
+      animateEntrance([searchBox], { dx: 0, dy: 18, duration: 520, delayBase: 80, scale: 0.972 });
+      clearTimeout(this.#haloTimer);
+      searchBox.classList.remove('is-halo-wake');
+      void searchBox.offsetWidth;
+      searchBox.classList.add('is-halo-wake');
+      this.#haloTimer = setTimeout(() => {
+        searchBox.classList.remove('is-halo-wake');
+      }, scaleEnterMs(1050));
+    }
+
+    const controlBar = this.$('.control-bar');
+    if (controlBar) {
+      animateEntrance([controlBar], { dx: 0, dy: 14, duration: 460, delayBase: 160, scale: 0.988 });
+    }
+
+    if (!this.#hasActiveSearch()) {
+      this.#playExploreEntrance(220);
+    } else if (!this.#loading) {
+      const hits = this.$$('.hit-card, .series-hit');
+      if (hits.length) {
+        animateEntrance(hits, { dx: 0, dy: 18, stagger: 42, duration: 460, delayBase: 225, scale: 0.985 });
+      }
+    }
+
+    if (matchMedia('(pointer: fine)').matches) {
+      clearTimeout(this.#focusTimer);
+      this.#focusTimer = setTimeout(() => {
+        if (!this.isConnected) return;
+        const active = document.activeElement;
+        if (!active || active === document.body || active === this) {
+          this.$('#search-input')?.focus({ preventScroll: true });
+        }
+      }, scaleEnterMs(240));
+    }
+  }
+
+  #playExploreEntrance(delayBase = 40) {
+    const groups = this.$$('.explore-group');
+    const hint = this.$('.explore-hint');
+    if (!groups.length && !hint) return;
+    if (groups.length) this.#exploreEntered = true;
+    if (hint) {
+      animateEntrance([hint], { dx: 0, dy: 10, duration: 400, delayBase, scale: 0.99 });
+    }
+    if (groups.length) {
+      animateEntrance(groups, {
+        dx: 0,
+        dy: 20,
+        stagger: 68,
+        duration: 480,
+        delayBase: delayBase + 30,
+        scale: 0.985,
+      });
+    }
   }
 
   #readUrlParams() {
@@ -517,6 +589,10 @@ export class YukilogPageSearch extends YukilogElement {
         void this.#runSearch();
       });
     }
+
+    if (this.#revealed && !this.#exploreEntered && host.querySelector('.explore-group')) {
+      this.#playExploreEntrance(30);
+    }
   }
 
   #renderResults() {
@@ -662,7 +738,9 @@ export class YukilogPageSearch extends YukilogElement {
       `,
     );
 
-    animateStagger(host.querySelectorAll('.hit-card, .series-hit'));
+    if (this.#revealed) {
+      animateStagger(host.querySelectorAll('.hit-card, .series-hit'));
+    }
 
     for (const btn of host.querySelectorAll('[data-jump-scope]')) {
       btn.addEventListener('click', () => {
@@ -691,8 +769,8 @@ export class YukilogPageSearch extends YukilogElement {
     const c = PUBLIC_COPY.search;
 
     return html`
-      <main class="inner-page">
-        <yukilog-page-head kicker="${c.kicker}" title="${c.title}" lead="${c.lead}" compact>
+      <main class="inner-page ${this.#revealed ? '' : 'is-staging'}">
+        <yukilog-page-head kicker="${c.kicker}" title="${c.title}" lead="${c.lead}" compact ${this.#revealed ? '' : 'staged'}>
           <span slot="top-right" class="head-stat" id="head-stat"></span>
         </yukilog-page-head>
 
@@ -855,7 +933,9 @@ export class YukilogPageSearch extends YukilogElement {
     this.#syncControls();
     this.#syncFilterControls();
     this.#renderResults();
-    requestAnimationFrame(() => input?.focus());
+    if (this.#revealed && matchMedia('(pointer: fine)').matches) {
+      requestAnimationFrame(() => input?.focus({ preventScroll: true }));
+    }
   }
 }
 

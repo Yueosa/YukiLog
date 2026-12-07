@@ -1,16 +1,58 @@
 /**
- * <yukilog-page-head kicker title lead bg center compact>：公开内页统一刊头组件。
- * 支持 slot="top-right" 与 slot="bottom-right"，在横幅右侧优雅承载统计徽标与排序/视图控件。
+ * <yukilog-page-head kicker title lead bg center compact staged>：公开内页统一刊头组件。
+ * - 支持 slot="top-right" 与 slot="bottom-right"，在横幅右侧优雅承载统计徽标与排序/视图控件；
+ * - 支持 staged 幕后暂候与 playEntrance() 分幕入场（横幅景深定格 + 冰蓝樱粉斜掠微光 + 三拍文字阶梯 + 右翼浮件滑入）。
  */
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html } from '../../shared/core/html.js';
+import { isReducedMotion, scaleEnterMs } from '../../shared/core/motion.js';
 
 const sheet = await loadStyleSheet(new URL('./page-head.css', import.meta.url));
 
 export class YukilogPageHead extends YukilogElement {
   static styles = [sheet];
-  static observedAttributes = ['kicker', 'title', 'lead', 'bg', 'center', 'compact'];
+  static observedAttributes = ['kicker', 'title', 'lead', 'bg', 'center', 'compact', 'staged'];
+
+  #enterTimer = 0;
+
+  onDisconnect() {
+    clearTimeout(this.#enterTimer);
+  }
+
+  attributeChangedCallback(name, oldVal, newVal) {
+    if (oldVal === newVal) return;
+    const header = this.$('.page-head');
+    if (header) {
+      if (name === 'staged') {
+        header.classList.toggle('is-staging', this.hasAttribute('staged') && !isReducedMotion());
+        return;
+      }
+      if (name === 'bg') {
+        const bg = newVal || '';
+        header.classList.toggle('has-bg', Boolean(bg));
+        const bgEl = header.querySelector('.head-bg');
+        if (bgEl) bgEl.style.backgroundImage = bg ? `url('${bg}')` : '';
+        return;
+      }
+    }
+    super.attributeChangedCallback();
+  }
+
+  /** 播放刊头专属入场编排（解除 staged 并触发纯 CSS 关键帧，结束后自动清理状态）。 */
+  playEntrance() {
+    clearTimeout(this.#enterTimer);
+    this.removeAttribute('staged');
+    const header = this.$('.page-head');
+    if (!header) return;
+    header.classList.remove('is-staging', 'is-entering');
+    if (isReducedMotion()) return;
+    void header.offsetWidth;
+    header.classList.add('is-entering');
+    this.#enterTimer = setTimeout(() => {
+      header.classList.remove('is-entering');
+    }, scaleEnterMs(960));
+  }
 
   template() {
     const kicker = this.getAttribute('kicker') || '';
@@ -19,10 +61,13 @@ export class YukilogPageHead extends YukilogElement {
     const bg = this.getAttribute('bg') || '';
     const center = this.hasAttribute('center');
     const compact = this.hasAttribute('compact');
-    const cls = `page-head${bg ? ' has-bg' : ''}${center ? ' is-center' : ''}${compact ? ' is-compact' : ''}`;
+    const staging = this.hasAttribute('staged') && !isReducedMotion();
+    const cls = `page-head${bg ? ' has-bg' : ''}${center ? ' is-center' : ''}${compact ? ' is-compact' : ''}${staging ? ' is-staging' : ''}`;
 
     return html`
-      <header class="${cls}" style="${bg ? `background-image:url('${bg}')` : ''}">
+      <header class="${cls}">
+        <div class="head-bg" style="${bg ? `background-image:url('${bg}')` : ''}" aria-hidden="true"></div>
+        <div class="head-sheen" aria-hidden="true"></div>
         <div class="head-main">
           ${kicker ? html`<p class="kicker">${kicker}</p>` : ''}
           <h1>${title}</h1>

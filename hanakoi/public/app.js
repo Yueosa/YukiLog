@@ -25,11 +25,16 @@ import './pages/search.js';
 import { YukilogElement, defineElement, loadStyleSheet } from '../shared/core/element.js';
 import { html, renderInto } from '../shared/core/html.js';
 import {
+  PAGE_REVEAL_DELAY_MS,
   animatePageEnter,
+  clearPageRevealStage,
+  isPageRevealStaged,
   playHeroReveal,
   runSceneTransition,
   smoothScrollTo,
+  stagePageReveal,
   syncPillThumb,
+  triggerPageReveal,
 } from '../shared/core/motion.js';
 import { ensureCurrentNavState, restoreScrollForCurrent } from '../shared/core/nav-state.js';
 import { navigatePath } from '../shared/core/router.js';
@@ -144,8 +149,11 @@ export class YukilogApp extends YukilogElement {
           () => {
             if (seq !== this.#navSeq) return;
             if (goingHomeHero) {
+              clearPageRevealStage();
               window.__yukilogHeroStaging = true;
               window.dispatchEvent(new CustomEvent('yukilog:hero-stage', { detail: { staging: true } }));
+            } else {
+              stagePageReveal();
             }
             applyNow(false);
           },
@@ -153,12 +161,21 @@ export class YukilogApp extends YukilogElement {
             toHero: goingHomeHero,
             onRevealStart: () => {
               window.__yukilogHeroStaging = false;
-              if (seq === this.#navSeq && goingHomeHero && window.scrollY < 40) {
+              if (seq !== this.#navSeq) return;
+              if (goingHomeHero && window.scrollY < 40) {
                 setTimeout(() => {
                   if (seq === this.#navSeq && this.#route.name === 'home' && window.scrollY < 40) {
                     playHeroReveal();
                   }
                 }, 360);
+              } else if (!goingHomeHero) {
+                if (isPageRevealStaged()) {
+                  setTimeout(() => {
+                    if (seq === this.#navSeq) triggerPageReveal();
+                  }, PAGE_REVEAL_DELAY_MS);
+                } else {
+                  triggerPageReveal();
+                }
               }
             },
           },
@@ -547,6 +564,7 @@ export class YukilogApp extends YukilogElement {
       if (this.#route.name === 'home' && window.scrollY > 40) {
         void runSceneTransition(
           () => {
+            clearPageRevealStage();
             window.dispatchEvent(new CustomEvent('yukilog:hero-stage', { detail: { staging: true } }));
             window.scrollTo({ top: 0, behavior: 'instant' });
             this.#onScroll();

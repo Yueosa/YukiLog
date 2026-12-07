@@ -636,3 +636,69 @@
     display: none;
   }
 }
+
+/* ==================== 斜切后画廊书卷暂候与分幕入场 ==================== */
+.reel-bar-wrap.is-hidden {
+  display: none;
+}
+
+.inner-page.is-staging .reel-stage,
+.inner-page.is-staging .reel-bar-wrap {
+  opacity: 0;
+}
+
+.reel-stage.is-entering {
+  animation: yk-reel-unveil calc(580ms * var(--yk-enter-scale)) var(--yk-ease-wave) calc(75ms * var(--yk-enter-scale)) backwards;
+}
+
+.reel-bar-wrap.is-entering .reel-bar {
+  animation: yk-reel-bar-in calc(500ms * var(--yk-enter-scale)) var(--yk-ease-wave) calc(240ms * var(--yk-enter-scale)) backwards;
+}
+
+.reel-bar-wrap.is-entering .reel-track-rail {
+  transform-origin: center center;
+  animation: yk-reel-rail-expand calc(540ms * var(--yk-enter-scale)) var(--yk-ease-wave) calc(300ms * var(--yk-enter-scale)) backwards;
+}
+
+@keyframes yk-reel-unveil {
+  from {
+    opacity: 0;
+    clip-path: inset(0 18% 0 0 round 20px);
+  }
+  to {
+    opacity: 1;
+    clip-path: inset(0 0 0 0 round 20px);
+  }
+}
+
+@keyframes yk-reel-bar-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes yk-reel-rail-expand {
+  from {
+    transform: scaleX(0.45);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .inner-page.is-staging .reel-stage,
+  .inner-page.is-staging .reel-bar-wrap {
+    opacity: 1;
+  }
+  .reel-stage.is-entering,
+  .reel-bar-wrap.is-entering .reel-bar,
+  .reel-bar-wrap.is-entering .reel-track-rail {
+    animation: none;
+  }
+}

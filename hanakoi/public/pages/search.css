@@ -709,3 +709,40 @@ mark.hit {
     grid-template-columns: 1fr;
   }
 }
+
+/* ==================== 斜切后检索工作台暂候与聚焦光晕入场 ==================== */
+.inner-page.is-staging .search-shell,
+.inner-page.is-staging .results-host {
+  opacity: 0;
+}
+
+.search-box.is-halo-wake {
+  animation: yk-search-halo calc(920ms * var(--yk-enter-scale)) var(--yk-ease-wave) calc(100ms * var(--yk-enter-scale)) backwards;
+}
+
+@keyframes yk-search-halo {
+  0% {
+    border-color: var(--yk-color-border);
+    box-shadow: 0 8px 28px -18px rgb(16 24 34 / 16%);
+  }
+  42% {
+    border-color: var(--yk-color-primary);
+    box-shadow:
+      0 0 0 4px color-mix(in srgb, var(--yk-color-primary) 20%, transparent),
+      0 14px 36px -14px color-mix(in srgb, var(--yk-color-secondary) 36%, transparent);
+  }
+  100% {
+    border-color: var(--yk-color-primary);
+    box-shadow: 0 14px 36px -16px color-mix(in srgb, var(--yk-color-primary) 42%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .inner-page.is-staging .search-shell,
+  .inner-page.is-staging .results-host {
+    opacity: 1;
+  }
+  .search-box.is-halo-wake {
+    animation: none;
+  }
+}
