@@ -314,9 +314,9 @@ export function registerTransitionStage(stageEl) {
 }
 
 /**
- * 调度全屏壁纸樱雪斜切转场：在覆盖层完全合拢的中点调用 onMidpoint 执行路由/视图切换，再平滑划开揭示。
+ * 调度全屏壁纸樱雪斜切转场：统一左→右单向掠过，在覆盖合拢中点调用 onMidpoint 执行切换，再平滑划开揭示。
  * @param {() => (void | Promise<void>)} onMidpoint
- * @param {{ x?: number, y?: number, direction?: number, toHero?: boolean, onRevealStart?: () => void }} [opts]
+ * @param {{ x?: number, y?: number, toHero?: boolean, onRevealStart?: () => void }} [opts]
  */
 export async function runSceneTransition(onMidpoint, opts = {}) {
   if (REDUCED() || !transitionStage || typeof transitionStage.runTransition !== 'function') {
@@ -335,7 +335,6 @@ export async function runSceneTransition(onMidpoint, opts = {}) {
     return await transitionStage.runTransition(onMidpoint, {
       x,
       y,
-      direction: opts.direction ?? 1,
       toHero: Boolean(opts.toHero),
       backdrop,
       onRevealStart: opts.onRevealStart,

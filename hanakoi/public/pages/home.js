@@ -120,7 +120,6 @@ export class YukilogPageHome extends YukilogElement {
       {
         x: origin.x,
         y: origin.y,
-        direction: goingDown ? 1 : -1,
         toHero: !goingDown,
         onRevealStart: () => {
           if (goingDown) {

@@ -85,7 +85,6 @@ export class YukilogTransitionStage extends YukilogElement {
     const runId = ++this.#transRunId;
     layer.classList.remove('is-covering', 'is-revealing');
     this.#applyBackdrop(opts.backdrop, Boolean(opts.toHero));
-    layer.dataset.dir = String((opts.direction ?? 1) < 0 ? -1 : 1);
 
     void layer.offsetWidth;
     layer.classList.add('is-covering');
@@ -141,7 +140,7 @@ export class YukilogTransitionStage extends YukilogElement {
   template() {
     return html`
       <div class="stage" aria-hidden="true">
-        <div class="trans-slash" data-dir="1">
+        <div class="trans-slash">
           <div class="slash-band slash-accent"></div>
           <div class="slash-band slash-main">
             <div class="slash-bg-wrap" data-bg-mode="none">

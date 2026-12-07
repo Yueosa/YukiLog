@@ -150,7 +150,6 @@ export class YukilogApp extends YukilogElement {
             applyNow(false);
           },
           {
-            direction: returningHomeFromFeed ? -1 : dir || 1,
             toHero: goingHomeHero,
             onRevealStart: () => {
               window.__yukilogHeroStaging = false;
@@ -555,7 +554,6 @@ export class YukilogApp extends YukilogElement {
           {
             x: e.clientX,
             y: e.clientY,
-            direction: -1,
             toHero: true,
             onRevealStart: () => {
               setTimeout(() => {

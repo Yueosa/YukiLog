@@ -125,17 +125,6 @@
   animation: yk-slash-clip-out var(--yk-dur-transition-out) var(--yk-ease-dramatic) 56ms forwards;
 }
 
-.trans-slash[data-dir='-1'].is-covering .slash-accent,
-.trans-slash[data-dir='-1'].is-covering .slash-main {
-  clip-path: polygon(114% 0%, 114% 0%, 100% 100%, 100% 100%);
-  animation-name: yk-slash-clip-in-rev;
-}
-
-.trans-slash[data-dir='-1'].is-revealing .slash-main,
-.trans-slash[data-dir='-1'].is-revealing .slash-accent {
-  animation-name: yk-slash-clip-out-rev;
-}
-
 @keyframes yk-slash-clip-in {
   from {
     clip-path: polygon(0% 0%, 0% 0%, -14% 100%, -14% 100%);
@@ -151,24 +140,6 @@
   }
   to {
     clip-path: polygon(114% 0%, 114% 0%, 100% 100%, 100% 100%);
-  }
-}
-
-@keyframes yk-slash-clip-in-rev {
-  from {
-    clip-path: polygon(114% 0%, 114% 0%, 100% 100%, 100% 100%);
-  }
-  to {
-    clip-path: polygon(0% 0%, 114% 0%, 100% 100%, -14% 100%);
-  }
-}
-
-@keyframes yk-slash-clip-out-rev {
-  from {
-    clip-path: polygon(0% 0%, 114% 0%, 100% 100%, -14% 100%);
-  }
-  to {
-    clip-path: polygon(0% 0%, 0% 0%, -14% 100%, -14% 100%);
   }
 }
 
