@@ -1,0 +1,280 @@
+:host {
+  position: fixed;
+  inset: 0;
+  z-index: var(--yk-z-transition);
+  pointer-events: none;
+  display: block;
+  overflow: hidden;
+}
+
+.stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  --rx: 50%;
+  --ry: 50%;
+}
+
+/* ==================== 一、全屏首屏壁纸「樱雪斜切」覆盖层 ==================== */
+.trans-slash {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.trans-slash.is-covering,
+.trans-slash.is-revealing {
+  opacity: 1;
+  visibility: visible;
+}
+
+.slash-band {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  clip-path: polygon(0% 0%, 0% 0%, -14% 100%, -14% 100%);
+  will-change: clip-path;
+}
+
+.slash-accent {
+  background: linear-gradient(
+    135deg,
+    var(--yk-color-primary) 0%,
+    var(--yk-color-secondary) 54%,
+    var(--yk-color-primary-strong) 100%
+  );
+}
+
+.slash-main {
+  background: linear-gradient(145deg, var(--yk-color-hero-bg-top), var(--yk-color-hero-bg-bottom));
+}
+
+/* 100% 钉死在视口原位，且 DOM/GPU 变换层级与 <yukilog-hero> 严格同构 */
+.slash-bg-wrap {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  transform: translateZ(0);
+}
+
+.slash-bg-parallax {
+  position: absolute;
+  inset: 0;
+  transform: var(--slash-parallax-tf, scale(1.048));
+  will-change: transform;
+}
+
+.slash-bg-layer {
+  position: absolute;
+  inset: 0;
+  background-position: var(--slash-bg-pos, center);
+  background-size: var(--slash-bg-size, cover);
+  background-repeat: no-repeat;
+  display: none;
+  will-change: transform;
+}
+
+.slash-bg-focal,
+.slash-bg-contain {
+  transform: var(--slash-layer-tf, none);
+}
+
+.slash-bg-wrap[data-bg-mode='focal'] .slash-bg-focal {
+  display: block;
+}
+
+.slash-bg-wrap[data-bg-mode='dual'] .slash-bg-blur,
+.slash-bg-wrap[data-bg-mode='dual'] .slash-bg-contain {
+  display: block;
+}
+
+.slash-bg-blur {
+  scale: 1.08;
+  filter: blur(42px) brightness(0.72);
+}
+
+.slash-bg-contain {
+  background-size: contain;
+}
+
+.slash-bg-glaze {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 76% 68% at 50% 44%, transparent 32%, rgb(7 14 26 / 46%) 100%),
+    linear-gradient(180deg, rgb(6 14 26 / 30%), rgb(6 14 26 / 6%) 45%, rgb(9 17 30 / 42%) 100%);
+}
+
+.trans-slash.is-covering .slash-accent {
+  animation: yk-slash-clip-in var(--yk-dur-transition-in) var(--yk-ease-dramatic) forwards;
+}
+
+.trans-slash.is-covering .slash-main {
+  animation: yk-slash-clip-in var(--yk-dur-transition-in) var(--yk-ease-dramatic) 52ms forwards;
+}
+
+.trans-slash.is-revealing .slash-main {
+  clip-path: polygon(0% 0%, 114% 0%, 100% 100%, -14% 100%);
+  animation: yk-slash-clip-out var(--yk-dur-transition-out) var(--yk-ease-dramatic) forwards;
+}
+
+.trans-slash.is-revealing .slash-accent {
+  clip-path: polygon(0% 0%, 114% 0%, 100% 100%, -14% 100%);
+  animation: yk-slash-clip-out var(--yk-dur-transition-out) var(--yk-ease-dramatic) 56ms forwards;
+}
+
+.trans-slash[data-dir='-1'].is-covering .slash-accent,
+.trans-slash[data-dir='-1'].is-covering .slash-main {
+  clip-path: polygon(114% 0%, 114% 0%, 100% 100%, 100% 100%);
+  animation-name: yk-slash-clip-in-rev;
+}
+
+.trans-slash[data-dir='-1'].is-revealing .slash-main,
+.trans-slash[data-dir='-1'].is-revealing .slash-accent {
+  animation-name: yk-slash-clip-out-rev;
+}
+
+@keyframes yk-slash-clip-in {
+  from {
+    clip-path: polygon(0% 0%, 0% 0%, -14% 100%, -14% 100%);
+  }
+  to {
+    clip-path: polygon(0% 0%, 114% 0%, 100% 100%, -14% 100%);
+  }
+}
+
+@keyframes yk-slash-clip-out {
+  from {
+    clip-path: polygon(0% 0%, 114% 0%, 100% 100%, -14% 100%);
+  }
+  to {
+    clip-path: polygon(114% 0%, 114% 0%, 100% 100%, 100% 100%);
+  }
+}
+
+@keyframes yk-slash-clip-in-rev {
+  from {
+    clip-path: polygon(114% 0%, 114% 0%, 100% 100%, 100% 100%);
+  }
+  to {
+    clip-path: polygon(0% 0%, 114% 0%, 100% 100%, -14% 100%);
+  }
+}
+
+@keyframes yk-slash-clip-out-rev {
+  from {
+    clip-path: polygon(0% 0%, 114% 0%, 100% 100%, -14% 100%);
+  }
+  to {
+    clip-path: polygon(0% 0%, 0% 0%, -14% 100%, -14% 100%);
+  }
+}
+
+/* ==================== 二、进入沉浸式首屏专属「水波纹荡开」入场揭示 ==================== */
+.reveal-ripple {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.reveal-ripple.is-playing {
+  opacity: 1;
+  visibility: visible;
+}
+
+.reveal-glow {
+  position: absolute;
+  top: var(--ry);
+  left: var(--rx);
+  width: 34vmax;
+  height: 34vmax;
+  margin: -17vmax 0 0 -17vmax;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgb(255 255 255 / 44%) 0%,
+    color-mix(in srgb, var(--yk-color-primary) 34%, transparent) 38%,
+    color-mix(in srgb, var(--yk-color-secondary) 22%, transparent) 64%,
+    transparent 76%
+  );
+  opacity: 0;
+  transform: scale(0.12);
+  will-change: transform, opacity;
+}
+
+.reveal-ring {
+  position: absolute;
+  top: var(--ry);
+  left: var(--rx);
+  width: 22vmax;
+  height: 22vmax;
+  margin: -11vmax 0 0 -11vmax;
+  border-radius: 50%;
+  opacity: 0;
+  transform: scale(0.06);
+  will-change: transform, opacity;
+}
+
+.reveal-ring-1 {
+  border: 2.5px solid color-mix(in srgb, var(--yk-color-primary) 88%, #ffffff);
+  box-shadow:
+    0 0 28px color-mix(in srgb, var(--yk-color-primary) 65%, transparent),
+    inset 0 0 22px color-mix(in srgb, var(--yk-color-primary) 38%, transparent);
+}
+
+.reveal-ring-2 {
+  border: 2px solid color-mix(in srgb, var(--yk-color-secondary) 82%, #ffffff);
+  box-shadow:
+    0 0 24px color-mix(in srgb, var(--yk-color-secondary) 55%, transparent),
+    inset 0 0 18px color-mix(in srgb, var(--yk-color-secondary) 28%, transparent);
+}
+
+.reveal-ring-3 {
+  border: 1.4px solid rgb(255 255 255 / 72%);
+  box-shadow: 0 0 16px rgb(255 255 255 / 42%);
+}
+
+.reveal-ripple.is-playing .reveal-glow {
+  animation: yk-reveal-glow 1150ms var(--yk-ease-ripple) forwards;
+}
+
+.reveal-ripple.is-playing .reveal-ring-1 {
+  animation: yk-reveal-ring var(--yk-dur-reveal) var(--yk-ease-ripple) forwards;
+}
+
+.reveal-ripple.is-playing .reveal-ring-2 {
+  animation: yk-reveal-ring calc(var(--yk-dur-reveal) + 180ms) var(--yk-ease-ripple) 200ms forwards;
+}
+
+.reveal-ripple.is-playing .reveal-ring-3 {
+  animation: yk-reveal-ring calc(var(--yk-dur-reveal) + 340ms) var(--yk-ease-ripple) 400ms forwards;
+}
+
+@keyframes yk-reveal-glow {
+  0% {
+    opacity: 0.88;
+    transform: scale(0.08);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(3.5);
+  }
+}
+
+@keyframes yk-reveal-ring {
+  0% {
+    opacity: 0.92;
+    transform: scale(0.05);
+  }
+  42% {
+    opacity: 0.68;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(8.4);
+  }
+}

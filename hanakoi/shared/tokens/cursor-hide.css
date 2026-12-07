@@ -1,0 +1,6 @@
+/* 公开沉浸版启用自定义 SVG 光标时注入全站 Shadow DOM / Light DOM 共享样式表，隐去系统原生光标 */
+*,
+*::before,
+*::after {
+  cursor: none !important;
+}

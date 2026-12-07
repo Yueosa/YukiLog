@@ -30,6 +30,43 @@ const SHADOW_RESET_SHEET = await loadStyleSheet(
   new URL('../tokens/shadow-reset.css', import.meta.url),
 );
 
+/**
+ * 全站 Shadow DOM / Light DOM 共享的动态光标隐藏样式表：
+ * CSS 规则来自独立外部文件 shared/tokens/cursor-hide.css（零 JS 内联 CSS 字符串），
+ * 仅在公开沉浸版启用自定义 SVG 光标时注入，管理后台下保持完全空白零开销。
+ */
+const CURSOR_OVERRIDE_SHEET = new CSSStyleSheet();
+const CURSOR_HIDE_CSS_URL = new URL('../tokens/cursor-hide.css', import.meta.url).href;
+let cursorHideCssPromise = null;
+let cursorHideWanted = false;
+
+function loadCursorHideCss() {
+  if (!cursorHideCssPromise) {
+    cursorHideCssPromise = fetch(CURSOR_HIDE_CSS_URL)
+      .then((res) => (res.ok ? res.text() : ''))
+      .catch(() => '');
+  }
+  return cursorHideCssPromise;
+}
+
+export function setGlobalCursorHidden(hidden) {
+  cursorHideWanted = Boolean(hidden);
+  if (cursorHideWanted) {
+    void loadCursorHideCss().then((cssText) => {
+      if (!cursorHideWanted) return;
+      CURSOR_OVERRIDE_SHEET.replaceSync(cssText);
+      if ('adoptedStyleSheets' in document && !document.adoptedStyleSheets.includes(CURSOR_OVERRIDE_SHEET)) {
+        document.adoptedStyleSheets = [...document.adoptedStyleSheets, CURSOR_OVERRIDE_SHEET];
+      }
+    });
+  } else {
+    CURSOR_OVERRIDE_SHEET.replaceSync('');
+    if ('adoptedStyleSheets' in document && document.adoptedStyleSheets.includes(CURSOR_OVERRIDE_SHEET)) {
+      document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => s !== CURSOR_OVERRIDE_SHEET);
+    }
+  }
+}
+
 export class YukilogElement extends HTMLElement {
   static styles = [];
   static useLightDom = false;
@@ -46,6 +83,7 @@ export class YukilogElement extends HTMLElement {
       root.adoptedStyleSheets = [
         SHADOW_RESET_SHEET,
         ...rawStyles.filter((item) => item instanceof CSSStyleSheet),
+        CURSOR_OVERRIDE_SHEET,
       ];
     }
   }

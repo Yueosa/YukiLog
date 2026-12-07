@@ -1,12 +1,15 @@
 /**
  * YukiLog 全站统一流体动效内核（纯原生 Web Animations API，零依赖，自动尊重 prefers-reduced-motion）。
  *
- * 提供 5 类核心动效：
- * 1. syncPillThumb      — 胶囊导航/排序/分类/分页的物理弹簧滑块（跨 re-render 自动记住上次位置平滑滑行）
- * 2. animatePageEnter   — 页面按导航顺序方向平滑横移 + 淡入
- * 3. animateStagger     — 卡片组微错落淡入/按方向滑入
- * 4. captureRects / playFlip — 3×2 ↔ 2×3 布局切换 FLIP 平滑变形
- * 5. scrollToHashTarget — URL 锚点精准定位与柔和闪环高亮（用于动态/评论直达）
+ * 提供 8 类核心动效原语：
+ * 1. syncPillThumb            — 胶囊导航/排序/分类/分页的物理弹簧滑块（跨 re-render 自动记住上次位置平滑滑行）
+ * 2. animatePageEnter         — 页面按导航顺序方向平滑横移 + 淡入
+ * 3. animateStagger           — 卡片组微错落淡入/按方向滑入
+ * 4. captureRects / playFlip  — 3×2 ↔ 2×3 布局切换 FLIP 平滑变形
+ * 5. scrollToHashTarget       — URL 锚点精准定位与柔和闪环高亮（用于动态/评论直达）
+ * 6. smoothScrollTo           — 可控 S 曲线电影运镜滚动（可被用户滚轮/触摸礼貌打断）
+ * 7. runSceneTransition       — 调度 <yukilog-transition-stage> 执行全屏覆盖层转场（水波纹/斜切/双幕/柔雾）
+ * 8. playHeroReveal           — 调度 <yukilog-transition-stage> 执行进入沉浸式首屏的专属入场揭示（水波纹/光圈/极光）
  */
 
 const REDUCED = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -90,20 +93,20 @@ export function animatePageEnter(el, direction = 0) {
  */
 export function animateStagger(elements, opts = {}) {
   if (REDUCED()) return;
-  const { direction = 0, stagger = 36, distance = 22, duration = 340 } = opts;
+  const { direction = 0, stagger = 36, distance = 22, duration = 340, delayBase = 0, scale = 0.985 } = opts;
   const dx = direction > 0 ? distance : direction < 0 ? -distance : 0;
-  const dy = direction === 0 ? 14 : 0;
+  const dy = direction === 0 ? distance : 0;
   let index = 0;
   for (const el of elements) {
     if (!el || typeof el.animate !== 'function') continue;
     el.animate(
       [
-        { opacity: 0, transform: `translate3d(${dx}px, ${dy}px, 0) scale(0.985)` },
+        { opacity: 0, transform: `translate3d(${dx}px, ${dy}px, 0) scale(${scale})` },
         { opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
       ],
       {
         duration,
-        delay: Math.min(index * stagger, 220),
+        delay: delayBase + Math.min(index * stagger, 260),
         easing: EASE_SPRING,
         fill: 'backwards',
       },
@@ -174,4 +177,185 @@ export function scrollToHashTarget(root) {
     }
   });
   return true;
+}
+
+/* ==================== 6. 可控电影运镜滚动（替代生硬原生 scrollTo） ==================== */
+let activeScrollCancel = null;
+
+function easeInOutQuart(t) {
+  return t < 0.5 ? 8 * t * t * t * t : 1 - Math.pow(-2 * t + 2, 4) / 2;
+}
+
+function easeOutQuint(t) {
+  return 1 - Math.pow(1 - t, 5);
+}
+
+export function cancelSmoothScroll() {
+  if (activeScrollCancel) {
+    const cancel = activeScrollCancel;
+    activeScrollCancel = null;
+    cancel();
+  }
+}
+
+/**
+ * 丝绸 S 曲线运镜滚动：支持用户中途滚轮/触摸/按键礼貌打断，返回 Promise<{ completed: boolean }>。
+ * @param {number} targetY
+ * @param {{ duration?: number, curve?: 's-curve' | 'decel', allowInterrupt?: boolean }} [opts]
+ */
+export function smoothScrollTo(targetY, opts = {}) {
+  cancelSmoothScroll();
+  const maxY = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+  const goal = Math.max(0, Math.min(maxY, Math.round(targetY)));
+  const startY = window.scrollY;
+  const delta = goal - startY;
+
+  if (REDUCED() || Math.abs(delta) < 2) {
+    window.scrollTo({ top: goal, behavior: 'instant' });
+    return Promise.resolve({ completed: true });
+  }
+
+  const { duration = 820, curve = 's-curve', allowInterrupt = true } = opts;
+  const ease = curve === 'decel' ? easeOutQuint : easeInOutQuart;
+
+  return new Promise((resolve) => {
+    let rafId = 0;
+    let settled = false;
+    const startTime = performance.now();
+
+    const finish = (completed) => {
+      if (settled) return;
+      settled = true;
+      if (rafId) cancelAnimationFrame(rafId);
+      if (activeScrollCancel === cancel) activeScrollCancel = null;
+      if (allowInterrupt) {
+        window.removeEventListener('wheel', onInterrupt);
+        window.removeEventListener('touchstart', onInterrupt);
+        window.removeEventListener('keydown', onKeyInterrupt);
+      }
+      resolve({ completed });
+    };
+
+    const cancel = () => finish(false);
+    const onInterrupt = () => finish(false);
+    const onKeyInterrupt = (e) => {
+      if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Space', 'Home', 'End'].includes(e.code)) {
+        finish(false);
+      }
+    };
+
+    activeScrollCancel = cancel;
+    if (allowInterrupt) {
+      window.addEventListener('wheel', onInterrupt, { passive: true });
+      window.addEventListener('touchstart', onInterrupt, { passive: true });
+      window.addEventListener('keydown', onKeyInterrupt, { passive: true });
+    }
+
+    const tick = (now) => {
+      if (settled) return;
+      const t = Math.min(1, (now - startTime) / duration);
+      window.scrollTo({ top: Math.round(startY + delta * ease(t)), behavior: 'instant' });
+      if (t >= 1) {
+        finish(true);
+      } else {
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+    rafId = requestAnimationFrame(tick);
+  });
+}
+
+/* ==================== 7 & 8. 全屏壁纸樱雪斜切转场与首屏水波纹入场调度 ==================== */
+let lastPointer = { x: null, y: null };
+let transitionStage = null;
+let heroBackdrop = null;
+let liveBackdropProvider = null;
+let activeTransitionCount = 0;
+
+/** 记录当前首屏正在展示的壁纸信息，并提前通知转场舞台预热 GPU 图层缓存。 */
+export function setHeroBackdrop(snapshot) {
+  heroBackdrop = snapshot ? { ...snapshot } : null;
+  if (heroBackdrop && transitionStage && typeof transitionStage.preloadBackdrop === 'function') {
+    transitionStage.preloadBackdrop(heroBackdrop);
+  }
+}
+
+export function getHeroBackdrop() {
+  return heroBackdrop;
+}
+
+/** 注册首屏实时 GPU 变换矩阵采集回调（离开首屏瞬间精确抓取视差与慢呼吸实时矩阵）。 */
+export function registerHeroBackdropProvider(fn) {
+  liveBackdropProvider = typeof fn === 'function' ? fn : null;
+}
+
+export function isSceneTransitionActive() {
+  return activeTransitionCount > 0;
+}
+
+export function recordPointerOrigin(x, y) {
+  if (Number.isFinite(x) && Number.isFinite(y)) {
+    lastPointer = { x, y };
+  }
+}
+
+export function getLastPointerOrigin() {
+  return {
+    x: lastPointer.x ?? Math.round(window.innerWidth * 0.5),
+    y: lastPointer.y ?? Math.round(window.innerHeight * 0.5),
+  };
+}
+
+export function registerTransitionStage(stageEl) {
+  transitionStage = stageEl;
+  if (heroBackdrop && transitionStage && typeof transitionStage.preloadBackdrop === 'function') {
+    transitionStage.preloadBackdrop(heroBackdrop);
+  }
+}
+
+/**
+ * 调度全屏壁纸樱雪斜切转场：在覆盖层完全合拢的中点调用 onMidpoint 执行路由/视图切换，再平滑划开揭示。
+ * @param {() => (void | Promise<void>)} onMidpoint
+ * @param {{ x?: number, y?: number, direction?: number, toHero?: boolean, onRevealStart?: () => void }} [opts]
+ */
+export async function runSceneTransition(onMidpoint, opts = {}) {
+  if (REDUCED() || !transitionStage || typeof transitionStage.runTransition !== 'function') {
+    await onMidpoint?.();
+    opts.onRevealStart?.();
+    return false;
+  }
+  const fallback = getLastPointerOrigin();
+  const x = Number.isFinite(opts.x) ? opts.x : fallback.x;
+  const y = Number.isFinite(opts.y) ? opts.y : fallback.y;
+  const liveSnapshot = !opts.toHero && liveBackdropProvider ? liveBackdropProvider() : null;
+  const backdrop = opts.backdrop ?? liveSnapshot ?? heroBackdrop;
+
+  activeTransitionCount += 1;
+  try {
+    return await transitionStage.runTransition(onMidpoint, {
+      x,
+      y,
+      direction: opts.direction ?? 1,
+      toHero: Boolean(opts.toHero),
+      backdrop,
+      onRevealStart: opts.onRevealStart,
+    });
+  } finally {
+    activeTransitionCount = Math.max(0, activeTransitionCount - 1);
+  }
+}
+
+/**
+ * 调度进入沉浸式首屏的专属中心水波纹揭示，并联动全屏元素协同展开。
+ * @param {{ x?: number, y?: number }} [opts]
+ */
+export function playHeroReveal(opts = {}) {
+  if (REDUCED() || !transitionStage || typeof transitionStage.playReveal !== 'function') {
+    window.dispatchEvent(new CustomEvent('yukilog:hero-reveal'));
+    return;
+  }
+  transitionStage.playReveal({
+    x: Number.isFinite(opts.x) ? opts.x : Math.round(window.innerWidth * 0.5),
+    y: Number.isFinite(opts.y) ? opts.y : Math.round(window.innerHeight * 0.5),
+  });
 }

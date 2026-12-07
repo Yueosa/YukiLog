@@ -15,17 +15,19 @@
 
 ## 前端模块结构（`hanakoi/public/`）
 
-- `app.js`：`<yukilog-app>` 顶层外壳（首屏透明角落导航 ↔ 全站常驻顶部「三胶囊浮动顶栏」：左胶囊头像+名字直达 `/admin` + 书简版切换 + 订阅铃铛、中胶囊主导航、右胶囊「重构 · 叙事 · 幻想」+ 回到顶部 SVG 进度环 + 全局灯箱与 Toast）；
+- `app.js`：`<yukilog-app>` 顶层外壳（首屏透明角落导航 ↔ 全站常驻顶部「三胶囊浮动顶栏」：左胶囊头像+名字直达 `/admin` + 书简版切换 + 订阅铃铛、中胶囊主导航、右胶囊「重构 · 叙事 · 幻想」+ 回到顶部 SVG 进度环 + 全局 `<yukilog-transition-stage>` 转场舞台、`<yukilog-cursor>` 矢量光标、灯箱与 Toast）；
 - `components/`：公开站独立轻量 `<yukilog-*>` 组件（均 `.js` + `.css` 彻底分离）：
   - `prelude.{js,css}`（`<yukilog-prelude>`）：自研「夜航启幕」开屏动画兼首图加载屏（双极柔光 + 星轨雪晶几何描边 + 流光进度条，冷进入同步等待首图就绪，可点按跳过）；
   - `atmosphere.{js,css}`（`<yukilog-atmosphere>`）：独立可复用「樱雪流萤」Canvas 2D 氛围粒子组件（实时读取 `tokens.css` 冰蓝/樱粉/雪白色板，含透光花瓣飘落、柔光流萤微升与光标微风星尘尾迹，滚出视口/切后台自动停绘省电）；
-  - `hero.{js,css}`（`<yukilog-hero>`）：沉浸式全屏首屏（焦点图层/双层模糊填充同台 `1400ms` 交叉渐变轮播、电影级慢呼吸 Ken Burns、纵向滚动视差与背景/主标题/语录卡三层独立惯性光标 3D 视差、电影暗角遮罩 + `<yukilog-atmosphere>`、悬停主标题字间距对称舒展与左右往返脆弹跳波、通透无糊化深玻璃语录卡配光标追光边框与 8 秒循环回删重打字机、微磁吸细线社交图标 + 统一夜航气泡 Tooltip、三层无缝波浪、点击空白壁纸平滑收起/恢复全部首屏 UI 与 `ENTER`）；
+  - `cursor.{js,css}`（`<yukilog-cursor>`）：精细指针设备专属工业级矢量 SVG 光标（「夜航星刃」双折面金属光感指针 + 精密 I-Beam 输入标，通过外置 `shared/tokens/cursor-hide.css` 穿透全站 Shadow DOM，左键点击爆发 12 颗强阻力减速实心圆粒与双层触点环，色板实时消费 `tokens.css`）；
+  - `transition-stage.{js,css}`（`<yukilog-transition-stage>`）：全屏转场与首屏入场舞台——「壁纸樱雪斜切」（GPU 同构缓存视口固定首屏壁纸 + 实时矩阵锁帧 + 纯 `clip-path` 冰蓝樱粉斜刃裁切，统一接管 `ENTER`、首页滚轮上下翻页与跨页导航）以及「首屏水波纹揭示」（开屏退场、返回首页或回到首屏顶时三圈发光水波纹从容荡开，同步联动左上 Logo、中上 5 枚 Tab、右上搜索、中央标题、语录卡与社交图标、底部三层浪涌与 `ENTER` 全元素协同登场）；
+  - `hero.{js,css}`（`<yukilog-hero>`）：沉浸式全屏首屏（跨路由模块级 GPU 解码缓存与持久壁纸索引、`1400ms` 交叉渐变轮播、电影级慢呼吸 Ken Burns、纵向滚动视差与背景/主标题/语录卡三层独立惯性光标 3D 视差、电影暗角遮罩 + `<yukilog-atmosphere>`、悬停主标题字间距对称舒展与左右往返脆弹跳波、通透无糊化深玻璃语录卡配光标追光边框与 8 秒循环回删重打字机、微磁吸细线社交图标 + 统一夜航气泡 Tooltip、三层无缝波浪、点击空白壁纸平滑收起/恢复全部首屏 UI 与悬停放大 `ENTER`）；
   - `series-spot.{js,css}`（`<yukilog-series-spot>`）：全幅沉浸式海报/书封卡（文字与「去阅读 →」按钮直接叠加在封面柔暗幕上；首页 `variant="banner"` 高度克制在 252~296px，`/series` 书架页自动探测横/竖屏封面分别占 2 列宽幅海报与 1 列立式精装书封）；
   - （`<yukilog-pager>` 与 `<yukilog-back-pill>` 均已升格至 `hanakoi/shared/components/` 供公开站与管理后台共用）；
   - `article-card.{js,css}`（`<yukilog-article-card>`）：独立轻白卡片面、奇偶左右交替、竖图保留竖向并限高 `245px`、元信息底边贴齐、整卡联动 hover（轻浮 + 封面微缩放 + 标题下划线展开）；
   - `page-head.{js,css}`（`<yukilog-page-head>`）：统一内页刊头与 `mastheadUrl` 白色硬阴影背景，支持 `compact` 态及 `top-right`/`bottom-right` 插槽；
-- 流体动效内核（`hanakoi/shared/core/motion.js`）：统一提供顶部导航/排序/分类/分页胶囊弹簧滑块（`syncPillThumb`）、跨页按导航方向平滑横移淡入（`animatePageEnter`）、卡片组微错落滑入（`animateStagger`）、`3×2 ↔ 2×3` FLIP 变形动画（`captureRects`/`playFlip`）及 URL 锚点定位高亮（`scrollToHashTarget`）；
-- `pages/home.{js,css}`：流式弹性双栏（兼顾 80%/100% 缩放），首屏下方直入左栏精选系列与奇偶文章流 + 右栏粘性全高「最近动态（含图片缩略图与心情）」与「站点脉搏（含评论人头像与友链站点头像）」双面板；
+- 流体动效内核（`hanakoi/shared/core/motion.js`）：统一提供顶部导航/排序/分类/分页胶囊弹簧滑块（`syncPillThumb`）、跨页按导航方向平滑横移淡入（`animatePageEnter`）、卡片组微错落滑入（`animateStagger`）、`3×2 ↔ 2×3` FLIP 变形动画（`captureRects`/`playFlip`）、URL 锚点定位高亮（`scrollToHashTarget`）、可控 S 曲线运镜滚动（`smoothScrollTo`），以及全屏壁纸樱雪斜切转场（`runSceneTransition`）与首屏水波纹入场（`playHeroReveal`）调度接口；
+- `pages/home.{js,css}`：流式弹性双栏（兼顾 80%/100% 缩放），首屏与内容区通过 GPU 同构缓存壁纸樱雪斜切无缝切换（`ENTER` 按钮与鼠标滚轮统一驱动，落地触发左刊头 → 左卡片流 → 右双面板三拍分幕亮相），左栏精选系列与奇偶文章流 + 右栏粘性全高「最近动态（含图片缩略图与心情）」与「站点脉搏（含评论人头像与友链站点头像）」双面板；
 - `pages/articles.{js,css}`：桌面端锁定一屏 `100dvh` 杂志展柜（每页 6 篇，支持 **3×2 画报竖卡**与 **2×3 紧凑横卡**一键切换、底部 `<yukilog-pager>` 毛玻璃翻页与键盘 `←/→` 翻页），刊头右上展示篇数、右下内嵌视图切换与排序胶囊，下方提供全部分类快捷筛选条；移动端与矮屏自动退化为自然流滚动；
 - `pages/article-detail.{js,css}`：三栏沉浸阅读页（持久化正文壳零抖动架构；温润阅读纸面与雪霁微光全站底纸；左侧无横滚联动目录与进度轨；右侧宽屏 Tufte 正文同行挂边粉菱形多级旁注 + 文内点击弹出可无限叠层多级旁注卡片且绝不污染地址栏 URL；开头与文末双来源感知返回胶囊配合 `nav-state.js` 无损恢复来源页筛选与滚动高度；文末 `CC BY-NC-SA 4.0` 版权小卡片、封面背景化上下篇卡片、失焦自动收起两级楼中楼评论区；右下角与回顶环齐平的一键跳评论/回正文按钮与阅读设置浮窗——三档布局/三档字号/复制链接；左下角系列文章专属非侵入选集浮窗）；
 - `pages/series.{js,css}`：桌面端采用 `100dvh` **横向卷轴画廊书架**（横屏海报与竖屏书封按自然宽高比舒展并肩，支持鼠标滚轮阻尼横翻、拖拽、键盘 `←/→` 与底部可点击毛玻璃蓝粉渐变进度轨）；系列详情页统一桌面 `100dvh` 固定封面刊头（唯一 `<yukilog-back-pill tone="on-media">` 嵌于刊头右上，右下附「从头开始读」与「订阅本系列」），并根据系列结构自动切换双形态：无章纯篇（如 `Arch Linux: 折腾日记`）直接复用共享 `components/article-showcase.css` 同源 `3×2 / 2×3` 展柜与 `<yukilog-pager>`；有章—节（如 `ShellStory`）呈现顶部章节快捷横向跳转胶囊 + 横向卷轴式「章卷舞台」（鼠标滚轮智能横向翻章、每章内部独立纵滚时间轴节列表）；

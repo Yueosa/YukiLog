@@ -9,6 +9,11 @@
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html } from '../../shared/core/html.js';
+import {
+  isSceneTransitionActive,
+  registerHeroBackdropProvider,
+  setHeroBackdrop,
+} from '../../shared/core/motion.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
 import { resolveSocialIcon } from '../../shared/components/icon.js';
 
@@ -29,6 +34,11 @@ const TITLE_WAVE_STEP_MS = 120;
 const TITLE_HOP_MS = 460;
 const TITLE_TURN_PAUSE_MS = 520;
 
+/* 跨路由常驻内存的壁纸 GPU 解码缓存与活跃索引：切页返回首页零随机跳图、零重新解码 */
+let persistedBgIndex = -1;
+const decodedUrlCache = new Set();
+const retainedImageCache = new Map();
+
 const sheet = await loadStyleSheet(new URL('./hero.css', import.meta.url));
 
 export class YukilogHero extends YukilogElement {
@@ -38,12 +48,11 @@ export class YukilogHero extends YukilogElement {
   #bgIndex = 0;
   #bgTimer = 0;
   #seeded = false;
-  #decoded = new Set();
-  #retainedImages = [];
   #kenCleanupTimers = new Map();
 
   #cleanMode = false;
   #heroVisible = true;
+  #choreoTimer = 0;
   #intersectionObserver = null;
 
   /* 三层独立惯性光标视差状态（远景背景 / 中景主标题 / 近景语录卡） */
@@ -73,7 +82,14 @@ export class YukilogHero extends YukilogElement {
     this.#site = value;
     if (!this.#seeded && value) {
       const bgs = value.heroBackgrounds || [];
-      this.#bgIndex = bgs.length ? Math.floor(Math.random() * bgs.length) : 0;
+      if (bgs.length) {
+        if (persistedBgIndex < 0 || persistedBgIndex >= bgs.length) {
+          persistedBgIndex = Math.floor(Math.random() * bgs.length);
+        }
+        this.#bgIndex = persistedBgIndex;
+      } else {
+        this.#bgIndex = 0;
+      }
     }
     this.#typeStarted = false;
     this.#typeIndex = 0;
@@ -84,11 +100,39 @@ export class YukilogHero extends YukilogElement {
   }
 
   onConnect() {
+    registerHeroBackdropProvider(() => this.#captureLiveBackdrop());
     window.addEventListener(
       'yukilog:prelude-done',
       () => {
-        this.$('.hero')?.classList.remove('is-waiting');
-        this.#startQuoteLoop('type', false);
+        // 如果首屏入场特效被关闭，保底在开屏退场后解除等待态并启动语录打字机
+        if (this.$('.hero')?.classList.contains('is-waiting')) {
+          setTimeout(() => {
+            if (this.$('.hero')?.classList.contains('is-waiting')) {
+              this.#playChoreo();
+            }
+          }, 380);
+        }
+      },
+      { signal: this.signal },
+    );
+    window.addEventListener(
+      'yukilog:hero-stage',
+      (e) => {
+        const hero = this.$('.hero');
+        if (!hero) return;
+        if (e.detail?.staging) {
+          clearTimeout(this.#choreoTimer);
+          this.#resetParallaxToRest(hero);
+          hero.classList.remove('is-choreo');
+          hero.classList.add('is-waiting');
+        }
+      },
+      { signal: this.signal },
+    );
+    window.addEventListener(
+      'yukilog:hero-reveal',
+      () => {
+        this.#playChoreo();
       },
       { signal: this.signal },
     );
@@ -114,6 +158,7 @@ export class YukilogHero extends YukilogElement {
   }
 
   onDisconnect() {
+    registerHeroBackdropProvider(null);
     this.#teardownRuntime();
     clearTimeout(this.#bgTimer);
     for (const timer of this.#kenCleanupTimers.values()) clearTimeout(timer);
@@ -131,6 +176,7 @@ export class YukilogHero extends YukilogElement {
     }
     this.#stopTitleWave();
     this.#stopQuoteLoop();
+    clearTimeout(this.#choreoTimer);
     this.#intersectionObserver?.disconnect();
     this.#intersectionObserver = null;
   }
@@ -139,12 +185,94 @@ export class YukilogHero extends YukilogElement {
     return matchMedia('(prefers-reduced-motion: reduce)').matches;
   }
 
+  #resetParallaxToRest(hero) {
+    if (this.#parallaxRaf) {
+      cancelAnimationFrame(this.#parallaxRaf);
+      this.#parallaxRaf = 0;
+    }
+    this.#pxTarget = 0;
+    this.#pyTarget = 0;
+    this.#pxBg = 0;
+    this.#pyBg = 0;
+    this.#pxTitle = 0;
+    this.#pyTitle = 0;
+    this.#pxCard = 0;
+    this.#pyCard = 0;
+    hero.style.setProperty('--scroll-y', '0px');
+    hero.style.setProperty('--hero-exit', '0');
+    hero.style.setProperty('--px-bg', '0');
+    hero.style.setProperty('--py-bg', '0');
+    hero.style.setProperty('--px-title', '0');
+    hero.style.setProperty('--py-title', '0');
+    hero.style.setProperty('--px-card', '0');
+    hero.style.setProperty('--py-card', '0');
+  }
+
+  #captureLiveBackdrop() {
+    const list = this.#site?.heroBackgrounds || [];
+    const active = list[this.#bgIndex];
+    if (!active?.url) return null;
+    const parallaxEl = this.$('.hero-bg-parallax');
+    const activeLayer = this.$('.hero-slide.active .hero-layer:not(.is-blur)');
+    const onHeroViewport = window.scrollY < 40;
+    return {
+      url: active.url,
+      position: active.position || '',
+      size: active.size || 'cover',
+      parallaxTransform: onHeroViewport && parallaxEl ? getComputedStyle(parallaxEl).transform : 'scale(1.048)',
+      layerTransform: onHeroViewport && activeLayer ? getComputedStyle(activeLayer).transform : 'none',
+    };
+  }
+
+  #playChoreo() {
+    const hero = this.$('.hero');
+    if (!hero) return;
+    clearTimeout(this.#choreoTimer);
+    hero.classList.remove('is-waiting', 'is-choreo');
+    if (this.#reducedMotion()) {
+      this.#startQuoteLoop('type', false);
+      return;
+    }
+    // 强制在揭示完成的静止帧从 scale(1) 丝滑重新启动慢呼吸，零跳帧
+    const activeSlide = this.$('.hero-slide.active');
+    if (activeSlide) {
+      activeSlide.classList.remove('is-ken');
+      void activeSlide.offsetWidth;
+      activeSlide.classList.add('is-ken');
+    }
+    void hero.offsetWidth;
+    hero.classList.add('is-choreo');
+    this.#startQuoteLoop('type', true);
+    this.#scheduleNextSlide();
+    this.#choreoTimer = setTimeout(() => {
+      hero.classList.remove('is-choreo');
+    }, 1160);
+  }
+
+  #publishActiveBackdrop() {
+    const list = this.#site?.heroBackgrounds || [];
+    const active = list[this.#bgIndex];
+    if (active?.url) {
+      setHeroBackdrop({
+        url: active.url,
+        position: active.position || '',
+        size: active.size || 'cover',
+      });
+    }
+  }
+
   #onScroll = () => {
     const hero = this.$('.hero');
     if (!hero || this.#reducedMotion()) return;
+    const h = hero.offsetHeight || window.innerHeight || 1;
     const y = window.scrollY;
-    if (y > window.innerHeight * 1.2) return;
+    if (y > h * 1.2) {
+      hero.style.setProperty('--hero-exit', '1');
+      return;
+    }
+    const exit = Math.max(0, Math.min(1, y / (h * 0.85)));
     hero.style.setProperty('--scroll-y', `${Math.round(y * 0.22)}px`);
+    hero.style.setProperty('--hero-exit', exit.toFixed(4));
   };
 
   #applyImageToSlide(idx, url) {
@@ -158,20 +286,24 @@ export class YukilogHero extends YukilogElement {
   }
 
   #preloadAndDecode(url, idx) {
-    if (this.#decoded.has(url)) {
+    if (decodedUrlCache.has(url)) {
       if (idx != null) this.#applyImageToSlide(idx, url);
       return Promise.resolve(true);
     }
     return new Promise((resolve) => {
-      const img = new Image();
-      this.#retainedImages.push(img);
+      const img = retainedImageCache.get(url) || new Image();
+      retainedImageCache.set(url, img);
       const done = (ok) => {
         if (ok) {
-          this.#decoded.add(url);
+          decodedUrlCache.add(url);
           if (idx != null) this.#applyImageToSlide(idx, url);
         }
         resolve(ok);
       };
+      if (img.complete && img.naturalWidth > 0) {
+        done(true);
+        return;
+      }
       img.onload = () => {
         if (typeof img.decode === 'function') {
           img.decode().then(() => done(true), () => done(true));
@@ -180,7 +312,7 @@ export class YukilogHero extends YukilogElement {
         }
       };
       img.onerror = () => done(false);
-      img.src = url;
+      if (!img.src) img.src = url;
     });
   }
 
@@ -195,6 +327,7 @@ export class YukilogHero extends YukilogElement {
     }
 
     const active = bgs[this.#bgIndex];
+    this.#publishActiveBackdrop();
     void this.#preloadAndDecode(active.url, this.#bgIndex).then(() => {
       this.#applyImageToSlide(this.#bgIndex, active.url);
       window.__yukilogHeroReady = true;
@@ -214,9 +347,14 @@ export class YukilogHero extends YukilogElement {
     const list = this.#site?.heroBackgrounds || [];
     if (list.length <= 1 || this.#reducedMotion()) return;
     this.#bgTimer = setTimeout(() => {
+      // 转场进行中、首屏不在视口内或标签页切后台时绝不偷偷换壁纸
+      if (isSceneTransitionActive() || !this.#heroVisible || document.hidden) {
+        this.#scheduleNextSlide();
+        return;
+      }
       for (let step = 1; step <= list.length; step += 1) {
         const candidateIdx = (this.#bgIndex + step) % list.length;
-        if (this.#decoded.has(list[candidateIdx].url)) {
+        if (decodedUrlCache.has(list[candidateIdx].url)) {
           this.#switchToSlide(candidateIdx);
           return;
         }
@@ -234,6 +372,8 @@ export class YukilogHero extends YukilogElement {
     const prevIdx = this.#bgIndex;
     this.#applyImageToSlide(targetIdx, list[targetIdx].url);
     this.#bgIndex = targetIdx;
+    persistedBgIndex = targetIdx;
+    this.#publishActiveBackdrop();
 
     for (const slide of this.$$('.hero-slide[data-bg-index]')) {
       const idx = Number(slide.dataset.bgIndex);
@@ -452,7 +592,8 @@ export class YukilogHero extends YukilogElement {
     const quote = this.#currentQuote();
     const bgs = s?.heroBackgrounds || [];
     const socialLinks = [...(s?.socialLinks || []), { label: 'RSS', url: '/feed.xml' }];
-    const waiting = window.__yukilogPreludeState === 'playing';
+    const waiting =
+      window.__yukilogPreludeState === 'playing' || Boolean(window.__yukilogHeroStaging);
     const wantsType = !this.#reducedMotion();
 
     return html`
@@ -464,18 +605,17 @@ export class YukilogHero extends YukilogElement {
                   ${bgs.map((item, idx) => {
                     const isActive = idx === this.#bgIndex;
                     const activeCls = isActive ? ' active is-ken' : '';
-                    const kenDir = idx % 2 === 1 ? 'out' : 'in';
-                    const bgRule = this.#decoded.has(item.url) ? `background-image:url("${item.url}");` : '';
+                    const bgRule = decodedUrlCache.has(item.url) ? `background-image:url("${item.url}");` : '';
                     if (item.position) {
                       const style = `${bgRule}--bg-pos:${item.position};--bg-size:${item.size || 'cover'};`;
                       return html`
-                        <div class="hero-slide${activeCls}" data-bg-index="${idx}" data-ken-dir="${kenDir}">
+                        <div class="hero-slide${activeCls}" data-bg-index="${idx}">
                           <div class="hero-layer" style="${style}"></div>
                         </div>
                       `;
                     }
                     return html`
-                      <div class="hero-slide${activeCls}" data-bg-index="${idx}" data-ken-dir="${kenDir}">
+                      <div class="hero-slide${activeCls}" data-bg-index="${idx}">
                         <div class="hero-layer is-blur" style="${bgRule}" aria-hidden="true"></div>
                         <div class="hero-layer is-contain" style="${bgRule}"></div>
                       </div>
@@ -516,7 +656,7 @@ export class YukilogHero extends YukilogElement {
                       rel="me noopener noreferrer"
                       data-tip="${link.label}"
                       aria-label="${link.label}"
-                      style="--social-color:${SOCIAL_COLORS[idx % SOCIAL_COLORS.length]}"
+                      style="--social-color:${SOCIAL_COLORS[idx % SOCIAL_COLORS.length]};--social-index:${idx}"
                     >
                       <yukilog-icon name="${resolveSocialIcon(link.label)}" size="20"></yukilog-icon>
                     </a>
@@ -528,15 +668,21 @@ export class YukilogHero extends YukilogElement {
         </div>
 
         <div class="hero-waves" aria-hidden="true">
-          <svg class="wave wave-back" viewBox="0 0 1400 90" preserveAspectRatio="none">
-            <path d="M0 52 C 70 32, 130 66, 210 50 S 350 30, 430 52 S 590 72, 700 52 C 770 32, 830 66, 910 50 S 1050 30, 1130 52 S 1290 72, 1400 52 L1400 90 L0 90 Z"></path>
-          </svg>
-          <svg class="wave wave-mid" viewBox="0 0 1200 90" preserveAspectRatio="none">
-            <path d="M0 60 C 60 44, 120 74, 200 58 S 340 38, 440 62 S 560 48, 600 60 C 660 44, 720 74, 800 58 S 940 38, 1040 62 S 1160 48, 1200 60 L1200 90 L0 90 Z"></path>
-          </svg>
-          <svg class="wave wave-front" viewBox="0 0 1600 90" preserveAspectRatio="none">
-            <path d="M0 64 C 90 46, 170 76, 280 60 S 460 40, 580 64 S 730 52, 800 64 C 890 46, 970 76, 1080 60 S 1260 40, 1380 64 S 1530 52, 1600 64 L1600 90 L0 90 Z"></path>
-          </svg>
+          <div class="wave-slot wave-slot-back">
+            <svg class="wave wave-back" viewBox="0 0 1400 90" preserveAspectRatio="none">
+              <path d="M0 52 C 70 32, 130 66, 210 50 S 350 30, 430 52 S 590 72, 700 52 C 770 32, 830 66, 910 50 S 1050 30, 1130 52 S 1290 72, 1400 52 L1400 90 L0 90 Z"></path>
+            </svg>
+          </div>
+          <div class="wave-slot wave-slot-mid">
+            <svg class="wave wave-mid" viewBox="0 0 1200 90" preserveAspectRatio="none">
+              <path d="M0 60 C 60 44, 120 74, 200 58 S 340 38, 440 62 S 560 48, 600 60 C 660 44, 720 74, 800 58 S 940 38, 1040 62 S 1160 48, 1200 60 L1200 90 L0 90 Z"></path>
+            </svg>
+          </div>
+          <div class="wave-slot wave-slot-front">
+            <svg class="wave wave-front" viewBox="0 0 1600 90" preserveAspectRatio="none">
+              <path d="M0 64 C 90 46, 170 76, 280 60 S 460 40, 580 64 S 730 52, 800 64 C 890 46, 970 76, 1080 60 S 1260 40, 1380 64 S 1530 52, 1600 64 L1600 90 L0 90 Z"></path>
+            </svg>
+          </div>
         </div>
 
         <button class="enter-button" type="button" data-act="enter" aria-label="${h.enterAria}">
@@ -555,7 +701,7 @@ export class YukilogHero extends YukilogElement {
     // 补挂已解码的图片（避免首次 render 后立即挂图的竞态）
     const list = this.#site?.heroBackgrounds || [];
     list.forEach((item, idx) => {
-      if (this.#decoded.has(item.url)) this.#applyImageToSlide(idx, item.url);
+      if (decodedUrlCache.has(item.url)) this.#applyImageToSlide(idx, item.url);
     });
     if (list.length > 1 && this.#seeded) {
       this.#scheduleNextSlide();
@@ -706,21 +852,24 @@ export class YukilogHero extends YukilogElement {
       );
     }
 
-    // 底部 ENTER 按钮
+    // 底部 ENTER 按钮：派发事件交由首页协同全屏转场与内容分幕编排
     this.$('[data-act="enter"]')?.addEventListener(
       'click',
       (event) => {
         event.currentTarget?.blur();
-        const heroEl = this.$('.hero');
-        window.scrollTo({
-          top: heroEl?.offsetHeight ?? window.innerHeight,
-          behavior: 'smooth',
-        });
+        const btnRect = event.currentTarget?.getBoundingClientRect();
+        const x = event.clientX || (btnRect ? btnRect.left + btnRect.width / 2 : window.innerWidth * 0.5);
+        const y = event.clientY || (btnRect ? btnRect.top + btnRect.height / 2 : window.innerHeight * 0.9);
+        this.emit('yukilog:hero-enter', { x, y });
       },
       { signal: this.signal },
     );
 
-    if (!this.#typeStarted && window.__yukilogPreludeState !== 'playing') {
+    if (
+      !this.#typeStarted &&
+      window.__yukilogPreludeState !== 'playing' &&
+      !window.__yukilogHeroStaging
+    ) {
       this.#startQuoteLoop('type', false);
     }
   }

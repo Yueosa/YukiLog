@@ -4,7 +4,14 @@
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html, renderInto } from '../../shared/core/html.js';
-import { animateStagger, syncPillThumb } from '../../shared/core/motion.js';
+import {
+  animateStagger,
+  cancelSmoothScroll,
+  playHeroReveal,
+  runSceneTransition,
+  smoothScrollTo,
+  syncPillThumb,
+} from '../../shared/core/motion.js';
 import { formatMonthDay, relTime, textFromHtml, truncate } from '../../shared/core/format.js';
 import { navigatePath, parseQuery } from '../../shared/core/router.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
@@ -37,8 +44,10 @@ export class YukilogPageHome extends YukilogElement {
   #loading = true;
   #mounted = false;
   #snapping = false;
-  #snapTimer = 0;
+  #wheelLockUntil = 0;
   #settleTimer = 0;
+  #contentRevealed = false;
+  #visitedFeed = false;
   #subEmail = '';
   #subArticles = true;
   #subDynamics = false;
@@ -54,13 +63,18 @@ export class YukilogPageHome extends YukilogElement {
   onConnect() {
     const sortParam = parseQuery().get('sort');
     if (sortParam && SORT_TITLES[sortParam]) this.#sort = sortParam;
+    if (window.scrollY > window.innerHeight * 0.5) {
+      this.#contentRevealed = true;
+      this.#visitedFeed = true;
+    }
+    this.addEventListener('yukilog:hero-enter', this.#onHeroEnter, { signal: this.signal });
     window.addEventListener('wheel', this.#onWheel, { passive: false, signal: this.signal });
     window.addEventListener('scroll', this.#onScrollSettle, { passive: true, signal: this.signal });
     void this.#load();
   }
 
   onDisconnect() {
-    clearTimeout(this.#snapTimer);
+    cancelSmoothScroll();
     clearTimeout(this.#settleTimer);
   }
 
@@ -69,22 +83,86 @@ export class YukilogPageHome extends YukilogElement {
     return Math.round(hero?.getBoundingClientRect().height || window.innerHeight);
   }
 
+  /** 首页下方内容区首次进入时的三拍分幕编排（左刊头 → 左卡片流 → 右双面板，绝不碰 .rail 的 sticky 定位）。 */
+  #playContentEntrance(force = false) {
+    if (this.#contentRevealed && !force) return;
+    this.#contentRevealed = true;
+    this.#visitedFeed = true;
+    const head = this.$('.masthead-minimal');
+    const cards = this.$$('.feed-list > *');
+    const panels = this.$$('.rail > .rail-panel, .rail > .rail-sub');
+    if (head) {
+      animateStagger([head], { direction: 0, distance: 18, duration: 420, delayBase: 0, scale: 0.99 });
+    }
+    if (cards.length) {
+      animateStagger(cards.slice(0, 6), { direction: 0, stagger: 55, distance: 26, duration: 460, delayBase: 60, scale: 0.975 });
+    }
+    if (panels.length) {
+      animateStagger(panels, { direction: 1, stagger: 70, distance: 22, duration: 480, delayBase: 110, scale: 0.985 });
+    }
+  }
+
+  /** 统一首屏 ↔ 内容区翻页调度（ENTER 按钮与鼠标滚轮共用 GPU 缓存壁纸樱雪斜切）。 */
+  #flipHeroSection(goingDown, origin = {}) {
+    if (this.#snapping) return;
+    const h = this.#heroHeight();
+    const targetY = goingDown ? h : 0;
+    this.#snapping = true;
+    clearTimeout(this.#settleTimer);
+
+    void runSceneTransition(
+      () => {
+        if (!goingDown) {
+          window.dispatchEvent(new CustomEvent('yukilog:hero-stage', { detail: { staging: true } }));
+        }
+        window.scrollTo({ top: targetY, behavior: 'instant' });
+      },
+      {
+        x: origin.x,
+        y: origin.y,
+        direction: goingDown ? 1 : -1,
+        toHero: !goingDown,
+        onRevealStart: () => {
+          if (goingDown) {
+            this.#playContentEntrance(true);
+          } else {
+            setTimeout(() => {
+              if (window.scrollY < 40) playHeroReveal();
+            }, 360);
+          }
+        },
+      },
+    ).then(() => {
+      this.#snapping = false;
+      this.#wheelLockUntil = performance.now() + 360;
+    });
+  }
+
+  #onHeroEnter = (event) => {
+    const { x, y } = event.detail || {};
+    this.#flipHeroSection(true, { x, y });
+  };
+
   #snapTo(top) {
     this.#snapping = true;
-    clearTimeout(this.#snapTimer);
-    window.scrollTo({
-      top,
-      behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
-    });
-    this.#snapTimer = setTimeout(() => {
+    clearTimeout(this.#settleTimer);
+    const goingDown = top > 0;
+    void smoothScrollTo(top, { duration: 720 }).then(({ completed }) => {
       this.#snapping = false;
-    }, 560);
+      this.#wheelLockUntil = performance.now() + 260;
+      if (!completed) return;
+      if (goingDown) {
+        this.#playContentEntrance(false);
+      } else if (this.#visitedFeed) {
+        playHeroReveal();
+      }
+    });
   }
 
   /**
-   * 首屏 ↔ 内容区整屏磁吸：
-   * - 在首屏向下滚 → 直接平滑滑到内容区顶部（y = heroHeight）；
-   * - 在内容区顶部附近（或半首屏过渡带内）向上滚 → 直接平滑滚回顶部（y = 0），绝不停在半截中间态；
+   * 首屏 ↔ 内容区整屏滚轮翻页（与 ENTER 统一采用首屏壁纸樱雪斜切）：
+   * - 在首屏向下滚 → 触发樱雪斜切切入内容区顶部并分幕亮相；
+   * - 在内容区顶部向上滚 → 触发反向樱雪斜切回到首屏并播放全元素水波纹入场；
    * - 若光标在右侧可滚动面板内且面板还能滚，绝不劫持其内部滚轮。
    */
   #onWheel = (event) => {
@@ -99,18 +177,18 @@ export class YukilogPageHome extends YukilogElement {
 
     const h = this.#heroHeight();
     const y = window.scrollY;
-    if (this.#snapping) {
-      if (y < h + 24) event.preventDefault();
+    if (this.#snapping || performance.now() < this.#wheelLockUntil) {
+      if (y < h + 40) event.preventDefault();
       return;
     }
 
     const projectedY = y + event.deltaY;
     if (event.deltaY > 0 && y < h - 8) {
       event.preventDefault();
-      this.#snapTo(h);
+      this.#flipHeroSection(true, { x: event.clientX, y: event.clientY });
     } else if (event.deltaY < 0 && y > 4 && (y <= h + 24 || projectedY < h)) {
       event.preventDefault();
-      this.#snapTo(0);
+      this.#flipHeroSection(false, { x: event.clientX, y: event.clientY });
     }
   };
 

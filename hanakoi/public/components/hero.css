@@ -10,6 +10,7 @@
   overflow: hidden;
   isolation: isolate;
   --scroll-y: 0px;
+  --hero-exit: 0;
   --px-bg: 0;
   --py-bg: 0;
   --px-title: 0;
@@ -38,8 +39,7 @@
 .hero-bg-parallax {
   position: absolute;
   inset: 0;
-  transform: translate3d(calc(var(--px-bg) * -18px), calc(var(--py-bg) * -12px), 0);
-  scale: 1.048;
+  transform: translate3d(calc(var(--px-bg) * -18px), calc(var(--py-bg) * -12px), 0) scale(1.048);
   will-change: transform;
 }
 
@@ -73,17 +73,18 @@
   background-size: contain;
 }
 
-/* 电影级慢推拉（Ken Burns）：偶/奇壁纸交替缓推与缓拉，交叉淡出期间不断崖回弹 */
+/* 电影级慢推拉（Ken Burns）：在蓄势等待态暂停于 scale(1)，与斜切幕布像素级严丝合缝 */
 .hero-slide.is-ken .hero-layer:not(.is-blur) {
   animation: hero-ken-in var(--yk-dur-hero-ken) cubic-bezier(0.25, 0.1, 0.25, 1) forwards;
 }
 
-.hero-slide.is-ken[data-ken-dir='out'] .hero-layer:not(.is-blur):not(.is-contain) {
-  animation-name: hero-ken-out;
-}
-
 .hero-slide.is-ken .hero-layer.is-contain {
   animation-name: hero-ken-contain;
+}
+
+.hero.is-waiting .hero-slide.is-ken .hero-layer:not(.is-blur) {
+  animation: none;
+  transform: none;
 }
 
 @keyframes hero-ken-in {
@@ -92,15 +93,6 @@
   }
   to {
     transform: scale(1.075) translate3d(-1.1%, -0.8%, 0);
-  }
-}
-
-@keyframes hero-ken-out {
-  from {
-    transform: scale(1.075) translate3d(1%, 0.6%, 0);
-  }
-  to {
-    transform: scale(1) translate3d(0, 0, 0);
   }
 }
 
@@ -140,6 +132,40 @@
   pointer-events: none;
   transform: translate3d(calc(var(--px-bg) * 9px), 0, 0);
   will-change: transform;
+}
+
+/* 三层波浪外壳槽位负责随入场编排自底部错落涌起，与内部无限横移完全解耦 */
+.wave-slot {
+  position: absolute;
+  inset: 0;
+  will-change: transform, opacity;
+}
+
+.hero.is-waiting .wave-slot {
+  opacity: 0;
+}
+
+.hero.is-choreo .wave-slot-back {
+  animation: hero-wave-rise 660ms var(--yk-ease-wave) 220ms backwards;
+}
+
+.hero.is-choreo .wave-slot-mid {
+  animation: hero-wave-rise 660ms var(--yk-ease-wave) 310ms backwards;
+}
+
+.hero.is-choreo .wave-slot-front {
+  animation: hero-wave-rise 660ms var(--yk-ease-wave) 400ms backwards;
+}
+
+@keyframes hero-wave-rise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 56px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
 }
 
 .hero-waves .wave {
@@ -185,6 +211,8 @@
   gap: 5.2vh;
   text-align: center;
   pointer-events: none;
+  opacity: clamp(0, calc(1 - var(--hero-exit) * 1.25), 1);
+  transform: translate3d(0, calc(var(--hero-exit) * -32px), 0) scale(calc(1 - var(--hero-exit) * 0.055));
   transition:
     opacity var(--yk-dur-slow) var(--yk-ease-out),
     transform var(--yk-dur-slow) var(--yk-ease-out),
@@ -231,17 +259,19 @@
   user-select: none;
 }
 
-/* 外层槽位负责首屏进场动画与悬停字间距舒展，与内层跳动彻底解耦不冲突 */
+/* 外层槽位负责首屏协同入场与悬停字间距舒展，与内层跳动彻底解耦不冲突 */
 .hero-char-slot {
   display: inline-block;
   padding-inline: 0;
-  animation: hero-char-in 700ms var(--yk-ease-out) backwards;
-  animation-delay: calc(var(--char-index) * 55ms);
   transition: padding-inline 460ms var(--yk-ease-spring);
 }
 
 .hero.is-waiting .hero-char-slot {
-  animation-play-state: paused;
+  opacity: 0;
+}
+
+.hero.is-choreo .hero-char-slot {
+  animation: hero-char-in 680ms var(--yk-ease-wave) calc(60ms + var(--char-index) * 48ms) backwards;
 }
 
 .hero-title:hover .hero-char-slot,
@@ -278,11 +308,11 @@
 @keyframes hero-char-in {
   from {
     opacity: 0;
-    transform: translate3d(0, 22px, 0);
+    transform: translate3d(0, 28px, 0) scale(0.92);
   }
   to {
     opacity: 1;
-    transform: translate3d(0, 0, 0);
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
@@ -347,7 +377,21 @@
 
 .hero.is-waiting .welcome-quote {
   opacity: 0;
-  translate: 0 18px;
+}
+
+.hero.is-choreo .welcome-quote {
+  animation: hero-quote-in 620ms var(--yk-ease-wave) 180ms backwards;
+}
+
+@keyframes hero-quote-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 26px, 0) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
 }
 
 /* 独立内嵌光晕层：保持社交图标上方气泡不被 overflow 裁切 */
@@ -473,6 +517,25 @@
     box-shadow 260ms ease;
 }
 
+.hero.is-waiting .social-icon {
+  opacity: 0;
+}
+
+.hero.is-choreo .social-icon {
+  animation: hero-social-pop 480ms var(--yk-ease-spring) calc(340ms + var(--social-index, 0) * 44ms) backwards;
+}
+
+@keyframes hero-social-pop {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.65);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
 .social-icon:hover {
   background: rgb(255 255 255 / 11%);
   filter: brightness(1.26);
@@ -527,6 +590,37 @@
   color: rgb(238 243 248 / 92%);
   pointer-events: none;
   filter: drop-shadow(0 2px 12px rgb(9 17 30 / 65%));
+  transform: scale(1);
+  transition: transform 280ms var(--yk-ease-spring), color 220ms ease;
+}
+
+.hero.is-waiting .enter-guide {
+  opacity: 0;
+}
+
+.hero.is-choreo .enter-guide {
+  animation: hero-enter-rise 540ms var(--yk-ease-wave) 440ms backwards;
+}
+
+@keyframes hero-enter-rise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 20px, 0) scale(0.86);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.enter-button:hover .enter-guide {
+  transform: scale(1.12);
+  color: #ffffff;
+}
+
+.enter-button:active .enter-guide {
+  transform: scale(0.98);
+  transition-duration: 110ms;
 }
 
 .enter-guide span {

@@ -181,8 +181,10 @@
   --yk-z-nav: 60;
   --yk-z-dropdown: 120;
   --yk-z-modal: 300;
+  --yk-z-transition: 360;
   --yk-z-lightbox: 400;
   --yk-z-toast: 500;
+  --yk-z-cursor: 900;
 
   /* ===== 动效 Token ===== */
   --yk-dur-fast: 150ms;
@@ -191,7 +193,12 @@
   --yk-dur-hero-slide: 1400ms;
   --yk-dur-hero-ken: 11.5s;
   --yk-dur-hero-hop: 460ms;
+  --yk-dur-transition-in: 380ms;
+  --yk-dur-transition-out: 480ms;
+  --yk-dur-reveal: 1450ms;
   --yk-ease-out: cubic-bezier(0.22, 0.61, 0.36, 1);
   --yk-ease-spring: cubic-bezier(0.2, 0.75, 0.3, 1);
   --yk-ease-wave: cubic-bezier(0.22, 1, 0.36, 1);
+  --yk-ease-dramatic: cubic-bezier(0.76, 0, 0.24, 1);
+  --yk-ease-ripple: cubic-bezier(0.22, 0.88, 0.32, 1);
 }

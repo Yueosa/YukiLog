@@ -44,6 +44,58 @@
   pointer-events: none;
 }
 
+/* 首屏开场/回首页蓄势态与协同入场编排（随水波纹扩散到顶边依次浮现） */
+.nav-corners.is-waiting .brand,
+.nav-corners.is-waiting .nav-item,
+.nav-corners.is-waiting .nav-actions {
+  opacity: 0;
+}
+
+.nav-corners.is-choreo .brand {
+  animation: yk-nav-brand-in 560ms var(--yk-ease-wave) 200ms backwards;
+}
+
+.nav-corners.is-choreo .nav-item {
+  animation: yk-nav-tab-in 520ms var(--yk-ease-wave) calc(220ms + var(--nav-index, 0) * 48ms) backwards;
+}
+
+.nav-corners.is-choreo .nav-actions {
+  animation: yk-nav-action-in 560ms var(--yk-ease-wave) 280ms backwards;
+}
+
+@keyframes yk-nav-brand-in {
+  from {
+    opacity: 0;
+    transform: translate3d(-18px, -12px, 0) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes yk-nav-tab-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -16px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes yk-nav-action-in {
+  from {
+    opacity: 0;
+    transform: translate3d(18px, -12px, 0) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
 .nav-corners .brand {
   justify-self: start;
   font-size: 20px;

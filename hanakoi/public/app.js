@@ -7,6 +7,8 @@
 import '../shared/components/index.js';
 import './components/prelude.js';
 import './components/atmosphere.js';
+import './components/cursor.js';
+import './components/transition-stage.js';
 import './components/page-head.js';
 import './components/subscribe-modal.js';
 import './components/hero.js';
@@ -22,7 +24,13 @@ import './pages/search.js';
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../shared/core/element.js';
 import { html, renderInto } from '../shared/core/html.js';
-import { animatePageEnter, syncPillThumb } from '../shared/core/motion.js';
+import {
+  animatePageEnter,
+  playHeroReveal,
+  runSceneTransition,
+  smoothScrollTo,
+  syncPillThumb,
+} from '../shared/core/motion.js';
 import { ensureCurrentNavState, restoreScrollForCurrent } from '../shared/core/nav-state.js';
 import { navigatePath } from '../shared/core/router.js';
 import { openSubscribeModal } from './components/subscribe-modal.js';
@@ -72,6 +80,25 @@ export class YukilogApp extends YukilogElement {
   #shellMounted = false;
   #currentRouteKey = '';
   #prevNavKey = '';
+  #navSeq = 0;
+  #navChoreoTimer = 0;
+
+  #playNavChoreo() {
+    const corners = this.$('.nav-corners');
+    if (!corners) return;
+    clearTimeout(this.#navChoreoTimer);
+    corners.classList.remove('is-waiting', 'is-choreo');
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    void corners.offsetWidth;
+    corners.classList.add('is-choreo');
+    this.#navChoreoTimer = setTimeout(() => {
+      corners.classList.remove('is-choreo');
+    }, 1160);
+  }
+
+  onDisconnect() {
+    clearTimeout(this.#navChoreoTimer);
+  }
 
   onConnect() {
     if ('scrollRestoration' in history) {
@@ -82,25 +109,103 @@ export class YukilogApp extends YukilogElement {
     const onRoute = (event) => {
       const isPop = event?.type === 'popstate';
       const prevKey = this.#activeNavKey();
-      this.#route = matchRoute(window.location.pathname);
+      const prevRouteKey = this.#currentRouteKey;
+      const nextRoute = matchRoute(window.location.pathname);
+      const nextRouteKey = `${nextRoute.name}:${nextRoute.slug || ''}`;
+      const returningHomeFromFeed =
+        nextRoute.name === 'home' && prevRouteKey === 'home:' && window.scrollY > 40 && !window.location.hash;
+      const pageChanged = nextRouteKey !== prevRouteKey;
+
+      this.#route = nextRoute;
       const nextKey = this.#activeNavKey();
       this.#mobileOpen = false;
       this.#pastHero = this.#route.name !== 'home';
       const dir = this.#routeDirection(prevKey, nextKey);
       this.#prevNavKey = prevKey;
-      this.#syncRouteView(dir);
       this.#syncMobileDrawer();
-      if (isPop) {
-        const restored = restoreScrollForCurrent();
-        if (!restored && !window.location.hash) {
+
+      const applyNow = (animateEnter) => {
+        this.#syncRouteView(dir, animateEnter);
+        if (isPop) {
+          const restored = restoreScrollForCurrent();
+          if (!restored && !window.location.hash) {
+            window.scrollTo({ top: 0, behavior: 'instant' });
+          }
+        } else if (!window.location.hash) {
           window.scrollTo({ top: 0, behavior: 'instant' });
         }
-      } else if (!window.location.hash) {
-        window.scrollTo({ top: 0, behavior: 'instant' });
+        this.#onScroll();
+      };
+
+      if (!isPop && (pageChanged || returningHomeFromFeed)) {
+        const seq = ++this.#navSeq;
+        const goingHomeHero = nextRoute.name === 'home' && !window.location.hash;
+        void runSceneTransition(
+          () => {
+            if (seq !== this.#navSeq) return;
+            if (goingHomeHero) {
+              window.__yukilogHeroStaging = true;
+              window.dispatchEvent(new CustomEvent('yukilog:hero-stage', { detail: { staging: true } }));
+            }
+            applyNow(false);
+          },
+          {
+            direction: returningHomeFromFeed ? -1 : dir || 1,
+            toHero: goingHomeHero,
+            onRevealStart: () => {
+              window.__yukilogHeroStaging = false;
+              if (seq === this.#navSeq && goingHomeHero && window.scrollY < 40) {
+                setTimeout(() => {
+                  if (seq === this.#navSeq && this.#route.name === 'home' && window.scrollY < 40) {
+                    playHeroReveal();
+                  }
+                }, 360);
+              }
+            },
+          },
+        );
+        return;
       }
+
+      applyNow(!isPop);
     };
     window.addEventListener('popstate', onRoute, { signal: this.signal });
     window.addEventListener('yukilog:navigate', onRoute, { signal: this.signal });
+    window.addEventListener(
+      'yukilog:hero-stage',
+      (e) => {
+        const corners = this.$('.nav-corners');
+        if (!corners) return;
+        if (e.detail?.staging) {
+          clearTimeout(this.#navChoreoTimer);
+          corners.classList.remove('is-choreo');
+          corners.classList.add('is-waiting');
+        }
+      },
+      { signal: this.signal },
+    );
+    window.addEventListener(
+      'yukilog:hero-reveal',
+      () => {
+        if (this.#route.name === 'home' && window.scrollY < 40) {
+          this.#playNavChoreo();
+        }
+      },
+      { signal: this.signal },
+    );
+    window.addEventListener(
+      'yukilog:prelude-done',
+      () => {
+        if (this.#route.name === 'home' && window.scrollY < 40) {
+          setTimeout(() => {
+            if (this.#route.name === 'home' && window.scrollY < 40) {
+              playHeroReveal();
+            }
+          }, 280);
+        }
+      },
+      { signal: this.signal },
+    );
     window.addEventListener(
       'yukilog:hero-clean',
       (e) => {
@@ -342,11 +447,12 @@ export class YukilogApp extends YukilogElement {
     return html`
       ${showPrelude ? html`<yukilog-prelude ${awaitHero ? 'await-hero' : ''}></yukilog-prelude>` : ''}
 
-      <div class="nav-corners ${this.#pastHero ? 'hidden' : ''}">
+      <div class="nav-corners ${this.#pastHero ? 'hidden' : ''} ${showPrelude && this.#route.name === 'home' ? 'is-waiting' : ''}">
         <a class="brand" href="/" data-spa>${siteTitle}</a>
         <nav class="nav-links" aria-label="${navCopy.ariaMain}">
           ${NAV.map(
-            (item) => html`<a class="nav-item ${item.key === active ? 'active' : ''}" data-nav-key="${item.key}" href="${item.href}" data-spa>${item.label}</a>`,
+            (item, idx) =>
+              html`<a class="nav-item ${item.key === active ? 'active' : ''}" data-nav-key="${item.key}" href="${item.href}" data-spa style="--nav-index:${idx}">${item.label}</a>`,
           )}
         </nav>
         <div class="nav-actions">
@@ -420,6 +526,8 @@ export class YukilogApp extends YukilogElement {
         <yukilog-icon name="arrow-up" size="18"></yukilog-icon>
       </button>
 
+      <yukilog-transition-stage></yukilog-transition-stage>
+      <yukilog-cursor></yukilog-cursor>
       <yukilog-subscribe-modal></yukilog-subscribe-modal>
       <yukilog-image-viewer></yukilog-image-viewer>
       <yukilog-toast-host></yukilog-toast-host>
@@ -436,8 +544,29 @@ export class YukilogApp extends YukilogElement {
         this.#syncMobileDrawer();
       }, { signal: this.signal });
     }
-    this.$('[data-act="top"]')?.addEventListener('click', () => {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+    this.$('[data-act="top"]')?.addEventListener('click', (e) => {
+      if (this.#route.name === 'home' && window.scrollY > 40) {
+        void runSceneTransition(
+          () => {
+            window.dispatchEvent(new CustomEvent('yukilog:hero-stage', { detail: { staging: true } }));
+            window.scrollTo({ top: 0, behavior: 'instant' });
+            this.#onScroll();
+          },
+          {
+            x: e.clientX,
+            y: e.clientY,
+            direction: -1,
+            toHero: true,
+            onRevealStart: () => {
+              setTimeout(() => {
+                if (this.#route.name === 'home' && window.scrollY < 40) playHeroReveal();
+              }, 360);
+            },
+          },
+        );
+        return;
+      }
+      void smoothScrollTo(0, { duration: 780 });
     }, { signal: this.signal });
     this.$('[data-act="open-subscribe"]')?.addEventListener('click', () => {
       openSubscribeModal();
