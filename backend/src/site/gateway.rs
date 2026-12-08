@@ -488,6 +488,9 @@ fn load_assets(dir: &Path) -> Option<ShellAssets> {
         return None;
     }
     let mut css = Vec::new();
+    if dir.join("shared/tokens/fonts.css").is_file() {
+        css.push("/static/shared/tokens/fonts.css".to_owned());
+    }
     if dir.join("shared/tokens/tokens.css").is_file() {
         css.push("/static/shared/tokens/tokens.css".to_owned());
     }
