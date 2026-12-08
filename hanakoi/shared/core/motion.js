@@ -1,16 +1,18 @@
 /**
  * YukiLog 全站统一流体动效内核（纯原生 Web Animations API，零依赖，自动尊重 prefers-reduced-motion）。
  *
- * 提供 9 类核心动效原语：
+ * 提供 11 类核心动效原语：
  * 1. syncPillThumb            — 胶囊导航/排序/分类/分页的物理弹簧滑块（跨 re-render 自动记住上次位置平滑滑行）
  * 2. animatePageEnter         — 页面按导航顺序方向平滑横移 + 淡入
  * 3. animateStagger           — 卡片组微错落淡入/按方向滑入
  * 4. captureRects / playFlip  — 3×2 ↔ 2×3 布局切换 FLIP 平滑变形
  * 5. scrollToHashTarget       — URL 锚点精准定位与柔和闪环高亮（用于动态/评论直达）
  * 6. smoothScrollTo           — 可控 S 曲线电影运镜滚动（可被用户滚轮/触摸礼貌打断）
- * 7. runSceneTransition       — 调度 <yukilog-transition-stage> 执行全屏覆盖层转场（水波纹/斜切/双幕/柔雾）
- * 8. playHeroReveal           — 调度 <yukilog-transition-stage> 执行进入沉浸式首屏的专属入场揭示（水波纹/光圈/极光）
+ * 7. runSceneTransition       — 调度 <yukilog-transition-stage> 执行全屏覆盖层转场（壁纸樱雪斜切）
+ * 8. playHeroReveal           — 调度 <yukilog-transition-stage> 执行进入沉浸式首屏的专属入场揭示（水波纹）
  * 9. stagePageReveal / triggerPageReveal / onPageReveal — 协调斜切幕后暂候与内页分幕入场揭示时机
+ * 10. armCoverTransition / runCoverTransition / runCoverReturnTransition — 共享封面 FLIP 变形与返回缩回闭环
+ * 11. armBookFlip / consumeBookFlip — 同系列文章内部轻盈左右翻篇方向传递
  */
 
 const REDUCED = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -156,6 +158,29 @@ export function animateEntrance(elements, opts = {}) {
     maxStagger: scaleEnterMs(maxStagger),
     delayForIndex: typeof delayForIndex === 'function' ? (i) => scaleEnterMs(delayForIndex(i)) : null,
   });
+}
+
+/** 共享封面转场起飞前统一退场原语：将周边元素平滑向指定方向微缩淡出（由后续路由卸载自然释放）。 */
+export function animateExit(elements, opts = {}) {
+  if (REDUCED()) return;
+  const { dx = 0, dy = 0, scale = 0.98, duration = 180, stagger = 0, delayBase = 0, maxStagger = 72 } = opts;
+  let index = 0;
+  for (const el of elements) {
+    if (!el || typeof el.animate !== 'function') continue;
+    el.animate(
+      [
+        { opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
+        { opacity: 0, transform: `translate3d(${dx}px, ${dy}px, 0) scale(${scale})` },
+      ],
+      {
+        duration,
+        delay: delayBase + Math.min(index * stagger, maxStagger),
+        easing: 'cubic-bezier(0.4, 0, 1, 1)',
+        fill: 'forwards',
+      },
+    );
+    index += 1;
+  }
 }
 
 /** FLIP 第一步：记录按 data-flip-id 标记的元素旧屏幕矩形。 */
@@ -405,9 +430,19 @@ export function playHeroReveal(opts = {}) {
 /* ==================== 9. 樱雪斜切后内页统一揭示时机协调 ==================== */
 let pageRevealStaged = false;
 let pageRevealFailsafe = 0;
+let suppressPageEntranceCount = 0;
 
 export function isReducedMotion() {
   return REDUCED();
+}
+
+/** 在反向 Cover FLIP 返回列表页时短时屏蔽整页波浪入场，确保目标卡片静止在 0px 精确坐标承接缩回。 */
+export function setSuppressPageEntrance(active) {
+  suppressPageEntranceCount = active ? suppressPageEntranceCount + 1 : Math.max(0, suppressPageEntranceCount - 1);
+}
+
+export function isPageEntranceSuppressed() {
+  return suppressPageEntranceCount > 0;
 }
 
 /** 标记即将挂载的内页进入斜切幕后暂候态，待斜切划开瞬间再统一播放分幕入场。 */
@@ -450,8 +485,7 @@ export function triggerPageReveal() {
  */
 export function onPageReveal(callback, { signal } = {}) {
   if (typeof callback !== 'function') return;
-  if (REDUCED()) {
-    if (!signal?.aborted) callback();
+  if (REDUCED() || isPageEntranceSuppressed()) {
     return;
   }
   if (!isPageRevealStaged()) {
@@ -467,4 +501,110 @@ export function onPageReveal(callback, { signal } = {}) {
     },
     { once: true, signal },
   );
+}
+
+/* ==================== 10. 共享封面 FLIP 变形（进入 + 反向缩回） ==================== */
+let armedCover = null;
+let armedBookFlip = null;
+
+/**
+ * 从任意卡片封面 DOM 采集共享变形源快照（支持普通 <img>、backgroundImage 兜底色与 <yukilog-cover> 内部图片）。
+ * @param {HTMLElement | null} coverEl
+ * @param {{ slug: string, src?: string, bgStyle?: string, kind?: 'article' | 'series' }} meta
+ */
+export function measureCoverOrigin(coverEl, meta = {}) {
+  if (!coverEl || !meta.slug) return null;
+  const r = coverEl.getBoundingClientRect();
+  if (r.width < 12 || r.height < 12) return null;
+
+  const img =
+    coverEl.querySelector?.('img')
+    || coverEl.querySelector?.('yukilog-cover')?.root?.querySelector?.('img')
+    || null;
+  const src = meta.src || img?.currentSrc || img?.getAttribute?.('src') || '';
+  const hasNatural = Boolean(img?.naturalWidth && img?.naturalHeight);
+  const isPortrait = hasNatural
+    ? (img.naturalWidth / img.naturalHeight) < 1.08
+    : (r.width / r.height) < 1.02;
+
+  return {
+    kind: meta.kind || 'article',
+    slug: meta.slug,
+    src,
+    bgStyle: meta.bgStyle || '',
+    isPortrait,
+    radius: getComputedStyle(coverEl).borderRadius || '12px',
+    rect: {
+      left: r.left,
+      top: r.top,
+      width: r.width,
+      height: r.height,
+    },
+    ts: performance.now(),
+  };
+}
+
+/** 在触发 navigatePath 前登记共享封面源信息，由路由层自动消费执行 Cover FLIP。 */
+export function armCoverTransition(origin) {
+  if (!origin || REDUCED()) {
+    armedCover = null;
+    return;
+  }
+  armedCover = { ...origin, ts: performance.now() };
+}
+
+/** 读取并清空匹配的共享封面变形请求（超过 1500ms 自动失效防脏状态）。 */
+export function consumeCoverTransition(expectedKind, expectedSlug) {
+  const cur = armedCover;
+  armedCover = null;
+  if (!cur || performance.now() - cur.ts > 1500) return null;
+  if (expectedKind && cur.kind !== expectedKind) return null;
+  if (expectedSlug && cur.slug !== expectedSlug) return null;
+  return cur;
+}
+
+/** 执行正向共享封面 FLIP：源卡片封面抬升 → 列表柔退 → 目标挂载测量 → 封面无畸变平飞变刊头 → 文本与白纸淡入。 */
+export async function runCoverTransition(onMountTarget, opts = {}) {
+  if (REDUCED() || !transitionStage || typeof transitionStage.runCoverMorph !== 'function') {
+    await onMountTarget?.();
+    opts.onPreHandoff?.();
+    opts.onLandReveal?.({ morphMatched: false });
+    return false;
+  }
+  activeTransitionCount += 1;
+  try {
+    return await transitionStage.runCoverMorph(onMountTarget, opts);
+  } finally {
+    activeTransitionCount = Math.max(0, activeTransitionCount - 1);
+  }
+}
+
+/** 执行反向共享封面 FLIP：详情刊头抬升 → 正文淡出 → 列表页还原滚动 → 刊头缩回原卡片原位（视口外则柔淡收尾）。 */
+export async function runCoverReturnTransition(onMountDest, opts = {}) {
+  if (REDUCED() || !transitionStage || typeof transitionStage.runCoverReturn !== 'function') {
+    await onMountDest?.();
+    return false;
+  }
+  activeTransitionCount += 1;
+  try {
+    return await transitionStage.runCoverReturn(onMountDest, opts);
+  } finally {
+    activeTransitionCount = Math.max(0, activeTransitionCount - 1);
+  }
+}
+
+/* ==================== 11. 文章内连读轻量「书页翻篇」方向信号 ==================== */
+export function armBookFlip(direction = 1) {
+  if (REDUCED()) {
+    armedBookFlip = null;
+    return;
+  }
+  armedBookFlip = { dir: direction >= 0 ? 1 : -1, ts: performance.now() };
+}
+
+export function consumeBookFlip() {
+  const cur = armedBookFlip;
+  armedBookFlip = null;
+  if (!cur || performance.now() - cur.ts > 1500) return 0;
+  return cur.dir;
 }

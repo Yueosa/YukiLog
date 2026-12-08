@@ -28,15 +28,20 @@ import {
   PAGE_REVEAL_DELAY_MS,
   animatePageEnter,
   clearPageRevealStage,
+  consumeBookFlip,
+  consumeCoverTransition,
   isPageRevealStaged,
   playHeroReveal,
+  runCoverReturnTransition,
+  runCoverTransition,
   runSceneTransition,
+  setSuppressPageEntrance,
   smoothScrollTo,
   stagePageReveal,
   syncPillThumb,
   triggerPageReveal,
 } from '../shared/core/motion.js';
-import { ensureCurrentNavState, restoreScrollForCurrent } from '../shared/core/nav-state.js';
+import { ensureCurrentNavState, getSavedScrollYForCurrent, restoreScrollForCurrent } from '../shared/core/nav-state.js';
 import { navigatePath } from '../shared/core/router.js';
 import { openSubscribeModal } from './components/subscribe-modal.js';
 import { PUBLIC_COPY } from '../shared/copy/public.js';
@@ -113,6 +118,7 @@ export class YukilogApp extends YukilogElement {
     this.#pastHero = this.#route.name !== 'home';
     const onRoute = (event) => {
       const isPop = event?.type === 'popstate';
+      const prevRoute = this.#route;
       const prevKey = this.#activeNavKey();
       const prevRouteKey = this.#currentRouteKey;
       const nextRoute = matchRoute(window.location.pathname);
@@ -120,11 +126,26 @@ export class YukilogApp extends YukilogElement {
       const returningHomeFromFeed =
         nextRoute.name === 'home' && prevRouteKey === 'home:' && window.scrollY > 40 && !window.location.hash;
       const pageChanged = nextRouteKey !== prevRouteKey;
+      const savedPopScrollY = isPop ? getSavedScrollYForCurrent() : 0;
+
+      // 在切换路由前先捕获来源页与已登记的共享变形/书页翻篇意图
+      const prevPage = this.$('.content')?.firstElementChild || null;
+      const coverOrigin = !isPop && nextRoute.name === 'article'
+        ? consumeCoverTransition('article', nextRoute.slug)
+        : null;
+      const bookFlipDir = !isPop && prevRoute.name === 'article' && nextRoute.name === 'article'
+        ? consumeBookFlip()
+        : 0;
+      const canCoverReturn =
+        isPop
+        && prevRoute.name === 'article'
+        && ['home', 'articles', 'series-detail'].includes(nextRoute.name);
+      const returnOrigin = canCoverReturn ? prevPage?.captureMastheadOrigin?.() : null;
 
       this.#route = nextRoute;
       const nextKey = this.#activeNavKey();
       this.#mobileOpen = false;
-      this.#pastHero = this.#route.name !== 'home';
+      this.#pastHero = this.#route.name !== 'home' || (isPop && savedPopScrollY > window.innerHeight * 0.45);
       const dir = this.#routeDirection(prevKey, nextKey);
       this.#prevNavKey = prevKey;
       this.#syncMobileDrawer();
@@ -142,9 +163,97 @@ export class YukilogApp extends YukilogElement {
         this.#onScroll();
       };
 
-      if (!isPop && (pageChanged || returningHomeFromFeed)) {
+      // 1. 正向共享封面 FLIP（首页卡 / 文章展柜 / 无章系列 / 文末封面上下篇 → 文章白纸顶封）
+      if (coverOrigin && pageChanged) {
         const seq = ++this.#navSeq;
-        const goingHomeHero = nextRoute.name === 'home' && !window.location.hash;
+        clearPageRevealStage();
+        void runCoverTransition(
+          async () => {
+            if (seq !== this.#navSeq) return;
+            const currentEl = this.$('.content')?.firstElementChild;
+            if (currentEl?.tagName?.toLowerCase() === 'yukilog-page-article') {
+              currentEl.setMorphHold?.(true);
+            }
+            applyNow(false);
+            const page = this.$('.content')?.firstElementChild;
+            page?.setMorphHold?.(true);
+            await page?.whenMastheadReady?.();
+          },
+          {
+            origin: coverOrigin,
+            contentEl: this.$('.content'),
+            onSourceExit: () => prevPage?.playCoverExit?.(coverOrigin.slug) || false,
+            getTarget: () => this.$('.content')?.firstElementChild?.getMastheadTargets?.() || null,
+            onPreHandoff: () => {
+              if (seq !== this.#navSeq) return;
+              this.$('.content')?.firstElementChild?.prepareMorphHandoff?.();
+            },
+            onLandReveal: (info) => {
+              if (seq !== this.#navSeq) return;
+              this.$('.content')?.firstElementChild?.playMorphReveal?.(info);
+            },
+          },
+        );
+        return;
+      }
+
+      // 2. 同系列文章内轻量书页翻篇（文末系列上下章 / 左下选集浮窗）
+      if (bookFlipDir && pageChanged && prevPage?.tagName?.toLowerCase() === 'yukilog-page-article') {
+        const seq = ++this.#navSeq;
+        clearPageRevealStage();
+        void (async () => {
+          await prevPage.playBookFlipOut?.(bookFlipDir);
+          if (seq !== this.#navSeq) return;
+          prevPage.setPendingBookFlip?.(bookFlipDir);
+          applyNow(false);
+        })();
+        return;
+      }
+
+      // 3. 详情页返回列表页的反向共享封面 FLIP（文章收卷退场 → 列表页空间归位 + 刊头缩回原卡片）
+      if (returnOrigin && pageChanged) {
+        const seq = ++this.#navSeq;
+        clearPageRevealStage();
+        void runCoverReturnTransition(
+          async () => {
+            if (seq !== this.#navSeq) return;
+            setSuppressPageEntrance(true);
+            try {
+              applyNow(false);
+              const destPage = this.$('.content')?.firstElementChild;
+              await destPage?.whenListReady?.();
+            } finally {
+              setSuppressPageEntrance(false);
+            }
+            if (seq !== this.#navSeq) return;
+            if (savedPopScrollY > 0) {
+              const maxY = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+              window.scrollTo({ top: Math.min(savedPopScrollY, maxY), behavior: 'instant' });
+              this.#onScroll();
+            }
+          },
+          {
+            origin: returnOrigin,
+            contentEl: this.$('.content'),
+            onArticleExit: () => prevPage?.playCoverReturnExit?.() || false,
+            findDestCover: () => this.$('.content')?.firstElementChild?.findArticleCoverTarget?.(returnOrigin.slug) || null,
+            onDestEnter: (slug) => {
+              if (seq !== this.#navSeq) return;
+              this.$('.content')?.firstElementChild?.playCoverReturnEnter?.(slug);
+            },
+            onDestLanded: (slug) => {
+              if (seq !== this.#navSeq) return;
+              this.$('.content')?.firstElementChild?.playCoverReturnLanded?.(slug);
+            },
+          },
+        );
+        return;
+      }
+
+      // 4. 其余所有跨页切换（含浏览器后退 / 鼠标侧键顶级页回切）：统一左→右樱雪斜切 + 分幕入场
+      if (pageChanged || returningHomeFromFeed) {
+        const seq = ++this.#navSeq;
+        const goingHomeHero = nextRoute.name === 'home' && !window.location.hash && (!isPop || savedPopScrollY < 40);
         void runSceneTransition(
           () => {
             if (seq !== this.#navSeq) return;
@@ -183,7 +292,7 @@ export class YukilogApp extends YukilogElement {
         return;
       }
 
-      applyNow(!isPop);
+      applyNow(false);
     };
     window.addEventListener('popstate', onRoute, { signal: this.signal });
     window.addEventListener('yukilog:navigate', onRoute, { signal: this.signal });

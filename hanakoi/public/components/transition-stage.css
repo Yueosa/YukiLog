@@ -249,3 +249,98 @@
     transform: scale(8.4);
   }
 }
+
+/* ==================== 三、共享封面 FLIP 变形浮层（横图变顶封 / 竖图立绘直飞右框） ==================== */
+.trans-morph {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.trans-morph.is-active {
+  opacity: 1;
+  visibility: visible;
+}
+
+.morph-ambient {
+  position: fixed;
+  overflow: hidden;
+  opacity: 0;
+  background: var(--yk-color-hero-bg-bottom);
+  will-change: transform, opacity;
+}
+
+.morph-ambient-bg {
+  position: absolute;
+  inset: 0;
+  background-position: center;
+  background-size: cover;
+  filter: blur(28px) saturate(1.22) brightness(0.96);
+  transform: scale(1.2);
+}
+
+.morph-ambient-scrim {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(
+      110deg,
+      rgb(18 27 40 / 40%) 0%,
+      rgb(18 27 40 / 24%) 54%,
+      rgb(18 27 40 / 12%) 100%
+    ),
+    linear-gradient(
+      180deg,
+      rgb(255 255 255 / 6%) 0%,
+      rgb(18 27 40 / 0%) 55%,
+      rgb(18 27 40 / 28%) 100%
+    );
+}
+
+.morph-card {
+  position: fixed;
+  overflow: hidden;
+  opacity: 0;
+  background: var(--yk-color-surface-muted);
+  box-shadow: 0 22px 50px -16px rgb(16 24 34 / 32%);
+  will-change: left, top, width, height, border-radius, opacity;
+}
+
+.trans-morph.is-portrait-flight .morph-card {
+  border: 1px solid rgb(255 255 255 / 34%);
+  box-shadow: 0 22px 48px -12px rgb(6 10 18 / 60%);
+}
+
+.morph-img,
+.morph-fallback {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: none;
+}
+
+.morph-img {
+  object-fit: cover;
+}
+
+.morph-img.is-visible,
+.morph-fallback.is-visible {
+  display: block;
+}
+
+.morph-card-scrim {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background: linear-gradient(
+    180deg,
+    rgb(15 23 36 / 16%) 0%,
+    rgb(15 23 36 / 0%) 28%,
+    rgb(15 23 36 / 10%) 56%,
+    rgb(15 23 36 / 54%) 100%
+  );
+  will-change: opacity;
+}

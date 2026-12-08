@@ -146,6 +146,13 @@ export function getBackLabel(fallbackLabel = PUBLIC_COPY.navOrigins.articles) {
   return history.state?.fromLabel || fallbackLabel;
 }
 
+/** 查询当前历史条目已保存的垂直滚动位置（用于判断后退回首页是回首屏还是回内容流）。 */
+export function getSavedScrollYForCurrent() {
+  const id = history.state?.__ykNavId;
+  const saved = id ? scrollMemory.get(id) : null;
+  return saved?.y || 0;
+}
+
 /**
  * 在 popstate/hashchange 回到历史记录项时，等待异步内容撑开高度后无损恢复滚动位置。
  * 用户一旦手动滚轮或触控操作立即让出控制权，绝不跟用户抢滚动条。

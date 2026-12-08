@@ -3,6 +3,7 @@
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html } from '../../shared/core/html.js';
 import { formatDotDate } from '../../shared/core/format.js';
+import { armCoverTransition, measureCoverOrigin } from '../../shared/core/motion.js';
 import { navigatePath } from '../../shared/core/router.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
 
@@ -58,13 +59,82 @@ export class YukilogArticleCard extends YukilogElement {
     `;
   }
 
+  /** 供首页反向 Cover FLIP 查询当前卡片封面的视口位置。 */
+  getCoverTarget() {
+    const coverEl = this.$('.article-cover');
+    if (!coverEl || !this.#article?.coverUrl) return null;
+    const r = coverEl.getBoundingClientRect();
+    if (r.width < 20 || r.height < 20 || r.bottom < 48 || r.top > window.innerHeight - 24) return null;
+    return {
+      el: coverEl,
+      rect: { left: r.left, top: r.top, width: r.width, height: r.height },
+      radius: getComputedStyle(coverEl).borderRadius || '12px',
+    };
+  }
+
+  /** 供首页正向起飞 / 反向缩回时精细协调本卡文案，绝不移动整卡坐标以保证封面 0px 精准落位。 */
+  playCoverLifted() {
+    const cov = this.$('.article-cover');
+    if (cov) cov.style.visibility = 'hidden';
+    const card = this.$('.article');
+    if (card && typeof card.animate === 'function') {
+      card.animate(
+        [{ opacity: 1 }, { opacity: 0 }],
+        { duration: 155, easing: 'ease-out', fill: 'forwards' },
+      );
+    }
+  }
+
+  playCopyReturn() {
+    const copy = this.$('.article-copy');
+    if (!copy || typeof copy.animate !== 'function') return;
+    copy.animate(
+      [
+        { opacity: 0, transform: 'translate3d(0, 14px, 0)' },
+        { opacity: 1, transform: 'translate3d(0, 0, 0)' },
+      ],
+      { duration: 420, delay: 110, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'backwards' },
+    );
+  }
+
+  playLandedPulse() {
+    const card = this.$('.article');
+    if (!card || typeof card.animate !== 'function') return;
+    card.animate(
+      [
+        { boxShadow: '0 18px 36px -16px color-mix(in srgb, var(--yk-color-primary) 42%, transparent)' },
+        { boxShadow: '0 2px 10px rgb(28 39 51 / 4%)' },
+      ],
+      { duration: 420, easing: 'ease-out' },
+    );
+  }
+
+  #armArticleCover() {
+    const art = this.#article;
+    if (!art?.coverUrl) return;
+    const coverEl = this.$('.article-cover');
+    if (!coverEl) return;
+    armCoverTransition(
+      measureCoverOrigin(coverEl, {
+        kind: 'article',
+        slug: art.slug,
+        src: art.coverUrl,
+      }),
+    );
+  }
+
   onRendered() {
+    const artSlugPath = this.#article?.slug ? `/articles/${this.#article.slug}` : '';
     for (const a of this.$$('a[data-spa]')) {
       a.addEventListener('click', (e) => {
         if (e.metaKey || e.ctrlKey || e.shiftKey) return;
         e.preventDefault();
         e.stopPropagation();
-        navigatePath(a.getAttribute('href'));
+        const href = a.getAttribute('href');
+        if (artSlugPath && href === artSlugPath) {
+          this.#armArticleCover();
+        }
+        navigatePath(href);
       }, { signal: this.signal });
     }
 
@@ -78,6 +148,7 @@ export class YukilogArticleCard extends YukilogElement {
           window.open(href, '_blank', 'noopener,noreferrer');
           return;
         }
+        this.#armArticleCover();
         navigatePath(href);
       }, { signal: this.signal });
     }

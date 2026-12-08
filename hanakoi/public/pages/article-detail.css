@@ -1962,17 +1962,35 @@
   }
 }
 
-/* ===== 斜切后入场暂候态 ===== */
+/* ===== 斜切后入场暂候态 & 共享封面 FLIP 落位暂候态 ===== */
 .inner-page.is-staging .post-masthead,
 .inner-page.is-staging .article-page,
-.inner-page.is-staging .post-toc {
+.inner-page.is-staging .post-toc,
+.inner-page.is-morph-holding .post-masthead,
+.inner-page.is-morph-holding .article-page,
+.inner-page.is-morph-holding .post-toc {
+  opacity: 0;
+}
+
+/* 100% 像素落位交接帧：真实刊头封面与立绘提前在浮层背后亮出完成 GPU 栅格化，文字/白纸/目录继续等待浮层撤去再优雅淡入 */
+.inner-page.is-morph-cover-only .masthead-top,
+.inner-page.is-morph-cover-only .masthead-copy,
+.inner-page.is-morph-cover-only .article-page,
+.inner-page.is-morph-cover-only .post-toc {
   opacity: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .inner-page.is-staging .post-masthead,
   .inner-page.is-staging .article-page,
-  .inner-page.is-staging .post-toc {
+  .inner-page.is-staging .post-toc,
+  .inner-page.is-morph-holding .post-masthead,
+  .inner-page.is-morph-holding .article-page,
+  .inner-page.is-morph-holding .post-toc,
+  .inner-page.is-morph-cover-only .masthead-top,
+  .inner-page.is-morph-cover-only .masthead-copy,
+  .inner-page.is-morph-cover-only .article-page,
+  .inner-page.is-morph-cover-only .post-toc {
     opacity: 1;
   }
 }

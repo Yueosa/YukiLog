@@ -8,9 +8,14 @@
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html, renderInto } from '../../shared/core/html.js';
 import {
+  animateEntrance,
+  animateExit,
   animateStagger,
+  armCoverTransition,
   captureRects,
+  isPageEntranceSuppressed,
   isReducedMotion,
+  measureCoverOrigin,
   onPageReveal,
   playFlip,
   scaleEnterMs,
@@ -606,6 +611,7 @@ export class YukilogPageSeriesDetail extends YukilogElement {
 
   #series = null;
   #loading = true;
+  #listReadyResolvers = [];
   #order = 'asc';
   #layout = 'grid-3';
   #page = 1;
@@ -639,6 +645,10 @@ export class YukilogPageSeriesDetail extends YukilogElement {
     void this.#load();
   }
 
+  onDisconnect() {
+    this.#resolveListReady();
+  }
+
   attributeChangedCallback(name, oldVal, newVal) {
     if (name === 'slug' && oldVal !== newVal && this.isConnected) {
       this.#page = 1;
@@ -664,7 +674,100 @@ export class YukilogPageSeriesDetail extends YukilogElement {
     } finally {
       this.#loading = false;
       this.requestRender();
+      this.#resolveListReady();
     }
+  }
+
+  /** 等待系列详情文章卡片就绪（供无章系列反向 Cover FLIP 定位使用）。 */
+  whenListReady(timeoutMs = 550) {
+    if (!this.#loading && this.#series) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(true);
+      };
+      const timer = setTimeout(done, timeoutMs);
+      this.#listReadyResolvers.push(done);
+    });
+  }
+
+  #resolveListReady() {
+    if (!this.#listReadyResolvers.length) return;
+    const list = this.#listReadyResolvers.splice(0);
+    for (const fn of list) fn();
+  }
+
+  /** 返回无章系列展柜中指定文章卡封面的视口几何（有章模式无大图返回 null）。 */
+  findArticleCoverTarget(slug) {
+    if (!slug) return null;
+    const card = this.$(`.shelf .card[data-flip-id="${CSS.escape(slug)}"]`);
+    const coverEl = card?.querySelector('.card-cover');
+    if (!coverEl) return null;
+    const r = coverEl.getBoundingClientRect();
+    if (r.width < 20 || r.height < 20 || r.bottom < 48 || r.top > window.innerHeight - 24) return null;
+    return {
+      el: coverEl,
+      rect: { left: r.left, top: r.top, width: r.width, height: r.height },
+      radius: getComputedStyle(coverEl).borderRadius || '12px',
+    };
+  }
+
+  playCoverExit(activeSlug) {
+    if (isReducedMotion()) return false;
+    animateExit([this.$('yukilog-page-head')], { dy: -18, scale: 0.985, duration: 180 });
+    animateExit([this.$('.detail-toolbar')], { dy: -12, scale: 0.99, duration: 170 });
+    animateExit([this.$('.pager-wrap')], { dy: 16, scale: 0.98, duration: 165 });
+    const siblings = [];
+    for (const card of this.$$('.shelf .card')) {
+      if (card.dataset.flipId === activeSlug) {
+        const cov = card.querySelector('.card-cover');
+        if (cov) cov.style.visibility = 'hidden';
+        animateExit([card.querySelector('.card-body')], { dy: 10, scale: 0.98, duration: 150 });
+        animateExit([card], { scale: 1, duration: 165 });
+      } else {
+        siblings.push(card);
+      }
+    }
+    animateExit(siblings, { dy: 16, scale: 0.955, duration: 185, stagger: 16, maxStagger: 64 });
+    return true;
+  }
+
+  playCoverReturnEnter(returnSlug) {
+    if (isReducedMotion()) return;
+    const head = this.$('yukilog-page-head');
+    const toolbar = this.$('.detail-toolbar');
+    const pager = this.$('.pager-wrap');
+    if (head) animateEntrance([head], { dx: 0, dy: -18, duration: 420, delayBase: 0, scale: 0.99 });
+    if (toolbar) animateEntrance([toolbar], { dx: 0, dy: -10, duration: 400, delayBase: 35, scale: 0.99 });
+    if (pager) animateEntrance([pager], { dx: 0, dy: 16, duration: 380, delayBase: 140, scale: 0.985 });
+    const siblings = [];
+    for (const card of this.$$('.shelf .card')) {
+      if (returnSlug && card.dataset.flipId === returnSlug) {
+        const body = card.querySelector('.card-body');
+        if (body) animateEntrance([body], { dx: 0, dy: 12, duration: 380, delayBase: 90, scale: 0.99 });
+      } else {
+        siblings.push(card);
+      }
+    }
+    if (siblings.length) {
+      animateEntrance(siblings, { dx: 0, dy: 24, stagger: 38, duration: 460, delayBase: 30, scale: 0.955 });
+    }
+  }
+
+  playCoverReturnLanded(returnSlug) {
+    if (!returnSlug || isReducedMotion()) return;
+    const card = this.$(`.shelf .card[data-flip-id="${CSS.escape(returnSlug)}"]`);
+    if (!card || typeof card.animate !== 'function') return;
+    card.animate(
+      [
+        { boxShadow: '0 16px 34px -16px color-mix(in srgb, var(--yk-color-primary) 42%, transparent)' },
+        { boxShadow: '0 2px 10px rgb(28 39 51 / 4%)' },
+      ],
+      { duration: 420, easing: 'ease-out' },
+    );
   }
 
   #buildChapterGroups(chapters) {
@@ -935,7 +1038,7 @@ export class YukilogPageSeriesDetail extends YukilogElement {
       const rects = this.#pendingFlip;
       this.#pendingFlip = null;
       playFlip(this.root, rects);
-    } else {
+    } else if (!isPageEntranceSuppressed()) {
       animateStagger(this.$$('.shelf .card, .chapter-book'), {
         direction: this.#pendingDir,
         stagger: 32,
@@ -1022,6 +1125,19 @@ export class YukilogPageSeriesDetail extends YukilogElement {
         (e) => {
           if (e.metaKey || e.ctrlKey || e.shiftKey) return;
           e.preventDefault();
+          const slug = a.dataset.flipId || '';
+          const coverEl = a.querySelector('.card-cover');
+          if (slug && coverEl) {
+            const ch = (this.#series?.chapters || []).find((item) => item.slug === slug);
+            armCoverTransition(
+              measureCoverOrigin(coverEl, {
+                kind: 'article',
+                slug,
+                src: ch?.coverUrl || '',
+                bgStyle: ch?.coverUrl ? '' : paletteFor(slug),
+              }),
+            );
+          }
           navigatePath(a.getAttribute('href'));
         },
         { signal: this.signal },

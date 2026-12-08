@@ -7,6 +7,7 @@ import { html, renderInto } from '../../shared/core/html.js';
 import {
   PAGE_REVEAL_DELAY_MS,
   animateEntrance,
+  animateExit,
   animateStagger,
   cancelSmoothScroll,
   isReducedMotion,
@@ -45,6 +46,7 @@ export class YukilogPageHome extends YukilogElement {
   #dynamics = [];
   #pulse = [];
   #loading = true;
+  #listReadyResolvers = [];
   #mounted = false;
   #snapping = false;
   #wheelLockUntil = 0;
@@ -82,6 +84,86 @@ export class YukilogPageHome extends YukilogElement {
     cancelSmoothScroll();
     clearTimeout(this.#settleTimer);
     clearTimeout(this.#revealTimer);
+    this.#resolveListReady();
+  }
+
+  /** 等待首页精选文章流渲染完成（供反向 Cover FLIP 回首页定位使用）。 */
+  whenListReady(timeoutMs = 550) {
+    if (!this.#loading && this.$('.feed-list yukilog-article-card')) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(true);
+      };
+      const timer = setTimeout(done, timeoutMs);
+      this.#listReadyResolvers.push(done);
+    });
+  }
+
+  #resolveListReady() {
+    if (!this.#listReadyResolvers.length) return;
+    const list = this.#listReadyResolvers.splice(0);
+    for (const fn of list) fn();
+  }
+
+  /** 查找首页精选流中指定 slug 文章卡的封面屏幕矩形（用于反向 Cover FLIP）。 */
+  findArticleCoverTarget(slug) {
+    if (!slug) return null;
+    const card = this.$(`yukilog-article-card[data-slug="${CSS.escape(slug)}"]`);
+    return card?.getCoverTarget?.() || null;
+  }
+
+  /** 正向 Cover FLIP 离开首页内容区：01 刊头上退、右双面板右滑退场、兄弟卡片轻沉（绝不碰 .rail 的 sticky）。 */
+  playCoverExit(activeSlug) {
+    if (isReducedMotion()) return false;
+    animateExit([this.$('.masthead-minimal')], { dy: -18, scale: 0.985, duration: 175 });
+    animateExit(this.$$('.rail > .rail-panel, .rail #rail-sub-host > .rail-sub'), {
+      dx: 34,
+      scale: 0.975,
+      duration: 190,
+      stagger: 24,
+    });
+    const siblings = [];
+    for (const item of this.$$('.feed-list > *')) {
+      if (item.dataset.slug && item.dataset.slug === activeSlug) {
+        item.playCoverLifted?.();
+      } else {
+        siblings.push(item);
+      }
+    }
+    animateExit(siblings, { dx: -16, dy: 14, scale: 0.965, duration: 185, stagger: 18 });
+    return true;
+  }
+
+  /** 反向 Cover FLIP 回到首页内容区：目标卡片锁定 0px 静止承接封面缩回，01 刊头/右双面板/兄弟卡片同步空间归位！ */
+  playCoverReturnEnter(returnSlug) {
+    if (isReducedMotion()) return;
+    const head = this.$('.masthead-minimal');
+    const panels = this.$$('.rail > .rail-panel, .rail #rail-sub-host > .rail-sub');
+    if (head) animateEntrance([head], { dx: 0, dy: -18, duration: 420, delayBase: 0, scale: 0.99 });
+    if (panels.length) {
+      animateEntrance(panels, { dx: 38, dy: 6, stagger: 75, duration: 480, delayBase: 35, scale: 0.978 });
+    }
+    const siblings = [];
+    for (const item of this.$$('.feed-list > *')) {
+      if (returnSlug && item.dataset.slug === returnSlug) {
+        item.playCopyReturn?.();
+      } else {
+        siblings.push(item);
+      }
+    }
+    if (siblings.length) {
+      animateEntrance(siblings.slice(0, 5), { dx: -18, dy: 20, stagger: 48, duration: 460, delayBase: 25, scale: 0.965 });
+    }
+    this.#syncSortHeader();
+  }
+
+  playCoverReturnLanded(returnSlug) {
+    if (!returnSlug || isReducedMotion()) return;
+    this.$(`yukilog-article-card[data-slug="${CSS.escape(returnSlug)}"]`)?.playLandedPulse?.();
   }
 
   #heroHeight() {
@@ -291,9 +373,11 @@ export class YukilogPageHome extends YukilogElement {
       this.#loading = false;
       this.#renderFeed();
       this.#renderRail();
+      this.#resolveListReady();
     } catch (error) {
       this.#loading = false;
       this.#renderFeed();
+      this.#resolveListReady();
       toast.error(error?.message || COMMON_COPY.status.networkError);
     }
   }

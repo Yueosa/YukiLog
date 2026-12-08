@@ -10,7 +10,17 @@
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html, rawHtml, renderInto } from '../../shared/core/html.js';
 import { scrollAndHighlightInRoot } from '../../shared/core/highlight.js';
-import { animateEntrance, isPageRevealStaged, isReducedMotion, scrollToHashTarget } from '../../shared/core/motion.js';
+import {
+  animateEntrance,
+  animateExit,
+  armBookFlip,
+  armCoverTransition,
+  isPageRevealStaged,
+  isReducedMotion,
+  measureCoverOrigin,
+  scaleEnterMs,
+  scrollToHashTarget,
+} from '../../shared/core/motion.js';
 import { FONT_PRESETS, LAYOUT_PRESETS, readingPrefs } from '../../shared/core/reading-prefs.js';
 import { formatDate, formatDotDate } from '../../shared/core/format.js';
 import { navigatePath, parseQuery } from '../../shared/core/router.js';
@@ -54,7 +64,10 @@ export class YukilogPageArticle extends YukilogElement {
   #comments = [];
   #loading = true;
   #revealed = isReducedMotion();
+  #morphHeld = false;
+  #pendingBookFlipDir = 0;
   #enteredSlug = '';
+  #mastheadReadyResolvers = [];
   #activeHeading = '';
   #readPct = 0;
 
@@ -154,8 +167,256 @@ export class YukilogPageArticle extends YukilogElement {
   onDisconnect() {
     clearTimeout(this.#composeBlurTimer);
     clearTimeout(this.#programmaticIdleTimer);
+    this.#resolveMastheadReady();
     this.#resizeObserver?.disconnect();
     this.#resizeObserver = null;
+  }
+
+  /** 由路由层调用：进入共享封面 FLIP 暂候态，等待封面飞抵再释放文字与白纸入场。 */
+  setMorphHold(active) {
+    this.#morphHeld = Boolean(active);
+    if (this.#morphHeld) {
+      this.#revealed = false;
+    }
+    const inner = this.$('.inner-page');
+    if (inner) {
+      inner.classList.toggle('is-morph-holding', this.#morphHeld);
+      if (this.#morphHeld) inner.classList.remove('is-staging');
+    }
+  }
+
+  /** 告知目标文章下一次渲染采用轻盈书页左右翻篇方向入场。 */
+  setPendingBookFlip(dir) {
+    this.#pendingBookFlipDir = dir || 0;
+    if (this.#pendingBookFlipDir) {
+      this.#revealed = true;
+      this.#morphHeld = false;
+    }
+  }
+
+  /** 等待当前文章的刊头 DOM 与封面自然宽高比检测就绪（最长兜底 950ms，绝不卡死）。 */
+  whenMastheadReady(timeoutMs = 950) {
+    if (!this.#loading && this.#article && this.$('.post-masthead')) {
+      const img = this.$('.masthead-img');
+      if (!img || (img.complete && img.naturalWidth > 0)) {
+        return Promise.resolve(true);
+      }
+    }
+    return new Promise((resolve) => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(true);
+      };
+      const timer = setTimeout(done, timeoutMs);
+      this.#mastheadReadyResolvers.push(done);
+    });
+  }
+
+  #resolveMastheadReady() {
+    if (!this.#mastheadReadyResolvers.length) return;
+    const list = this.#mastheadReadyResolvers.splice(0);
+    for (const fn of list) fn();
+  }
+
+  /** 返回当前白纸顶封的精确目标内矩形（量测 .masthead-media 彻底消除 1px 边框偏移与交接抖动）。 */
+  getMastheadTargets() {
+    const masthead = this.$('.post-masthead');
+    if (!masthead || !this.#article) return null;
+    const media = this.$('.masthead-media') || masthead;
+    const mr = media.getBoundingClientRect();
+    if (mr.width < 20 || mr.height < 20) return null;
+    const isPortrait = masthead.classList.contains('is-portrait');
+    const plate = isPortrait ? this.$('.masthead-portrait-plate') : null;
+    const pr = plate ? plate.getBoundingClientRect() : null;
+    return {
+      isPortrait,
+      mastheadRect: { left: mr.left, top: mr.top, width: mr.width, height: mr.height },
+      mastheadRadius: '21px 21px 0 0',
+      plateRect: pr && pr.width > 20 ? { left: pr.left, top: pr.top, width: pr.width, height: pr.height } : null,
+      plateRadius: plate ? (getComputedStyle(plate).borderRadius || '14px') : '14px',
+    };
+  }
+
+  /** 在离开文章详情前采集顶部刊头精确内矩形供反向 Cover FLIP 缩回原卡片。 */
+  captureMastheadOrigin() {
+    const masthead = this.$('.post-masthead');
+    const art = this.#article;
+    if (!masthead || !art) return null;
+    const media = this.$('.masthead-media') || masthead;
+    const mr = media.getBoundingClientRect();
+    if (mr.width < 20 || mr.height < 20 || mr.bottom < 72 || mr.top > window.innerHeight - 60) {
+      return null;
+    }
+    const isPortrait = masthead.classList.contains('is-portrait');
+    const plate = isPortrait ? this.$('.masthead-portrait-plate') : null;
+    const pr = plate ? plate.getBoundingClientRect() : null;
+    const targetRect = isPortrait && pr && pr.width > 20 ? pr : mr;
+    return {
+      kind: 'article',
+      slug: art.slug,
+      src: art.coverUrl || '',
+      bgStyle: art.coverUrl ? '' : paletteFor(art.slug),
+      isPortrait: Boolean(isPortrait && pr && pr.width > 20),
+      radius: isPortrait && plate
+        ? (getComputedStyle(plate).borderRadius || '14px')
+        : '21px 21px 0 0',
+      rect: { left: targetRect.left, top: targetRect.top, width: targetRect.width, height: targetRect.height },
+      ambientRect: isPortrait ? { left: mr.left, top: mr.top, width: mr.width, height: mr.height } : null,
+      ambientRadius: '21px 21px 0 0',
+    };
+  }
+
+  /** 共享封面 100% 落位瞬间：先在浮层正后方点亮真实底层封面（文字与白纸仍隐身等待），等 GPU 栅格化完成零闪烁交接。 */
+  prepareMorphHandoff() {
+    const inner = this.$('.inner-page');
+    if (!inner) return;
+    inner.classList.remove('is-morph-holding', 'is-staging');
+    inner.classList.add('is-morph-cover-only');
+  }
+
+  /** 浮层无痕撤去后的同一帧：刊头左右分向落位、标题在暗幕下升起、白纸抽卷展纸、固定目录逐项滑入。 */
+  playMorphReveal({ morphMatched = true } = {}) {
+    this.#morphHeld = false;
+    this.#revealed = true;
+    const inner = this.$('.inner-page');
+    inner?.classList.remove('is-morph-holding', 'is-morph-cover-only', 'is-staging');
+    if (!this.#article) return;
+    this.#enteredSlug = this.#article.slug;
+
+    if (!morphMatched) {
+      this.#enteredSlug = '';
+      this.#playEntrance();
+      return;
+    }
+
+    const backPill = this.$('.masthead-top yukilog-back-pill');
+    const pills = this.$('.masthead-pills');
+    const mastheadCopy = this.$$('.masthead-copy h1, .masthead-copy .masthead-meta');
+    const sheetEl = this.$('.article-sheet');
+    const tocHead = this.$('.post-toc-sticky .rail-kicker');
+    const tocItems = this.$$('.post-toc-sticky .post-toc-item').slice(0, 10);
+    const tocFoot = this.$('.post-toc-sticky .toc-foot');
+    const docks = [this.$('#reading-dock'), this.$('#episodes-dock')].filter(Boolean);
+
+    if (backPill) {
+      animateEntrance([backPill], { dx: -24, dy: 0, duration: 400, delayBase: 0, scale: 0.98 });
+    }
+    if (pills) {
+      animateEntrance([pills], { dx: 24, dy: 0, duration: 400, delayBase: 25, scale: 0.98 });
+    }
+    if (mastheadCopy.length) {
+      animateEntrance(mastheadCopy, { dx: -14, dy: 20, stagger: 55, duration: 460, delayBase: 40, scale: 0.985 });
+    }
+    if (sheetEl && !isReducedMotion()) {
+      // 白纸从刊头底边顺势抽卷展开，配合顶段正文逐块轻浮
+      sheetEl.animate(
+        [
+          {
+            opacity: 0,
+            transform: 'translate3d(0, 34px, 0) scale(0.992)',
+            clipPath: 'inset(0 0 16% 0 round 0 0 22px 22px)',
+          },
+          {
+            opacity: 1,
+            transform: 'translate3d(0, 0, 0) scale(1)',
+            clipPath: 'inset(0 0 0 0 round 0 0 22px 22px)',
+          },
+        ],
+        {
+          duration: scaleEnterMs(500),
+          delay: scaleEnterMs(45),
+          easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+          fill: 'backwards',
+        },
+      );
+      const leadBlocks = [
+        this.$('.post-summary'),
+        ...(this.$('yukilog-prose')?.root?.querySelectorAll('article > *') || []),
+      ]
+        .filter(Boolean)
+        .slice(0, 4);
+      if (leadBlocks.length) {
+        animateEntrance(leadBlocks, { dx: 0, dy: 18, stagger: 48, duration: 440, delayBase: 110, scale: 0.992 });
+      }
+    }
+    const tocWave = [tocHead, ...tocItems, tocFoot].filter(Boolean);
+    if (tocWave.length) {
+      animateEntrance(tocWave, { dx: -26, dy: 6, stagger: 24, duration: 420, delayBase: 105, maxStagger: 220, scale: 0.99 });
+    }
+    if (docks.length) {
+      animateEntrance(docks, { dx: 0, dy: 22, stagger: 45, duration: 400, delayBase: 185, scale: 0.96 });
+    }
+  }
+
+  /** 返回列表页前：杂志白纸向下轻收、刊头文字隐退、固定目录左滑收起，让封面体面起飞缩回。 */
+  playCoverReturnExit() {
+    if (isReducedMotion()) return false;
+    animateExit([this.$('.masthead-top')], { dy: -14, scale: 0.98, duration: 155 });
+    animateExit([this.$('.masthead-copy')], { dx: -10, dy: 14, scale: 0.985, duration: 160 });
+    animateExit([this.$('.article-sheet')], { dy: 36, scale: 0.985, duration: 185 });
+    animateExit([this.$('.post-toc-sticky')], { dx: -28, scale: 0.98, duration: 175 });
+    animateExit([this.$('#reading-dock'), this.$('#episodes-dock')], { dy: 20, scale: 0.94, duration: 155 });
+    animateExit(this.$$('.series-box, .post-nav, .comments'), { dy: 28, scale: 0.985, duration: 165 });
+    const mh = this.$('.post-masthead');
+    if (mh) mh.style.opacity = '0';
+    return true;
+  }
+
+  /** 点击文末封面上下篇升腾换文时：旧正文与目录柔和退场让出画面。 */
+  playCoverExit(targetSlug) {
+    if (isReducedMotion()) return false;
+    animateExit([this.$('.post-masthead')], { dy: -24, scale: 0.98, duration: 180 });
+    animateExit([this.$('.article-sheet')], { dy: -22, scale: 0.985, duration: 185 });
+    animateExit([this.$('.post-toc-sticky')], { dx: -24, scale: 0.98, duration: 175 });
+    animateExit([this.$('.series-box')], { dy: -16, scale: 0.98, duration: 175 });
+    animateExit([this.$('.comments')], { dy: 24, scale: 0.985, duration: 175 });
+    const otherNavs = [];
+    for (const nav of this.$$('.post-nav-item')) {
+      if (nav.dataset.navSlug === targetSlug) {
+        nav.style.visibility = 'hidden';
+      } else {
+        otherNavs.push(nav);
+      }
+    }
+    animateExit(otherNavs, { dy: 18, scale: 0.96, duration: 175 });
+    return true;
+  }
+
+  /** 文章内连读切章：旧书页向反方向轻滑退隐。 */
+  async playBookFlipOut(dir = 1) {
+    if (isReducedMotion()) return;
+    const targets = [this.$('.post-masthead'), this.$('.article-page')].filter(Boolean);
+    if (!targets.length) return;
+    const anims = targets.map((el) =>
+      el.animate(
+        [
+          { opacity: 1, transform: 'translate3d(0, 0, 0)' },
+          { opacity: 0, transform: `translate3d(${dir > 0 ? -36 : 36}px, 0, 0)` },
+        ],
+        { duration: 210, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' },
+      ),
+    );
+    await Promise.all(anims.map((a) => a.finished.catch(() => {})));
+  }
+
+  /** 文章内连读切章：新书页顺方向平缓滑入。 */
+  #playBookFlipIn(dir) {
+    const masthead = this.$('.post-masthead');
+    const sheetEl = this.$('.article-sheet');
+    const tocInner = this.$('.post-toc-sticky');
+    const dx = dir > 0 ? 44 : -44;
+    if (masthead) {
+      animateEntrance([masthead], { dx, dy: 0, duration: 460, delayBase: 0, scale: 0.992 });
+    }
+    if (sheetEl) {
+      animateEntrance([sheetEl], { dx: Math.round(dx * 0.85), dy: 8, duration: 500, delayBase: 45, scale: 0.992 });
+    }
+    if (tocInner) {
+      animateEntrance([tocInner], { dx: -14, dy: 0, duration: 400, delayBase: 95, scale: 0.995 });
+    }
   }
 
   #beginProgrammaticScroll() {
@@ -208,16 +469,29 @@ export class YukilogPageArticle extends YukilogElement {
     const changed = masthead.classList.contains('is-portrait') !== isPortrait;
     masthead.classList.toggle('is-portrait', isPortrait);
     if (changed) {
-      requestAnimationFrame(() => this.#relayoutSidenotes());
+      requestAnimationFrame(() => {
+        this.#relayoutSidenotes();
+        this.#resolveMastheadReady();
+      });
+    } else {
+      this.#resolveMastheadReady();
     }
   }
 
   #playEntrance() {
+    if (this.#morphHeld) return;
     this.#revealed = true;
     const inner = this.$('.inner-page');
-    inner?.classList.remove('is-staging');
+    inner?.classList.remove('is-staging', 'is-morph-holding');
     if (!this.#article || this.#enteredSlug === this.#article.slug) return;
     this.#enteredSlug = this.#article.slug;
+
+    if (this.#pendingBookFlipDir) {
+      const dir = this.#pendingBookFlipDir;
+      this.#pendingBookFlipDir = 0;
+      this.#playBookFlipIn(dir);
+      return;
+    }
 
     const masthead = this.$('.post-masthead');
     const mastheadTop = this.$('.masthead-top');
@@ -365,7 +639,9 @@ export class YukilogPageArticle extends YukilogElement {
     const slug = this.getAttribute('slug');
     if (!slug) return;
     this.#loading = true;
-    this.#revealed = isReducedMotion() || !isPageRevealStaged();
+    if (!this.#morphHeld) {
+      this.#revealed = isReducedMotion() || Boolean(this.#pendingBookFlipDir) || !isPageRevealStaged();
+    }
     this.#enteredSlug = '';
     this.#article = null;
     this.#seriesChapters = [];
@@ -407,6 +683,7 @@ export class YukilogPageArticle extends YukilogElement {
       }).catch(() => {});
     } catch (err) {
       this.#loading = false;
+      this.#resolveMastheadReady();
       toast.error(err?.message || PUBLIC_COPY.articles.notFound);
       this.requestRender();
     }
@@ -724,6 +1001,10 @@ export class YukilogPageArticle extends YukilogElement {
       a.addEventListener('click', (e) => {
         if (e.metaKey || e.ctrlKey || e.shiftKey) return;
         e.preventDefault();
+        const targetSlug = decodeURIComponent((a.getAttribute('href') || '').replace(/^\/articles\//, ''));
+        const curIdx = this.#seriesChapters.findIndex((ch) => ch.slug === this.#article?.slug);
+        const nextIdx = this.#seriesChapters.findIndex((ch) => ch.slug === targetSlug);
+        armBookFlip(curIdx >= 0 && nextIdx >= 0 && nextIdx < curIdx ? -1 : 1);
         this.#episodesOpen = false;
         this.#syncPopovers();
         navigatePath(a.getAttribute('href'));
@@ -901,7 +1182,7 @@ export class YukilogPageArticle extends YukilogElement {
     const c = PUBLIC_COPY.articles;
     const cm = PUBLIC_COPY.comments;
     if (this.#loading) {
-      return html`<main class="inner-page"><div class="article-page"><yukilog-skeleton lines="8" height="24"></yukilog-skeleton></div></main>`;
+      return html`<main class="inner-page ${this.#morphHeld || this.#pendingBookFlipDir ? 'is-morph-holding' : ''}"><div class="article-page"><yukilog-skeleton lines="8" height="24"></yukilog-skeleton></div></main>`;
     }
     const art = this.#article;
     if (!art) {
@@ -930,7 +1211,7 @@ export class YukilogPageArticle extends YukilogElement {
 
     return html`
       <main
-        class="inner-page ${readingPrefs.layout === 'full-compact' ? 'is-full-compact' : ''} ${this.#revealed ? '' : 'is-staging'}"
+        class="inner-page ${readingPrefs.layout === 'full-compact' ? 'is-full-compact' : ''} ${this.#morphHeld ? 'is-morph-holding' : this.#revealed ? '' : 'is-staging'}"
         data-layout="${readingPrefs.layout}"
       >
         ${tocItems.length > 1
@@ -1151,11 +1432,11 @@ export class YukilogPageArticle extends YukilogElement {
                       : ''}
                     <div class="series-box-nav">
                       ${art.series.prev
-                        ? html`<a class="series-box-item prev" href="/articles/${encodeURIComponent(art.series.prev.slug)}" data-spa><span class="series-box-item-kicker">← ${c.seriesPrev}</span><span class="series-box-item-title">${art.series.prev.seriesTitle || art.series.prev.title}</span></a>`
+                        ? html`<a class="series-box-item prev" data-book-dir="-1" href="/articles/${encodeURIComponent(art.series.prev.slug)}" data-spa><span class="series-box-item-kicker">← ${c.seriesPrev}</span><span class="series-box-item-title">${art.series.prev.seriesTitle || art.series.prev.title}</span></a>`
                         : html`<div class="series-box-item is-empty"><span class="series-box-item-kicker">← ${c.seriesPrev}</span><span class="series-box-item-title">${c.seriesStartEmpty}</span></div>`}
                       ${art.series.next
-                        ? html`<a class="series-box-item next" href="/articles/${encodeURIComponent(art.series.next.slug)}" data-spa><span class="series-box-item-kicker">${c.seriesNext} →</span><span class="series-box-item-title">${art.series.next.seriesTitle || art.series.next.title}</span></a>`
-                        : html`<div class="series-box-item next is-empty"><span class="series-box-item-kicker">${c.seriesNext} →</span><span class="series-box-item-title">${c.seriesEndEmpty}</span></div>`}
+                        ? html`<a class="series-box-item next" data-book-dir="1" href="/articles/${encodeURIComponent(art.series.next.slug)}" data-spa><span class="series-box-item-kicker">${c.seriesNext} →</span><span class="series-box-item-title">${art.series.next.seriesTitle || art.series.next.title}</span></a>`
+                        : html`<div class="series-box-item is-empty next"><span class="series-box-item-kicker">${c.seriesNext} →</span><span class="series-box-item-title">${c.seriesEndEmpty}</span></div>`}
                     </div>
                   </section>
                 `;
@@ -1167,7 +1448,7 @@ export class YukilogPageArticle extends YukilogElement {
                 <nav class="post-nav" aria-label="${c.adjacentNavAria}">
                   ${art.next
                     ? html`
-                        <a class="post-nav-item" href="/articles/${encodeURIComponent(art.next.slug)}" data-spa>
+                        <a class="post-nav-item" data-nav-slug="${art.next.slug}" data-nav-cover="${art.next.coverUrl || ''}" href="/articles/${encodeURIComponent(art.next.slug)}" data-spa>
                           <span class="post-nav-bg" style="${navBgStyle(art.next)}" aria-hidden="true"></span>
                           <span class="post-nav-kicker">← ${c.prevArticle}</span>
                           <span class="post-nav-title">${art.next.title}</span>
@@ -1176,7 +1457,7 @@ export class YukilogPageArticle extends YukilogElement {
                     : html`<div></div>`}
                   ${art.prev
                     ? html`
-                        <a class="post-nav-item older" href="/articles/${encodeURIComponent(art.prev.slug)}" data-spa>
+                        <a class="post-nav-item older" data-nav-slug="${art.prev.slug}" data-nav-cover="${art.prev.coverUrl || ''}" href="/articles/${encodeURIComponent(art.prev.slug)}" data-spa>
                           <span class="post-nav-bg" style="${navBgStyle(art.prev)}" aria-hidden="true"></span>
                           <span class="post-nav-kicker">${c.nextArticle} →</span>
                           <span class="post-nav-title">${art.prev.title}</span>
@@ -1408,7 +1689,10 @@ export class YukilogPageArticle extends YukilogElement {
         masthead.querySelector('.masthead-portrait-plate')?.remove();
         masthead.querySelector('.masthead-zoom')?.remove();
         masthead.querySelector('yukilog-back-pill')?.removeAttribute('tone');
-        requestAnimationFrame(() => this.#relayoutSidenotes());
+        requestAnimationFrame(() => {
+          this.#relayoutSidenotes();
+          this.#resolveMastheadReady();
+        });
       };
       coverImg.addEventListener('error', handleCoverError, { once: true, signal: this.signal });
       if (coverImg.complete) {
@@ -1417,6 +1701,8 @@ export class YukilogPageArticle extends YukilogElement {
       } else {
         coverImg.addEventListener('load', () => this.#syncCoverOrientation(), { once: true, signal: this.signal });
       }
+    } else {
+      requestAnimationFrame(() => this.#resolveMastheadReady());
     }
 
     for (const btn of this.$$('[data-act="view-cover"]')) {
@@ -1521,6 +1807,18 @@ export class YukilogPageArticle extends YukilogElement {
         (event) => {
           if (event.metaKey || event.ctrlKey || event.shiftKey) return;
           event.preventDefault();
+          if (a.dataset.bookDir) {
+            armBookFlip(Number(a.dataset.bookDir));
+          } else if (a.dataset.navSlug) {
+            armCoverTransition(
+              measureCoverOrigin(a, {
+                kind: 'article',
+                slug: a.dataset.navSlug,
+                src: a.dataset.navCover || '',
+                bgStyle: a.dataset.navCover ? '' : paletteFor(a.dataset.navSlug),
+              }),
+            );
+          }
           navigatePath(a.getAttribute('href'));
         },
         { signal: this.signal },
@@ -1529,7 +1827,7 @@ export class YukilogPageArticle extends YukilogElement {
 
     this.#renderCommentsList();
     if (this.#seriesChapters.length) this.#renderEpisodesList();
-    if (this.#revealed && this.#enteredSlug !== this.#article.slug) {
+    if (this.#revealed && !this.#morphHeld && this.#enteredSlug !== this.#article.slug) {
       this.#playEntrance();
     }
   }

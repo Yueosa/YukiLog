@@ -9,9 +9,13 @@ import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core
 import { html, renderInto } from '../../shared/core/html.js';
 import {
   animateEntrance,
+  animateExit,
   animateStagger,
+  armCoverTransition,
   captureRects,
+  isPageEntranceSuppressed,
   isReducedMotion,
+  measureCoverOrigin,
   onPageReveal,
   playFlip,
   syncPillThumb,
@@ -46,10 +50,11 @@ export class YukilogPageArticles extends YukilogElement {
   #tag = '';
   #layout = 'grid-3';
   #loading = true;
+  #listReadyResolvers = [];
   #shellMounted = false;
-  #revealed = isReducedMotion();
-  #catsEntered = false;
-  #cardsEntered = false;
+  #revealed = isReducedMotion() || isPageEntranceSuppressed();
+  #catsEntered = isPageEntranceSuppressed();
+  #cardsEntered = isPageEntranceSuppressed();
   #pendingDir = 0;
   #pendingFlip = null;
 
@@ -72,6 +77,10 @@ export class YukilogPageArticles extends YukilogElement {
     );
     window.addEventListener('keydown', this.#onKeyDown, { signal: this.signal });
     window.addEventListener('resize', () => this.#syncAllThumbs(), { passive: true, signal: this.signal });
+  }
+
+  onDisconnect() {
+    this.#resolveListReady();
   }
 
   #onKeyDown = (event) => {
@@ -149,8 +158,107 @@ export class YukilogPageArticles extends YukilogElement {
       this.#renderCategories();
       this.#renderPager();
       this.#renderShelf();
+      this.#resolveListReady();
       requestAnimationFrame(() => this.#syncAllThumbs());
     }
+  }
+
+  /** 等待当前页文章卡片渲染完成（供反向 Cover FLIP 缩回原卡片定位使用）。 */
+  whenListReady(timeoutMs = 550) {
+    if (!this.#loading && this.$('.shelf .card')) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(true);
+      };
+      const timer = setTimeout(done, timeoutMs);
+      this.#listReadyResolvers.push(done);
+    });
+  }
+
+  #resolveListReady() {
+    if (!this.#listReadyResolvers.length) return;
+    const list = this.#listReadyResolvers.splice(0);
+    for (const fn of list) fn();
+  }
+
+  /** 返回指定文章 slug 卡片封面的视口几何（不在视口内则返回 null）。 */
+  findArticleCoverTarget(slug) {
+    if (!slug) return null;
+    const card = this.$(`.shelf .card[data-flip-id="${CSS.escape(slug)}"]`);
+    const coverEl = card?.querySelector('.card-cover');
+    if (!coverEl) return null;
+    const r = coverEl.getBoundingClientRect();
+    if (r.width < 20 || r.height < 20 || r.bottom < 48 || r.top > window.innerHeight - 24) return null;
+    return {
+      el: coverEl,
+      rect: { left: r.left, top: r.top, width: r.width, height: r.height },
+      radius: getComputedStyle(coverEl).borderRadius || '12px',
+    };
+  }
+
+  /** 正向 Cover FLIP 起飞前：刊头与工具带向上轻退，兄弟卡片四周微沉退让，突出升起的封面。 */
+  playCoverExit(activeSlug) {
+    if (isReducedMotion()) return false;
+    animateExit([this.$('yukilog-page-head')], { dy: -18, scale: 0.985, duration: 180 });
+    animateExit([this.$('.toolbar-row')], { dy: -12, scale: 0.99, duration: 170 });
+    animateExit([this.$('.pager-wrap')], { dy: 16, scale: 0.98, duration: 165 });
+    const siblings = [];
+    for (const card of this.$$('.shelf .card')) {
+      if (card.dataset.flipId === activeSlug) {
+        const cov = card.querySelector('.card-cover');
+        if (cov) cov.style.visibility = 'hidden';
+        animateExit([card.querySelector('.card-body')], { dy: 10, scale: 0.98, duration: 150 });
+        animateExit([card], { scale: 1, duration: 165 });
+      } else {
+        siblings.push(card);
+      }
+    }
+    animateExit(siblings, { dy: 16, scale: 0.955, duration: 185, stagger: 16, maxStagger: 64 });
+    return true;
+  }
+
+  /** 反向 Cover FLIP 返回展柜：目标卡保持 0px 静止承接封面缩回，刊头/工具带/兄弟卡片空间同步归位！ */
+  playCoverReturnEnter(returnSlug) {
+    if (isReducedMotion()) return;
+    const head = this.$('yukilog-page-head');
+    const catBar = this.$('.cat-bar');
+    const toolbarRight = this.$('.toolbar-right');
+    const pager = this.$('.pager-wrap');
+    if (head) animateEntrance([head], { dx: 0, dy: -18, duration: 420, delayBase: 0, scale: 0.99 });
+    if (catBar) animateEntrance([catBar], { dx: -20, dy: 0, duration: 400, delayBase: 35, scale: 0.99 });
+    if (toolbarRight) animateEntrance([toolbarRight], { dx: 22, dy: 0, duration: 400, delayBase: 45, scale: 0.99 });
+    if (pager) animateEntrance([pager], { dx: 0, dy: 16, duration: 380, delayBase: 140, scale: 0.985 });
+
+    const siblings = [];
+    for (const card of this.$$('.shelf .card')) {
+      if (returnSlug && card.dataset.flipId === returnSlug) {
+        const body = card.querySelector('.card-body');
+        if (body) animateEntrance([body], { dx: 0, dy: 12, duration: 380, delayBase: 90, scale: 0.99 });
+      } else {
+        siblings.push(card);
+      }
+    }
+    if (siblings.length) {
+      animateEntrance(siblings, { dx: 0, dy: 24, stagger: 38, duration: 460, delayBase: 30, scale: 0.955 });
+    }
+    requestAnimationFrame(() => this.#syncAllThumbs());
+  }
+
+  playCoverReturnLanded(returnSlug) {
+    if (!returnSlug || isReducedMotion()) return;
+    const card = this.$(`.shelf .card[data-flip-id="${CSS.escape(returnSlug)}"]`);
+    if (!card || typeof card.animate !== 'function') return;
+    card.animate(
+      [
+        { boxShadow: '0 16px 34px -16px color-mix(in srgb, var(--yk-color-primary) 42%, transparent)' },
+        { boxShadow: '0 2px 10px rgb(28 39 51 / 4%)' },
+      ],
+      { duration: 420, easing: 'ease-out' },
+    );
   }
 
   #go(patch) {
@@ -333,6 +441,19 @@ export class YukilogPageArticles extends YukilogElement {
       a.addEventListener('click', (e) => {
         if (e.metaKey || e.ctrlKey || e.shiftKey) return;
         e.preventDefault();
+        const slug = a.dataset.flipId || '';
+        const coverEl = a.querySelector('.card-cover');
+        if (slug && coverEl) {
+          const item = this.#items.find((it) => it.slug === slug);
+          armCoverTransition(
+            measureCoverOrigin(coverEl, {
+              kind: 'article',
+              slug,
+              src: item?.coverUrl || '',
+              bgStyle: item?.coverUrl ? '' : paletteFor(slug),
+            }),
+          );
+        }
         navigatePath(a.getAttribute('href'));
       }, { signal: this.signal });
     }
@@ -341,7 +462,7 @@ export class YukilogPageArticles extends YukilogElement {
       const rects = this.#pendingFlip;
       this.#pendingFlip = null;
       playFlip(this.root, rects);
-    } else if (!this.#loading && this.#items.length && this.#revealed) {
+    } else if (!this.#loading && this.#items.length && this.#revealed && !isPageEntranceSuppressed()) {
       const isInitial = !this.#cardsEntered;
       this.#playCardsEntrance(isInitial);
       if (isInitial) this.#playPagerEntrance(210);
