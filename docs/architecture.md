@@ -33,16 +33,17 @@ Browser
 - `lianmarkup/`：上游 `../LianMarkup` 只读同步副本（Rust 解析器 crate + 通过 `ops/sync-lianmarkup.sh` 同步至 `hanakoi/shared/lianmarkup/` 与 `hanakoi/vendor/`）；
 - `ops/`：本地隔离开发脚本（`dev-local.sh`）、零 Node 发布打包（`build-release.sh`）、云端一键安装/平滑更新（`deploy-from-git.sh`）、原子发布与回滚（`yukilog-deploy`）、备份恢复与 nspawn 隔离演练。
 
-`backend/src/` 的 API 链路严格按 **`Handler (content/http) → Service → Repo → Entities (ORM)`** 单向分层（辅以 `domain/` 强类型枚举与值对象，API Handler 层零直接 SeaORM/SQL 调用、零事务操作、零跨层 `repo::` 引用；`ops/` 基础设施仅依赖 `domain/`、`repo/` 与 `service/`，不反向依赖 `content/`）：
+`backend/src/` 的 API 链路严格按 **`Handler (http) → Service → Repo → Entities (ORM)`** 单向分层（辅以 `domain/` 强类型枚举与值对象，全部 HTTP Handler 收拢在 `http/` 下，严格零直接 SeaORM/SQL 调用、零事务操作、零跨层 `repo::` 引用；`ops/` 仅承载零 HTTP 的后台基础设施并仅依赖 `domain/`、`repo/` 与 `service/`）：
 
 - 根部：`main.rs` / `lib.rs` / `config.rs` / `error.rs` / `database.rs`；
-- `entities/`：SeaORM 实体映射（与 `database/migrations/` 严格一致）；
+- `entities/`：标准 SeaORM 一表一文件实体映射（21 个表文件 + `prelude.rs` + 薄 `mod.rs`，与 `database/migrations/` 严格一致）；
 - `domain/`：领域强类型枚举（`ContentStatus` / `CommentStatus` / `SubscriberStatus` / `DeliveryKind` / `DeliveryStatus` / `NotificationFrequency` / `ArticleSort`）、站点配置模型与零依赖 Front Matter 解析器；
-- `repo/`：纯数据访问层（14 个模块），所有函数接收 `&impl ConnectionTrait` 以自由参与事务；
-- `service/`：细腰核心业务层（16 个模块，含 `feed`/`seo`/`markup`/`interactions`/`public_read`/`friend_health`/`search_snippet`），零 HTTP 依赖；
-- `http/`、`auth.rs`、`content/`、`ops/`：薄 HTTP Handler 边界（鉴权、Origin/CSRF、限流、参数提取、调用 Service 并组装响应）及后台 SMTP worker / 媒体操作 / 管理台 SSE 事件总线（`ops/events.rs`，`GET /api/admin/events`）；
+- `repo/`：纯数据访问层（14 个模块，含邮件队列/通知认领与状态流转 SQL），所有函数接收 `&impl ConnectionTrait` 以自由参与事务；
+- `service/`：细腰核心业务层（17 个模块，含 `media`、`feed`、`seo`、`markup`、`interactions`、`friend_health`、`search_snippet`，以及按域拆分的 `public_read/{mod,dto,site,articles,series,dynamics,search}.rs`），零 HTTP 依赖；
+- `http/`：全站统一 HTTP 边界层——`routes/{mod,site,public,admin}.rs`（三域路由装配）、`guard.rs`（Session/CSRF/Origin/登录限流）、`rate_limit.rs`（访客限流与真实 IP）、`health.rs`、`admin/{auth,overview,settings,taxonomy,series,articles,dynamics,comments,friend_links,media,notifications,subscriptions,events}.rs`、`public/{read,interactions,forms,subscriptions,feed,seo}.rs`；
+- `ops/`：纯后台基础设施（零 HTTP Handler）——`events.rs`（进程内 `AdminEventBus`）、`media/{mod,storage,variants,fetch,scan}.rs`（磁盘存储、变体生成、SSRF 校验与外链扫描）、`mail/{mod,smtp,templates,worker}.rs`（SMTP 传输、模板与投递 Worker，零裸 SQL）；
 - `markup/`：LianMarkup（`.ly`）正文渲染（含 syntect 代码高亮、ammonia 白名单）与 User-Agent 短标签解析；
-- `site/`：公开 `?ssr=1` 书简版（只读渲染，保留部分直接 `entities/` 只读查询待后续按需收口至 `repo::public_query`）与分流网关 `gateway.rs`（动态注入站点标题、描述与 favicon，零 manifest 直出纯原生壳）。
+- `site/`：公开 `?ssr=1` 书简版（薄 `mod.rs` + `view.rs` / `format.rs` / `page.rs` / `loader.rs` / `components.rs` / `home.rs` / `lists.rs` / `article.rs` / `series.rs`）与分流网关 `gateway.rs`（动态注入站点标题、描述与 favicon，零 manifest 直出纯原生壳）。
 
 ## 核心工程纪律
 
