@@ -1,8 +1,8 @@
-//! LianMarkup Front Matter 轻量解析器（零外部依赖，收归 Rust 后端统一解析，替代前端 yaml 包）。
+//! LianMarkup Front Matter 轻量解析器（零外部依赖，与管理端实时检测规则保持严格一致）。
 //!
 //! 识别文档开头的 `--- ... ---` 键值块，支持：
-//! - 标量字段：`title`、`slug`、`summary`、`category`（支持无引号、单/双引号值）
-//! - 标签列表：`tags: [rust, 随笔]` 或 YAML 多行 `- rust` 列表形式
+//! - 标量字段：`title`、`slug`、`summary`、`category`、`series`（支持无引号、单/双引号值）
+//! - 标签列表：`tags: [rust, 随笔]`、YAML 多行 `- rust` 列表或单值形式
 
 use serde::Serialize;
 
@@ -13,12 +13,14 @@ pub struct FrontMatter {
     pub slug: Option<String>,
     pub summary: Option<String>,
     pub category: Option<String>,
+    pub series: Option<String>,
     pub tags: Vec<String>,
 }
 
-/// 从 LianMarkup 源码顶部提取 Front Matter；无 Front Matter 块时返回 `None`。
+/// 从 LianMarkup 源码顶部提取 Front Matter；无有效闭合块或无任何受支持字段时返回 `None`。
 pub fn extract(source: &str) -> Option<FrontMatter> {
-    let mut lines = source.lines();
+    let cleaned_source = source.strip_prefix('\u{feff}').unwrap_or(source);
+    let mut lines = cleaned_source.lines();
     let first = lines.next()?;
     if first.trim_end_matches('\r').trim() != "---" {
         return None;
@@ -69,6 +71,7 @@ pub fn extract(source: &str) -> Option<FrontMatter> {
             "slug" => matter.slug = non_empty(unquote(value)),
             "summary" => matter.summary = non_empty(unquote(value)),
             "category" => matter.category = non_empty(unquote(value)),
+            "series" => matter.series = non_empty(unquote(value)),
             "tags" => {
                 if value.is_empty() {
                     in_tags_list = true;
@@ -90,7 +93,13 @@ pub fn extract(source: &str) -> Option<FrontMatter> {
         }
     }
 
-    Some(matter)
+    let has_any = matter.title.is_some()
+        || matter.slug.is_some()
+        || matter.summary.is_some()
+        || matter.category.is_some()
+        || matter.series.is_some()
+        || !matter.tags.is_empty();
+    has_any.then_some(matter)
 }
 
 fn non_empty(value: String) -> Option<String> {
@@ -99,12 +108,11 @@ fn non_empty(value: String) -> Option<String> {
 
 fn unquote(raw: &str) -> String {
     let trimmed = raw.trim();
-    if trimmed.len() >= 2 {
-        if (trimmed.starts_with('"') && trimmed.ends_with('"'))
-            || (trimmed.starts_with('\'') && trimmed.ends_with('\''))
-        {
-            return trimmed[1..trimmed.len() - 1].trim().to_owned();
-        }
+    if trimmed.len() >= 2
+        && ((trimmed.starts_with('"') && trimmed.ends_with('"'))
+            || (trimmed.starts_with('\'') && trimmed.ends_with('\'')))
+    {
+        return trimmed[1..trimmed.len() - 1].trim().to_owned();
     }
     trimmed.to_owned()
 }
@@ -114,21 +122,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_inline_array_and_quoted_scalars() {
-        let src = r#"---
-title: "LianMarkup 语法漫游"
-slug: hello-lianmarkup
-category: '夜航手记'
-summary: 博客的母语：一篇用 .ly 写成的漫游
-tags: [Rust, "LianMarkup", 随笔]
----
-
-# 正文标题
-"#;
+    fn parses_inline_array_series_and_quoted_scalars() {
+        let src = "\u{feff}---\ntitle: \"LianMarkup 语法漫游\"\nslug: hello-lianmarkup\ncategory: '夜航手记'\nseries: \"Arch Linux: 折腾日记\"\nsummary: 博客的母语：一篇用 .ly 写成的漫游\ntags: [Rust, \"LianMarkup\", 随笔]\n---\n\n# 正文标题\n";
         let fm = extract(src).expect("front matter");
         assert_eq!(fm.title.as_deref(), Some("LianMarkup 语法漫游"));
         assert_eq!(fm.slug.as_deref(), Some("hello-lianmarkup"));
         assert_eq!(fm.category.as_deref(), Some("夜航手记"));
+        assert_eq!(fm.series.as_deref(), Some("Arch Linux: 折腾日记"));
         assert_eq!(
             fm.summary.as_deref(),
             Some("博客的母语：一篇用 .ly 写成的漫游")
@@ -145,8 +145,9 @@ tags: [Rust, "LianMarkup", 随笔]
     }
 
     #[test]
-    fn returns_none_without_valid_closing_delimiter() {
+    fn returns_none_without_valid_closing_delimiter_or_fields() {
         assert!(extract("# 普通正文").is_none());
         assert!(extract("---\ntitle: 未闭合\n# 正文").is_none());
+        assert!(extract("---\nunknown_key: 123\n---\n正文").is_none());
     }
 }

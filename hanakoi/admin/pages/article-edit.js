@@ -11,9 +11,16 @@ import { formatDate, slugify } from '../../shared/core/format.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
 import { toast } from '../../shared/components/toast.js';
+import '../../shared/components/checkbox.js';
+import '../../shared/components/modal.js';
 import { adminApi } from '../api/client.js';
 import { adminStore } from '../state/store.js';
 import { classifyMediaList } from '../state/media-usage.js';
+import {
+  computeFrontMatterPlan,
+  frontMatterFingerprint,
+  parseFrontMatter,
+} from '../state/front-matter.js';
 
 const sheet = await loadStyleSheet(new URL('./article-edit.css', import.meta.url));
 
@@ -29,6 +36,11 @@ export class YukilogAdminArticleEdit extends YukilogElement {
   #mode = 'write'; // write | preview
   #previewHtml = '';
   #detectedMatter = null;
+  #matterPlan = null;
+  #dismissedMatterKey = '';
+  #matterTimer = 0;
+  #matterModalItems = [];
+  #applyingMatter = false;
   #loadedId = '__init__';
   #saving = false;
   #draft = this.#blankDraft();
@@ -59,6 +71,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
         if (this.#mounted) {
           this.#syncOptionsFromStore();
           this.#syncCoverStrip();
+          this.#refreshMatterDetection();
         }
       },
       { signal: this.signal },
@@ -78,6 +91,11 @@ export class YukilogAdminArticleEdit extends YukilogElement {
     void this.#syncArticle();
   }
 
+  onDisconnect() {
+    clearTimeout(this.#matterTimer);
+    this.#matterTimer = 0;
+  }
+
   attributeChangedCallback(name, _old, next) {
     if (name === 'article-id') {
       void this.#syncArticle();
@@ -92,7 +110,14 @@ export class YukilogAdminArticleEdit extends YukilogElement {
     this.#loadedId = id;
     this.#mode = 'write';
     this.#previewHtml = '';
+    clearTimeout(this.#matterTimer);
+    this.#matterTimer = 0;
     this.#detectedMatter = null;
+    this.#matterPlan = null;
+    this.#dismissedMatterKey = '';
+    this.#matterModalItems = [];
+    const matterModal = this.$('#matter-modal');
+    if (matterModal) matterModal.open = false;
 
     this.$('#edit-back-pill')?.refresh?.();
 
@@ -135,24 +160,318 @@ export class YukilogAdminArticleEdit extends YukilogElement {
     if (el) el.textContent = ADMIN_COPY.articles.wordCount(countWords(this.#draft.body_markdown));
   }
 
+  #scheduleMatterDetection() {
+    clearTimeout(this.#matterTimer);
+    this.#matterTimer = setTimeout(() => {
+      this.#refreshMatterDetection();
+    }, 220);
+  }
+
+  #refreshMatterDetection(overrideMatter = undefined) {
+    const fm =
+      overrideMatter !== undefined
+        ? overrideMatter
+        : parseFrontMatter(this.#draft.body_markdown);
+    const prevFp = frontMatterFingerprint(this.#detectedMatter);
+    const nextFp = frontMatterFingerprint(fm);
+    if (prevFp !== nextFp && this.#dismissedMatterKey && this.#dismissedMatterKey !== nextFp) {
+      this.#dismissedMatterKey = '';
+    }
+    this.#detectedMatter = fm;
+    this.#matterPlan = computeFrontMatterPlan(fm, this.#draft, adminStore);
+    if (this.#mounted) {
+      this.#syncMatterBanner();
+    }
+  }
+
   #syncMatterBanner() {
     const host = this.$('#matter-host');
     if (!host) return;
     const c = ADMIN_COPY.articles;
-    if (!this.#detectedMatter) {
+    const plan = this.#matterPlan;
+    const fp = frontMatterFingerprint(this.#detectedMatter);
+    if (!plan?.hasAnything || !fp || this.#dismissedMatterKey === fp) {
       host.replaceChildren();
       return;
     }
+    const summary = c.matterBannerSummary(
+      plan.actionableCount,
+      plan.newTagCount,
+      plan.unmatchedCount,
+    );
     renderInto(
       host,
       html`
         <div class="matter-banner">
-          <span>${c.importMatter}</span>
-          <yukilog-button size="sm" tone="primary" data-act="apply-matter">${c.applyMatter}</yukilog-button>
+          <span class="matter-banner-text">${summary}</span>
+          <div class="matter-banner-ops">
+            <yukilog-button size="sm" tone="primary" data-act="review-matter">${c.applyMatter}</yukilog-button>
+            <yukilog-button size="sm" tone="ghost" data-act="dismiss-matter">${c.matterDismiss}</yukilog-button>
+          </div>
         </div>
       `,
     );
-    host.querySelector('[data-act="apply-matter"]')?.addEventListener('click', () => this.#applyFrontMatter());
+    host
+      .querySelector('[data-act="review-matter"]')
+      ?.addEventListener('click', () => this.#openMatterModal());
+    host
+      .querySelector('[data-act="dismiss-matter"]')
+      ?.addEventListener('click', () => {
+        this.#dismissedMatterKey = fp;
+        this.#syncMatterBanner();
+      });
+  }
+
+  #matterFieldLabel(key) {
+    const c = ADMIN_COPY.articles;
+    switch (key) {
+      case 'title': return c.fieldTitle;
+      case 'slug': return c.fieldSlug;
+      case 'summary': return c.fieldSummary;
+      case 'category': return c.fieldCategory;
+      case 'series': return c.fieldSeries;
+      case 'tags': return c.fieldTags;
+      default: return key;
+    }
+  }
+
+  #openMatterModal() {
+    const fm = this.#detectedMatter || parseFrontMatter(this.#draft.body_markdown);
+    if (!fm) return;
+    const plan = computeFrontMatterPlan(fm, this.#draft, adminStore);
+    if (!plan.hasAnything) {
+      this.#matterPlan = plan;
+      this.#syncMatterBanner();
+      return;
+    }
+    this.#matterPlan = plan;
+    this.#matterModalItems = plan.items.map((item) => ({ ...item }));
+    this.#renderMatterModal();
+    const modal = this.$('#matter-modal');
+    if (modal) modal.open = true;
+  }
+
+  #renderMatterModal() {
+    const body = this.$('#matter-modal-body');
+    const foot = this.$('#matter-modal-foot');
+    if (!body || !foot) return;
+    const c = ADMIN_COPY.articles;
+    const selectedCount = this.#matterModalItems.filter((it) => it.actionable && it.checked).length;
+    const hasActionable = this.#matterModalItems.some((it) => it.actionable);
+
+    renderInto(
+      body,
+      html`
+        <p class="matter-modal-hint">${hasActionable ? c.matterModalHint : c.matterNoActionableHint}</p>
+        <div class="matter-diff-list">
+          ${this.#matterModalItems.map((item) => {
+            const fieldLabel = this.#matterFieldLabel(item.key);
+            if (!item.actionable) {
+              const note =
+                item.key === 'category'
+                  ? c.matterUnmatchedCategory(item.unmatchedRaw)
+                  : c.matterUnmatchedSeries(item.unmatchedRaw);
+              return html`
+                <div class="matter-diff-row is-unmatched">
+                  <div class="matter-diff-main">
+                    <div class="matter-diff-head">
+                      <span class="matter-diff-field">${fieldLabel}</span>
+                      <yukilog-badge tone="warn">${c.matterStatusUnmatched}</yukilog-badge>
+                    </div>
+                    <p class="matter-unmatched-note">${note}</p>
+                  </div>
+                </div>
+              `;
+            }
+
+            if (item.kind === 'tags') {
+              return html`
+                <div class="matter-diff-row ${item.checked ? 'is-checked' : ''}" data-matter-row="${item.key}">
+                  <yukilog-checkbox data-matter-key="${item.key}" ${item.checked ? 'checked' : ''}></yukilog-checkbox>
+                  <div class="matter-diff-main">
+                    <div class="matter-diff-head">
+                      <span class="matter-diff-field">${fieldLabel}</span>
+                      <yukilog-badge tone="${item.missingTagNames.length ? 'primary' : 'default'}">
+                        ${item.missingTagNames.length
+                          ? `${c.matterTagCreate} ${item.missingTagNames.length}`
+                          : c.matterTagAttach}
+                      </yukilog-badge>
+                    </div>
+                    <div class="matter-tag-groups">
+                      ${item.matchedNewTags.length
+                        ? html`
+                            <div class="matter-tag-group">
+                              <span class="matter-tag-group-label">${c.matterTagAttach}：</span>
+                              ${item.matchedNewTags.map(
+                                (tag) => html`<yukilog-badge tone="default">#${tag.name}</yukilog-badge>`,
+                              )}
+                            </div>
+                          `
+                        : ''}
+                      ${item.missingTagNames.length
+                        ? html`
+                            <div class="matter-tag-group">
+                              <span class="matter-tag-group-label">${c.matterTagCreate}：</span>
+                              ${item.missingTagNames.map(
+                                (name) => html`<yukilog-badge tone="primary">+ #${name}</yukilog-badge>`,
+                              )}
+                            </div>
+                          `
+                        : ''}
+                    </div>
+                  </div>
+                </div>
+              `;
+            }
+
+            return html`
+              <div class="matter-diff-row ${item.checked ? 'is-checked' : ''}" data-matter-row="${item.key}">
+                <yukilog-checkbox data-matter-key="${item.key}" ${item.checked ? 'checked' : ''}></yukilog-checkbox>
+                <div class="matter-diff-main">
+                  <div class="matter-diff-head">
+                    <span class="matter-diff-field">${fieldLabel}</span>
+                    <yukilog-badge tone="${item.isOverwrite ? 'secondary' : 'primary'}">
+                      ${item.isOverwrite ? c.matterStatusUpdate : c.matterStatusFill}
+                    </yukilog-badge>
+                  </div>
+                  <div class="matter-diff-values">
+                    <span class="matter-val-old ${item.currentText ? '' : 'is-empty'}">
+                      ${item.currentText || c.matterEmptyVal}
+                    </span>
+                    <span class="matter-val-arrow" aria-hidden="true">→</span>
+                    <span class="matter-val-new">${item.nextText}</span>
+                  </div>
+                </div>
+              </div>
+            `;
+          })}
+        </div>
+      `,
+    );
+
+    renderInto(
+      foot,
+      html`
+        <div class="matter-modal-foot">
+          <yukilog-button size="sm" tone="ghost" data-act="cancel-matter">${COMMON_COPY.actions.cancel}</yukilog-button>
+          <yukilog-button
+            size="sm"
+            tone="primary"
+            data-act="confirm-matter"
+            ${selectedCount === 0 || this.#applyingMatter ? 'disabled' : ''}
+            ${this.#applyingMatter ? 'loading' : ''}
+          >
+            ${c.matterConfirmBtn(selectedCount)}
+          </yukilog-button>
+        </div>
+      `,
+    );
+
+    for (const cb of body.querySelectorAll('yukilog-checkbox[data-matter-key]')) {
+      cb.addEventListener('change', (e) => {
+        const key = cb.dataset.matterKey;
+        const target = this.#matterModalItems.find((it) => it.key === key);
+        if (!target) return;
+        target.checked = Boolean(e.detail?.checked);
+        const row = body.querySelector(`[data-matter-row="${CSS.escape(key)}"]`);
+        row?.classList.toggle('is-checked', target.checked);
+        const nextCount = this.#matterModalItems.filter((it) => it.actionable && it.checked).length;
+        const confirmBtn = foot.querySelector('[data-act="confirm-matter"]');
+        if (confirmBtn) {
+          confirmBtn.textContent = c.matterConfirmBtn(nextCount);
+          confirmBtn.toggleAttribute('disabled', nextCount === 0 || this.#applyingMatter);
+        }
+      });
+    }
+
+    foot.querySelector('[data-act="cancel-matter"]')?.addEventListener('click', () => {
+      const modal = this.$('#matter-modal');
+      if (modal) modal.open = false;
+    });
+    foot
+      .querySelector('[data-act="confirm-matter"]')
+      ?.addEventListener('click', () => void this.#confirmApplyMatter());
+  }
+
+  async #confirmApplyMatter() {
+    if (this.#applyingMatter) return;
+    const selected = this.#matterModalItems.filter((it) => it.actionable && it.checked);
+    if (!selected.length) return;
+
+    this.#applyingMatter = true;
+    this.#renderMatterModal();
+
+    const c = ADMIN_COPY.articles;
+    let appliedCount = 0;
+    let createdTagCount = 0;
+
+    try {
+      for (const item of selected) {
+        if (item.key === 'title') {
+          this.#draft.title = item.value;
+          appliedCount += 1;
+        } else if (item.key === 'slug') {
+          this.#draft.slug = item.value;
+          appliedCount += 1;
+        } else if (item.key === 'summary') {
+          this.#draft.summary = item.value;
+          appliedCount += 1;
+        } else if (item.key === 'category') {
+          this.#draft.category_id = item.value;
+          appliedCount += 1;
+        } else if (item.key === 'series') {
+          this.#draft.series_id = item.value;
+          appliedCount += 1;
+        } else if (item.key === 'tags') {
+          const nextIds = new Set(this.#draft.tag_ids || []);
+          for (const tag of item.matchedNewTags) {
+            nextIds.add(tag.id);
+          }
+          for (const name of item.missingTagNames) {
+            // 若在确认期间已存在（例如 SSE 同步），直接复用避免重名错误
+            const existing = adminStore.tags.find(
+              (t) => t.name.trim().toLowerCase() === name.trim().toLowerCase(),
+            );
+            if (existing) {
+              nextIds.add(existing.id);
+              continue;
+            }
+            const baseSlug = slugify(name) || `tag-${Date.now()}-${createdTagCount}`;
+            let slug = baseSlug;
+            let suffix = 2;
+            while (adminStore.tags.some((t) => t.slug === slug)) {
+              slug = `${baseSlug}-${suffix}`;
+              suffix += 1;
+            }
+            const created = await adminApi.createTag({ name, slug });
+            adminStore.tags = [...adminStore.tags, created];
+            nextIds.add(created.id);
+            createdTagCount += 1;
+          }
+          this.#draft.tag_ids = [...nextIds];
+          appliedCount += 1;
+        }
+      }
+
+      const modal = this.$('#matter-modal');
+      if (modal) modal.open = false;
+
+      // 导入后若仍有未匹配的分类/系列，记下当前指纹避免弹窗刚关又持续弹横幅
+      const fp = frontMatterFingerprint(this.#detectedMatter);
+      this.#refreshMatterDetection(this.#detectedMatter);
+      if (this.#matterPlan?.hasAnything && this.#matterPlan.actionableCount === 0) {
+        this.#dismissedMatterKey = fp;
+      }
+
+      this.#syncAllFields();
+      toast.success(c.matterSyncedDetail(appliedCount, createdTagCount));
+    } catch (error) {
+      toast.error(error?.message || COMMON_COPY.status.unknownError);
+    } finally {
+      this.#applyingMatter = false;
+      const modal = this.$('#matter-modal');
+      if (modal?.open) this.#renderMatterModal();
+    }
   }
 
   #syncCoverStrip() {
@@ -257,7 +576,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
     this.#syncModeView();
     this.#syncOptionsFromStore();
     this.#syncCoverStrip();
-    this.#syncMatterBanner();
+    this.#refreshMatterDetection();
     this.#syncWordCount();
 
     const editor = this.$('yukilog-editor');
@@ -298,41 +617,18 @@ export class YukilogAdminArticleEdit extends YukilogElement {
     const prose = this.$('yukilog-prose');
     if (!this.#draft.body_markdown.trim()) {
       this.#previewHtml = '';
-      this.#detectedMatter = null;
       if (prose) prose.contentHtml = '';
-      this.#syncMatterBanner();
+      this.#refreshMatterDetection(null);
       return;
     }
     try {
       const res = await adminApi.previewMarkup(this.#draft.body_markdown);
       this.#previewHtml = res.html;
-      this.#detectedMatter = res.frontMatter || null;
       if (prose) prose.contentHtml = this.#previewHtml;
-      this.#syncMatterBanner();
+      this.#refreshMatterDetection(res.frontMatter || parseFrontMatter(this.#draft.body_markdown));
     } catch (error) {
       toast.error(error?.message || ADMIN_COPY.articles.previewFailed);
     }
-  }
-
-  #applyFrontMatter() {
-    const fm = this.#detectedMatter;
-    if (!fm) return;
-    if (fm.title) this.#draft.title = fm.title;
-    if (fm.slug) this.#draft.slug = fm.slug;
-    if (fm.summary) this.#draft.summary = fm.summary;
-    if (fm.category) {
-      const cat = adminStore.categories.find((c) => c.name === fm.category || c.slug === fm.category);
-      if (cat) this.#draft.category_id = cat.id;
-    }
-    if (Array.isArray(fm.tags) && fm.tags.length) {
-      const matched = fm.tags
-        .map((name) => adminStore.tags.find((t) => t.name.toLowerCase() === name.toLowerCase())?.id)
-        .filter(Boolean);
-      if (matched.length) this.#draft.tag_ids = [...new Set([...this.#draft.tag_ids, ...matched])];
-    }
-    this.#detectedMatter = null;
-    toast.success(ADMIN_COPY.articles.matterSyncedToast);
-    this.#syncAllFields();
   }
 
   async #save(publishAfter = false) {
@@ -447,6 +743,10 @@ export class YukilogAdminArticleEdit extends YukilogElement {
       </div>
 
       <yukilog-media-picker images-only title="${c.pickCover}"></yukilog-media-picker>
+      <yukilog-modal id="matter-modal" size="md" title="${c.matterModalTitle}">
+        <div id="matter-modal-body"></div>
+        <div slot="footer" id="matter-modal-foot"></div>
+      </yukilog-modal>
     `;
   }
 
@@ -477,6 +777,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
       (e) => {
         this.#draft.body_markdown = e.detail?.value ?? '';
         this.#syncWordCount();
+        this.#scheduleMatterDetection();
       },
       { signal: this.signal },
     );
@@ -490,6 +791,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
           const slugEl = this.$('[data-field="slug"]');
           if (slugEl) slugEl.value = this.#draft.slug;
         }
+        this.#refreshMatterDetection();
       },
       { signal: this.signal },
     );
@@ -498,6 +800,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
       'input',
       (e) => {
         this.#draft.slug = e.detail?.value ?? '';
+        this.#refreshMatterDetection();
       },
       { signal: this.signal },
     );
@@ -506,6 +809,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
       'input',
       (e) => {
         this.#draft.summary = e.detail?.value ?? '';
+        this.#refreshMatterDetection();
       },
       { signal: this.signal },
     );
@@ -514,6 +818,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
       'change',
       (e) => {
         this.#draft.category_id = e.detail?.value || '';
+        this.#refreshMatterDetection();
       },
       { signal: this.signal },
     );
@@ -522,6 +827,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
       'change',
       (e) => {
         this.#draft.series_id = e.detail?.value || null;
+        this.#refreshMatterDetection();
       },
       { signal: this.signal },
     );
@@ -531,6 +837,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
       'change',
       (e) => {
         this.#draft.tag_ids = e.detail?.value || [];
+        this.#refreshMatterDetection();
       },
       { signal: this.signal },
     );
@@ -545,6 +852,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
           adminStore.tags = [...adminStore.tags, created];
           this.#draft.tag_ids = [...new Set([...this.#draft.tag_ids, created.id])];
           this.#syncOptionsFromStore();
+          this.#refreshMatterDetection();
         }, ADMIN_COPY.articles.tagCreatedToast(name));
       },
       { signal: this.signal },

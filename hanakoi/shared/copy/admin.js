@@ -170,9 +170,33 @@ export const ADMIN_COPY = Object.freeze({
     changeCover: '更换封面',
     clearCover: '清除',
     fieldAllowComments: '允许访客评论',
-    importMatter: '识别到 Front Matter，点击同步元数据',
-    applyMatter: '同步',
-    matterSyncedToast: '已同步 Front Matter 元数据',
+    importMatter: '识别到 Front Matter，点击查看差异并导入',
+    matterBannerSummary: (actionable, newTags, unmatched) => {
+      const parts = [];
+      if (actionable > 0) parts.push(`${actionable} 项可导入`);
+      if (newTags > 0) parts.push(`含 ${newTags} 个待新建标签`);
+      if (unmatched > 0) parts.push(`${unmatched} 项未匹配`);
+      return parts.length ? `识别到 Front Matter（${parts.join(' · ')}）` : '识别到 Front Matter';
+    },
+    applyMatter: '查看并导入',
+    matterDismiss: '忽略',
+    matterModalTitle: '确认导入 Front Matter 元数据',
+    matterModalHint: '勾选要同步到表单的字段；正文顶部的 --- Front Matter 块将原样保留。',
+    matterEmptyVal: '（空）',
+    matterStatusUpdate: '覆盖',
+    matterStatusFill: '填入',
+    matterStatusUnmatched: '未匹配 · 跳过',
+    matterTagAttach: '关联已有',
+    matterTagCreate: '自动新建',
+    matterUnmatchedCategory: (name) => `分类库中暂无「${name}」，不会自动创建，请先到分类页新建。`,
+    matterUnmatchedSeries: (name) => `系列库中暂无「${name}」，不会自动创建，请先到系列页新建。`,
+    matterConfirmBtn: (count) => (count > 0 ? `确认导入（${count} 项）` : '确认导入'),
+    matterNoActionableHint: '当前没有可直接导入的字段；请先创建缺失的分类或系列后再试。',
+    matterSyncedToast: '已导入 Front Matter 元数据',
+    matterSyncedDetail: (applied, createdTags) =>
+      createdTags > 0
+        ? `已导入 ${applied} 项元数据，并自动新建 ${createdTags} 个标签`
+        : `已导入 ${applied} 项元数据`,
     savedAndPublishedToast: '文章已保存并发布',
     unsavedHint: '尚未保存',
     wordCount: (n) => `${n.toLocaleString('zh-CN')} 字`,
