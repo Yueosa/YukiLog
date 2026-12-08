@@ -24,7 +24,7 @@ use tokio::{
 
 pub use crate::repo::media::MediaReference;
 
-use crate::{AppState, auth, entities::media_assets, error::AppError, repo};
+use crate::{AppState, entities::media_assets, error::AppError, http::guard as auth, repo};
 
 pub const MAX_UPLOAD_BYTES: usize = 200 * 1024 * 1024;
 const MAX_IMAGE_BYTES: u64 = 20 * 1024 * 1024;

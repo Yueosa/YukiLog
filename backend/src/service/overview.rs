@@ -7,7 +7,7 @@ use serde::Serialize;
 use crate::{
     entities::article_metrics,
     error::AppError,
-    ops::notifications::NotificationResponse,
+    service::notifications::NotificationDto as NotificationResponse,
     repo,
 };
 

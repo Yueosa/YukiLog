@@ -17,7 +17,7 @@ use crate::{
         email_deliveries, media_assets, subscribers,
     },
     markup,
-    ops::subscriptions::{SubscriptionState, TokenPurpose},
+    service::subscriptions::{SubscriptionSigner as SubscriptionState, TokenPurpose, mail_enabled},
 };
 
 const BATCH_SIZE: u32 = 1;
@@ -45,7 +45,7 @@ pub struct MailWorker {
 
 impl MailWorker {
     pub fn from_env(database: DatabaseConnection) -> Result<Self, WorkerError> {
-        if !crate::ops::subscriptions::mail_enabled() {
+        if !mail_enabled() {
             return Err(
                 "mail delivery is disabled; set YUKILOG_MAIL_ENABLED=true explicitly".into(),
             );

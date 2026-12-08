@@ -1,0 +1,181 @@
+//! 管理后台 `/api/admin/*` 全量路由。
+
+use axum::{
+    Router,
+    extract::DefaultBodyLimit,
+    routing::{delete, get, patch, post, put},
+};
+
+use crate::{
+    AppState,
+    http::admin::{
+        articles, auth, comments, dynamics, events, friend_links, media, notifications, overview,
+        series, settings, subscriptions, taxonomy,
+    },
+};
+
+pub(super) fn routes() -> Router<AppState> {
+    Router::new()
+        // 认证与概览
+        .route("/api/admin/auth/login", post(auth::login))
+        .route("/api/admin/auth/session", get(auth::session))
+        .route("/api/admin/auth/logout", post(auth::logout))
+        .route("/api/admin/auth/password", put(auth::change_password))
+        .route("/api/admin/overview", get(overview::overview))
+        .route(
+            "/api/admin/settings",
+            get(settings::get_settings).put(settings::put_settings),
+        )
+        // 分类与标签
+        .route(
+            "/api/admin/categories",
+            get(taxonomy::list_categories).post(taxonomy::create_category),
+        )
+        .route(
+            "/api/admin/categories/{id}",
+            put(taxonomy::update_category).delete(taxonomy::delete_category),
+        )
+        .route(
+            "/api/admin/tags",
+            get(taxonomy::list_tags).post(taxonomy::create_tag),
+        )
+        .route(
+            "/api/admin/tags/{id}",
+            put(taxonomy::update_tag).delete(taxonomy::delete_tag),
+        )
+        // 系列与章节大纲
+        .route(
+            "/api/admin/series",
+            get(series::list_series).post(series::create_series),
+        )
+        .route(
+            "/api/admin/series/{id}",
+            patch(series::update_series).delete(series::delete_series),
+        )
+        .route(
+            "/api/admin/series/{id}/chapters",
+            get(series::series_outline).put(series::update_series_chapters),
+        )
+        // 文章与正文预览
+        .route("/api/admin/markup-preview", post(articles::markup_preview))
+        .route(
+            "/api/admin/articles",
+            get(articles::list_articles).post(articles::create_article),
+        )
+        .route(
+            "/api/admin/articles/{id}",
+            get(articles::get_article)
+                .put(articles::update_article)
+                .delete(articles::delete_article),
+        )
+        .route(
+            "/api/admin/articles/{id}/publish",
+            post(articles::publish_article),
+        )
+        .route(
+            "/api/admin/articles/{id}/withdraw",
+            post(articles::withdraw_article),
+        )
+        .route(
+            "/api/admin/articles/{id}/featured",
+            put(articles::set_article_featured),
+        )
+        // 动态
+        .route(
+            "/api/admin/dynamics",
+            get(dynamics::list_dynamics).post(dynamics::create_dynamic),
+        )
+        .route(
+            "/api/admin/dynamics/{id}",
+            get(dynamics::get_dynamic)
+                .put(dynamics::update_dynamic)
+                .delete(dynamics::delete_dynamic),
+        )
+        .route(
+            "/api/admin/dynamics/{id}/publish",
+            post(dynamics::publish_dynamic),
+        )
+        .route(
+            "/api/admin/dynamics/{id}/withdraw",
+            post(dynamics::withdraw_dynamic),
+        )
+        // 评论
+        .route("/api/admin/comments", get(comments::list_comments))
+        .route(
+            "/api/admin/comments/{id}",
+            put(comments::update_comment_status).delete(comments::delete_comment),
+        )
+        // 友链
+        .route(
+            "/api/admin/friend-links",
+            get(friend_links::list_friend_links).post(friend_links::create_friend_link),
+        )
+        .route(
+            "/api/admin/friend-links/{id}",
+            put(friend_links::update_friend_link).delete(friend_links::delete_friend_link),
+        )
+        .route(
+            "/api/admin/friend-links/{id}/check",
+            post(friend_links::check_friend_link),
+        )
+        // 媒体
+        .route(
+            "/api/admin/media",
+            get(media::list_media)
+                .post(crate::ops::media::upload)
+                .layer(DefaultBodyLimit::max(
+                    crate::ops::media::MAX_UPLOAD_BYTES + 1024 * 1024,
+                )),
+        )
+        .route(
+            "/api/admin/media/fetch-url",
+            post(crate::ops::media::fetch_url),
+        )
+        .route(
+            "/api/admin/media/external-refs",
+            get(crate::ops::media::external_media_refs),
+        )
+        .route("/api/admin/media/{id}", delete(crate::ops::media::delete))
+        // 订阅与投递
+        .route(
+            "/api/admin/subscribers",
+            get(subscriptions::list_subscribers),
+        )
+        .route(
+            "/api/admin/subscribers/{id}",
+            delete(subscriptions::delete_subscriber),
+        )
+        .route("/api/admin/deliveries", get(subscriptions::list_deliveries))
+        .route(
+            "/api/admin/deliveries/{id}/retry",
+            post(subscriptions::retry_delivery),
+        )
+        .route(
+            "/api/admin/deliveries/{id}/cancel",
+            post(subscriptions::cancel_delivery),
+        )
+        // 站内通知与邮件提醒设置
+        .route("/api/admin/notifications", get(notifications::list))
+        .route(
+            "/api/admin/notifications/read-all",
+            post(notifications::mark_all_read),
+        )
+        .route(
+            "/api/admin/notifications/{id}/read",
+            post(notifications::mark_read),
+        )
+        .route(
+            "/api/admin/notifications/{id}/email-retry",
+            post(notifications::retry_email),
+        )
+        .route(
+            "/api/admin/notifications/{id}/email-cancel",
+            post(notifications::cancel_email),
+        )
+        .route(
+            "/api/admin/notification-settings",
+            get(notifications::get_settings).put(notifications::put_settings),
+        )
+        // 管理台 SSE 事件流
+        .route("/api/admin/events", get(events::stream))
+}

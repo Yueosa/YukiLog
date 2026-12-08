@@ -1,4 +1,4 @@
-//! 认证 HTTP 边界：Cookie、CSRF、登录限流与 Handler；核心业务与会话事务在 `service::auth` / `repo::auth`。
+//! HTTP 认证与安全守卫：会话 Cookie、CSRF 双提交校验、Origin 校验与登录爆破限流。
 
 use std::{
     collections::{HashMap, VecDeque},
@@ -7,23 +7,16 @@ use std::{
     time::{Duration, Instant},
 };
 
-use axum::{
-    Json,
-    extract::{ConnectInfo, State},
-    http::{HeaderMap, header},
-};
+use axum::http::{HeaderMap, header};
 use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
 use cookie::time::Duration as CookieDuration;
-use serde::{Deserialize, Serialize};
+use sea_orm::prelude::Uuid;
 use subtle::ConstantTimeEq;
 use tokio::sync::Mutex;
 
-pub use crate::service::auth::{hash_password, validate_password};
-
 use crate::{
     AppState,
-    content::client_ip,
-    entities::{admin_accounts, admin_sessions},
+    entities::admin_sessions,
     error::AppError,
     service::auth::{self as auth_service, AuthenticatedAdmin, SESSION_DAYS},
 };
@@ -70,6 +63,18 @@ impl AuthState {
         &self.public_origin
     }
 
+    pub(crate) fn dummy_password_hash(&self) -> &str {
+        &self.dummy_password_hash
+    }
+
+    pub(crate) async fn register_login_attempt(&self, address: IpAddr) -> bool {
+        self.login_limiter.register(address).await
+    }
+
+    pub(crate) async fn clear_login_attempts(&self, address: IpAddr) {
+        self.login_limiter.clear(address).await;
+    }
+
     #[cfg(test)]
     pub(crate) fn for_test() -> Self {
         Self {
@@ -82,7 +87,7 @@ impl AuthState {
         }
     }
 
-    fn session_cookie(&self, value: String) -> Cookie<'static> {
+    pub(crate) fn session_cookie(&self, value: String) -> Cookie<'static> {
         Cookie::build((self.session_cookie_name.to_string(), value))
             .path("/")
             .http_only(true)
@@ -92,7 +97,7 @@ impl AuthState {
             .build()
     }
 
-    fn csrf_cookie(&self, value: String) -> Cookie<'static> {
+    pub(crate) fn csrf_cookie(&self, value: String) -> Cookie<'static> {
         Cookie::build((self.csrf_cookie_name.to_string(), value))
             .path("/")
             .http_only(false)
@@ -140,40 +145,29 @@ impl LoginLimiter {
     }
 }
 
-#[derive(Debug, Deserialize)]
-pub struct LoginRequest {
-    username: String,
-    password: String,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct ChangePasswordRequest {
-    current_password: String,
-    new_password: String,
-}
-
-#[derive(Debug, Serialize)]
-pub struct AdminResponse {
-    id: sea_orm::prelude::Uuid,
-    username: String,
-    display_name: String,
-}
-
 pub(crate) async fn authorize_write(
     state: &AppState,
     headers: &HeaderMap,
     jar: &CookieJar,
-) -> Result<sea_orm::prelude::Uuid, AppError> {
+) -> Result<Uuid, AppError> {
     let authenticated = authenticate(state, jar).await?;
     verify_csrf(&state.auth, headers, jar, &authenticated.session)?;
     Ok(authenticated.account.id)
 }
 
-pub(crate) async fn authorize_read(
+pub(crate) async fn authorize_read(state: &AppState, jar: &CookieJar) -> Result<Uuid, AppError> {
+    Ok(authenticate(state, jar).await?.account.id)
+}
+
+pub(crate) async fn authenticate(
     state: &AppState,
     jar: &CookieJar,
-) -> Result<sea_orm::prelude::Uuid, AppError> {
-    Ok(authenticate(state, jar).await?.account.id)
+) -> Result<AuthenticatedAdmin, AppError> {
+    let raw_token = jar
+        .get(state.auth.session_cookie_name.as_ref())
+        .map(Cookie::value)
+        .ok_or(AppError::Unauthorized)?;
+    auth_service::authenticate_token(&state.database, raw_token).await
 }
 
 pub(crate) fn verify_public_origin(auth: &AuthState, headers: &HeaderMap) -> Result<(), AppError> {
@@ -191,82 +185,7 @@ pub(crate) fn secure_cookies(auth: &AuthState) -> bool {
     auth.secure_cookies
 }
 
-pub async fn login(
-    State(state): State<AppState>,
-    ConnectInfo(peer): ConnectInfo<std::net::SocketAddr>,
-    headers: HeaderMap,
-    jar: CookieJar,
-    Json(request): Json<LoginRequest>,
-) -> Result<(CookieJar, Json<AdminResponse>), AppError> {
-    let client = client_ip(&headers, peer);
-    if !state.auth.login_limiter.register(client).await {
-        return Err(AppError::RateLimited);
-    }
-
-    let result = auth_service::login(
-        &state.database,
-        &request.username,
-        request.password,
-        state.auth.dummy_password_hash.as_ref(),
-    )
-    .await?;
-    state.auth.login_limiter.clear(client).await;
-
-    let jar = jar
-        .add(state.auth.session_cookie(result.session_token))
-        .add(state.auth.csrf_cookie(result.csrf_token));
-    Ok((jar, Json(AdminResponse::from(result.account))))
-}
-
-pub async fn session(
-    State(state): State<AppState>,
-    jar: CookieJar,
-) -> Result<Json<AdminResponse>, AppError> {
-    let authenticated = authenticate(&state, &jar).await?;
-    Ok(Json(AdminResponse::from(authenticated.account)))
-}
-
-pub async fn logout(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    jar: CookieJar,
-) -> Result<(CookieJar, Json<AdminResponse>), AppError> {
-    let authenticated = authenticate(&state, &jar).await?;
-    verify_csrf(&state.auth, &headers, &jar, &authenticated.session)?;
-    auth_service::logout(&state.database, authenticated.session.id).await?;
-
-    let response = AdminResponse::from(authenticated.account);
-    let jar = clear_auth_cookies(&state.auth, jar);
-    Ok((jar, Json(response)))
-}
-
-pub async fn change_password(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    jar: CookieJar,
-    Json(request): Json<ChangePasswordRequest>,
-) -> Result<CookieJar, AppError> {
-    let authenticated = authenticate(&state, &jar).await?;
-    verify_csrf(&state.auth, &headers, &jar, &authenticated.session)?;
-    auth_service::change_password(
-        &state.database,
-        &authenticated.account,
-        request.current_password,
-        request.new_password,
-    )
-    .await?;
-    Ok(clear_auth_cookies(&state.auth, jar))
-}
-
-async fn authenticate(state: &AppState, jar: &CookieJar) -> Result<AuthenticatedAdmin, AppError> {
-    let raw_token = jar
-        .get(state.auth.session_cookie_name.as_ref())
-        .map(Cookie::value)
-        .ok_or(AppError::Unauthorized)?;
-    auth_service::authenticate_token(&state.database, raw_token).await
-}
-
-fn verify_csrf(
+pub(crate) fn verify_csrf(
     auth: &AuthState,
     headers: &HeaderMap,
     jar: &CookieJar,
@@ -302,19 +221,9 @@ fn verify_csrf(
     Ok(())
 }
 
-fn clear_auth_cookies(auth: &AuthState, jar: CookieJar) -> CookieJar {
+pub(crate) fn clear_auth_cookies(auth: &AuthState, jar: CookieJar) -> CookieJar {
     jar.remove(auth.removal_cookie(auth.session_cookie_name.as_ref(), true))
         .remove(auth.removal_cookie(auth.csrf_cookie_name.as_ref(), false))
-}
-
-impl From<admin_accounts::Model> for AdminResponse {
-    fn from(account: admin_accounts::Model) -> Self {
-        Self {
-            id: account.id,
-            username: account.username,
-            display_name: account.display_name,
-        }
-    }
 }
 
 #[cfg(test)]

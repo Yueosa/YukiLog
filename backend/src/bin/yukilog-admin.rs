@@ -2,7 +2,7 @@ use std::{env, io, path::PathBuf};
 
 use sea_orm::{ActiveModelTrait, ActiveValue::NotSet, ColumnTrait, EntityTrait, QueryFilter, Set};
 use yukilog_server::{
-    auth::{hash_password, validate_password},
+    service::auth::{hash_password, validate_password},
     database,
     entities::{admin_accounts, media_assets},
     ops::media::{self, MediaStorage},

@@ -10,13 +10,17 @@ use axum::{
 use sea_orm::prelude::Uuid;
 use serde::Deserialize;
 
-pub use crate::service::public_read::{
-    ArticleDetailResponse, ArticleListResponse, CommentListResponse, DynamicListResponse,
-    FriendListResponse, PublicSiteResponse, PulseResponse, SearchFacetsResponse, SearchQueryInput,
-    SearchResponse, SeriesDetailResponse, SeriesListResponse,
+use crate::{
+    AppState,
+    error::AppError,
+    http::rate_limit::client_ip,
+    service::public_read::{
+        self, ArticleDetailResponse, ArticleListResponse, CommentListResponse,
+        DynamicListResponse, FriendListResponse, PublicSiteResponse, PulseResponse,
+        SearchFacetsResponse, SearchQueryInput, SearchResponse, SeriesDetailResponse,
+        SeriesListResponse,
+    },
 };
-
-use crate::{AppState, content::client_ip, error::AppError, service::public_read};
 
 const LIST_COOLDOWN: Duration = Duration::from_millis(300);
 const SEARCH_COOLDOWN: Duration = Duration::from_millis(250);
@@ -185,7 +189,7 @@ async fn rate_limit(
     cooldown: Duration,
 ) -> Result<(), AppError> {
     if state
-        .content
+        .rate_limit
         .allow(client_ip(headers, peer), Uuid::nil(), action, cooldown)
         .await
     {

@@ -3,16 +3,17 @@
 use axum::{Json, extract::State};
 use axum_extra::extract::cookie::CookieJar;
 
-pub use crate::service::overview::OverviewResponse;
-
-use crate::{AppState, auth, error::AppError, service};
+use crate::{
+    AppState,
+    error::AppError,
+    http::guard,
+    service::overview::{self, OverviewResponse},
+};
 
 pub async fn overview(
     State(state): State<AppState>,
     jar: CookieJar,
 ) -> Result<Json<OverviewResponse>, AppError> {
-    let account_id = auth::authorize_read(&state, &jar).await?;
-    Ok(Json(
-        service::overview::build(&state.database, account_id).await?,
-    ))
+    let account_id = guard::authorize_read(&state, &jar).await?;
+    Ok(Json(overview::build(&state.database, account_id).await?))
 }

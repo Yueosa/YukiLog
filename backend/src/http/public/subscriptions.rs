@@ -1,4 +1,4 @@
-//! 订阅与投递 HTTP 边界（令牌签名、事务与持久化在 `service::subscriptions` / `repo::subscriptions`）。
+//! 访客邮件订阅、确认与退订 HTTP 边界（JSON API + HTML 表单回退）。
 
 use std::{net::SocketAddr, time::Duration};
 
@@ -8,20 +8,15 @@ use axum::{
     http::HeaderMap,
     response::Html,
 };
-use axum_extra::extract::cookie::CookieJar;
 use sea_orm::prelude::Uuid;
 use serde::{Deserialize, Serialize};
 
-pub use crate::service::subscriptions::{
-    AdminDeliveryDto as AdminDeliveryResponse, AdminSubscriberDto as AdminSubscriberResponse,
-    SubscriptionSigner as SubscriptionState, TokenPurpose, mail_enabled,
-};
-
 use crate::{
-    AppState, auth,
-    content::client_ip,
+    AppState,
     error::AppError,
-    service::subscriptions as sub_service,
+    http::{guard, rate_limit::client_ip},
+    ops::events::AdminEvent,
+    service::subscriptions::{self as sub_service, TokenPurpose, mail_enabled},
 };
 
 const SUBSCRIBE_COOLDOWN: Duration = Duration::from_secs(60);
@@ -98,10 +93,10 @@ async fn subscribe_inner(
     if !mail_enabled() {
         return Err(AppError::Unavailable("邮件订阅暂未开放，请使用 RSS"));
     }
-    auth::verify_public_origin(&state.auth, headers)?;
+    guard::verify_public_origin(&state.auth, headers)?;
     let address = client_ip(headers, peer);
     if !state
-        .content
+        .rate_limit
         .allow(address, Uuid::nil(), "subscribe-ip", SUBSCRIBE_IP_COOLDOWN)
         .await
     {
@@ -114,7 +109,7 @@ async fn subscribe_inner(
     }
     let target = sub_service::email_rate_key(&email);
     if !state
-        .content
+        .rate_limit
         .allow(address, target, "subscribe", SUBSCRIBE_COOLDOWN)
         .await
     {
@@ -128,9 +123,7 @@ async fn subscribe_inner(
         input.subscribe_series,
     )
     .await?;
-    state
-        .events
-        .publish(crate::ops::events::AdminEvent::subscriber_changed());
+    state.events.publish(AdminEvent::subscriber_changed());
     Ok(())
 }
 
@@ -139,9 +132,7 @@ pub async fn confirm(
     Path(token): Path<String>,
 ) -> Result<Html<&'static str>, AppError> {
     sub_service::confirm(&state.database, &state.subscriptions, &token).await?;
-    state
-        .events
-        .publish(crate::ops::events::AdminEvent::subscriber_changed());
+    state.events.publish(AdminEvent::subscriber_changed());
     Ok(Html(
         "<!doctype html><meta charset=\"utf-8\"><title>订阅已确认</title><p>订阅已确认，可以关闭此页面。</p>",
     ))
@@ -152,11 +143,9 @@ pub async fn unsubscribe(
     headers: HeaderMap,
     Json(input): Json<TokenRequest>,
 ) -> Result<Json<SubscriptionResponse>, AppError> {
-    auth::verify_public_origin(&state.auth, &headers)?;
+    guard::verify_public_origin(&state.auth, &headers)?;
     sub_service::unsubscribe(&state.database, &state.subscriptions, &input.token).await?;
-    state
-        .events
-        .publish(crate::ops::events::AdminEvent::subscriber_changed());
+    state.events.publish(AdminEvent::subscriber_changed());
     Ok(Json(SubscriptionResponse {
         status: "unsubscribed",
     }))
@@ -181,68 +170,8 @@ pub async fn unsubscribe_form(
     Path(token): Path<String>,
 ) -> Result<Html<&'static str>, AppError> {
     sub_service::unsubscribe(&state.database, &state.subscriptions, &token).await?;
-    state
-        .events
-        .publish(crate::ops::events::AdminEvent::subscriber_changed());
+    state.events.publish(AdminEvent::subscriber_changed());
     Ok(Html(
         "<!doctype html><meta charset=\"utf-8\"><title>已经退订</title><p>已经退订，可以关闭此页面。</p>",
     ))
-}
-
-pub async fn admin_list_subscribers(
-    State(state): State<AppState>,
-    jar: CookieJar,
-) -> Result<Json<Vec<AdminSubscriberResponse>>, AppError> {
-    auth::authorize_read(&state, &jar).await?;
-    Ok(Json(sub_service::list_subscribers(&state.database).await?))
-}
-
-pub async fn admin_delete_subscriber(
-    State(state): State<AppState>,
-    Path(id): Path<Uuid>,
-    headers: HeaderMap,
-    jar: CookieJar,
-) -> Result<(), AppError> {
-    auth::authorize_write(&state, &headers, &jar).await?;
-    sub_service::delete_subscriber(&state.database, id).await?;
-    state
-        .events
-        .publish(crate::ops::events::AdminEvent::subscriber_changed());
-    Ok(())
-}
-
-pub async fn admin_list_deliveries(
-    State(state): State<AppState>,
-    jar: CookieJar,
-) -> Result<Json<Vec<AdminDeliveryResponse>>, AppError> {
-    auth::authorize_read(&state, &jar).await?;
-    Ok(Json(sub_service::list_deliveries(&state.database).await?))
-}
-
-pub async fn admin_retry_delivery(
-    State(state): State<AppState>,
-    Path(id): Path<Uuid>,
-    headers: HeaderMap,
-    jar: CookieJar,
-) -> Result<Json<AdminDeliveryResponse>, AppError> {
-    auth::authorize_write(&state, &headers, &jar).await?;
-    let updated = sub_service::retry_delivery(&state.database, id).await?;
-    state
-        .events
-        .publish(crate::ops::events::AdminEvent::subscriber_changed());
-    Ok(Json(updated))
-}
-
-pub async fn admin_cancel_delivery(
-    State(state): State<AppState>,
-    Path(id): Path<Uuid>,
-    headers: HeaderMap,
-    jar: CookieJar,
-) -> Result<Json<AdminDeliveryResponse>, AppError> {
-    auth::authorize_write(&state, &headers, &jar).await?;
-    let updated = sub_service::cancel_delivery(&state.database, id).await?;
-    state
-        .events
-        .publish(crate::ops::events::AdminEvent::subscriber_changed());
-    Ok(Json(updated))
 }

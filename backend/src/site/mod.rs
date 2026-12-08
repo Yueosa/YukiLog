@@ -19,7 +19,7 @@ use sea_orm::{
 
 use crate::{
     AppState,
-    content::settings::SocialLink,
+    domain::settings::SocialLink,
     entities::{
         article_metrics, article_tags, articles, categories, comments, dynamic_media,
         dynamic_metrics, dynamics, friend_links, media_assets, tags,
@@ -419,7 +419,7 @@ async fn load_site(state: &AppState) -> Result<SiteView, AppError> {
         favicon_url,
         origin: state.auth.public_origin().to_owned(),
         social_links: settings.social_links,
-        mail_enabled: crate::ops::subscriptions::mail_enabled(),
+        mail_enabled: crate::service::subscriptions::mail_enabled(),
     })
 }
 
@@ -723,7 +723,7 @@ fn build_moment_comments(
         .into_iter()
         .map(|model| {
             let id = model.id;
-            let avatar_url = crate::content::public::comment_avatar_url(
+            let avatar_url = crate::service::interactions::comment_avatar_url(
                 model.website.as_deref(),
                 model.email.as_deref(),
             );
@@ -938,8 +938,8 @@ mod tests {
             avatar_url: "/media/ab/avatar.png".to_owned(),
             masthead_url: String::new(),
             hero_backgrounds: Vec::new(),
-            hero_title: crate::content::settings::DEFAULT_HERO_TITLE.to_owned(),
-            hero_accent: crate::content::settings::DEFAULT_HERO_TITLE_ACCENT.to_owned(),
+            hero_title: crate::domain::settings::DEFAULT_HERO_TITLE.to_owned(),
+            hero_accent: crate::domain::settings::DEFAULT_HERO_TITLE_ACCENT.to_owned(),
             hero_quote: String::new(),
             favicon_url: String::new(),
             origin: "https://blog.example.com".to_owned(),

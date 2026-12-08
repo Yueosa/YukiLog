@@ -109,7 +109,7 @@ pub async fn article_detail(
     let comment_cards = comment_models
         .into_iter()
         .map(|comment| {
-            let avatar_url = crate::content::public::comment_avatar_url(
+            let avatar_url = crate::service::interactions::comment_avatar_url(
                 comment.website.as_deref(),
                 comment.email.as_deref(),
             );

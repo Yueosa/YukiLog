@@ -1,8 +1,4 @@
-pub mod admin;
-pub mod overview;
-pub mod public;
-pub mod public_api;
-pub mod settings;
+//! HTTP 进程内限流状态与客户端真实 IP 解析（仅信任回环反代透传的 `x-real-ip`）。
 
 use std::{
     collections::HashMap,
@@ -17,7 +13,7 @@ use sea_orm::prelude::Uuid;
 use tokio::sync::Mutex;
 
 #[derive(Clone, Default)]
-pub struct ContentState {
+pub struct RateLimitState {
     limiter: Arc<InteractionLimiter>,
     window_limiter: Arc<SlidingWindowLimiter>,
 }
@@ -53,7 +49,7 @@ impl Hash for RateKey {
     }
 }
 
-impl ContentState {
+impl RateLimitState {
     pub async fn allow(
         &self,
         address: IpAddr,
@@ -158,7 +154,7 @@ mod tests {
 
     #[tokio::test]
     async fn limiter_applies_per_action_and_target() {
-        let state = ContentState::default();
+        let state = RateLimitState::default();
         let address = "127.0.0.1".parse().unwrap();
         let target = Uuid::nil();
         assert!(
@@ -180,7 +176,7 @@ mod tests {
 
     #[tokio::test]
     async fn sliding_window_allows_burst_up_to_limit() {
-        let state = ContentState::default();
+        let state = RateLimitState::default();
         let address = "127.0.0.1".parse().unwrap();
         let target = Uuid::nil();
         for _ in 0..6 {

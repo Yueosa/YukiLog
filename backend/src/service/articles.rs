@@ -172,7 +172,7 @@ pub async fn publish(
         model
     } else {
         let updated = repo::articles::set_published(&tx, model, publish_at).await?;
-        if crate::ops::subscriptions::mail_enabled() {
+        if crate::service::subscriptions::mail_enabled() {
             repo::deliveries::queue_article_published(&tx, id, publish_at).await?;
         }
         updated
