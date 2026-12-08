@@ -1,4 +1,5 @@
-/** <yukilog-image-viewer> 与全局 openImageViewer(items, index)：全屏灯箱（滚轮缩放、拖拽、切换、ESC）。 */
+/** <yukilog-image-viewer> 与全局 openImageViewer(items, index)：全屏灯箱（滚轮缩放、拖拽、切换、ESC）。
+ *  采用普通叠层（--yk-z-lightbox: 400）而非 showModal() Top Layer，确保公开站自定义 SVG 光标（900）与 Toast（500）始终清晰可见。 */
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../core/element.js';
 import { html } from '../core/html.js';
@@ -19,6 +20,7 @@ const sheet = await loadStyleSheet(new URL('./image-viewer.css', import.meta.url
 export class YukilogImageViewer extends YukilogElement {
   static styles = [sheet];
 
+  #open = false;
   #items = [];
   #index = 0;
   #scale = 1;
@@ -28,6 +30,7 @@ export class YukilogImageViewer extends YukilogElement {
   #w = 0;
   #drag = null;
   #badgeTimer = 0;
+  #prevFocus = null;
 
   onConnect() {
     window.addEventListener(
@@ -41,12 +44,60 @@ export class YukilogImageViewer extends YukilogElement {
       },
       { signal: this.signal },
     );
+
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (!this.#open) return;
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          this.#close();
+        } else if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          this.#move(-1);
+        } else if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          this.#move(1);
+        }
+      },
+      { signal: this.signal },
+    );
+  }
+
+  onDisconnect() {
+    clearTimeout(this.#badgeTimer);
   }
 
   #openCurrent() {
-    const dialog = this.$('dialog');
-    if (!dialog) return;
-    if (!dialog.open) dialog.showModal();
+    const lightbox = this.$('.lightbox');
+    if (!lightbox) return;
+    if (!this.#open) {
+      this.#prevFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      this.#open = true;
+      lightbox.hidden = false;
+      lightbox.classList.add('is-open');
+      lightbox.focus({ preventScroll: true });
+    }
+    this.#renderCurrentImage();
+  }
+
+  #close() {
+    if (!this.#open) return;
+    const lightbox = this.$('.lightbox');
+    this.#open = false;
+    this.#drag = null;
+    this.$('.stage')?.classList.remove('panning');
+    if (lightbox) {
+      lightbox.classList.remove('is-open');
+      lightbox.hidden = true;
+    }
+    this.#prevFocus?.focus?.({ preventScroll: true });
+    this.#prevFocus = null;
+  }
+
+  #move(step) {
+    if (this.#items.length < 2) return;
+    this.#index = (this.#index + step + this.#items.length) % this.#items.length;
     this.#renderCurrentImage();
   }
 
@@ -70,7 +121,7 @@ export class YukilogImageViewer extends YukilogElement {
   #applyZoom() {
     const img = this.$('.stage img');
     const zoom = this.$('.zoom');
-    img.style.transform = `translate(${this.#x}px, ${this.#y}px) scale(${this.#scale})`;
+    img.style.transform = `translate3d(${this.#x}px, ${this.#y}px, 0) scale(${this.#scale})`;
     zoom.textContent = `${Math.round(this.#scale * 100)}%`;
     zoom.classList.add('show');
     clearTimeout(this.#badgeTimer);
@@ -88,10 +139,9 @@ export class YukilogImageViewer extends YukilogElement {
   }
 
   #fitImage() {
-    const dialog = this.$('dialog');
     const stage = this.$('.stage');
     const img = this.$('.stage img');
-    if (!dialog?.open || !img.naturalWidth) return;
+    if (!this.#open || !stage || !img.naturalWidth) return;
     this.#w = Math.min(img.naturalWidth, stage.clientWidth * 0.9, 1400);
     const h = (this.#w * img.naturalHeight) / img.naturalWidth;
     img.style.width = `${this.#w}px`;
@@ -111,7 +161,7 @@ export class YukilogImageViewer extends YukilogElement {
   template() {
     const lb = COMMON_COPY.lightbox;
     return html`
-      <dialog aria-label="${lb.zoomIn}">
+      <div class="lightbox" role="dialog" aria-modal="true" aria-label="${lb.zoomIn}" tabindex="-1" hidden>
         <div class="stage"><img alt="" draggable="false"></div>
         <div class="zoom" aria-hidden="true"></div>
         <div class="tools">
@@ -124,15 +174,14 @@ export class YukilogImageViewer extends YukilogElement {
         <button class="nav-btn next" type="button" hidden aria-label="${lb.next}"><yukilog-icon name="chevron-right" size="20"></yukilog-icon></button>
         <span class="counter" hidden></span>
         <span class="hint">${lb.hint}</span>
-      </dialog>
+      </div>
     `;
   }
 
   onRendered() {
-    const dialog = this.$('dialog');
     const stage = this.$('.stage');
     const img = this.$('.stage img');
-    if (!dialog || !stage || !img) return;
+    if (!stage || !img) return;
 
     img.addEventListener('load', () => this.#fitImage(), { signal: this.signal });
     window.addEventListener('resize', () => this.#fitImage(), { signal: this.signal });
@@ -149,7 +198,7 @@ export class YukilogImageViewer extends YukilogElement {
       (e) => {
         if (!e.isPrimary || e.button !== 0) return;
         if (e.target === stage) {
-          dialog.close();
+          this.#close();
           return;
         }
         this.#drag = { id: e.pointerId, x: e.clientX - this.#x, y: e.clientY - this.#y };
@@ -188,23 +237,10 @@ export class YukilogImageViewer extends YukilogElement {
     this.$('[data-act="in"]')?.addEventListener('click', () => this.#zoomAt(stage.clientWidth / 2, stage.clientHeight / 2, 1.25), { signal: this.signal });
     this.$('[data-act="out"]')?.addEventListener('click', () => this.#zoomAt(stage.clientWidth / 2, stage.clientHeight / 2, 0.8), { signal: this.signal });
     this.$('[data-act="reset"]')?.addEventListener('click', () => this.#resetZoom(), { signal: this.signal });
-    this.$('[data-act="close"]')?.addEventListener('click', () => dialog.close(), { signal: this.signal });
+    this.$('[data-act="close"]')?.addEventListener('click', () => this.#close(), { signal: this.signal });
 
-    const move = (step) => {
-      if (this.#items.length < 2) return;
-      this.#index = (this.#index + step + this.#items.length) % this.#items.length;
-      this.#renderCurrentImage();
-    };
-    this.$('.prev')?.addEventListener('click', () => move(-1), { signal: this.signal });
-    this.$('.next')?.addEventListener('click', () => move(1), { signal: this.signal });
-    dialog.addEventListener(
-      'keydown',
-      (e) => {
-        if (e.key === 'ArrowLeft') move(-1);
-        if (e.key === 'ArrowRight') move(1);
-      },
-      { signal: this.signal },
-    );
+    this.$('.prev')?.addEventListener('click', () => this.#move(-1), { signal: this.signal });
+    this.$('.next')?.addEventListener('click', () => this.#move(1), { signal: this.signal });
   }
 }
 

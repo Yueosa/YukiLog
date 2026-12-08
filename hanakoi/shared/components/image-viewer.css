@@ -1,19 +1,18 @@
 :host { display: contents; }
-dialog {
+.lightbox {
   position: fixed;
   inset: 0;
   width: 100%;
   height: 100%;
-  max-width: none;
-  max-height: none;
   margin: 0;
   padding: 0;
   border: 0;
+  outline: none;
   z-index: var(--yk-z-lightbox);
   background: var(--yk-color-backdrop-strong);
   backdrop-filter: blur(10px);
 }
-dialog::backdrop { background: transparent; }
+.lightbox[hidden] { display: none; }
 .stage {
   position: absolute;
   inset: 0;
