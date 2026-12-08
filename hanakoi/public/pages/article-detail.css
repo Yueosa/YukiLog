@@ -1,29 +1,31 @@
 :host {
   display: block;
+  overflow-x: clip;
 }
 
 .inner-page {
+  --article-col-w: min(740px, 100%);
+  --toc-gap: 36px;
+  --toc-width: 212px;
   width: min(1240px, calc(100% - 64px));
   min-height: 100dvh;
   margin: 0 auto;
-  padding: 108px 0 112px;
+  padding: 90px 0 112px;
 }
 
 .article-page {
   position: relative;
-  width: min(740px, 100%);
+  width: var(--article-col-w);
   margin: 0 auto;
-  transition: width 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: width 260ms var(--yk-ease-wave);
 }
 
-/* 三档布局预设（与 readingPrefs 严格同步） */
+/* 三档布局预设（与 readingPrefs 严格同步，同时驱动白纸顶封与左侧固定目录坐标） */
 @media (min-width: 1500px) {
-  .article-page[data-layout='wide'] {
-    width: min(880px, 100%);
-  }
-  .article-page[data-layout='wide'] .post-toc {
-    right: calc(100% + 40px);
-    width: 224px;
+  .inner-page[data-layout='wide'] {
+    --article-col-w: min(880px, 100%);
+    --toc-gap: 40px;
+    --toc-width: 224px;
   }
   .article-page[data-layout='wide'] .post-notes {
     left: calc(100% + 40px);
@@ -33,15 +35,11 @@
 
 @media (min-width: 1340px) {
   .inner-page.is-full-compact {
+    --article-col-w: min(calc((100vw - 72px) * 0.6), 1080px);
+    --toc-gap: clamp(24px, 2.6vw, 44px);
+    --toc-width: clamp(190px, 15.5vw, 256px);
     width: calc(100% - 72px);
     max-width: none;
-  }
-  .article-page[data-layout='full-compact'] {
-    width: min(60%, 1080px);
-  }
-  .article-page[data-layout='full-compact'] .post-toc {
-    right: calc(100% + 3%);
-    width: clamp(200px, 26%, 280px);
   }
   .article-page[data-layout='full-compact'] .post-notes {
     left: calc(100% + 3%);
@@ -49,15 +47,295 @@
   }
 }
 
-/* ===== 顶部 / 底部返回胶囊容器（按钮本身统一复用 <yukilog-back-pill>） ===== */
-.post-top-bar {
+/* ===== 白纸一体式出血顶封刊头（横屏全幅压底 / 竖屏对开完整原画书封 / 无图轻盈氛围） ===== */
+.post-masthead {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  width: var(--article-col-w);
+  margin: 0 auto;
+  border-radius: 22px 22px 0 0;
+  border: 1px solid color-mix(in srgb, var(--yk-color-border) 82%, transparent);
+  border-bottom: 0;
+  transition: width 260ms var(--yk-ease-wave);
+}
+
+.post-masthead.has-cover {
+  min-height: clamp(320px, 41vh, 420px);
+  background: var(--yk-color-hero-bg-bottom);
+  color: #ffffff;
+}
+
+.post-masthead.has-cover.is-portrait {
+  min-height: clamp(290px, 36vh, 360px);
+}
+
+.post-masthead.no-cover {
+  min-height: 210px;
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--yk-color-primary-soft) 64%, var(--yk-color-surface)),
+    color-mix(in srgb, var(--yk-color-secondary-soft) 52%, var(--yk-color-surface))
+  );
+  color: var(--yk-color-ink);
+}
+
+.masthead-media,
+.masthead-ambient {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.masthead-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 760ms var(--yk-ease-wave), filter 420ms ease;
+}
+
+.post-masthead.has-cover:not(.is-portrait):hover .masthead-img {
+  transform: scale(1.03);
+}
+
+/* 竖屏封面自动转为清透柔焦同色调氛围底幕，由右侧完整立绘承接主体构图，绝不切头也不发闷！ */
+.post-masthead.is-portrait .masthead-img {
+  filter: blur(28px) saturate(1.22) brightness(0.96);
+  transform: scale(1.2);
+}
+
+.masthead-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    rgb(15 23 36 / 16%) 0%,
+    rgb(15 23 36 / 0%) 28%,
+    rgb(15 23 36 / 10%) 56%,
+    rgb(15 23 36 / 54%) 100%
+  );
+}
+
+.post-masthead.is-portrait .masthead-scrim {
+  background:
+    linear-gradient(
+      110deg,
+      rgb(18 27 40 / 40%) 0%,
+      rgb(18 27 40 / 24%) 54%,
+      rgb(18 27 40 / 12%) 100%
+    ),
+    linear-gradient(
+      180deg,
+      rgb(255 255 255 / 6%) 0%,
+      rgb(18 27 40 / 0%) 55%,
+      rgb(18 27 40 / 28%) 100%
+    );
+}
+
+.masthead-ambient {
+  background:
+    radial-gradient(circle at 14% 18%, color-mix(in srgb, var(--yk-color-primary) 24%, transparent), transparent 48%),
+    radial-gradient(circle at 86% 80%, color-mix(in srgb, var(--yk-color-secondary) 22%, transparent), transparent 52%);
+}
+
+/* 关键修复：flex: 1 让刊头内层撑满 min-height，顶栏稳贴上沿、标题与元信息从容锚定下沿，绝不顶挤下空！ */
+.masthead-inner {
+  position: relative;
+  z-index: 2;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  gap: 24px;
+  padding: clamp(22px, 3vw, 30px) clamp(24px, 3.8vw, 44px) clamp(24px, 3.2vw, 34px);
+}
+
+.masthead-main {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 28px;
+}
+
+.masthead-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 22px;
+  gap: 10px 12px;
+  flex-wrap: wrap;
 }
 
+.masthead-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.masthead-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: var(--yk-radius-pill);
+  border: 1px solid var(--yk-color-border);
+  background: rgb(255 255 255 / 86%);
+  color: var(--yk-color-ink-muted);
+  font-size: var(--yk-text-xs);
+  font-weight: 600;
+  backdrop-filter: blur(10px);
+  transition:
+    background var(--yk-dur-fast) var(--yk-ease-out),
+    border-color var(--yk-dur-fast) var(--yk-ease-out),
+    color var(--yk-dur-fast) var(--yk-ease-out),
+    transform 160ms ease;
+}
+
+.masthead-chip em {
+  font-style: normal;
+  font-family: var(--yk-font-mono);
+  font-size: 10.5px;
+  opacity: 0.78;
+}
+
+.masthead-chip:hover {
+  border-color: var(--yk-color-primary);
+  color: var(--yk-color-primary-strong);
+  transform: translateY(-1px);
+}
+
+.masthead-chip.is-cat {
+  color: var(--yk-color-secondary-strong);
+}
+
+.post-masthead.has-cover .masthead-chip {
+  border-color: rgb(255 255 255 / 26%);
+  background: rgb(14 21 31 / 46%);
+  color: rgb(255 255 255 / 92%);
+}
+
+.post-masthead.has-cover .masthead-chip:hover {
+  border-color: rgb(255 255 255 / 56%);
+  background: rgb(14 21 31 / 72%);
+  color: #ffffff;
+}
+
+.masthead-zoom {
+  display: grid;
+  width: 31px;
+  height: 31px;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid rgb(255 255 255 / 28%);
+  background: rgb(14 21 31 / 46%);
+  color: rgb(255 255 255 / 92%);
+  backdrop-filter: blur(10px);
+  cursor: pointer;
+  transition: background var(--yk-dur-fast) ease, border-color var(--yk-dur-fast) ease, transform 160ms ease;
+}
+
+.masthead-zoom:hover {
+  border-color: rgb(255 255 255 / 62%);
+  background: rgb(14 21 31 / 74%);
+  color: #ffffff;
+  transform: scale(1.06);
+}
+
+/* 竖屏封面模式下直接点击原画立绘即可放大，隐藏重复放大镜图标避免顶部拥挤 */
+.post-masthead.is-portrait .masthead-zoom {
+  display: none;
+}
+
+.masthead-copy {
+  max-width: 100%;
+}
+
+.masthead-copy h1 {
+  margin: 0 0 11px;
+  font-family: var(--yk-font-serif);
+  font-size: clamp(26px, 3.1vw, 36px);
+  font-weight: 700;
+  line-height: 1.32;
+  letter-spacing: 0.01em;
+}
+
+.post-masthead.has-cover .masthead-copy h1 {
+  color: #ffffff;
+  text-shadow: 0 2px 14px rgb(12 18 28 / 52%), 0 1px 3px rgb(12 18 28 / 46%);
+}
+
+.masthead-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 13px;
+  margin: 0;
+  color: var(--yk-color-ink-muted);
+  font-family: var(--yk-font-mono);
+  font-size: 12px;
+  letter-spacing: 0.05em;
+}
+
+.masthead-meta .dot {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.48;
+}
+
+.post-masthead.has-cover .masthead-meta {
+  color: rgb(255 255 255 / 92%);
+  text-shadow: 0 1px 10px rgb(12 18 28 / 56%);
+}
+
+/* 竖屏/方图专属：完整无裁切立绘书封卡（默认隐藏，仅 .is-portrait 显现） */
+.masthead-portrait-plate {
+  display: none;
+  flex: none;
+  align-self: center;
+  padding: 0;
+  border: 1px solid rgb(255 255 255 / 34%);
+  border-radius: 14px;
+  overflow: hidden;
+  background: rgb(14 21 31 / 38%);
+  box-shadow:
+    0 18px 40px -14px rgb(6 10 18 / 58%),
+    0 0 0 1px rgb(255 255 255 / 10%);
+  cursor: zoom-in;
+  transition: transform 320ms var(--yk-ease-wave), box-shadow 320ms ease, border-color 240ms ease;
+}
+
+.post-masthead.is-portrait .masthead-portrait-plate {
+  display: block;
+}
+
+.masthead-portrait-plate img {
+  display: block;
+  height: clamp(220px, 30vh, 290px);
+  width: auto;
+  max-width: min(260px, 36vw);
+  object-fit: cover;
+  transition: transform 540ms var(--yk-ease-wave);
+}
+
+.masthead-portrait-plate:hover {
+  transform: translateY(-3px);
+  border-color: rgb(255 255 255 / 62%);
+  box-shadow: 0 24px 48px -12px rgb(6 10 18 / 68%);
+}
+
+.masthead-portrait-plate:hover img {
+  transform: scale(1.03);
+}
+
+/* ===== 顶部 / 底部返回胶囊容器（按钮本身统一复用 <yukilog-back-pill>） ===== */
 .back-pill-row {
   display: flex;
   align-items: center;
@@ -89,52 +367,14 @@
   color: var(--yk-color-primary-strong);
 }
 
-/* ===== 温润正文阅读纸面（在雪霁微光底色上聚焦阅读） ===== */
+/* ===== 温润正文阅读纸面（与上方白纸顶封严丝合缝融成一页杂志卡） ===== */
 .article-sheet {
   padding: clamp(26px, 3.8vw, 44px) clamp(22px, 4vw, 48px) clamp(32px, 4vw, 48px);
   border: 1px solid color-mix(in srgb, var(--yk-color-border) 82%, transparent);
-  border-radius: 22px;
-  background: rgb(255 255 255 / 92%);
+  border-top: 0;
+  border-radius: 0 0 22px 22px;
+  background: rgb(255 255 255 / 94%);
   box-shadow: 0 20px 54px -34px rgb(28 39 51 / 20%);
-}
-
-.post-head {
-  margin-bottom: 34px;
-}
-
-.post-kicker {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 0 0 14px;
-  color: var(--yk-color-primary-strong);
-  font-family: var(--yk-font-mono);
-  font-size: 11px;
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
-}
-
-.post-kicker::before {
-  content: '';
-  width: 22px;
-  height: 2px;
-  background: linear-gradient(90deg, var(--yk-color-primary), var(--yk-color-secondary));
-  border-radius: 2px;
-}
-
-.post-kicker .cat {
-  color: var(--yk-color-secondary-strong);
-  font-weight: 600;
-}
-
-.article-page h1 {
-  margin: 0 0 16px;
-  font-family: var(--yk-font-serif);
-  font-size: clamp(28px, 3.8vw, 38px);
-  font-weight: 700;
-  line-height: 1.38;
-  letter-spacing: 0.01em;
-  color: var(--yk-color-ink);
 }
 
 .post-meta {
@@ -149,31 +389,18 @@
   letter-spacing: 0.04em;
 }
 
-.post-meta .dot {
-  width: 3px;
-  height: 3px;
-  border-radius: 50%;
-  background: var(--yk-color-border-strong);
-}
-
 .post-summary {
-  margin: 18px 0 0;
-  padding: 10px 14px;
-  border-left: 2.5px solid color-mix(in srgb, var(--yk-color-primary) 55%, transparent);
-  border-radius: 0 10px 10px 0;
+  margin: 0 0 28px;
+  padding: 12px 16px;
+  border-left: 3px solid color-mix(in srgb, var(--yk-color-primary) 65%, transparent);
+  border-radius: 0 var(--yk-radius-md) var(--yk-radius-md) 0;
   background: var(--yk-color-surface-subtle);
   color: var(--yk-color-ink-muted);
-  font-size: 14.5px;
+  font-size: var(--yk-text-md);
   line-height: 1.85;
 }
 
-.post-cover {
-  margin: 0 0 34px;
-  overflow: hidden;
-  border-radius: 14px;
-}
-
-/* ===== 左侧目录（清晰可读 + 彻底消除横向滚动条） ===== */
+/* ===== 左侧目录（全程固定于视口左上侧，绝不随正文上下位移，并随三档阅读宽度平滑联动） ===== */
 .rail-kicker {
   margin: 0 0 12px;
   color: var(--yk-color-ink-muted);
@@ -185,17 +412,16 @@
 }
 
 .post-toc {
-  position: absolute;
-  top: 0;
-  right: calc(100% + 36px);
-  width: 212px;
-  height: 100%;
+  position: fixed;
+  top: 90px;
+  right: calc(50% + var(--article-col-w) / 2 + var(--toc-gap));
+  width: var(--toc-width);
+  z-index: var(--yk-z-sticky);
+  transition: right 260ms var(--yk-ease-wave), width 260ms var(--yk-ease-wave);
 }
 
 .post-toc-sticky {
-  position: sticky;
-  top: 108px;
-  max-height: calc(100dvh - 144px);
+  max-height: calc(100dvh - 180px);
   overflow-y: auto;
   overflow-x: hidden;
   padding-right: 6px;
@@ -1712,5 +1938,41 @@
   }
   .tools-section.is-layout-section {
     display: none;
+  }
+  .post-masthead {
+    border-radius: 18px 18px 0 0;
+  }
+  .post-masthead.has-cover {
+    min-height: 260px;
+  }
+  .post-masthead.is-portrait .masthead-inner {
+    flex-direction: column-reverse;
+    align-items: stretch;
+    gap: 16px;
+  }
+  .post-masthead.is-portrait .masthead-portrait-plate {
+    align-self: center;
+  }
+  .masthead-portrait-plate img {
+    height: 210px;
+    max-width: 72vw;
+  }
+  .article-sheet {
+    border-radius: 0 0 18px 18px;
+  }
+}
+
+/* ===== 斜切后入场暂候态 ===== */
+.inner-page.is-staging .post-masthead,
+.inner-page.is-staging .article-page,
+.inner-page.is-staging .post-toc {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .inner-page.is-staging .post-masthead,
+  .inner-page.is-staging .article-page,
+  .inner-page.is-staging .post-toc {
+    opacity: 1;
   }
 }

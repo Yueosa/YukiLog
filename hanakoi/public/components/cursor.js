@@ -11,13 +11,14 @@ import {
   YukilogElement,
   defineElement,
   loadStyleSheet,
+  preloadCursorHideCss,
   setGlobalCursorHidden,
 } from '../../shared/core/element.js';
 import { html } from '../../shared/core/html.js';
 import { recordPointerOrigin } from '../../shared/core/motion.js';
 
 const INTERACTIVE_SELECTOR =
-  'a[href], button, [role="button"], label, summary, [data-act], [data-spa], .social-icon, yukilog-button, yukilog-article-card, yukilog-series-spot, yukilog-back-pill, yukilog-segmented, yukilog-select';
+  'a[href], button, [role="button"], label, summary, [data-act], [data-spa], .social-icon, .article, .moment-card, .dyn-card, .pulse-row, .card, .friend-card, .hit-card, .series-hit, .section-row, .post-toc-item, .masthead-portrait-plate, .reel-track, .series-reel, yukilog-button, yukilog-article-card, yukilog-series-spot, yukilog-back-pill, yukilog-segmented, yukilog-select';
 const TEXT_SELECTOR =
   'input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="button"]):not([type="submit"]), textarea, [contenteditable="true"], .cm-content';
 
@@ -37,7 +38,10 @@ function rand(min, max) {
   return min + Math.random() * (max - min);
 }
 
-const sheet = await loadStyleSheet(new URL('./cursor.css', import.meta.url));
+const [sheet] = await Promise.all([
+  loadStyleSheet(new URL('./cursor.css', import.meta.url)),
+  preloadCursorHideCss(),
+]);
 
 export class YukilogCursor extends YukilogElement {
   static styles = [sheet];
@@ -117,7 +121,7 @@ export class YukilogCursor extends YukilogElement {
   }
 
   #onPointerMove = (e) => {
-    if (e.pointerType !== 'mouse') return;
+    if (e.pointerType === 'touch') return;
     recordPointerOrigin(e.clientX, e.clientY);
 
     const layer = this.$('.cursor-layer');
@@ -139,7 +143,7 @@ export class YukilogCursor extends YukilogElement {
   };
 
   #onPointerDown = (e) => {
-    if (e.pointerType !== 'mouse' || e.button !== 0) return;
+    if (e.pointerType === 'touch' || e.button !== 0) return;
     recordPointerOrigin(e.clientX, e.clientY);
 
     const layer = this.$('.cursor-layer');

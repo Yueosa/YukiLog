@@ -63,7 +63,22 @@ export class YukilogArticleCard extends YukilogElement {
       a.addEventListener('click', (e) => {
         if (e.metaKey || e.ctrlKey || e.shiftKey) return;
         e.preventDefault();
+        e.stopPropagation();
         navigatePath(a.getAttribute('href'));
+      }, { signal: this.signal });
+    }
+
+    const card = this.$('.article');
+    if (card && this.#article?.slug) {
+      const href = `/articles/${encodeURIComponent(this.#article.slug)}`;
+      card.addEventListener('click', (e) => {
+        if (e.target.closest('a, button')) return;
+        if (window.getSelection?.()?.toString().trim()) return;
+        if (e.metaKey || e.ctrlKey || e.shiftKey) {
+          window.open(href, '_blank', 'noopener,noreferrer');
+          return;
+        }
+        navigatePath(href);
       }, { signal: this.signal });
     }
   }

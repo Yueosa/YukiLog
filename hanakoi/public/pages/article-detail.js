@@ -10,7 +10,7 @@
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html, rawHtml, renderInto } from '../../shared/core/html.js';
 import { scrollAndHighlightInRoot } from '../../shared/core/highlight.js';
-import { scrollToHashTarget } from '../../shared/core/motion.js';
+import { animateEntrance, isPageRevealStaged, isReducedMotion, scrollToHashTarget } from '../../shared/core/motion.js';
 import { FONT_PRESETS, LAYOUT_PRESETS, readingPrefs } from '../../shared/core/reading-prefs.js';
 import { formatDate, formatDotDate } from '../../shared/core/format.js';
 import { navigatePath, parseQuery } from '../../shared/core/router.js';
@@ -53,6 +53,8 @@ export class YukilogPageArticle extends YukilogElement {
   #metrics = null;
   #comments = [];
   #loading = true;
+  #revealed = isReducedMotion();
+  #enteredSlug = '';
   #activeHeading = '';
   #readPct = 0;
 
@@ -96,6 +98,13 @@ export class YukilogPageArticle extends YukilogElement {
 
     this.#railMedia = window.matchMedia(RAIL_QUERY);
     this.#railMedia.addEventListener('change', this.#relayoutAll, { signal: this.signal });
+    window.addEventListener(
+      'yukilog:page-reveal',
+      () => {
+        if (!this.#revealed) this.#playEntrance();
+      },
+      { signal: this.signal },
+    );
 
     document.addEventListener(
       'click',
@@ -190,12 +199,62 @@ export class YukilogPageArticle extends YukilogElement {
     return null;
   }
 
+  #syncCoverOrientation() {
+    const masthead = this.$('.post-masthead');
+    const img = this.$('.masthead-img');
+    if (!masthead || !img || !img.naturalWidth || !img.naturalHeight) return;
+    const ratio = img.naturalWidth / img.naturalHeight;
+    const isPortrait = ratio < 1.08;
+    const changed = masthead.classList.contains('is-portrait') !== isPortrait;
+    masthead.classList.toggle('is-portrait', isPortrait);
+    if (changed) {
+      requestAnimationFrame(() => this.#relayoutSidenotes());
+    }
+  }
+
+  #playEntrance() {
+    this.#revealed = true;
+    const inner = this.$('.inner-page');
+    inner?.classList.remove('is-staging');
+    if (!this.#article || this.#enteredSlug === this.#article.slug) return;
+    this.#enteredSlug = this.#article.slug;
+
+    const masthead = this.$('.post-masthead');
+    const mastheadTop = this.$('.masthead-top');
+    const mastheadCopy = this.$$('.masthead-copy h1, .masthead-copy .masthead-meta');
+    const portraitPlate = this.$('.masthead-portrait-plate');
+    const sheetEl = this.$('.article-sheet');
+    const tocInner = this.$('.post-toc-sticky');
+
+    if (masthead) {
+      animateEntrance([masthead], { dx: 0, dy: 16, duration: 540, delayBase: 0, scale: 0.985 });
+    }
+    if (mastheadTop) {
+      animateEntrance([mastheadTop], { dx: 0, dy: -10, duration: 460, delayBase: 80, scale: 0.99 });
+    }
+    if (mastheadCopy.length) {
+      animateEntrance(mastheadCopy, { dx: -12, dy: 14, stagger: 65, duration: 520, delayBase: 110, scale: 0.99 });
+    }
+    if (portraitPlate && masthead?.classList.contains('is-portrait')) {
+      animateEntrance([portraitPlate], { dx: 22, dy: 10, duration: 560, delayBase: 115, scale: 0.95 });
+    }
+    if (sheetEl) {
+      animateEntrance([sheetEl], { dx: 0, dy: 24, duration: 560, delayBase: 150, scale: 0.99 });
+    }
+    if (tocInner) {
+      animateEntrance([tocInner], { dx: -18, dy: 8, duration: 480, delayBase: 210, scale: 0.99 });
+    }
+  }
+
   #applyReadingPrefs = () => {
     const anchor = this.#captureReadingAnchor();
     const inner = this.$('.inner-page');
     const page = this.$('.article-page');
     const prose = this.$('yukilog-prose');
-    if (inner) inner.classList.toggle('is-full-compact', readingPrefs.layout === 'full-compact');
+    if (inner) {
+      inner.classList.toggle('is-full-compact', readingPrefs.layout === 'full-compact');
+      inner.dataset.layout = readingPrefs.layout;
+    }
     if (page) page.dataset.layout = readingPrefs.layout;
     if (prose) prose.style.setProperty('--lm-prose-scale', String(readingPrefs.fontScale));
 
@@ -306,6 +365,8 @@ export class YukilogPageArticle extends YukilogElement {
     const slug = this.getAttribute('slug');
     if (!slug) return;
     this.#loading = true;
+    this.#revealed = isReducedMotion() || !isPageRevealStaged();
+    this.#enteredSlug = '';
     this.#article = null;
     this.#seriesChapters = [];
     this.#composeOpen = false;
@@ -865,51 +926,118 @@ export class YukilogPageArticle extends YukilogElement {
     const navBgStyle = (link) => (link.coverUrl
       ? `background-image:url('${link.coverUrl}')`
       : `background:${paletteFor(link.slug)}`);
+    const hasCover = Boolean(art.coverUrl);
 
     return html`
-      <main class="inner-page ${readingPrefs.layout === 'full-compact' ? 'is-full-compact' : ''}">
-        <div class="article-page" data-layout="${readingPrefs.layout}">
-          ${tocItems.length > 1
+      <main
+        class="inner-page ${readingPrefs.layout === 'full-compact' ? 'is-full-compact' : ''} ${this.#revealed ? '' : 'is-staging'}"
+        data-layout="${readingPrefs.layout}"
+      >
+        ${tocItems.length > 1
+          ? html`
+              <aside class="post-toc">
+                <div class="post-toc-sticky">
+                  <p class="rail-kicker">${c.tocTitle}</p>
+                  <nav class="toc" aria-label="${c.tocTitle}">
+                    <span class="toc-progress" aria-hidden="true"></span>
+                    ${tocItems.map(
+                      (h) => html`
+                        <button type="button" class="post-toc-item level-${h.level}" data-target="${h.id}">
+                          ${h.no ? html`<span class="no">${h.no}</span>` : ''}
+                          <span>${h.text}</span>
+                        </button>
+                      `,
+                    )}
+                  </nav>
+                  <p class="toc-foot">${c.tocReadLabel} <b>${this.#readPct}%</b></p>
+                </div>
+              </aside>
+            `
+          : ''}
+
+        <section class="post-masthead ${hasCover ? 'has-cover' : 'no-cover'}">
+          ${hasCover
             ? html`
-                <aside class="post-toc">
-                  <div class="post-toc-sticky">
-                    <p class="rail-kicker">${c.tocTitle}</p>
-                    <nav class="toc" aria-label="${c.tocTitle}">
-                      <span class="toc-progress" aria-hidden="true"></span>
-                      ${tocItems.map(
-                        (h) => html`
-                          <button type="button" class="post-toc-item level-${h.level}" data-target="${h.id}">
-                            ${h.no ? html`<span class="no">${h.no}</span>` : ''}
-                            <span>${h.text}</span>
-                          </button>
-                        `,
-                      )}
-                    </nav>
-                    <p class="toc-foot">${c.tocReadLabel} <b>${this.#readPct}%</b></p>
-                  </div>
-                </aside>
+                <div class="masthead-media">
+                  <img class="masthead-img" src="${art.coverUrl}" alt="${art.title}">
+                  <div class="masthead-scrim" aria-hidden="true"></div>
+                </div>
               `
-            : ''}
+            : html`<div class="masthead-ambient" aria-hidden="true"></div>`}
 
-          <div class="post-top-bar">
-            <yukilog-back-pill fallback="${fallbackBack}" fallback-label="${fallbackBackLabel}"></yukilog-back-pill>
+          <div class="masthead-inner">
+            <div class="masthead-main">
+              <div class="masthead-top">
+                <yukilog-back-pill
+                  fallback="${fallbackBack}"
+                  fallback-label="${fallbackBackLabel}"
+                  tone="${hasCover ? 'on-media' : ''}"
+                ></yukilog-back-pill>
+
+                <div class="masthead-pills">
+                  ${art.series
+                    ? html`
+                        <a class="masthead-chip is-series" href="/series/${encodeURIComponent(art.series.slug)}" data-spa>
+                          <yukilog-icon name="series" size="13"></yukilog-icon>
+                          <span>${art.series.name}</span>
+                          ${currentPos ? html`<em>${currentPos}/${art.series.total}</em>` : ''}
+                        </a>
+                      `
+                    : ''}
+                  ${art.category
+                    ? html`
+                        <a class="masthead-chip is-cat" href="/articles?category=${encodeURIComponent(art.category.slug)}" data-spa>
+                          <span>${art.category.name}</span>
+                        </a>
+                      `
+                    : ''}
+                  ${hasCover
+                    ? html`
+                        <button
+                          type="button"
+                          class="masthead-zoom"
+                          data-act="view-cover"
+                          data-tip="${c.viewCoverTip}"
+                          aria-label="${c.viewCoverTip}"
+                        >
+                          <yukilog-icon name="zoom-in" size="15"></yukilog-icon>
+                        </button>
+                      `
+                    : ''}
+                </div>
+              </div>
+
+              <div class="masthead-copy">
+                <h1>${art.title}</h1>
+                <p class="masthead-meta">
+                  <time>${formatDotDate(art.publishedAt)}</time>
+                  <span class="dot"></span>
+                  <span id="meta-views">${this.#metrics?.view_count ?? art.views} ${c.viewsUnit}</span>
+                  <span class="dot"></span>
+                  <span id="meta-likes">${this.#metrics?.like_count ?? art.likes} ${c.likesUnit}</span>
+                </p>
+              </div>
+            </div>
+
+            ${hasCover
+              ? html`
+                  <button
+                    type="button"
+                    class="masthead-portrait-plate"
+                    data-act="view-cover"
+                    data-tip="${c.viewCoverTip}"
+                    aria-label="${c.viewCoverTip}"
+                  >
+                    <img src="${art.coverUrl}" alt="${art.title}">
+                  </button>
+                `
+              : ''}
           </div>
+        </section>
 
+        <div class="article-page" data-layout="${readingPrefs.layout}">
           <div class="article-sheet">
-            <header class="post-head">
-              <p class="post-kicker">
-                ${art.category ? html`<a class="cat" href="/articles?category=${encodeURIComponent(art.category.slug)}" data-spa>${art.category.name}</a>` : 'ARTICLE'}
-              </p>
-              <h1>${art.title}</h1>
-              <p class="post-meta">
-                <time>${formatDotDate(art.publishedAt)}</time>
-                <span class="dot"></span>
-                <span id="meta-views">${this.#metrics?.view_count ?? art.views} ${c.viewsUnit}</span>
-                <span class="dot"></span>
-                <span id="meta-likes">${this.#metrics?.like_count ?? art.likes} ${c.likesUnit}</span>
-              </p>
-              ${art.summary ? html`<p class="post-summary">${art.summary}</p>` : ''}
-            </header>
+            ${art.summary ? html`<p class="post-summary">${art.summary}</p>` : ''}
 
             ${tocItems.length > 1
               ? html`
@@ -927,10 +1055,6 @@ export class YukilogPageArticle extends YukilogElement {
                     </div>
                   </details>
                 `
-              : ''}
-
-            ${art.coverUrl
-              ? html`<div class="post-cover"><yukilog-cover src="${art.coverUrl}" alt="${art.title}" seed="${art.slug}" adaptive></yukilog-cover></div>`
               : ''}
 
             <yukilog-prose></yukilog-prose>
@@ -1273,6 +1397,40 @@ export class YukilogPageArticle extends YukilogElement {
       btn.addEventListener('click', () => void this.#copyCanonicalUrl(), { signal: this.signal });
     }
 
+    const coverImg = this.$('.masthead-img');
+    if (coverImg) {
+      const handleCoverError = () => {
+        const masthead = this.$('.post-masthead');
+        if (!masthead) return;
+        masthead.classList.remove('has-cover', 'is-portrait');
+        masthead.classList.add('no-cover');
+        masthead.querySelector('.masthead-media')?.remove();
+        masthead.querySelector('.masthead-portrait-plate')?.remove();
+        masthead.querySelector('.masthead-zoom')?.remove();
+        masthead.querySelector('yukilog-back-pill')?.removeAttribute('tone');
+        requestAnimationFrame(() => this.#relayoutSidenotes());
+      };
+      coverImg.addEventListener('error', handleCoverError, { once: true, signal: this.signal });
+      if (coverImg.complete) {
+        if (coverImg.naturalWidth > 0) this.#syncCoverOrientation();
+        else handleCoverError();
+      } else {
+        coverImg.addEventListener('load', () => this.#syncCoverOrientation(), { once: true, signal: this.signal });
+      }
+    }
+
+    for (const btn of this.$$('[data-act="view-cover"]')) {
+      btn.addEventListener(
+        'click',
+        () => {
+          if (this.#article?.coverUrl) {
+            openImageViewer([{ src: this.#article.coverUrl, alt: this.#article.title }], 0);
+          }
+        },
+        { signal: this.signal },
+      );
+    }
+
     this.$('[data-act="like"]')?.addEventListener('click', () => void this.#toggleLike(), { signal: this.signal });
 
     // 右下角评论区跳转 / 回跳正文（scrollend + 静止防抖全程护航，任意长文绝不中途中断！）
@@ -1371,6 +1529,9 @@ export class YukilogPageArticle extends YukilogElement {
 
     this.#renderCommentsList();
     if (this.#seriesChapters.length) this.#renderEpisodesList();
+    if (this.#revealed && this.#enteredSlug !== this.#article.slug) {
+      this.#playEntrance();
+    }
   }
 }
 

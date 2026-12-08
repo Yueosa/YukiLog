@@ -1,6 +1,28 @@
-/* 公开沉浸版启用自定义 SVG 光标时注入全站 Shadow DOM / Light DOM 共享样式表，隐去系统原生光标 */
+/* 公开沉浸版启用自定义 SVG 光标时注入全站 Shadow DOM / Light DOM 共享样式表，彻底隐去系统原生光标 */
+html,
+body,
+:root,
+:host,
 *,
 *::before,
-*::after {
+*::after,
+::backdrop,
+::slotted(*) {
   cursor: none !important;
+}
+
+/* 规避 Chromium/Blink 命中原生滚动条控件时强制重置为系统箭头光标的问题（仅在公开沉浸版生效，不影响滚动与管理端） */
+html,
+body,
+:host,
+* {
+  scrollbar-width: none !important;
+}
+
+html::-webkit-scrollbar,
+body::-webkit-scrollbar,
+*::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
 }

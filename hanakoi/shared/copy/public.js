@@ -120,6 +120,7 @@ export const PUBLIC_COPY = Object.freeze({
     copyLink: '复制本文链接',
     linkCopied: '已复制本文链接',
     copyFailed: '复制失败，请手动复制地址栏',
+    viewCoverTip: '查看封面原图',
     jumpComments: '前往评论区',
     jumpBackReading: '回到正文位置',
     closeNoteAria: (label) => `关闭旁注 ${label}`,

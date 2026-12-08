@@ -12,6 +12,7 @@
   border: 1px solid var(--yk-color-border);
   border-radius: 18px;
   background: var(--yk-color-surface);
+  cursor: pointer;
   user-select: none;
   -webkit-user-select: none;
   -webkit-user-drag: none;

@@ -37,28 +37,35 @@ const SHADOW_RESET_SHEET = await loadStyleSheet(
  */
 const CURSOR_OVERRIDE_SHEET = new CSSStyleSheet();
 const CURSOR_HIDE_CSS_URL = new URL('../tokens/cursor-hide.css', import.meta.url).href;
-let cursorHideCssPromise = null;
-let cursorHideWanted = false;
+let cursorHideCssText = null;
+let cursorHidePromise = null;
 
-function loadCursorHideCss() {
-  if (!cursorHideCssPromise) {
-    cursorHideCssPromise = fetch(CURSOR_HIDE_CSS_URL)
-      .then((res) => (res.ok ? res.text() : ''))
-      .catch(() => '');
-  }
-  return cursorHideCssPromise;
+/** 仅由公开沉浸版 <yukilog-cursor> 顶层预加载，管理后台零网络开销。 */
+export function preloadCursorHideCss() {
+  if (cursorHideCssText !== null) return Promise.resolve(cursorHideCssText);
+  cursorHidePromise ??= fetch(CURSOR_HIDE_CSS_URL)
+    .then((res) => (res.ok ? res.text() : ''))
+    .catch(() => '')
+    .then((text) => {
+      cursorHideCssText = text;
+      return text;
+    });
+  return cursorHidePromise;
 }
 
 export function setGlobalCursorHidden(hidden) {
-  cursorHideWanted = Boolean(hidden);
-  if (cursorHideWanted) {
-    void loadCursorHideCss().then((cssText) => {
-      if (!cursorHideWanted) return;
+  if (hidden) {
+    const apply = (cssText) => {
       CURSOR_OVERRIDE_SHEET.replaceSync(cssText);
       if ('adoptedStyleSheets' in document && !document.adoptedStyleSheets.includes(CURSOR_OVERRIDE_SHEET)) {
         document.adoptedStyleSheets = [...document.adoptedStyleSheets, CURSOR_OVERRIDE_SHEET];
       }
-    });
+    };
+    if (cursorHideCssText !== null) {
+      apply(cursorHideCssText);
+    } else {
+      void preloadCursorHideCss().then(apply);
+    }
   } else {
     CURSOR_OVERRIDE_SHEET.replaceSync('');
     if ('adoptedStyleSheets' in document && document.adoptedStyleSheets.includes(CURSOR_OVERRIDE_SHEET)) {
