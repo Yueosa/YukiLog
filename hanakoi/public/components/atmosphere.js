@@ -46,12 +46,15 @@ export class YukilogAtmosphere extends YukilogElement {
   #canvas = null;
   #ctx = null;
   #palette = [];
+  #petalSprites = [];
+  #fireflySprites = [];
   #width = 0;
   #height = 0;
   #dpr = 1;
   #rafId = 0;
   #lastTime = 0;
   #visible = true;
+  #transitionPaused = false;
   #particles = [];
   #sparks = [];
   #pointer = { active: false, x: 0, y: 0, vx: 0, vy: 0, distCarry: 0 };
@@ -60,6 +63,14 @@ export class YukilogAtmosphere extends YukilogElement {
 
   onConnect() {
     document.addEventListener('visibilitychange', () => this.#syncLoop(), { signal: this.signal });
+    window.addEventListener(
+      'yukilog:transition-state',
+      (e) => {
+        this.#transitionPaused = Boolean(e.detail?.active);
+        this.#syncLoop();
+      },
+      { signal: this.signal },
+    );
   }
 
   onDisconnect() {
@@ -145,6 +156,52 @@ export class YukilogAtmosphere extends YukilogElement {
       mixRgb(primary, white, 0.2),
       mixRgb(primary, white, 0.62),
     ];
+    this.#buildSprites();
+  }
+
+  /** 预烘焙 5 色樱瓣与流萤离屏 Sprite 贴图，彻底消除每帧 50 次 RadialGradient 分配与路径重绘。 */
+  #buildSprites() {
+    const petalSize = 36;
+    const fireflySize = 36;
+    this.#petalSprites = this.#palette.map(([cr, cg, cb]) => {
+      const c = document.createElement('canvas');
+      c.width = petalSize;
+      c.height = petalSize;
+      const g = c.getContext('2d');
+      if (!g) return c;
+      const half = petalSize / 2;
+      const r = half - 2;
+      g.translate(half, half);
+      const grad = g.createRadialGradient(-r * 0.2, -r * 0.2, 0.6, 0, 0, r * 1.12);
+      grad.addColorStop(0, 'rgba(255, 255, 255, 0.92)');
+      grad.addColorStop(0.5, `rgba(${cr}, ${cg}, ${cb}, 0.82)`);
+      grad.addColorStop(1, `rgba(${cr}, ${cg}, ${cb}, 0)`);
+      g.fillStyle = grad;
+      g.beginPath();
+      g.moveTo(0, -r);
+      g.bezierCurveTo(r * 0.95, -r * 0.55, r * 0.85, r * 0.72, 0, r);
+      g.bezierCurveTo(-r * 0.85, r * 0.72, -r * 0.95, -r * 0.55, 0, -r);
+      g.closePath();
+      g.fill();
+      return c;
+    });
+    this.#fireflySprites = this.#palette.map(([cr, cg, cb]) => {
+      const c = document.createElement('canvas');
+      c.width = fireflySize;
+      c.height = fireflySize;
+      const g = c.getContext('2d');
+      if (!g) return c;
+      const half = fireflySize / 2;
+      const grad = g.createRadialGradient(half, half, 0, half, half, half);
+      grad.addColorStop(0, 'rgba(255, 255, 255, 1)');
+      grad.addColorStop(0.42, `rgba(${cr}, ${cg}, ${cb}, 0.65)`);
+      grad.addColorStop(1, `rgba(${cr}, ${cg}, ${cb}, 0)`);
+      g.fillStyle = grad;
+      g.beginPath();
+      g.arc(half, half, half, 0, Math.PI * 2);
+      g.fill();
+      return c;
+    });
   }
 
   #reducedMotion() {
@@ -156,7 +213,7 @@ export class YukilogAtmosphere extends YukilogElement {
     const rect = this.#canvas.getBoundingClientRect();
     const w = Math.max(1, Math.round(rect.width || window.innerWidth));
     const h = Math.max(1, Math.round(rect.height || window.innerHeight));
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     if (w === this.#width && h === this.#height && dpr === this.#dpr) return;
     this.#width = w;
     this.#height = h;
@@ -171,7 +228,8 @@ export class YukilogAtmosphere extends YukilogElement {
     const w = this.#width || window.innerWidth;
     const h = this.#height || window.innerHeight;
     const depth = rand(0.35, 1.0);
-    const color = pick(this.#palette);
+    const colorIdx = Math.floor(Math.random() * Math.max(1, this.#palette.length));
+    const color = this.#palette[colorIdx] || [232, 164, 180];
 
     if (Math.random() < 0.44) {
       return {
@@ -187,6 +245,7 @@ export class YukilogAtmosphere extends YukilogElement {
         phase: rand(0, Math.PI * 2),
         phaseSpeed: rand(1.2, 2.4),
         color,
+        colorIdx,
       };
     }
 
@@ -207,6 +266,7 @@ export class YukilogAtmosphere extends YukilogElement {
       phase: rand(0, Math.PI * 2),
       phaseSpeed: rand(0.7, 1.5),
       color,
+      colorIdx,
     };
   }
 
@@ -231,7 +291,7 @@ export class YukilogAtmosphere extends YukilogElement {
 
   #syncLoop() {
     if (!this.isConnected) return;
-    const shouldRun = this.#visible && !document.hidden && !this.#reducedMotion();
+    const shouldRun = this.#visible && !document.hidden && !this.#transitionPaused && !this.#reducedMotion();
     if (shouldRun && !this.#rafId) {
       this.#lastTime = performance.now();
       this.#rafId = requestAnimationFrame(this.#tick);
@@ -252,7 +312,7 @@ export class YukilogAtmosphere extends YukilogElement {
 
   #tick = (now) => {
     this.#rafId = 0;
-    if (!this.isConnected || !this.#visible || document.hidden) return;
+    if (!this.isConnected || !this.#visible || document.hidden || this.#transitionPaused) return;
     const dt = Math.min(0.05, Math.max(0.001, (now - this.#lastTime) / 1000));
     this.#lastTime = now;
 
@@ -344,24 +404,16 @@ export class YukilogAtmosphere extends YukilogElement {
   }
 
   #drawPetal(ctx, p, alpha) {
-    const [cr, cg, cb] = p.color;
+    const sprite = this.#petalSprites[p.colorIdx];
+    if (!sprite) return;
     const scaleY = 0.42 + Math.abs(Math.cos(p.tilt)) * 0.58;
+    const size = p.r * 2.25;
     ctx.save();
+    ctx.globalAlpha = alpha;
     ctx.translate(p.x, p.y);
     ctx.rotate(p.rot);
     ctx.scale(1, scaleY);
-    const r = p.r;
-    const grad = ctx.createRadialGradient(-r * 0.2, -r * 0.2, 0.5, 0, 0, r * 1.15);
-    grad.addColorStop(0, `rgba(255, 255, 255, ${alpha * 0.9})`);
-    grad.addColorStop(0.5, `rgba(${cr}, ${cg}, ${cb}, ${alpha * 0.8})`);
-    grad.addColorStop(1, `rgba(${cr}, ${cg}, ${cb}, 0)`);
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.moveTo(0, -r);
-    ctx.bezierCurveTo(r * 0.95, -r * 0.55, r * 0.85, r * 0.72, 0, r);
-    ctx.bezierCurveTo(-r * 0.85, r * 0.72, -r * 0.95, -r * 0.55, 0, -r);
-    ctx.closePath();
-    ctx.fill();
+    ctx.drawImage(sprite, -size / 2, -size / 2, size, size);
     ctx.restore();
   }
 
@@ -371,24 +423,21 @@ export class YukilogAtmosphere extends YukilogElement {
     ctx.clearRect(0, 0, this.#width, this.#height);
 
     for (const p of this.#particles) {
-      const [cr, cg, cb] = p.color;
       const pulse = 0.62 + 0.38 * Math.sin(p.phase);
       const alpha = p.alpha * pulse;
 
       if (p.kind === 'petal') {
         this.#drawPetal(ctx, p, alpha);
       } else {
-        const radius = p.r * 2.4;
-        const grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, radius);
-        grad.addColorStop(0, `rgba(255, 255, 255, ${alpha})`);
-        grad.addColorStop(0.42, `rgba(${cr}, ${cg}, ${cb}, ${alpha * 0.65})`);
-        grad.addColorStop(1, `rgba(${cr}, ${cg}, ${cb}, 0)`);
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
-        ctx.fill();
+        const sprite = this.#fireflySprites[p.colorIdx];
+        if (sprite) {
+          const radius = p.r * 2.4;
+          ctx.globalAlpha = alpha;
+          ctx.drawImage(sprite, p.x - radius, p.y - radius, radius * 2, radius * 2);
+        }
       }
     }
+    ctx.globalAlpha = 1;
 
     for (const s of this.#sparks) {
       const progress = s.life / s.maxLife;

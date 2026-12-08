@@ -7,6 +7,7 @@
  * - 严格遵守零内联 CSS/HTML 规范：JS 仅负责纯数值 CSS 变量绑定与类名状态切换。
  */
 
+import './atmosphere.js';
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html } from '../../shared/core/html.js';
 import {
@@ -334,11 +335,31 @@ export class YukilogHero extends YukilogElement {
       window.dispatchEvent(new CustomEvent('yukilog:hero-ready'));
       this.#scheduleNextSlide();
 
-      // 首图就绪后在后台依次预载并解码其余壁纸，绝不闪烁、绝不抢占首图带宽
+      // 首图就绪后延后至空闲期串行低优先级预载其余壁纸，绝不并发抢占首屏 API 与文章封面带宽
+      const rest = [];
       bgs.forEach((item, idx) => {
-        if (idx !== this.#bgIndex) void this.#preloadAndDecode(item.url, idx);
+        if (idx !== this.#bgIndex) rest.push({ url: item.url, idx });
       });
-      if (this.#site?.mastheadUrl) void this.#preloadAndDecode(this.#site.mastheadUrl, null);
+      if (this.#site?.mastheadUrl) rest.push({ url: this.#site.mastheadUrl, idx: null });
+      if (rest.length) {
+        const startQueue = () => {
+          void (async () => {
+            for (const entry of rest) {
+              if (!this.isConnected) return;
+              await this.#preloadAndDecode(entry.url, entry.idx);
+              await new Promise((r) => setTimeout(r, 320));
+            }
+          })();
+        };
+        setTimeout(() => {
+          if (!this.isConnected) return;
+          if (typeof window.requestIdleCallback === 'function') {
+            window.requestIdleCallback(startQueue, { timeout: 2500 });
+          } else {
+            startQueue();
+          }
+        }, 1800);
+      }
     });
   }
 

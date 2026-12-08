@@ -4,10 +4,12 @@
  *   绝不重建左侧 <yukilog-prose> 与图片 DOM，彻底消除抖动与闪屏！
  */
 
+import '../../shared/components/prose.js';
+import '../components/page-head.js';
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html, rawHtml, renderInto } from '../../shared/core/html.js';
 import { scrollAndHighlightInRoot } from '../../shared/core/highlight.js';
-import { animateEntrance, animateStagger, isReducedMotion, onPageReveal, scrollToHashTarget } from '../../shared/core/motion.js';
+import { animateEntrance, animateStagger, isReducedMotion, notifyBootPageReady, onPageReveal, scrollToHashTarget } from '../../shared/core/motion.js';
 import { formatDate, relTime } from '../../shared/core/format.js';
 import { parseQuery } from '../../shared/core/router.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
@@ -138,6 +140,7 @@ export class YukilogPageDynamics extends YukilogElement {
       this.#selectedId = targetId;
       this.#renderFeed(true);
       this.#renderCommentPane();
+      notifyBootPageReady();
 
       if (targetId) {
         await this.#loadSelectedMetaAndComments(targetId);
@@ -168,6 +171,7 @@ export class YukilogPageDynamics extends YukilogElement {
       toast.error(err?.message || COMMON_COPY.status.networkError);
       this.#loading = false;
       this.#renderFeed();
+      notifyBootPageReady();
     }
   }
 

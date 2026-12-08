@@ -5,10 +5,11 @@
  * - 持久化外壳 DOM，输入/切换/筛选零丢焦零重绘闪烁；命中卡片携带 ?hl=...#heading-id 直达命中句。
  */
 
+import '../components/page-head.js';
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html, renderInto } from '../../shared/core/html.js';
 import { highlightTermsHtml } from '../../shared/core/highlight.js';
-import { animateEntrance, animateStagger, isReducedMotion, onPageReveal, scaleEnterMs } from '../../shared/core/motion.js';
+import { animateEntrance, animateStagger, isReducedMotion, notifyBootPageReady, onPageReveal, scaleEnterMs } from '../../shared/core/motion.js';
 import { formatDotDate } from '../../shared/core/format.js';
 import { navigatePath, parseQuery } from '../../shared/core/router.js';
 import { paletteFor } from '../../shared/components/cover.js';
@@ -219,9 +220,11 @@ export class YukilogPageSearch extends YukilogElement {
       this.#syncFilterControls();
       if (!this.#hasActiveSearch()) {
         this.#renderResults();
+        notifyBootPageReady();
       }
     } catch {
       /* 静默降级，仍支持纯关键词搜索 */
+      if (!this.#hasActiveSearch()) notifyBootPageReady();
     }
   }
 
@@ -269,6 +272,7 @@ export class YukilogPageSearch extends YukilogElement {
         this.#syncHeadStat();
         this.#syncControls();
         this.#renderResults();
+        notifyBootPageReady();
       }
     }
   }

@@ -14,6 +14,59 @@ const SLASH_COVER_MS = 420;
 const SLASH_REVEAL_MS = 520;
 const RIPPLE_REVEAL_MS = 2250;
 const EASE_FLUID = 'cubic-bezier(0.22, 1, 0.36, 1)';
+const GPU_FLIP_STEPS = 16;
+
+function sampleBezier(x1, y1, x2, y2, x) {
+  if (x <= 0) return 0;
+  if (x >= 1) return 1;
+  let t = x;
+  for (let i = 0; i < 6; i += 1) {
+    const u = 1 - t;
+    const cx = 3 * u * u * t * x1 + 3 * u * t * t * x2 + t * t * t;
+    const dx = 3 * u * u * x1 + 6 * u * t * (x2 - x1) + 3 * t * t * (1 - x2);
+    if (Math.abs(dx) < 1e-6) break;
+    t = Math.min(1, Math.max(0, t - (cx - x) / dx));
+  }
+  const u = 1 - t;
+  return 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t;
+}
+
+/**
+ * 构建 100% GPU 合成层 FLIP 关键帧（零 left/top/width/height/box-shadow 重排重绘！）：
+ * 外层 card 锚定在终点矩形上做 translate3d + scale(sx, sy)，内层 media-inner 同步做反向等比补偿 scale(sMax/sx, sMax/sy)，
+ * 全程保持图片 x/y 缩放严格相等（0% 拉伸畸变）且终点 t=1 精确回落 scale(1, 1) 像素级交接。
+ */
+function buildGpuFlipFrames(srcRect, destRect) {
+  const destW = Math.max(1, destRect.width);
+  const destH = Math.max(1, destRect.height);
+  const dx = srcRect.left - destRect.left;
+  const dy = srcRect.top - destRect.top;
+  const sx = Math.max(0.05, srcRect.width / destW);
+  const sy = Math.max(0.05, srcRect.height / destH);
+
+  const outerFrames = [];
+  const innerFrames = [];
+  for (let i = 0; i <= GPU_FLIP_STEPS; i += 1) {
+    const t = i / GPU_FLIP_STEPS;
+    const e = sampleBezier(0.22, 1, 0.36, 1, t);
+    const tx = (1 - e) * dx;
+    const ty = (1 - e) * dy;
+    const curSx = sx + (1 - sx) * e;
+    const curSy = sy + (1 - sy) * e;
+    const curMax = Math.max(curSx, curSy);
+    const ix = curMax / curSx;
+    const iy = curMax / curSy;
+    outerFrames.push({
+      offset: t,
+      transform: `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) scale(${curSx.toFixed(5)}, ${curSy.toFixed(5)})`,
+    });
+    innerFrames.push({
+      offset: t,
+      transform: `scale(${ix.toFixed(5)}, ${iy.toFixed(5)})`,
+    });
+  }
+  return { outerFrames, innerFrames };
+}
 
 function wait(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -130,7 +183,7 @@ export class YukilogTransitionStage extends YukilogElement {
     const morph = this.$('.trans-morph');
     if (!morph) return;
     morph.classList.remove('is-active', 'is-portrait-flight');
-    for (const el of morph.querySelectorAll('.morph-ambient, .morph-card, .morph-card-scrim')) {
+    for (const el of morph.querySelectorAll('.morph-ambient, .morph-card, .morph-media-inner, .morph-card-scrim')) {
       for (const anim of el.getAnimations?.() || []) anim.cancel();
       el.removeAttribute('style');
     }
@@ -196,8 +249,9 @@ export class YukilogTransitionStage extends YukilogElement {
 
     const ambient = morph.querySelector('.morph-ambient');
     const card = morph.querySelector('.morph-card');
+    const mediaInner = morph.querySelector('.morph-media-inner');
     const scrim = morph.querySelector('.morph-card-scrim');
-    if (!ambient || !card || !scrim) {
+    if (!ambient || !card || !mediaInner || !scrim) {
       await onMountTarget?.();
       onPreHandoff?.();
       onLandReveal?.({ morphMatched: false });
@@ -211,7 +265,9 @@ export class YukilogTransitionStage extends YukilogElement {
     card.style.width = `${width}px`;
     card.style.height = `${height}px`;
     card.style.borderRadius = origin.radius || '12px';
+    card.style.transform = 'none';
     card.style.opacity = '1';
+    mediaInner.style.transform = 'none';
     scrim.style.opacity = '0';
     ambient.style.opacity = '0';
 
@@ -263,9 +319,6 @@ export class YukilogTransitionStage extends YukilogElement {
     const usePortraitFlight = Boolean(target.isPortrait && target.plateRect && origin.src);
     const destRect = usePortraitFlight ? target.plateRect : target.mastheadRect;
     const destRadius = usePortraitFlight ? (target.plateRadius || '14px') : (target.mastheadRadius || '21px 21px 0 0');
-    const restShadow = usePortraitFlight
-      ? '0 18px 40px -14px rgb(6 10 18 / 58%), 0 0 0 1px rgb(255 255 255 / 10%)'
-      : '0 0 0 0 rgb(16 24 34 / 0%)';
     const flightMs = scaleEnterMs(500);
 
     if (usePortraitFlight) {
@@ -290,34 +343,22 @@ export class YukilogTransitionStage extends YukilogElement {
       );
     }
 
-    // 第 2 拍：封面无畸变平飞落位，阴影中段轻浮、到达 100% 时精确回归目标静态阴影
-    const flight = card.animate(
-      [
-        {
-          left: `${left}px`,
-          top: `${top}px`,
-          width: `${width}px`,
-          height: `${height}px`,
-          borderRadius: origin.radius || '12px',
-          boxShadow: '0 14px 34px -12px rgb(16 24 34 / 24%)',
-        },
-        {
-          boxShadow: '0 26px 56px -14px rgb(16 24 34 / 34%)',
-          offset: 0.42,
-        },
-        {
-          left: `${destRect.left}px`,
-          top: `${destRect.top}px`,
-          width: `${destRect.width}px`,
-          height: `${destRect.height}px`,
-          borderRadius: destRadius,
-          boxShadow: restShadow,
-        },
-      ],
-      { duration: flightMs, easing: EASE_FLUID, fill: 'forwards' },
-    );
+    // 第 2 拍：将卡片一次性锚定到终点矩形，全程仅在 GPU 合成层驱动 transform（0 Layout / 0 Paint / 0 畸变）
+    const { outerFrames, innerFrames } = buildGpuFlipFrames(origin.rect, destRect);
+    card.style.left = `${destRect.left}px`;
+    card.style.top = `${destRect.top}px`;
+    card.style.width = `${destRect.width}px`;
+    card.style.height = `${destRect.height}px`;
+    card.style.borderRadius = destRadius;
+    card.style.boxShadow = usePortraitFlight
+      ? '0 18px 40px -14px rgb(6 10 18 / 58%), 0 0 0 1px rgb(255 255 255 / 10%)'
+      : 'none';
 
-    await flight.finished.catch(() => {});
+    const flightOpts = { duration: flightMs, easing: 'linear', fill: 'forwards' };
+    const flight = card.animate(outerFrames, flightOpts);
+    const innerFlight = mediaInner.animate(innerFrames, flightOpts);
+
+    await Promise.all([flight.finished.catch(() => {}), innerFlight.finished.catch(() => {})]);
     if (runId !== this.#transRunId) return false;
 
     // 第 3 拍：100% 像素精确重合！先在浮层正后方点亮真实刊头封面，等 2 帧 GPU 栅格化就绪再无痕撤去浮层，零闪烁交接！
@@ -351,8 +392,9 @@ export class YukilogTransitionStage extends YukilogElement {
 
     const ambient = morph.querySelector('.morph-ambient');
     const card = morph.querySelector('.morph-card');
+    const mediaInner = morph.querySelector('.morph-media-inner');
     const scrim = morph.querySelector('.morph-card-scrim');
-    if (!ambient || !card || !scrim) {
+    if (!ambient || !card || !mediaInner || !scrim) {
       await onMountDest?.();
       return false;
     }
@@ -364,7 +406,9 @@ export class YukilogTransitionStage extends YukilogElement {
     card.style.width = `${width}px`;
     card.style.height = `${height}px`;
     card.style.borderRadius = origin.radius || '21px 21px 0 0';
+    card.style.transform = 'none';
     card.style.opacity = '1';
+    mediaInner.style.transform = 'none';
     scrim.style.opacity = origin.isPortrait ? '0' : '1';
 
     if (origin.isPortrait && origin.ambientRect) {
@@ -439,29 +483,19 @@ export class YukilogTransitionStage extends YukilogElement {
           );
         }
 
-        const flight = card.animate(
-          [
-            {
-              left: `${left}px`,
-              top: `${top}px`,
-              width: `${width}px`,
-              height: `${height}px`,
-              borderRadius: origin.radius || '21px 21px 0 0',
-              boxShadow: '0 22px 48px -14px rgb(16 24 34 / 30%)',
-            },
-            {
-              left: `${dest.rect.left}px`,
-              top: `${dest.rect.top}px`,
-              width: `${dest.rect.width}px`,
-              height: `${dest.rect.height}px`,
-              borderRadius: dest.radius || '12px',
-              boxShadow: '0 0 0 0 rgb(16 24 34 / 0%)',
-            },
-          ],
-          { duration: returnMs, easing: EASE_FLUID, fill: 'forwards' },
-        );
+        const { outerFrames, innerFrames } = buildGpuFlipFrames(origin.rect, dest.rect);
+        card.style.left = `${dest.rect.left}px`;
+        card.style.top = `${dest.rect.top}px`;
+        card.style.width = `${dest.rect.width}px`;
+        card.style.height = `${dest.rect.height}px`;
+        card.style.borderRadius = dest.radius || '12px';
+        card.style.boxShadow = 'none';
 
-        await flight.finished.catch(() => {});
+        const flightOpts = { duration: returnMs, easing: 'linear', fill: 'forwards' };
+        const flight = card.animate(outerFrames, flightOpts);
+        const innerFlight = mediaInner.animate(innerFrames, flightOpts);
+
+        await Promise.all([flight.finished.catch(() => {}), innerFlight.finished.catch(() => {})]);
         if (runId !== this.#transRunId) return false;
 
         dest.el.style.visibility = '';
@@ -542,8 +576,10 @@ export class YukilogTransitionStage extends YukilogElement {
             <div class="morph-ambient-scrim"></div>
           </div>
           <div class="morph-card">
-            <img class="morph-img" alt="">
-            <div class="morph-fallback"></div>
+            <div class="morph-media-inner">
+              <img class="morph-img" alt="">
+              <div class="morph-fallback"></div>
+            </div>
             <div class="morph-card-scrim"></div>
           </div>
         </div>

@@ -6,6 +6,7 @@ import { formatDotDate } from '../../shared/core/format.js';
 import { armCoverTransition, measureCoverOrigin } from '../../shared/core/motion.js';
 import { navigatePath } from '../../shared/core/router.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
+import { publicApi } from '../api/client.js';
 
 const sheet = await loadStyleSheet(new URL('./article-card.css', import.meta.url));
 
@@ -140,7 +141,20 @@ export class YukilogArticleCard extends YukilogElement {
 
     const card = this.$('.article');
     if (card && this.#article?.slug) {
-      const href = `/articles/${encodeURIComponent(this.#article.slug)}`;
+      const slug = this.#article.slug;
+      const href = `/articles/${encodeURIComponent(slug)}`;
+      let hoverTimer = 0;
+      card.addEventListener('pointerenter', () => {
+        clearTimeout(hoverTimer);
+        hoverTimer = setTimeout(() => void publicApi.prefetchArticle(slug), 75);
+      }, { passive: true, signal: this.signal });
+      card.addEventListener('pointerleave', () => {
+        clearTimeout(hoverTimer);
+      }, { passive: true, signal: this.signal });
+      card.addEventListener('pointerdown', () => {
+        clearTimeout(hoverTimer);
+        void publicApi.prefetchArticle(slug);
+      }, { passive: true, signal: this.signal });
       card.addEventListener('click', (e) => {
         if (e.target.closest('a, button')) return;
         if (window.getSelection?.()?.toString().trim()) return;

@@ -643,7 +643,13 @@
 }
 
 .inner-page.is-staging .reel-stage,
-.inner-page.is-staging .reel-bar-wrap {
+.inner-page.is-staging .reel-bar-wrap,
+.inner-page.is-staging .detail-toolbar,
+.inner-page.is-staging .shelf-wrap,
+.inner-page.is-staging .pager-wrap,
+.inner-page.is-staging .chapter-jump-bar,
+.inner-page.is-staging .chapter-reel-stage,
+.inner-page.is-staging yukilog-skeleton {
   opacity: 0;
 }
 
@@ -663,11 +669,11 @@
 @keyframes yk-reel-unveil {
   from {
     opacity: 0;
-    clip-path: inset(0 18% 0 0 round 20px);
+    transform: translate3d(28px, 0, 0);
   }
   to {
     opacity: 1;
-    clip-path: inset(0 0 0 0 round 20px);
+    transform: translate3d(0, 0, 0);
   }
 }
 
@@ -693,7 +699,13 @@
 
 @media (prefers-reduced-motion: reduce) {
   .inner-page.is-staging .reel-stage,
-  .inner-page.is-staging .reel-bar-wrap {
+  .inner-page.is-staging .reel-bar-wrap,
+  .inner-page.is-staging .detail-toolbar,
+  .inner-page.is-staging .shelf-wrap,
+  .inner-page.is-staging .pager-wrap,
+  .inner-page.is-staging .chapter-jump-bar,
+  .inner-page.is-staging .chapter-reel-stage,
+  .inner-page.is-staging yukilog-skeleton {
     opacity: 1;
   }
   .reel-stage.is-entering,

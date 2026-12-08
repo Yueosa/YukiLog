@@ -361,6 +361,21 @@ export function isSceneTransitionActive() {
   return activeTransitionCount > 0;
 }
 
+function enterSceneTransition() {
+  const wasActive = activeTransitionCount > 0;
+  activeTransitionCount += 1;
+  if (!wasActive) {
+    window.dispatchEvent(new CustomEvent('yukilog:transition-state', { detail: { active: true } }));
+  }
+}
+
+function leaveSceneTransition() {
+  activeTransitionCount = Math.max(0, activeTransitionCount - 1);
+  if (activeTransitionCount === 0) {
+    window.dispatchEvent(new CustomEvent('yukilog:transition-state', { detail: { active: false } }));
+  }
+}
+
 export function recordPointerOrigin(x, y) {
   if (Number.isFinite(x) && Number.isFinite(y)) {
     lastPointer = { x, y };
@@ -398,7 +413,7 @@ export async function runSceneTransition(onMidpoint, opts = {}) {
   const liveSnapshot = !opts.toHero && liveBackdropProvider ? liveBackdropProvider() : null;
   const backdrop = opts.backdrop ?? liveSnapshot ?? heroBackdrop;
 
-  activeTransitionCount += 1;
+  enterSceneTransition();
   try {
     return await transitionStage.runTransition(onMidpoint, {
       x,
@@ -408,7 +423,7 @@ export async function runSceneTransition(onMidpoint, opts = {}) {
       onRevealStart: opts.onRevealStart,
     });
   } finally {
-    activeTransitionCount = Math.max(0, activeTransitionCount - 1);
+    leaveSceneTransition();
   }
 }
 
@@ -445,8 +460,8 @@ export function isPageEntranceSuppressed() {
   return suppressPageEntranceCount > 0;
 }
 
-/** 标记即将挂载的内页进入斜切幕后暂候态，待斜切划开瞬间再统一播放分幕入场。 */
-export function stagePageReveal() {
+/** 标记即将挂载的内页进入斜切/开屏幕后暂候态，待转场划开或开屏退幕瞬间再统一播放分幕入场。 */
+export function stagePageReveal(failsafeMs = 1600) {
   if (REDUCED()) {
     pageRevealStaged = false;
     return;
@@ -455,7 +470,14 @@ export function stagePageReveal() {
   clearTimeout(pageRevealFailsafe);
   pageRevealFailsafe = setTimeout(() => {
     if (pageRevealStaged) triggerPageReveal();
-  }, 1600);
+  }, failsafeMs);
+}
+
+/** 内页冷启动主数据就绪信号：通知全站开屏幕可以立即优雅退幕并触发本页分幕入场。 */
+export function notifyBootPageReady() {
+  if (window.__yukilogBootPageReady) return;
+  window.__yukilogBootPageReady = true;
+  window.dispatchEvent(new CustomEvent('yukilog:boot-page-ready'));
 }
 
 /** 清除暂候态但不派发内页揭示（用于中途改切回沉浸式首屏等场景）。 */
@@ -571,11 +593,11 @@ export async function runCoverTransition(onMountTarget, opts = {}) {
     opts.onLandReveal?.({ morphMatched: false });
     return false;
   }
-  activeTransitionCount += 1;
+  enterSceneTransition();
   try {
     return await transitionStage.runCoverMorph(onMountTarget, opts);
   } finally {
-    activeTransitionCount = Math.max(0, activeTransitionCount - 1);
+    leaveSceneTransition();
   }
 }
 
@@ -585,11 +607,11 @@ export async function runCoverReturnTransition(onMountDest, opts = {}) {
     await onMountDest?.();
     return false;
   }
-  activeTransitionCount += 1;
+  enterSceneTransition();
   try {
     return await transitionStage.runCoverReturn(onMountDest, opts);
   } finally {
-    activeTransitionCount = Math.max(0, activeTransitionCount - 1);
+    leaveSceneTransition();
   }
 }
 

@@ -10,6 +10,7 @@ import { formatMonthDay } from '../../shared/core/format.js';
 import { navigatePath } from '../../shared/core/router.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
 import { paletteFor } from '../../shared/components/cover.js';
+import { publicApi } from '../api/client.js';
 
 const sheet = await loadStyleSheet(new URL('./series-spot.css', import.meta.url));
 
@@ -80,11 +81,27 @@ export class YukilogSeriesSpot extends YukilogElement {
       }
     }
 
-    this.$('a.poster')?.addEventListener('click', (e) => {
-      if (e.metaKey || e.ctrlKey || e.shiftKey) return;
-      e.preventDefault();
-      navigatePath(e.currentTarget.getAttribute('href'));
-    }, { signal: this.signal });
+    const poster = this.$('a.poster');
+    if (poster) {
+      const slug = this.#series?.slug || '';
+      if (slug) {
+        let hoverTimer = 0;
+        poster.addEventListener('pointerenter', () => {
+          clearTimeout(hoverTimer);
+          hoverTimer = setTimeout(() => void publicApi.prefetchSeries(slug), 75);
+        }, { passive: true, signal: this.signal });
+        poster.addEventListener('pointerleave', () => clearTimeout(hoverTimer), { passive: true, signal: this.signal });
+        poster.addEventListener('pointerdown', () => {
+          clearTimeout(hoverTimer);
+          void publicApi.prefetchSeries(slug);
+        }, { passive: true, signal: this.signal });
+      }
+      poster.addEventListener('click', (e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+        e.preventDefault();
+        navigatePath(e.currentTarget.getAttribute('href'));
+      }, { signal: this.signal });
+    }
   }
 }
 

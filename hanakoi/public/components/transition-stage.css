@@ -92,7 +92,9 @@
 
 .slash-bg-blur {
   scale: 1.08;
-  filter: blur(42px) brightness(0.72);
+  filter: blur(24px) brightness(0.72);
+  transform: translateZ(0);
+  contain: strict;
 }
 
 .slash-bg-contain {
@@ -277,8 +279,9 @@
   inset: 0;
   background-position: center;
   background-size: cover;
-  filter: blur(28px) saturate(1.22) brightness(0.96);
-  transform: scale(1.2);
+  filter: blur(20px) saturate(1.2) brightness(0.96);
+  transform: scale(1.16) translateZ(0);
+  contain: strict;
 }
 
 .morph-ambient-scrim {
@@ -305,7 +308,16 @@
   opacity: 0;
   background: var(--yk-color-surface-muted);
   box-shadow: 0 22px 50px -16px rgb(16 24 34 / 32%);
-  will-change: left, top, width, height, border-radius, opacity;
+  transform-origin: top left;
+  will-change: transform, opacity;
+  contain: layout paint;
+}
+
+.morph-media-inner {
+  position: absolute;
+  inset: 0;
+  transform-origin: center center;
+  will-change: transform;
 }
 
 .trans-morph.is-portrait-flight .morph-card {

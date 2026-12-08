@@ -1,7 +1,7 @@
 /**
- * <yukilog-prelude await-hero>：自研「夜航启幕」开屏动画兼首图加载屏。
- * - 支持首页冷进入（带 await-hero：保底 1500ms 并等首图解码就绪）与任意页从书简版切回沉浸版（保底 1250ms）；
- * - 使用全局 window.__yukilogPreludeState 状态机，避免任何重绘误触或导致首屏卡死；
+ * <yukilog-prelude mode="home|page">：自研「夜航启幕」全站冷入开屏加载控制器。
+ * - 首帧 0ms 由服务端 HTML 直出 #yk-boot-prelude 消除冷启动白屏，本组件挂载后原位无缝接管（零闪屏、零动画重播）；
+ * - 覆盖全部直达 URL：首页等待首屏壁纸解码就绪后触发水波纹展开；任意内页直达等待本页核心数据就绪后立刻退幕并触发完整分幕入场；
  * - 任意点击或按 Esc/Space/Enter 即刻丝滑退场。
  */
 
@@ -13,33 +13,57 @@ const sheet = await loadStyleSheet(new URL('./prelude.css', import.meta.url));
 
 export class YukilogPrelude extends YukilogElement {
   static styles = [sheet];
-  static observedAttributes = ['await-hero'];
+  static observedAttributes = ['await-hero', 'mode'];
 
+  #bootEl = null;
   #leaving = false;
   #done = false;
-  #heroReady = false;
+  #contentReady = false;
   #minElapsed = false;
   #minTimer = 0;
   #maxTimer = 0;
+  #removeTimer = 0;
 
   onConnect() {
-    if (window.__yukilogPreludeState === 'done' || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    this.#bootEl = document.getElementById('yk-boot-prelude');
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (window.__yukilogPreludeState === 'done' || reduced) {
       window.__yukilogPreludeState = 'done';
       this.#done = true;
+      this.#bootEl?.remove();
+      this.#bootEl = null;
       window.dispatchEvent(new CustomEvent('yukilog:prelude-done'));
       return;
     }
 
     window.__yukilogPreludeState = 'playing';
-    const awaitHero = this.hasAttribute('await-hero');
+    const mode = this.getAttribute('mode') || (this.hasAttribute('await-hero') ? 'home' : 'page');
+    const awaitHero = mode === 'home';
 
-    if (!awaitHero || window.__yukilogHeroReady) {
-      this.#heroReady = true;
+    if (this.#bootEl) {
+      this.#bootEl.addEventListener('click', () => this.#dismiss(), { signal: this.signal });
+    }
+
+    if (awaitHero) {
+      if (window.__yukilogHeroReady) {
+        this.#contentReady = true;
+      } else {
+        window.addEventListener(
+          'yukilog:hero-ready',
+          () => {
+            this.#contentReady = true;
+            if (this.#minElapsed) this.#dismiss();
+          },
+          { once: true, signal: this.signal },
+        );
+      }
+    } else if (window.__yukilogBootPageReady) {
+      this.#contentReady = true;
     } else {
       window.addEventListener(
-        'yukilog:hero-ready',
+        'yukilog:boot-page-ready',
         () => {
-          this.#heroReady = true;
+          this.#contentReady = true;
           if (this.#minElapsed) this.#dismiss();
         },
         { once: true, signal: this.signal },
@@ -56,20 +80,26 @@ export class YukilogPrelude extends YukilogElement {
       { signal: this.signal },
     );
 
-    const minDuration = awaitHero ? 1500 : 1250;
+    // 按页面导航起算剩余保底时长：云端脚本已耗时 500ms+ 时不再叠加整段死等，兼顾徽标绘制完整感与秒开体感
+    const elapsed = performance.now();
+    const targetTotalMin = awaitHero ? 1320 : 680;
+    const minWait = Math.max(awaitHero ? 260 : 200, Math.round(targetTotalMin - elapsed));
+    const maxWait = awaitHero ? 4200 : 2400;
+
     this.#minTimer = setTimeout(() => {
       this.#minElapsed = true;
-      if (this.#heroReady) this.#dismiss();
-    }, minDuration);
+      if (this.#contentReady) this.#dismiss();
+    }, minWait);
 
     this.#maxTimer = setTimeout(() => {
       this.#dismiss();
-    }, 5500);
+    }, maxWait);
   }
 
   onDisconnect() {
     clearTimeout(this.#minTimer);
     clearTimeout(this.#maxTimer);
+    clearTimeout(this.#removeTimer);
   }
 
   #dismiss() {
@@ -78,16 +108,25 @@ export class YukilogPrelude extends YukilogElement {
     clearTimeout(this.#minTimer);
     clearTimeout(this.#maxTimer);
     window.__yukilogPreludeState = 'done';
-    this.$('.prelude')?.classList.add('is-leaving');
+
+    const curtain = this.#bootEl || this.$('.prelude');
+    curtain?.classList.add('is-leaving');
     window.dispatchEvent(new CustomEvent('yukilog:prelude-done'));
-    setTimeout(() => {
+
+    this.#removeTimer = setTimeout(() => {
       this.#done = true;
-      if (this.isConnected) this.requestRender();
-    }, 640);
+      if (this.#bootEl) {
+        this.#bootEl.remove();
+        this.#bootEl = null;
+      } else if (this.isConnected) {
+        this.requestRender();
+      }
+    }, 560);
   }
 
   template() {
-    if (this.#done) return '';
+    // 服务端首帧已输出 #yk-boot-prelude 时由本组件直接接管，绝不重复渲染第二份幕布导致动画重启
+    if (this.#done || this.#bootEl) return '';
     return html`
       <div class="prelude ${this.#leaving ? 'is-leaving' : ''}" role="status" aria-label="${PUBLIC_COPY.hero.preludeAria}">
         <span class="orb orb-blue" aria-hidden="true"></span>

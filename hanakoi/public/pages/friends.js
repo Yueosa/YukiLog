@@ -5,9 +5,10 @@
  * - 支持刊头右下角「随机串门 ↗」随机访问同行者小站。
  */
 
+import '../components/page-head.js';
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html, renderInto } from '../../shared/core/html.js';
-import { animateEntrance, isReducedMotion, onPageReveal } from '../../shared/core/motion.js';
+import { animateEntrance, isReducedMotion, notifyBootPageReady, onPageReveal } from '../../shared/core/motion.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
 import { paletteFor } from '../../shared/components/cover.js';
@@ -117,6 +118,7 @@ export class YukilogPageFriends extends YukilogElement {
       this.#loading = false;
       this.#syncHead();
       this.#renderWall();
+      notifyBootPageReady();
     }
   }
 

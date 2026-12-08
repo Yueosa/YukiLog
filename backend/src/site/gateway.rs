@@ -430,6 +430,32 @@ fn render_shell(site: &SiteView, assets: &ShellAssets, current: &str) -> String 
         .map(|href| format!(r#"<link rel="stylesheet" href="{}">"#, escape_html(href)))
         .collect::<String>();
     let root_tag = assets.root_tag;
+    let site_title = escape_html(&site.title);
+    let boot_prelude = if root_tag == "yukilog-app" {
+        format!(
+            r#"<div id="yk-boot-prelude" class="yk-boot-prelude" role="status" aria-label="正在进入站点">
+    <span class="yk-bp-orb yk-bp-orb-blue" aria-hidden="true"></span>
+    <span class="yk-bp-orb yk-bp-orb-pink" aria-hidden="true"></span>
+    <div class="yk-bp-stage">
+      <svg class="yk-bp-emblem" viewBox="0 0 68 68" aria-hidden="true">
+        <ellipse class="yk-bp-orbit" cx="34" cy="34" rx="28" ry="12" transform="rotate(-28 34 34)"></ellipse>
+        <ellipse class="yk-bp-orbit-accent" cx="34" cy="34" rx="26" ry="11" transform="rotate(34 34 34)"></ellipse>
+        <g class="yk-bp-star">
+          <line x1="34" y1="18" x2="34" y2="50"></line>
+          <line x1="20" y1="26" x2="48" y2="42"></line>
+          <line x1="48" y1="26" x2="20" y2="42"></line>
+        </g>
+      </svg>
+      <p class="yk-bp-title">{site_title}</p>
+      <p class="yk-bp-sub">NIGHTFLIGHT · HORIZON</p>
+      <div class="yk-bp-bar" aria-hidden="true"><i></i></div>
+    </div>
+    <span class="yk-bp-skip">CLICK TO ENTER</span>
+  </div>"#
+        )
+    } else {
+        String::new()
+    };
     format!(
         r#"<!doctype html>
 <html lang="zh-CN">
@@ -439,18 +465,18 @@ fn render_shell(site: &SiteView, assets: &ShellAssets, current: &str) -> String 
   <meta name="robots" content="index,follow">
   <meta name="description" content="{}">
   {favicon}
-  <title>{}</title>
+  <title>{site_title}</title>
   {css}
   <style>html,body{{margin:0;padding:0;background:#f7f8f7}}</style>
   <script type="module" crossorigin src="{}"></script>
 </head>
 <body>
+  {boot_prelude}
   <{root_tag}></{root_tag}>
-  <noscript><p>这个页面需要启用 JavaScript 才能完整浏览；也可以打开<a href="{}">无脚本版本</a>。</p></noscript>
+  <noscript><style>.yk-boot-prelude{{display:none!important}}</style><p>这个页面需要启用 JavaScript 才能完整浏览；也可以打开<a href="{}">无脚本版本</a>。</p></noscript>
 </body>
 </html>"#,
         escape_html(&site.description),
-        escape_html(&site.title),
         escape_html(&assets.script),
         escape_html(&ssr_link),
     )
@@ -691,6 +717,7 @@ mod tests {
         assert!(html.contains(r#"<meta name="description" content="夜航西飞">"#));
         assert!(html.contains(r#"<link rel="icon" href="/media/ab/favicon.png">"#));
         assert!(html.contains(r#"src="/static/public/app.js""#));
+        assert!(html.contains(r#"id="yk-boot-prelude""#));
         assert!(html.contains("<yukilog-app></yukilog-app>"));
         assert!(html.contains(r#"href="/articles?page=2&amp;ssr=1""#));
         let html = render_shell(&site_view(), &assets, "/friends");

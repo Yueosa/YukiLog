@@ -4,23 +4,11 @@
  * - 顶部三胶囊全站常驻：左(头像+名字→/admin + 书简版小胶囊 + 订阅铃铛) · 中(主导航) · 右(重构 · 叙事 · 幻想)，移除底部页脚。
  */
 
-import '../shared/components/index.js';
+import '../shared/components/public.js';
 import './components/prelude.js';
-import './components/atmosphere.js';
 import './components/cursor.js';
 import './components/transition-stage.js';
-import './components/page-head.js';
 import './components/subscribe-modal.js';
-import './components/hero.js';
-import './components/series-spot.js';
-import './components/article-card.js';
-import './pages/home.js';
-import './pages/articles.js';
-import './pages/article-detail.js';
-import './pages/series.js';
-import './pages/dynamics.js';
-import './pages/friends.js';
-import './pages/search.js';
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../shared/core/element.js';
 import { html, renderInto } from '../shared/core/html.js';
@@ -31,6 +19,7 @@ import {
   consumeBookFlip,
   consumeCoverTransition,
   isPageRevealStaged,
+  isReducedMotion,
   playHeroReveal,
   runCoverReturnTransition,
   runCoverTransition,
@@ -47,6 +36,27 @@ import { openSubscribeModal } from './components/subscribe-modal.js';
 import { PUBLIC_COPY } from '../shared/copy/public.js';
 import { COMMON_COPY } from '../shared/copy/common.js';
 import { publicApi } from './api/client.js';
+
+const ROUTE_LOADERS = Object.freeze({
+  home: () => import('./pages/home.js'),
+  articles: () => import('./pages/articles.js'),
+  article: () => import('./pages/article-detail.js'),
+  series: () => import('./pages/series.js'),
+  'series-detail': () => import('./pages/series.js'),
+  dynamics: () => import('./pages/dynamics.js'),
+  friends: () => import('./pages/friends.js'),
+  search: () => import('./pages/search.js'),
+});
+
+const routeModulePromises = new Map();
+
+function ensureRouteLoaded(routeName) {
+  const key = routeName === 'series-detail' ? 'series' : (ROUTE_LOADERS[routeName] ? routeName : 'home');
+  if (!routeModulePromises.has(key)) {
+    routeModulePromises.set(key, ROUTE_LOADERS[key]());
+  }
+  return routeModulePromises.get(key);
+}
 
 const NAV = Object.freeze([
   { key: 'home', label: PUBLIC_COPY.nav.home, href: '/', icon: 'home' },
@@ -92,6 +102,32 @@ export class YukilogApp extends YukilogElement {
   #prevNavKey = '';
   #navSeq = 0;
   #navChoreoTimer = 0;
+  #idlePreloadScheduled = false;
+
+  #scheduleIdleRoutePreload() {
+    if (this.#idlePreloadScheduled) return;
+    this.#idlePreloadScheduled = true;
+    const queue = ['home', 'articles', 'article', 'series', 'dynamics', 'friends', 'search'];
+    const run = () => {
+      void (async () => {
+        for (const key of queue) {
+          if (!this.isConnected) return;
+          if (!routeModulePromises.has(key)) {
+            await ensureRouteLoaded(key).catch(() => {});
+            await new Promise((r) => setTimeout(r, 240));
+          }
+        }
+      })();
+    };
+    setTimeout(() => {
+      if (!this.isConnected) return;
+      if (typeof window.requestIdleCallback === 'function') {
+        window.requestIdleCallback(run, { timeout: 3000 });
+      } else {
+        run();
+      }
+    }, 900);
+  }
 
   #playNavChoreo() {
     const corners = this.$('.nav-corners');
@@ -116,6 +152,10 @@ export class YukilogApp extends YukilogElement {
     }
     ensureCurrentNavState();
     this.#pastHero = this.#route.name !== 'home';
+    // 冷启动首帧并行拉取当前路由 JS 模块、当前页业务 API 与站点元信息，彻底消灭串行瀑布
+    void ensureRouteLoaded(this.#route.name);
+    publicApi.prefetchRoute(`${window.location.pathname}${window.location.search}`);
+
     const onRoute = (event) => {
       const isPop = event?.type === 'popstate';
       const prevRoute = this.#route;
@@ -150,8 +190,8 @@ export class YukilogApp extends YukilogElement {
       this.#prevNavKey = prevKey;
       this.#syncMobileDrawer();
 
-      const applyNow = (animateEnter) => {
-        this.#syncRouteView(dir, animateEnter);
+      const applyNow = async (animateEnter) => {
+        await this.#syncRouteView(dir, animateEnter);
         if (isPop) {
           const restored = restoreScrollForCurrent();
           if (!restored && !window.location.hash) {
@@ -163,18 +203,24 @@ export class YukilogApp extends YukilogElement {
         this.#onScroll();
       };
 
-      // 1. 正向共享封面 FLIP（首页卡 / 文章展柜 / 无章系列 / 文末封面上下篇 → 文章白纸顶封）
+      // 1. 正向共享封面 FLIP：点击瞬间并行启动模块加载与文章详情请求，与 195ms 退场并发抢跑！
       if (coverOrigin && pageChanged) {
         const seq = ++this.#navSeq;
         clearPageRevealStage();
+        const preloadReady = Promise.all([
+          ensureRouteLoaded('article').catch(() => {}),
+          publicApi.prefetchArticle(nextRoute.slug),
+        ]);
         void runCoverTransition(
           async () => {
+            await preloadReady;
             if (seq !== this.#navSeq) return;
             const currentEl = this.$('.content')?.firstElementChild;
             if (currentEl?.tagName?.toLowerCase() === 'yukilog-page-article') {
               currentEl.setMorphHold?.(true);
             }
-            applyNow(false);
+            await applyNow(false);
+            if (seq !== this.#navSeq) return;
             const page = this.$('.content')?.firstElementChild;
             page?.setMorphHold?.(true);
             await page?.whenMastheadReady?.();
@@ -197,29 +243,34 @@ export class YukilogApp extends YukilogElement {
         return;
       }
 
-      // 2. 同系列文章内轻量书页翻篇（文末系列上下章 / 左下选集浮窗）
+      // 2. 同系列文章内轻量书页翻篇：退隐同时并发预取下一章正文
       if (bookFlipDir && pageChanged && prevPage?.tagName?.toLowerCase() === 'yukilog-page-article') {
         const seq = ++this.#navSeq;
         clearPageRevealStage();
+        const prefetch = publicApi.prefetchArticle(nextRoute.slug);
         void (async () => {
-          await prevPage.playBookFlipOut?.(bookFlipDir);
+          await Promise.all([prevPage.playBookFlipOut?.(bookFlipDir), prefetch]);
           if (seq !== this.#navSeq) return;
           prevPage.setPendingBookFlip?.(bookFlipDir);
-          applyNow(false);
+          await applyNow(false);
         })();
         return;
       }
 
-      // 3. 详情页返回列表页的反向共享封面 FLIP（文章收卷退场 → 列表页空间归位 + 刊头缩回原卡片）
+      // 3. 详情页返回列表页的反向共享封面 FLIP：退场期间同步预热目标列表模块与缓存
       if (returnOrigin && pageChanged) {
         const seq = ++this.#navSeq;
         clearPageRevealStage();
+        const destHref = `${window.location.pathname}${window.location.search}`;
+        const destReady = ensureRouteLoaded(nextRoute.name).catch(() => {});
+        publicApi.prefetchRoute(destHref);
         void runCoverReturnTransition(
           async () => {
+            await destReady;
             if (seq !== this.#navSeq) return;
             setSuppressPageEntrance(true);
             try {
-              applyNow(false);
+              await applyNow(false);
               const destPage = this.$('.content')?.firstElementChild;
               await destPage?.whenListReady?.();
             } finally {
@@ -250,12 +301,17 @@ export class YukilogApp extends YukilogElement {
         return;
       }
 
-      // 4. 其余所有跨页切换（含浏览器后退 / 鼠标侧键顶级页回切）：统一左→右樱雪斜切 + 分幕入场
+      // 4. 其余所有跨页切换：在 420ms 樱雪斜切合拢期间同步预加载路由模块与页面 API，揭幕瞬间数据已就绪！
       if (pageChanged || returningHomeFromFeed) {
         const seq = ++this.#navSeq;
         const goingHomeHero = nextRoute.name === 'home' && !window.location.hash && (!isPop || savedPopScrollY < 40);
+        const modReady = ensureRouteLoaded(nextRoute.name).catch(() => {});
+        if (pageChanged) {
+          publicApi.prefetchRoute(`${window.location.pathname}${window.location.search}`);
+        }
         void runSceneTransition(
-          () => {
+          async () => {
+            await modReady;
             if (seq !== this.#navSeq) return;
             if (goingHomeHero) {
               clearPageRevealStage();
@@ -264,7 +320,7 @@ export class YukilogApp extends YukilogElement {
             } else {
               stagePageReveal();
             }
-            applyNow(false);
+            await applyNow(false);
           },
           {
             toHero: goingHomeHero,
@@ -292,7 +348,7 @@ export class YukilogApp extends YukilogElement {
         return;
       }
 
-      applyNow(false);
+      void applyNow(false);
     };
     window.addEventListener('popstate', onRoute, { signal: this.signal });
     window.addEventListener('yukilog:navigate', onRoute, { signal: this.signal });
@@ -321,12 +377,17 @@ export class YukilogApp extends YukilogElement {
     window.addEventListener(
       'yukilog:prelude-done',
       () => {
+        this.#scheduleIdleRoutePreload();
         if (this.#route.name === 'home' && window.scrollY < 40) {
           setTimeout(() => {
             if (this.#route.name === 'home' && window.scrollY < 40) {
               playHeroReveal();
             }
-          }, 280);
+          }, 220);
+        } else if (isPageRevealStaged()) {
+          setTimeout(() => {
+            if (isPageRevealStaged()) triggerPageReveal();
+          }, 140);
         }
       },
       { signal: this.signal },
@@ -471,24 +532,35 @@ export class YukilogApp extends YukilogElement {
       const content = this.$('.content');
       if (content) {
         const [tag, slug] = this.#pageTagForRoute();
-        const existing = content.firstElementChild;
-        if (existing && existing.tagName.toLowerCase() === tag) {
-          if (slug !== null) existing.setAttribute('slug', slug);
-        } else {
-          const el = document.createElement(tag);
-          if (slug !== null) el.setAttribute('slug', slug);
-          content.replaceChildren(el);
+        const mountPage = () => {
+          if (this.#currentRouteKey !== routeKey || !this.isConnected) return;
+          const existing = content.firstElementChild;
+          if (existing && existing.tagName.toLowerCase() === tag) {
+            if (slug !== null) existing.setAttribute('slug', slug);
+          } else {
+            const el = document.createElement(tag);
+            if (slug !== null) el.setAttribute('slug', slug);
+            content.replaceChildren(el);
+          }
+          const page = content.firstElementChild;
+          if (page && this.#site && 'site' in page) {
+            page.site = this.#site;
+          }
+          if (animate && !isInitial && page) {
+            animatePageEnter(page, direction);
+          }
+          this.#onScroll();
+        };
+
+        if (customElements.get(tag)) {
+          mountPage();
+          return Promise.resolve();
         }
-        const page = content.firstElementChild;
-        if (page && this.#site && 'site' in page) {
-          page.site = this.#site;
-        }
-        if (animate && !isInitial && page) {
-          animatePageEnter(page, direction);
-        }
+        return ensureRouteLoaded(this.#route.name).then(mountPage);
       }
     }
     this.#onScroll();
+    return Promise.resolve();
   }
 
   #syncMobileDrawer() {
@@ -566,13 +638,16 @@ export class YukilogApp extends YukilogElement {
       const clean = `${url.pathname}${url.search}${url.hash}`;
       window.history.replaceState(null, '', clean);
     }
-    const showPrelude = this.#route.name === 'home' || fromSsrSwitch;
-    const awaitHero = this.#route.name === 'home';
+    const showPrelude = !isReducedMotion() && window.__yukilogPreludeState !== 'done';
+    const isHomePrelude = this.#route.name === 'home' && window.scrollY < 40;
+    if (showPrelude && !isHomePrelude) {
+      stagePageReveal(4200);
+    }
 
     return html`
-      ${showPrelude ? html`<yukilog-prelude ${awaitHero ? 'await-hero' : ''}></yukilog-prelude>` : ''}
+      ${showPrelude ? html`<yukilog-prelude mode="${isHomePrelude ? 'home' : 'page'}"></yukilog-prelude>` : ''}
 
-      <div class="nav-corners ${this.#pastHero ? 'hidden' : ''} ${showPrelude && this.#route.name === 'home' ? 'is-waiting' : ''}">
+      <div class="nav-corners ${this.#pastHero ? 'hidden' : ''} ${showPrelude && isHomePrelude ? 'is-waiting' : ''}">
         <a class="brand" href="/" data-spa>${siteTitle}</a>
         <nav class="nav-links" aria-label="${navCopy.ariaMain}">
           ${NAV.map(
@@ -660,7 +735,7 @@ export class YukilogApp extends YukilogElement {
   }
 
   onRendered() {
-    this.#syncRouteView();
+    void this.#syncRouteView();
     if (this.#site) this.#syncSiteIdentity();
 
     for (const btn of this.$$('[data-act="menu"]')) {
@@ -698,6 +773,23 @@ export class YukilogApp extends YukilogElement {
     }, { signal: this.signal });
 
     for (const a of this.$$('a[data-spa]')) {
+      const warmTarget = () => {
+        const href = a.getAttribute('href');
+        if (!href) return;
+        const target = matchRoute(new URL(href, window.location.origin).pathname);
+        void ensureRouteLoaded(target.name);
+        publicApi.prefetchRoute(href);
+      };
+      let hoverTimer = 0;
+      a.addEventListener('pointerenter', () => {
+        clearTimeout(hoverTimer);
+        hoverTimer = setTimeout(warmTarget, 75);
+      }, { passive: true, signal: this.signal });
+      a.addEventListener('pointerleave', () => clearTimeout(hoverTimer), { passive: true, signal: this.signal });
+      a.addEventListener('pointerdown', () => {
+        clearTimeout(hoverTimer);
+        warmTarget();
+      }, { passive: true, signal: this.signal });
       a.addEventListener(
         'click',
         (event) => {

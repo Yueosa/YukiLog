@@ -5,6 +5,8 @@
  * - 底部进度条支持直接按住滑块/轨道实时拖拽，完整覆盖单圈 0% → 100% 并无缝循环。
  */
 
+import '../components/page-head.js';
+import '../components/series-spot.js';
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html, renderInto } from '../../shared/core/html.js';
 import {
@@ -16,6 +18,7 @@ import {
   isPageEntranceSuppressed,
   isReducedMotion,
   measureCoverOrigin,
+  notifyBootPageReady,
   onPageReveal,
   playFlip,
   scaleEnterMs,
@@ -97,6 +100,7 @@ export class YukilogPageSeries extends YukilogElement {
       this.#loading = false;
       this.#syncHead();
       this.#renderReelStage();
+      notifyBootPageReady();
     }
   }
 
@@ -611,6 +615,8 @@ export class YukilogPageSeriesDetail extends YukilogElement {
 
   #series = null;
   #loading = true;
+  #revealed = isReducedMotion() || isPageEntranceSuppressed();
+  #contentEntered = isPageEntranceSuppressed();
   #listReadyResolvers = [];
   #order = 'asc';
   #layout = 'grid-3';
@@ -620,6 +626,7 @@ export class YukilogPageSeriesDetail extends YukilogElement {
   #pendingDir = 0;
 
   onConnect() {
+    onPageReveal(() => this.#playEntrance(), { signal: this.signal });
     window.addEventListener(
       'keydown',
       (e) => {
@@ -665,6 +672,7 @@ export class YukilogPageSeriesDetail extends YukilogElement {
     this.#loading = true;
     this.#page = 1;
     this.#activeChapterIdx = 0;
+    this.#contentEntered = isPageEntranceSuppressed();
     this.requestRender();
     try {
       this.#series = await publicApi.seriesDetail(slug);
@@ -675,7 +683,44 @@ export class YukilogPageSeriesDetail extends YukilogElement {
       this.#loading = false;
       this.requestRender();
       this.#resolveListReady();
+      notifyBootPageReady();
     }
+  }
+
+  #playEntrance() {
+    if (this.#revealed) return;
+    this.#revealed = true;
+    this.$('.inner-page')?.classList.remove('is-staging');
+    this.$('yukilog-page-head')?.playEntrance();
+    if (!this.#loading && this.#series) {
+      this.#playDetailContentEntrance();
+    }
+  }
+
+  #playDetailContentEntrance() {
+    if (this.#contentEntered || isReducedMotion() || isPageEntranceSuppressed()) return;
+    this.#contentEntered = true;
+    const toolbar = this.$('.detail-toolbar');
+    const jumpBar = this.$('.chapter-jump-bar');
+    const cards = this.$$('.shelf .card');
+    const books = this.$$('.chapter-book');
+    const pager = this.$('.pager-wrap');
+    if (toolbar) animateEntrance([toolbar], { dx: 0, dy: -12, duration: 440, delayBase: 70, scale: 0.99 });
+    if (jumpBar) animateEntrance([jumpBar], { dx: -16, dy: 0, duration: 440, delayBase: 75, scale: 0.99 });
+    if (cards.length) {
+      const cols = this.#layout === 'grid-2' ? 2 : 3;
+      animateEntrance(cards, {
+        dx: -14,
+        dy: 24,
+        duration: 520,
+        delayBase: 120,
+        scale: 0.955,
+        delayForIndex: (i) => Math.min((Math.floor(i / cols) + (i % cols)) * 54, 280),
+      });
+    } else if (books.length) {
+      animateEntrance(books.slice(0, 4), { dx: 28, dy: 10, stagger: 70, duration: 520, delayBase: 110, scale: 0.975 });
+    }
+    if (pager) animateEntrance([pager], { dx: 0, dy: 14, duration: 420, delayBase: 220, scale: 0.985 });
   }
 
   /** 等待系列详情文章卡片就绪（供无章系列反向 Cover FLIP 定位使用）。 */
@@ -935,7 +980,7 @@ export class YukilogPageSeriesDetail extends YukilogElement {
   template() {
     const c = PUBLIC_COPY.series;
     if (this.#loading) {
-      return html`<main class="inner-page detail-page no-head-bg"><yukilog-skeleton lines="6" height="28"></yukilog-skeleton></main>`;
+      return html`<main class="inner-page detail-page no-head-bg ${this.#revealed ? '' : 'is-staging'}"><yukilog-skeleton lines="6" height="28"></yukilog-skeleton></main>`;
     }
     const s = this.#series;
     if (!s) {
@@ -957,8 +1002,8 @@ export class YukilogPageSeriesDetail extends YukilogElement {
     const bg = s.coverUrl || '';
 
     return html`
-      <main class="inner-page detail-page is-locked-stage ${bg ? '' : 'no-head-bg'}">
-        <yukilog-page-head kicker="${c.kicker}" title="${s.name}" lead="${s.description || ''}" bg="${bg}" compact>
+      <main class="inner-page detail-page is-locked-stage ${bg ? '' : 'no-head-bg'} ${this.#revealed ? '' : 'is-staging'}">
+        <yukilog-page-head kicker="${c.kicker}" title="${s.name}" lead="${s.description || ''}" bg="${bg}" compact ${this.#revealed ? '' : 'staged'}>
           <div slot="top-right" class="head-top-group">
             <yukilog-back-pill fallback="/series" fallback-label="${c.backToList}" tone="${bg ? 'on-media' : ''}"></yukilog-back-pill>
             <span class="head-stat">${capText}</span>
@@ -1038,12 +1083,16 @@ export class YukilogPageSeriesDetail extends YukilogElement {
       const rects = this.#pendingFlip;
       this.#pendingFlip = null;
       playFlip(this.root, rects);
-    } else if (!isPageEntranceSuppressed()) {
-      animateStagger(this.$$('.shelf .card, .chapter-book'), {
-        direction: this.#pendingDir,
-        stagger: 32,
-        distance: 22,
-      });
+    } else if (this.#revealed && !isPageEntranceSuppressed()) {
+      if (!this.#contentEntered) {
+        this.#playDetailContentEntrance();
+      } else {
+        animateStagger(this.$$('.shelf .card, .chapter-book'), {
+          direction: this.#pendingDir,
+          stagger: 32,
+          distance: 22,
+        });
+      }
       this.#pendingDir = 0;
     }
 
@@ -1120,6 +1169,22 @@ export class YukilogPageSeriesDetail extends YukilogElement {
     );
 
     for (const a of this.$$('a[data-spa]')) {
+      const href = a.getAttribute('href') || '';
+      if (href.startsWith('/articles/')) {
+        const slug = decodeURIComponent(href.slice('/articles/'.length).split(/[?#]/)[0]);
+        if (slug) {
+          let hoverTimer = 0;
+          a.addEventListener('pointerenter', () => {
+            clearTimeout(hoverTimer);
+            hoverTimer = setTimeout(() => void publicApi.prefetchArticle(slug), 75);
+          }, { passive: true, signal: this.signal });
+          a.addEventListener('pointerleave', () => clearTimeout(hoverTimer), { passive: true, signal: this.signal });
+          a.addEventListener('pointerdown', () => {
+            clearTimeout(hoverTimer);
+            void publicApi.prefetchArticle(slug);
+          }, { passive: true, signal: this.signal });
+        }
+      }
       a.addEventListener(
         'click',
         (e) => {

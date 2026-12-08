@@ -28,26 +28,36 @@
 .orb {
   position: absolute;
   border-radius: 50%;
-  filter: blur(64px);
   pointer-events: none;
-  opacity: 0.42;
+  opacity: 0.46;
+  will-change: transform;
 }
 
 .orb-blue {
-  width: min(46vw, 440px);
+  width: min(56vw, 540px);
   aspect-ratio: 1;
-  top: 22%;
-  left: 28%;
-  background: radial-gradient(circle, var(--yk-color-primary), transparent 68%);
+  top: 16%;
+  left: 22%;
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--yk-color-primary) 42%, transparent) 0%,
+    color-mix(in srgb, var(--yk-color-primary) 16%, transparent) 42%,
+    transparent 70%
+  );
   animation: orb-drift-a 6s ease-in-out infinite alternate;
 }
 
 .orb-pink {
-  width: min(42vw, 400px);
+  width: min(52vw, 500px);
   aspect-ratio: 1;
-  bottom: 20%;
-  right: 26%;
-  background: radial-gradient(circle, var(--yk-color-secondary), transparent 68%);
+  bottom: 14%;
+  right: 20%;
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--yk-color-secondary) 42%, transparent) 0%,
+    color-mix(in srgb, var(--yk-color-secondary) 16%, transparent) 42%,
+    transparent 70%
+  );
   animation: orb-drift-b 6s ease-in-out infinite alternate;
 }
 

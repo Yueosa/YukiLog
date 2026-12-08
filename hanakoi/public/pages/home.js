@@ -2,6 +2,9 @@
  * - <yukilog-hero> 持久化挂载绝不被重绘销毁，仅局部更新文章流与侧栏数据；
  * - 左栏 01 精选文章栏与右侧 02 最近动态顶部严格平齐吸顶；01/02/03 统一编号体系。 */
 
+import '../components/hero.js';
+import '../components/series-spot.js';
+import '../components/article-card.js';
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html, renderInto } from '../../shared/core/html.js';
 import {
@@ -11,6 +14,7 @@ import {
   animateStagger,
   cancelSmoothScroll,
   isReducedMotion,
+  notifyBootPageReady,
   playHeroReveal,
   runSceneTransition,
   smoothScrollTo,
@@ -374,10 +378,12 @@ export class YukilogPageHome extends YukilogElement {
       this.#renderFeed();
       this.#renderRail();
       this.#resolveListReady();
+      notifyBootPageReady();
     } catch (error) {
       this.#loading = false;
       this.#renderFeed();
       this.#resolveListReady();
+      notifyBootPageReady();
       toast.error(error?.message || COMMON_COPY.status.networkError);
     }
   }

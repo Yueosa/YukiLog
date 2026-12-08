@@ -49,6 +49,12 @@ export class YukilogCursor extends YukilogElement {
   #finePointer = false;
   #visible = false;
   #mode = 'default';
+  #layer = null;
+  #moveRaf = 0;
+  #pendingX = -100;
+  #pendingY = -100;
+  #pendingPath = null;
+  #lastTopNode = null;
 
   #canvas = null;
   #ctx = null;
@@ -76,6 +82,8 @@ export class YukilogCursor extends YukilogElement {
 
   onDisconnect() {
     setGlobalCursorHidden(false);
+    if (this.#moveRaf) cancelAnimationFrame(this.#moveRaf);
+    this.#moveRaf = 0;
     if (this.#fxRaf) cancelAnimationFrame(this.#fxRaf);
     this.#fxRaf = 0;
     this.#particles = [];
@@ -120,25 +128,44 @@ export class YukilogCursor extends YukilogElement {
     return 'default';
   }
 
-  #onPointerMove = (e) => {
-    if (e.pointerType === 'touch') return;
-    recordPointerOrigin(e.clientX, e.clientY);
-
-    const layer = this.$('.cursor-layer');
+  #flushMove = () => {
+    this.#moveRaf = 0;
+    const layer = this.#layer || this.$('.cursor-layer');
     if (!layer) return;
 
     if (!this.#visible) {
       this.#visible = true;
       layer.classList.add('is-visible');
     }
-    layer.style.setProperty('--cx', `${e.clientX.toFixed(1)}px`);
-    layer.style.setProperty('--cy', `${e.clientY.toFixed(1)}px`);
+    layer.style.setProperty('--cx', `${this.#pendingX.toFixed(1)}px`);
+    layer.style.setProperty('--cy', `${this.#pendingY.toFixed(1)}px`);
 
-    const nextMode = this.#detectMode(e.composedPath());
-    if (nextMode !== this.#mode) {
-      this.#mode = nextMode;
-      layer.classList.toggle('is-pointer', nextMode === 'pointer');
-      layer.classList.toggle('is-text', nextMode === 'text');
+    const path = this.#pendingPath;
+    this.#pendingPath = null;
+    if (path) {
+      const topNode = path[0] ?? null;
+      if (topNode !== this.#lastTopNode) {
+        this.#lastTopNode = topNode;
+        const nextMode = this.#detectMode(path);
+        if (nextMode !== this.#mode) {
+          this.#mode = nextMode;
+          layer.classList.toggle('is-pointer', nextMode === 'pointer');
+          layer.classList.toggle('is-text', nextMode === 'text');
+        }
+      }
+    }
+  };
+
+  #onPointerMove = (e) => {
+    if (e.pointerType === 'touch') return;
+    recordPointerOrigin(e.clientX, e.clientY);
+    this.#pendingX = e.clientX;
+    this.#pendingY = e.clientY;
+    // composedPath() 必须在事件同步派发期捕获；仅当顶层命中节点可能变化时交给 rAF 批量检测
+    const path = e.composedPath();
+    this.#pendingPath = path[0] !== this.#lastTopNode ? path : null;
+    if (!this.#moveRaf) {
+      this.#moveRaf = requestAnimationFrame(this.#flushMove);
     }
   };
 
@@ -146,7 +173,7 @@ export class YukilogCursor extends YukilogElement {
     if (e.pointerType === 'touch' || e.button !== 0) return;
     recordPointerOrigin(e.clientX, e.clientY);
 
-    const layer = this.$('.cursor-layer');
+    const layer = this.#layer || this.$('.cursor-layer');
     if (layer) {
       layer.style.setProperty('--cx', `${e.clientX.toFixed(1)}px`);
       layer.style.setProperty('--cy', `${e.clientY.toFixed(1)}px`);
@@ -159,7 +186,8 @@ export class YukilogCursor extends YukilogElement {
 
   #onLeave = () => {
     this.#visible = false;
-    this.$('.cursor-layer')?.classList.remove('is-visible');
+    this.#lastTopNode = null;
+    (this.#layer || this.$('.cursor-layer'))?.classList.remove('is-visible');
   };
 
   /* ==================== 左键点击丰盈实心圆粒辐射（强阻力减速加速度） ==================== */
@@ -294,6 +322,7 @@ export class YukilogCursor extends YukilogElement {
   }
 
   onRendered() {
+    this.#layer = this.$('.cursor-layer');
     this.#canvas = this.$('.cursor-canvas');
     this.#ctx = this.#canvas?.getContext('2d', { alpha: true }) ?? null;
     this.#resolvePalette();

@@ -5,6 +5,7 @@
  * - 支持 3×2 画报竖卡与 2×3 紧凑横卡一键 FLIP 变形切换与方向性翻页错落滑入。
  */
 
+import '../components/page-head.js';
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html, renderInto } from '../../shared/core/html.js';
 import {
@@ -16,6 +17,7 @@ import {
   isPageEntranceSuppressed,
   isReducedMotion,
   measureCoverOrigin,
+  notifyBootPageReady,
   onPageReveal,
   playFlip,
   syncPillThumb,
@@ -159,6 +161,7 @@ export class YukilogPageArticles extends YukilogElement {
       this.#renderPager();
       this.#renderShelf();
       this.#resolveListReady();
+      notifyBootPageReady();
       requestAnimationFrame(() => this.#syncAllThumbs());
     }
   }
@@ -438,6 +441,19 @@ export class YukilogPageArticles extends YukilogElement {
     );
 
     for (const a of wrap.querySelectorAll('a[data-spa]')) {
+      const slug = a.dataset.flipId || '';
+      if (slug) {
+        let hoverTimer = 0;
+        a.addEventListener('pointerenter', () => {
+          clearTimeout(hoverTimer);
+          hoverTimer = setTimeout(() => void publicApi.prefetchArticle(slug), 75);
+        }, { passive: true, signal: this.signal });
+        a.addEventListener('pointerleave', () => clearTimeout(hoverTimer), { passive: true, signal: this.signal });
+        a.addEventListener('pointerdown', () => {
+          clearTimeout(hoverTimer);
+          void publicApi.prefetchArticle(slug);
+        }, { passive: true, signal: this.signal });
+      }
       a.addEventListener('click', (e) => {
         if (e.metaKey || e.ctrlKey || e.shiftKey) return;
         e.preventDefault();
