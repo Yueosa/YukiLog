@@ -122,20 +122,17 @@ pub(super) fn routes() -> Router<AppState> {
         .route(
             "/api/admin/media",
             get(media::list_media)
-                .post(crate::ops::media::upload)
+                .post(media::upload)
                 .layer(DefaultBodyLimit::max(
                     crate::ops::media::MAX_UPLOAD_BYTES + 1024 * 1024,
                 )),
         )
-        .route(
-            "/api/admin/media/fetch-url",
-            post(crate::ops::media::fetch_url),
-        )
+        .route("/api/admin/media/fetch-url", post(media::fetch_url))
         .route(
             "/api/admin/media/external-refs",
-            get(crate::ops::media::external_media_refs),
+            get(media::external_media_refs),
         )
-        .route("/api/admin/media/{id}", delete(crate::ops::media::delete))
+        .route("/api/admin/media/{id}", delete(media::delete))
         // 订阅与投递
         .route(
             "/api/admin/subscribers",

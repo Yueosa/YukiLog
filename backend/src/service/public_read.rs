@@ -436,7 +436,7 @@ pub fn parse_sort(value: Option<&str>) -> Result<ArticleSort, AppError> {
 pub async fn site(db: &DatabaseConnection) -> Result<PublicSiteResponse, AppError> {
     let settings = settings_service::get_public_required(db).await?.fields;
     let hero_backgrounds =
-        crate::ops::media::hero_background_urls(db, &settings.hero_background_media_ids)
+        crate::service::media::hero_background_urls(db, &settings.hero_background_media_ids)
             .await
             .into_iter()
             .map(|(url, position, size)| HeroBackgroundJson {

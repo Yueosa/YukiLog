@@ -1,8 +1,12 @@
 use chrono::{DateTime, Duration, FixedOffset, Utc};
-use sea_orm::{ConnectionTrait, DatabaseBackend, DatabaseTransaction, Statement, prelude::Uuid};
+use sea_orm::{
+    ActiveModelTrait, ConnectionTrait, DatabaseBackend, DatabaseTransaction, EntityTrait,
+    FromQueryResult, IntoActiveModel, QuerySelect, Set, Statement, prelude::Uuid,
+};
 
 use crate::{
     domain::status::{DeliveryKind, DeliveryStatus, SubscriberStatus},
+    entities::email_deliveries,
     error::AppError,
 };
 
@@ -171,5 +175,194 @@ pub async fn cancel_for_dynamic(
         [DeliveryStatus::Cancelled.as_str().into(), dynamic_id.into()],
     ))
     .await?;
+    Ok(())
+}
+
+pub async fn queue_comment_reply(
+    db: &impl ConnectionTrait,
+    article_id: Option<Uuid>,
+    dynamic_id: Option<Uuid>,
+    comment_id: Uuid,
+    recipient_email: &str,
+) -> Result<(), AppError> {
+    db.execute(Statement::from_sql_and_values(
+        DatabaseBackend::Postgres,
+        r#"
+INSERT INTO email_deliveries (kind, article_id, dynamic_id, comment_id, recipient_email)
+VALUES ('comment_reply', $1, $2, $3, $4)
+ON CONFLICT (comment_id) WHERE kind = 'comment_reply' DO NOTHING
+"#,
+        [
+            article_id.into(),
+            dynamic_id.into(),
+            comment_id.into(),
+            recipient_email.into(),
+        ],
+    ))
+    .await?;
+    Ok(())
+}
+
+pub async fn quarantine_stale(
+    db: &impl ConnectionTrait,
+    stale_after_minutes: i16,
+) -> Result<(), sea_orm::DbErr> {
+    db.execute(Statement::from_string(
+        DatabaseBackend::Postgres,
+        format!(
+            r#"
+UPDATE email_deliveries
+   SET status = 'uncertain',
+       locked_at = NULL,
+       last_error = '投递结果未知：worker 在 SMTP 完成前后中断；为避免重复邮件，必须人工核对后重试'
+ WHERE status = 'sending'
+   AND locked_at < now() - interval '{stale_after_minutes} minutes'
+"#
+        ),
+    ))
+    .await?;
+    Ok(())
+}
+
+pub async fn claim_next_batch(
+    db: &impl ConnectionTrait,
+    max_attempts: i16,
+    batch_size: u32,
+) -> Result<Vec<email_deliveries::Model>, sea_orm::DbErr> {
+    email_deliveries::Model::find_by_statement(Statement::from_string(
+        DatabaseBackend::Postgres,
+        format!(
+            r#"
+WITH selected AS (
+    SELECT id
+      FROM email_deliveries
+     WHERE (
+               status IN ('pending', 'failed')
+               AND attempt_count < {max_attempts}
+               AND next_attempt_at <= now()
+           )
+     ORDER BY next_attempt_at, created_at
+     FOR UPDATE SKIP LOCKED
+     LIMIT {batch_size}
+)
+UPDATE email_deliveries AS delivery
+   SET status = 'sending',
+       attempt_count = LEAST(delivery.attempt_count + 1, 20),
+       locked_at = now(),
+       last_error = NULL
+  FROM selected
+ WHERE delivery.id = selected.id
+RETURNING delivery.*
+"#
+        ),
+    ))
+    .all(db)
+    .await
+}
+
+pub async fn find_due_siblings_for_digest(
+    tx: &DatabaseTransaction,
+    subscriber_id: Uuid,
+    exclude_id: Uuid,
+    limit: i64,
+) -> Result<Vec<email_deliveries::Model>, sea_orm::DbErr> {
+    email_deliveries::Model::find_by_statement(Statement::from_sql_and_values(
+        DatabaseBackend::Postgres,
+        r#"
+SELECT *
+  FROM email_deliveries
+ WHERE subscriber_id = $1
+   AND id <> $2
+   AND status = 'pending'
+   AND kind IN ('article_published', 'dynamic_published')
+   AND next_attempt_at <= now()
+ ORDER BY created_at ASC
+ FOR UPDATE SKIP LOCKED
+ LIMIT $3
+"#,
+        [subscriber_id.into(), exclude_id.into(), limit.into()],
+    ))
+    .all(tx)
+    .await
+}
+
+pub async fn lock_by_id(
+    tx: &DatabaseTransaction,
+    id: Uuid,
+) -> Result<Option<email_deliveries::Model>, sea_orm::DbErr> {
+    email_deliveries::Entity::find_by_id(id)
+        .lock_exclusive()
+        .one(tx)
+        .await
+}
+
+pub async fn mark_status(
+    db: &impl ConnectionTrait,
+    model: email_deliveries::Model,
+    status: &'static str,
+    last_error: Option<String>,
+) -> Result<(), sea_orm::DbErr> {
+    let mut active = model.into_active_model();
+    active.status = Set(status.to_owned());
+    active.locked_at = Set(None);
+    active.last_error = Set(last_error);
+    active.update(db).await?;
+    Ok(())
+}
+
+pub async fn mark_sent(
+    db: &impl ConnectionTrait,
+    model: email_deliveries::Model,
+    sent_at: DateTime<FixedOffset>,
+) -> Result<(), sea_orm::DbErr> {
+    let mut active = model.into_active_model();
+    active.status = Set("sent".to_owned());
+    active.sent_at = Set(Some(sent_at));
+    active.locked_at = Set(None);
+    active.last_error = Set(None);
+    active.update(db).await?;
+    Ok(())
+}
+
+pub async fn mark_failed_retry(
+    db: &impl ConnectionTrait,
+    model: email_deliveries::Model,
+    retry_at: DateTime<FixedOffset>,
+    last_error: String,
+) -> Result<(), sea_orm::DbErr> {
+    let mut active = model.into_active_model();
+    active.status = Set("failed".to_owned());
+    active.next_attempt_at = Set(retry_at);
+    active.locked_at = Set(None);
+    active.last_error = Set(Some(last_error));
+    active.update(db).await?;
+    Ok(())
+}
+
+pub async fn mark_failed_permanent(
+    db: &impl ConnectionTrait,
+    model: email_deliveries::Model,
+    max_attempts: i16,
+    last_error: String,
+) -> Result<(), sea_orm::DbErr> {
+    let mut active = model.into_active_model();
+    active.status = Set("failed".to_owned());
+    active.attempt_count = Set(max_attempts);
+    active.locked_at = Set(None);
+    active.last_error = Set(Some(last_error));
+    active.update(db).await?;
+    Ok(())
+}
+
+pub async fn mark_uncertain(
+    db: &impl ConnectionTrait,
+    model: email_deliveries::Model,
+    last_error: String,
+) -> Result<(), sea_orm::DbErr> {
+    let mut active = model.into_active_model();
+    active.status = Set("uncertain".to_owned());
+    active.locked_at = Set(None);
+    active.last_error = Set(Some(last_error));
+    active.update(db).await?;
     Ok(())
 }

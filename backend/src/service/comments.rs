@@ -62,9 +62,7 @@ pub async fn update_status(
 
     // 审核通过一条回复：通知被回复者（邮件失败不影响审核本身）
     if next_status == CommentStatus::Visible && !was_visible && updated.parent_id.is_some() {
-        if let Err(error) =
-            crate::ops::mail::queue_comment_reply_notification(db, &updated).await
-        {
+        if let Err(error) = queue_comment_reply_notification(db, &updated).await {
             tracing::warn!(
                 comment_id = %updated.id,
                 %error,
@@ -73,6 +71,45 @@ pub async fn update_status(
         }
     }
     Ok(updated.into())
+}
+
+/// 审核通过一条“回复别人的评论”时调用：被回复者留了邮箱且不是自答，
+/// 就入队一封 `comment_reply` 通知。唯一索引保证反复审核只发一封。
+async fn queue_comment_reply_notification(
+    db: &DatabaseConnection,
+    reply: &comments::Model,
+) -> Result<(), AppError> {
+    let Some(parent_id) = reply.parent_id else {
+        return Ok(());
+    };
+    let Some(parent) = repo::comments::find_by_id(db, parent_id).await? else {
+        return Ok(());
+    };
+    let Some(email) = parent
+        .email
+        .as_deref()
+        .map(str::trim)
+        .filter(|email| !email.is_empty())
+    else {
+        return Ok(());
+    };
+    // 自己回复自己（同邮箱）不通知
+    if reply
+        .email
+        .as_deref()
+        .map(str::trim)
+        .is_some_and(|own| own.eq_ignore_ascii_case(email))
+    {
+        return Ok(());
+    }
+    repo::deliveries::queue_comment_reply(
+        db,
+        reply.article_id,
+        reply.dynamic_id,
+        reply.id,
+        email,
+    )
+    .await
 }
 
 pub async fn delete(db: &DatabaseConnection, id: Uuid) -> Result<(), AppError> {

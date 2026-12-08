@@ -10,6 +10,7 @@ pub mod friend_health;
 pub mod friend_links;
 pub mod interactions;
 pub mod markup;
+pub mod media;
 pub mod notifications;
 pub mod overview;
 pub mod public_read;

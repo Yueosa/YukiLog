@@ -235,3 +235,24 @@ pub async fn mark_delivery_cancelled(
     active.sent_at = Set(None);
     Ok(active.update(db).await?)
 }
+
+pub async fn lock_subscriber_shared(
+    tx: &DatabaseTransaction,
+    id: Uuid,
+) -> Result<Option<subscribers::Model>, sea_orm::DbErr> {
+    subscribers::Entity::find_by_id(id)
+        .lock_shared()
+        .one(tx)
+        .await
+}
+
+pub async fn touch_confirmation_sent(
+    db: &impl ConnectionTrait,
+    subscriber: subscribers::Model,
+    sent_at: DateTime<FixedOffset>,
+) -> Result<(), sea_orm::DbErr> {
+    let mut active = subscriber.into_active_model();
+    active.confirmation_sent_at = Set(Some(sent_at));
+    active.update(db).await?;
+    Ok(())
+}

@@ -1,8 +1,8 @@
 use chrono::{DateTime, FixedOffset};
 use sea_orm::{
     ActiveModelTrait, ActiveValue::NotSet, ColumnTrait, ConnectionTrait, DatabaseBackend,
-    DatabaseTransaction, EntityTrait, IntoActiveModel, QueryFilter, QueryOrder, QuerySelect, Set,
-    Statement, prelude::Uuid,
+    DatabaseTransaction, EntityTrait, FromQueryResult, IntoActiveModel, QueryFilter, QueryOrder,
+    QuerySelect, Set, Statement, prelude::Uuid,
 };
 
 use crate::{
@@ -236,4 +236,141 @@ pub async fn update_account_settings(
     active.notify_on_likes = Set(input.notify_on_likes);
     active.notification_frequency = Set(input.notification_frequency);
     Ok(active.update(db).await?)
+}
+
+pub async fn quarantine_stale_emails(
+    db: &impl ConnectionTrait,
+    stale_after_minutes: i16,
+) -> Result<(), sea_orm::DbErr> {
+    db.execute(Statement::from_string(
+        DatabaseBackend::Postgres,
+        format!(
+            r#"
+UPDATE admin_notifications
+   SET email_status = 'uncertain',
+       email_locked_at = NULL,
+       email_last_error = '投递结果未知：worker 在 SMTP 完成前后中断；为避免重复邮件，必须人工核对后处理'
+ WHERE email_status = 'sending'
+   AND email_locked_at < now() - interval '{stale_after_minutes} minutes'
+"#
+        ),
+    ))
+    .await?;
+    Ok(())
+}
+
+pub async fn claim_next_email_batch(
+    db: &impl ConnectionTrait,
+    max_attempts: i16,
+    batch_size: u32,
+) -> Result<Vec<admin_notifications::Model>, sea_orm::DbErr> {
+    admin_notifications::Model::find_by_statement(Statement::from_string(
+        DatabaseBackend::Postgres,
+        format!(
+            r#"
+WITH selected AS (
+    SELECT id
+      FROM admin_notifications
+     WHERE email_status IN ('pending', 'failed')
+       AND email_attempt_count < {max_attempts}
+       AND email_due_at <= now()
+     ORDER BY email_due_at, created_at
+     FOR UPDATE SKIP LOCKED
+     LIMIT {batch_size}
+)
+UPDATE admin_notifications AS notification
+   SET email_status = 'sending',
+       email_attempt_count = LEAST(notification.email_attempt_count + 1, 20),
+       email_locked_at = now(),
+       email_last_error = NULL
+  FROM selected
+ WHERE notification.id = selected.id
+RETURNING notification.*
+"#
+        ),
+    ))
+    .all(db)
+    .await
+}
+
+pub async fn lock_by_id(
+    tx: &DatabaseTransaction,
+    id: Uuid,
+) -> Result<Option<admin_notifications::Model>, sea_orm::DbErr> {
+    admin_notifications::Entity::find_by_id(id)
+        .lock_exclusive()
+        .one(tx)
+        .await
+}
+
+pub async fn mark_email_cancelled(
+    db: &impl ConnectionTrait,
+    model: admin_notifications::Model,
+) -> Result<(), sea_orm::DbErr> {
+    let mut active = model.into_active_model();
+    active.email_status = Set("cancelled".to_owned());
+    active.email_locked_at = Set(None);
+    active.update(db).await?;
+    Ok(())
+}
+
+pub async fn mark_email_sent(
+    db: &impl ConnectionTrait,
+    model: admin_notifications::Model,
+    emailed_event_count: Option<i32>,
+    sent_at: DateTime<FixedOffset>,
+) -> Result<(), sea_orm::DbErr> {
+    let mut active = model.into_active_model();
+    active.email_status = Set("sent".to_owned());
+    if let Some(count) = emailed_event_count {
+        active.emailed_event_count = Set(count);
+        active.email_last_error = Set(None);
+    }
+    active.email_sent_at = Set(Some(sent_at));
+    active.email_locked_at = Set(None);
+    active.update(db).await?;
+    Ok(())
+}
+
+pub async fn mark_email_failed_retry(
+    db: &impl ConnectionTrait,
+    model: admin_notifications::Model,
+    due_at: DateTime<FixedOffset>,
+    last_error: String,
+) -> Result<(), sea_orm::DbErr> {
+    let mut active = model.into_active_model();
+    active.email_status = Set("failed".to_owned());
+    active.email_due_at = Set(Some(due_at));
+    active.email_locked_at = Set(None);
+    active.email_last_error = Set(Some(last_error));
+    active.update(db).await?;
+    Ok(())
+}
+
+pub async fn mark_email_failed_permanent(
+    db: &impl ConnectionTrait,
+    model: admin_notifications::Model,
+    max_attempts: i16,
+    last_error: String,
+) -> Result<(), sea_orm::DbErr> {
+    let mut active = model.into_active_model();
+    active.email_status = Set("failed".to_owned());
+    active.email_attempt_count = Set(max_attempts);
+    active.email_locked_at = Set(None);
+    active.email_last_error = Set(Some(last_error));
+    active.update(db).await?;
+    Ok(())
+}
+
+pub async fn mark_email_uncertain(
+    db: &impl ConnectionTrait,
+    model: admin_notifications::Model,
+    last_error: String,
+) -> Result<(), sea_orm::DbErr> {
+    let mut active = model.into_active_model();
+    active.email_status = Set("uncertain".to_owned());
+    active.email_locked_at = Set(None);
+    active.email_last_error = Set(Some(last_error));
+    active.update(db).await?;
+    Ok(())
 }

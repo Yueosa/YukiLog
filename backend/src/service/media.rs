@@ -1,0 +1,363 @@
+//! 媒体资产业务 Service：入库去重、变体协调、引用保护删除、外链扫描与首屏背景解析（零 HTTP 依赖）。
+
+use std::{io::ErrorKind, path::PathBuf};
+
+use sea_orm::{ConnectionTrait, DatabaseConnection, prelude::Uuid};
+use serde::Serialize;
+use tokio::fs;
+
+pub use crate::repo::media::MediaReference;
+
+use crate::{
+    domain::settings::HeroBackground,
+    entities::media_assets,
+    error::AppError,
+    ops::media::{
+        MAX_FETCH_BYTES, MediaStorage, detect_media, download_remote, generate_variants,
+        hex_lower, image_dimensions, remote_file_name, remove_media_file, scan_external_images,
+        supports_variants, write_staging_bytes,
+    },
+    repo,
+};
+
+#[derive(Debug, Serialize)]
+pub struct MediaDto {
+    pub id: Uuid,
+    pub url: String,
+    pub card_url: Option<String>,
+    pub thumb_url: Option<String>,
+    pub original_name: String,
+    pub media_type: String,
+    pub byte_size: i64,
+    pub width: Option<i32>,
+    pub height: Option<i32>,
+    pub origin: String,
+    pub source_url: Option<String>,
+}
+
+impl From<media_assets::Model> for MediaDto {
+    fn from(media: media_assets::Model) -> Self {
+        Self {
+            id: media.id,
+            url: format!("/media/{}", media.storage_key),
+            card_url: media.card_key.map(|key| format!("/media/{key}")),
+            thumb_url: media.thumb_key.map(|key| format!("/media/{key}")),
+            original_name: media.original_name,
+            media_type: media.media_type,
+            byte_size: media.byte_size,
+            width: media.width,
+            height: media.height,
+            origin: media.origin,
+            source_url: media.source_url,
+        }
+    }
+}
+
+pub enum MediaDeleteOutcome {
+    Deleted,
+    InUse(Vec<MediaReference>),
+}
+
+pub struct StagedMedia {
+    pub staging_path: PathBuf,
+    pub byte_size: u64,
+    pub sha256: [u8; 32],
+    pub sniffed: Vec<u8>,
+    pub original_name: String,
+    pub origin: &'static str,
+    pub source_url: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ExternalRefUsage {
+    pub kind: &'static str,
+    pub id: Uuid,
+    pub label: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ExternalRefDto {
+    pub url: String,
+    pub usages: Vec<ExternalRefUsage>,
+}
+
+pub async fn list_all(db: &DatabaseConnection) -> Result<Vec<MediaDto>, AppError> {
+    let models = repo::media::list_all(db).await?;
+    Ok(models.into_iter().map(MediaDto::from).collect())
+}
+
+pub async fn delete(
+    db: &DatabaseConnection,
+    storage: &MediaStorage,
+    id: Uuid,
+) -> Result<MediaDeleteOutcome, AppError> {
+    let media = repo::media::find_by_id(db, id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+
+    let references = repo::media::find_references(db, id).await?;
+    if !references.is_empty() {
+        return Ok(MediaDeleteOutcome::InUse(references));
+    }
+
+    repo::media::delete_by_id(db, id).await?;
+    remove_media_file(storage.public_dir(), &media.storage_key).await;
+    for key in [&media.card_key, &media.thumb_key].into_iter().flatten() {
+        remove_media_file(storage.public_dir(), key).await;
+    }
+    Ok(MediaDeleteOutcome::Deleted)
+}
+
+/// 把暂存文件落为媒体资产：魔数探测 → 尺寸校验 → 硬链接入正式目录 → 哈希去重 → 变体生成 → 插行。
+/// 返回 `(MediaDto, newly_inserted)`，失败时自动清理暂存与孤儿正式文件。
+pub async fn persist_staged(
+    db: &DatabaseConnection,
+    storage: &MediaStorage,
+    staged: StagedMedia,
+) -> Result<(MediaDto, bool), AppError> {
+    let StagedMedia {
+        staging_path,
+        byte_size,
+        sha256,
+        sniffed,
+        original_name,
+        origin,
+        source_url,
+    } = staged;
+
+    let kind = match detect_media(&sniffed, byte_size) {
+        Ok(kind) => kind,
+        Err(error) => {
+            let _ = fs::remove_file(&staging_path).await;
+            return Err(error);
+        }
+    };
+    let dimensions = if kind.image {
+        match image_dimensions(&staging_path).await {
+            Ok(dimensions) => Some(dimensions),
+            Err(error) => {
+                let _ = fs::remove_file(&staging_path).await;
+                return Err(error);
+            }
+        }
+    } else {
+        None
+    };
+
+    let hash_hex = hex_lower(&sha256);
+    let storage_key = format!("{}/{}.{}", &hash_hex[..2], hash_hex, kind.extension);
+    let final_path = storage.public_dir().join(&storage_key);
+    let parent = final_path
+        .parent()
+        .ok_or(AppError::Internal("media path has no parent"))?;
+    if let Err(error) = fs::create_dir_all(parent).await {
+        let _ = fs::remove_file(&staging_path).await;
+        return Err(error.into());
+    }
+    let created_file = match fs::hard_link(&staging_path, &final_path).await {
+        Ok(()) => true,
+        Err(error) if error.kind() == ErrorKind::AlreadyExists => false,
+        Err(error) => {
+            let _ = fs::remove_file(&staging_path).await;
+            return Err(error.into());
+        }
+    };
+    if let Err(error) = fs::remove_file(&staging_path).await {
+        tracing::warn!(path = %staging_path.display(), %error, "failed to remove media staging file");
+    }
+
+    if let Some(existing) = repo::media::find_by_sha256(db, &sha256).await? {
+        return Ok((MediaDto::from(existing), false));
+    }
+
+    // 生成 card/thumb 变体；失败不致命，变体列留 NULL，原图照常入库
+    let (card_key, thumb_key) = if kind.image && supports_variants(kind.mime) {
+        match generate_variants(storage, &sha256, &storage_key).await {
+            Ok((card_key, thumb_key)) => (Some(card_key), Some(thumb_key)),
+            Err(error) => {
+                tracing::warn!(storage_key = %storage_key, %error, "failed to generate media variants");
+                (None, None)
+            }
+        }
+    } else {
+        (None, None)
+    };
+
+    let (width, height) = dimensions
+        .map(|(w, h)| (Some(w), Some(h)))
+        .unwrap_or((None, None));
+    let model = repo::media::insert(
+        db,
+        repo::media::InsertMediaAsset {
+            storage_key,
+            original_name,
+            media_type: kind.mime.to_owned(),
+            byte_size: i64::try_from(byte_size)
+                .map_err(|_| AppError::Internal("media size overflow"))?,
+            sha256: sha256.to_vec(),
+            width,
+            height,
+            card_key: card_key.clone(),
+            thumb_key: thumb_key.clone(),
+            origin: origin.to_owned(),
+            source_url,
+        },
+    )
+    .await;
+
+    match model {
+        Ok(model) => Ok((MediaDto::from(model), true)),
+        Err(error) => {
+            if let Some(existing) = repo::media::find_by_sha256(db, &sha256).await? {
+                return Ok((MediaDto::from(existing), false));
+            }
+            if created_file {
+                let _ = fs::remove_file(final_path).await;
+                for key in [&card_key, &thumb_key].into_iter().flatten() {
+                    let _ = fs::remove_file(storage.public_dir().join(key)).await;
+                }
+            }
+            Err(error.into())
+        }
+    }
+}
+
+pub async fn fetch_from_url(
+    db: &DatabaseConnection,
+    storage: &MediaStorage,
+    raw_url: &str,
+) -> Result<(MediaDto, bool), AppError> {
+    let (bytes, final_url) = download_remote(raw_url).await?;
+    let original_name = remote_file_name(&final_url);
+    let staging_path = storage.new_staging_path("fetch");
+    let staged = write_staging_bytes(&staging_path, &bytes, MAX_FETCH_BYTES).await;
+    let (byte_size, sha256, sniffed) = match staged {
+        Ok(result) => result,
+        Err(error) => {
+            let _ = fs::remove_file(&staging_path).await;
+            return Err(error);
+        }
+    };
+    persist_staged(
+        db,
+        storage,
+        StagedMedia {
+            staging_path,
+            byte_size,
+            sha256,
+            sniffed,
+            original_name,
+            origin: "fetched",
+            source_url: Some(final_url),
+        },
+    )
+    .await
+}
+
+/// 实时扫描文章/动态正文中的外链图片引用，按 URL 归组并去重。
+pub async fn external_media_refs(db: &DatabaseConnection) -> Result<Vec<ExternalRefDto>, AppError> {
+    let mut refs: Vec<ExternalRefDto> = Vec::new();
+    let article_rows = repo::articles::list_all(db).await?;
+    for article in article_rows {
+        for url in scan_external_images(&article.body_markdown) {
+            push_external_ref(
+                &mut refs,
+                url,
+                ExternalRefUsage {
+                    kind: "article",
+                    id: article.id,
+                    label: article.title.clone(),
+                },
+            );
+        }
+    }
+    let dynamic_rows = repo::dynamics::list_all(db).await?;
+    for dynamic in dynamic_rows {
+        let label: String = dynamic.content_markdown.chars().take(24).collect();
+        for url in scan_external_images(&dynamic.content_markdown) {
+            push_external_ref(
+                &mut refs,
+                url,
+                ExternalRefUsage {
+                    kind: "dynamic",
+                    id: dynamic.id,
+                    label: label.clone(),
+                },
+            );
+        }
+    }
+    refs.sort_by(|a, b| a.url.cmp(&b.url));
+    Ok(refs)
+}
+
+fn push_external_ref(refs: &mut Vec<ExternalRefDto>, url: String, usage: ExternalRefUsage) {
+    if let Some(existing) = refs.iter_mut().find(|item| item.url == url) {
+        let duplicated = existing
+            .usages
+            .iter()
+            .any(|item| item.kind == usage.kind && item.id == usage.id);
+        if !duplicated {
+            existing.usages.push(usage);
+        }
+    } else {
+        refs.push(ExternalRefDto {
+            url,
+            usages: vec![usage],
+        });
+    }
+}
+
+/// 解析首屏背景 `(url, focal position, zoom size)` 三元组，保持列表顺序并跳过缺失或非图片项。
+pub(crate) async fn hero_background_urls<C: ConnectionTrait>(
+    connection: &C,
+    items: &[HeroBackground],
+) -> Vec<(String, Option<String>, Option<String>)> {
+    if items.is_empty() {
+        return Vec::new();
+    }
+    let ids: Vec<Uuid> = items.iter().map(|item| item.media_id()).collect();
+    let assets = repo::media::find_by_ids(connection, &ids)
+        .await
+        .unwrap_or_default();
+    items
+        .iter()
+        .filter_map(|item| {
+            let media = assets
+                .iter()
+                .find(|media| media.id == item.media_id())
+                .filter(|media| media.media_type.starts_with("image/"))?;
+            Some((
+                format!("/media/{}", media.storage_key),
+                item.position().map(str::to_owned),
+                item.size().map(str::to_owned),
+            ))
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn external_ref_dedupes_same_url_within_same_document() {
+        let mut refs = Vec::new();
+        let art_id = Uuid::from_u128(1);
+        for url in [
+            "https://example.com/real.gif".to_owned(),
+            "https://example.com/real.gif".to_owned(),
+        ] {
+            push_external_ref(
+                &mut refs,
+                url,
+                ExternalRefUsage {
+                    kind: "article",
+                    id: art_id,
+                    label: "语法一览".to_owned(),
+                },
+            );
+        }
+        assert_eq!(refs.len(), 1);
+        assert_eq!(refs[0].usages.len(), 1);
+    }
+}

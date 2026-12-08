@@ -390,7 +390,7 @@ async fn load_site(state: &AppState) -> Result<SiteView, AppError> {
         .await?
         .fields;
     let hero_backgrounds =
-        crate::ops::media::hero_background_urls(&state.database, &settings.hero_background_media_ids)
+        crate::service::media::hero_background_urls(&state.database, &settings.hero_background_media_ids)
             .await;
     let avatar_media_url = media_url(state, settings.avatar_media_id).await?;
     let avatar_external_url = settings.avatar_external_url.clone().unwrap_or_default();

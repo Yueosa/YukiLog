@@ -1,7 +1,7 @@
 use chrono::{DateTime, FixedOffset};
 use sea_orm::{
-    ActiveModelTrait, ActiveValue::NotSet, ColumnTrait, ConnectionTrait, EntityTrait,
-    IntoActiveModel, QueryFilter, Set, prelude::Uuid,
+    ActiveModelTrait, ActiveValue::NotSet, ColumnTrait, ConnectionTrait, DatabaseTransaction,
+    EntityTrait, IntoActiveModel, QueryFilter, QuerySelect, Set, prelude::Uuid,
 };
 
 use crate::{
@@ -32,6 +32,16 @@ pub async fn find_account_by_id(
     id: Uuid,
 ) -> Result<Option<admin_accounts::Model>, AppError> {
     Ok(admin_accounts::Entity::find_by_id(id).one(db).await?)
+}
+
+pub async fn lock_account_shared(
+    tx: &DatabaseTransaction,
+    id: Uuid,
+) -> Result<Option<admin_accounts::Model>, sea_orm::DbErr> {
+    admin_accounts::Entity::find_by_id(id)
+        .lock_shared()
+        .one(tx)
+        .await
 }
 
 pub async fn touch_last_login(
