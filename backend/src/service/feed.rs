@@ -76,7 +76,10 @@ pub async fn render_xml(
             }
         }
         items.extend(models.into_iter().map(|dynamic| {
-            let link = format!("{origin}/dynamics#dynamic-{}", dynamic.id);
+            let link = format!(
+                "{origin}/dynamics/{}",
+                crate::service::dynamics::short_id(dynamic.id)
+            );
             let published_at = dynamic
                 .published_at
                 .expect("published dynamic has timestamp");

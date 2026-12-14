@@ -190,7 +190,10 @@ pub(super) async fn load_pulse(state: &AppState, limit: usize) -> Result<Vec<Pul
             };
             (article.title, format!("/articles/{}#comments", article.slug))
         } else if let Some(dynamic_id) = comment.dynamic_id {
-            (String::new(), format!("/dynamics#dynamic-{dynamic_id}"))
+            (
+                String::new(),
+                format!("/dynamics/{}", crate::service::dynamics::short_id(dynamic_id)),
+            )
         } else {
             continue;
         };
@@ -229,6 +232,28 @@ pub(super) async fn load_dynamics(
 ) -> Result<Vec<DynamicCard>, AppError> {
     let (models, _) =
         repo::public_query::list_published_dynamics_page(&state.database, offset, limit).await?;
+    build_dynamic_cards(state, models).await
+}
+
+pub(super) async fn load_dynamic_by_key(
+    state: &AppState,
+    key: &str,
+) -> Result<Option<DynamicCard>, AppError> {
+    let Some(model) =
+        repo::public_query::find_published_dynamic_by_key(&state.database, key).await?
+    else {
+        return Ok(None);
+    };
+    Ok(build_dynamic_cards(state, vec![model]).await?.into_iter().next())
+}
+
+async fn build_dynamic_cards(
+    state: &AppState,
+    models: Vec<crate::entities::dynamics::Model>,
+) -> Result<Vec<DynamicCard>, AppError> {
+    if models.is_empty() {
+        return Ok(Vec::new());
+    }
     let ids: Vec<Uuid> = models.iter().map(|model| model.id).collect();
     let likes = repo::public_query::dynamic_like_counts_batch(&state.database, &ids).await?;
     let mut media_map = repo::dynamics::load_media_batch(&state.database, &ids).await?;
@@ -250,6 +275,7 @@ pub(super) async fn load_dynamics(
                 .collect();
             DynamicCard {
                 id: item.id,
+                short_id: crate::service::dynamics::short_id(item.id),
                 content_html: markup::render(&item.content_markdown).html,
                 mood: item.mood,
                 published: date(published_at),

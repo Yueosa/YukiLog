@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 
 use chrono::{DateTime, FixedOffset, Utc};
+use rand::{RngCore, rngs::OsRng};
 use sea_orm::{DatabaseConnection, DatabaseTransaction, TransactionTrait, prelude::Uuid};
 use serde::{Deserialize, Serialize};
 
@@ -32,9 +33,15 @@ pub struct DynamicMediaItem {
     pub height: Option<i32>,
 }
 
+/// 动态对外短 ID（UUID 前 8 位小写十六进制；入库前做前缀去重防碰撞）。
+pub fn short_id(id: Uuid) -> String {
+    id.to_string()[..8].to_owned()
+}
+
 #[derive(Debug, Serialize)]
 pub struct DynamicDto {
     pub id: Uuid,
+    pub short_id: String,
     pub content_markdown: String,
     pub mood: Option<String>,
     pub status: String,
@@ -72,9 +79,11 @@ pub async fn create(db: &DatabaseConnection, input: DynamicWrite) -> Result<Dyna
     }
 
     let tx = db.begin().await?;
+    let id = allocate_unique_dynamic_id(&tx).await?;
     let model = repo::dynamics::create(
         &tx,
         repo::dynamics::CreateDynamic {
+            id,
             content_markdown: input.content_markdown,
             mood,
             allow_comments: input.allow_comments,
@@ -204,6 +213,25 @@ async fn ensure_media_exists(
     Ok(())
 }
 
+fn random_uuid_v4() -> Uuid {
+    let mut bytes = [0_u8; 16];
+    OsRng.fill_bytes(&mut bytes);
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    Uuid::from_bytes(bytes)
+}
+
+async fn allocate_unique_dynamic_id(tx: &DatabaseTransaction) -> Result<Uuid, AppError> {
+    for _ in 0..16 {
+        let candidate = random_uuid_v4();
+        let prefix = short_id(candidate);
+        if !repo::dynamics::exists_by_short_prefix(tx, &prefix).await? {
+            return Ok(candidate);
+        }
+    }
+    Err(AppError::Internal("unable to allocate unique dynamic short id"))
+}
+
 async fn to_dto(db: &DatabaseConnection, model: dynamics::Model) -> Result<DynamicDto, AppError> {
     let assets = repo::dynamics::load_media_batch(db, &[model.id])
         .await?
@@ -213,8 +241,10 @@ async fn to_dto(db: &DatabaseConnection, model: dynamics::Model) -> Result<Dynam
 }
 
 fn dto_from(model: dynamics::Model, assets: Vec<media_assets::Model>) -> DynamicDto {
+    let short = short_id(model.id);
     DynamicDto {
         id: model.id,
+        short_id: short,
         content_markdown: model.content_markdown,
         mood: model.mood,
         status: model.status,
@@ -261,5 +291,20 @@ mod tests {
 
         let dup = Uuid::from_u128(42);
         assert!(validate_dynamic_media_shape(&[dup, dup]).is_err());
+    }
+
+    #[test]
+    fn short_id_takes_first_eight_hex_chars() {
+        let id = Uuid::parse_str("14a2a611-a90c-4989-8ea2-550aa695e88c").unwrap();
+        assert_eq!(short_id(id), "14a2a611");
+    }
+
+    #[test]
+    fn random_uuid_v4_produces_valid_v4_and_short_id() {
+        let id = random_uuid_v4();
+        assert_eq!(id.get_version_num(), 4);
+        let short = short_id(id);
+        assert_eq!(short.len(), 8);
+        assert!(short.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()));
     }
 }

@@ -67,55 +67,11 @@ struct DynamicStripItem {
 
 #[derive(Template)]
 #[template(
-    source = r#"<section class="dynamic-strip" data-part="dynamic-strip"><p class="component-kicker">最近动态<a class="strip-more" href="/dynamics" aria-label="查看全部动态">全部 ›</a></p>{% for item in items %}<div class="dynamic-item"><time>{{ item.date }}</time><a href="/dynamics#dynamic-{{ item.id }}">{{ item.excerpt }}</a></div>{% endfor %}</section>"#,
+    source = r#"<section class="dynamic-strip" data-part="dynamic-strip"><p class="component-kicker">最近动态<a class="strip-more" href="/dynamics" aria-label="查看全部动态">全部 ›</a></p>{% for item in items %}<div class="dynamic-item"><time>{{ item.date }}</time><a href="/dynamics/{{ item.id }}">{{ item.excerpt }}</a></div>{% endfor %}</section>"#,
     ext = "html"
 )]
 struct DynamicStripTemplate<'a> {
     items: &'a [DynamicStripItem],
-}
-
-fn plain_excerpt(html: &str, max_chars: usize) -> String {
-    let mut out = String::new();
-    let mut in_tag = false;
-    let mut prev_space = true;
-    for ch in html.chars() {
-        match ch {
-            '<' => in_tag = true,
-            '>' => {
-                in_tag = false;
-                if !prev_space {
-                    out.push(' ');
-                    prev_space = true;
-                }
-            }
-            _ if !in_tag => {
-                if ch.is_whitespace() {
-                    if !prev_space {
-                        out.push(' ');
-                        prev_space = true;
-                    }
-                } else {
-                    out.push(ch);
-                    prev_space = false;
-                }
-            }
-            _ => {}
-        }
-    }
-    let decoded = out
-        .trim()
-        .replace("&amp;", "&")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'");
-    if decoded.chars().count() <= max_chars {
-        decoded
-    } else {
-        let mut s: String = decoded.chars().take(max_chars).collect();
-        s.push('…');
-        s
-    }
 }
 
 /// 首页固定结构：hero → 个人信息带 → 文章流 + 侧栏。
@@ -153,8 +109,8 @@ pub(super) fn render_home(context: &RenderContext<'_>) -> Result<String, AppErro
         .take(DYNAMIC_STRIP_LIMIT)
         .map(|item| DynamicStripItem {
             date: item.published.get(5..10).unwrap_or(&item.published).to_owned(),
-            excerpt: plain_excerpt(&item.content_html, 68),
-            id: item.id.to_string(),
+            excerpt: super::plain_excerpt(&item.content_html, 68),
+            id: item.short_id.clone(),
         })
         .collect::<Vec<_>>();
     let strip = DynamicStripTemplate { items: &strip_items }

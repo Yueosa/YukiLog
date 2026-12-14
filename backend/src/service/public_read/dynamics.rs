@@ -11,8 +11,21 @@ pub async fn dynamic_list(
     db: &DatabaseConnection,
     page_num: Option<u64>,
     page_size: Option<u64>,
+    focus_key: Option<&str>,
 ) -> Result<DynamicListResponse, AppError> {
-    let page = Page::new(page_num, page_size);
+    let mut page = Page::new(page_num, page_size);
+    let mut focus_id = None;
+    if let Some(key) = focus_key.map(str::trim).filter(|k| !k.is_empty()) {
+        if let Some(target) = repo::public_query::find_published_dynamic_by_key(db, key).await? {
+            if let Some(published_at) = target.published_at {
+                let newer =
+                    repo::public_query::count_published_dynamics_newer_than(db, published_at, target.id)
+                        .await?;
+                page.number = (newer / page.size) + 1;
+                focus_id = Some(target.id);
+            }
+        }
+    }
     let (models, total) =
         repo::public_query::list_published_dynamics_page(db, page.offset(), page.size).await?;
     let items = dynamic_items(db, models).await?;
@@ -21,6 +34,7 @@ pub async fn dynamic_list(
         page: page.number,
         total_pages: page.pages(total),
         total,
+        focus_id,
     })
 }
 
@@ -61,6 +75,7 @@ pub(super) async fn dynamic_items(
                 .collect();
             DynamicItem {
                 id: model.id,
+                short_id: crate::service::dynamics::short_id(model.id),
                 content_html: markup::render(&model.content_markdown).html,
                 mood: model.mood,
                 media_urls,

@@ -11,10 +11,10 @@ mod page;
 pub mod series;
 mod view;
 
-use format::{avatar_fallback, cover_class, date, escape_html, host_of};
+use format::{avatar_fallback, cover_class, date, escape_html, host_of, plain_excerpt};
 use loader::{
-    cover_media_url, cover_url_and_ratio, load_articles, load_dynamics, load_moment_comments,
-    load_pulse, load_site, media_url,
+    cover_media_url, cover_url_and_ratio, load_articles, load_dynamic_by_key, load_dynamics,
+    load_moment_comments, load_pulse, load_site, media_url,
 };
 use page::{PageMeta, absolute_url, page, page_head};
 use view::{

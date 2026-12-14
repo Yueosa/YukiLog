@@ -31,7 +31,7 @@
 - `/api/admin/articles/{id}/publish|withdraw`：发布与撤回；
 - `PUT /api/admin/articles/{id}/featured`：设置或取消精选，请求体
   `{ "featured": true|false }`，响应中的文章带 `featured_at`；撤回文章会同时清空精选；
-- `/api/admin/dynamics`、`/api/admin/dynamics/{id}`：动态 CRUD；
+- `/api/admin/dynamics`、`/api/admin/dynamics/{id}`：动态 CRUD；创建动态时在事务中生成 RFC 4122 v4 UUID 并校验前 8 位十六进制短 ID 不与现有动态碰撞，响应额外返回 `short_id`；
 - `/api/admin/dynamics/{id}/publish|withdraw`：发布与撤回；
 - `/api/admin/comments`、`/api/admin/comments/{id}`：审核与删除；状态只接受
   `pending` / `visible` / `hidden`，非法值返回 `400`；列表响应含
@@ -145,10 +145,11 @@ UUID 必须存在于媒体库，数组顺序即 `position` 展示顺序，传 `[
   只含 visible、按时间升序；`CommentItem = { id, parentId | null, displayName,
   avatarUrl, website | null, contentHtml, createdAt }`，`contentHtml` 是转义后
   的纯文本；列表保持平铺，前端按 `parentId` 自行组树（最多两层）；
-- `GET /api/public/dynamics?page=N&pageSize=M`（分页规则同上）→ `{ items: [{ id,
-  contentHtml, mood | null, mediaUrls: [], mediaCardUrls: [], likes, commentCount,
+- `GET /api/public/avatar`：公开站点头像同源二进制流（本地媒体直读磁盘，外链头像走 SSRF 防护下载器并带 5 分钟进程内缓存，无头像返回 204），专供公开站与管理端纯前端海报导出绘制头像零 Canvas 跨域污染；
+- `GET /api/public/dynamics?page=N&pageSize=M&focus=<key>`（分页规则同上；`focus` 支持 8 位短 ID 或完整 UUID）→ `{ items: [{ id,
+  shortId, contentHtml, mood | null, mediaUrls: [], mediaCardUrls: [], likes, commentCount,
   createdAt }], page,
-  totalPages, total }`；`mediaUrls` 为原图（灯箱点开用），`mediaCardUrls` 为同序的
+  totalPages, total, focusId? }`；传入 `focus` 时服务端自动计算该动态所在真实页码并返回该页与 `focusId`（用于 `/dynamics/{short_id}` 跨任意分页直达聚焦）；`mediaUrls` 为原图（灯箱点开用），`mediaCardUrls` 为同序的
   card 变体地址（无变体回退原图，九宫格缩图用）；`createdAt` 取发布时间；
   `commentCount` 只计 visible 评论；
 - `GET /api/public/dynamics/{id}/comments` → 同文章评论结构，按时间升序平铺
@@ -165,10 +166,10 @@ UUID 必须存在于媒体库，数组顺序即 `position` 展示顺序，传 `[
   - 支持空格多词 `AND`（最多 5 词 / 100 字符）与大小写无关 `ILIKE`，Nginx（`4r/s burst=12`）+ 后端双层限流；
   - 文章与动态命中项返回 `matchSource`（`summary > body > title > meta`）、干净无标记 `snippet`、原文精准定位短语 `matchText` 及最近标题锚点 `matchHeadingId`，供跳转目标页直接滚动并高亮命中句子。
 
-页面壳契约：`/`、`/articles`、`/articles/{slug}`、`/dynamics`、`/series`、
+页面壳契约：`/`、`/articles`、`/articles/{slug}`、`/dynamics`、`/dynamics/{id}`、`/series`、
 `/series/{slug}`、`/friends`、`/search` 对人类 UA 返回纯原生 SPA 壳 HTML（`<yukilog-app>` 挂载点 +
 `/static/public/app.js` 入口与 `/static/shared/tokens/tokens.css` 样式，无需构建与 manifest）。
-爬虫 UA 与带 `?ssr=1` 的请求继续返回完整 SSR HTML。
+爬虫 UA 与带 `?ssr=1` 的请求继续返回完整 SSR HTML（`/dynamics/{id}` 返回单条动态 SSR 详情页及专属 Open Graph 元信息）。
 
 ## 公开互动
 

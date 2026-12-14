@@ -92,6 +92,51 @@ pub(super) fn avatar_fallback(name: &str) -> &'static str {
     AVATAR_FALLBACKS[(hash % 3) as usize]
 }
 
+/// 剥离 HTML 标签与常见实体并折叠空白，截取前 `max_chars` 字符作为纯文本摘要（用于卡片摘要与 OG 描述）。
+pub(super) fn plain_excerpt(html: &str, max_chars: usize) -> String {
+    let mut out = String::new();
+    let mut in_tag = false;
+    let mut prev_space = true;
+    for ch in html.chars() {
+        match ch {
+            '<' => in_tag = true,
+            '>' => {
+                in_tag = false;
+                if !prev_space {
+                    out.push(' ');
+                    prev_space = true;
+                }
+            }
+            _ if !in_tag => {
+                if ch.is_whitespace() {
+                    if !prev_space {
+                        out.push(' ');
+                        prev_space = true;
+                    }
+                } else {
+                    out.push(ch);
+                    prev_space = false;
+                }
+            }
+            _ => {}
+        }
+    }
+    let decoded = out
+        .trim()
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'");
+    if decoded.chars().count() <= max_chars {
+        decoded
+    } else {
+        let mut s: String = decoded.chars().take(max_chars).collect();
+        s.push('…');
+        s
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use chrono::Utc;

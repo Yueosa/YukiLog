@@ -1,6 +1,6 @@
 use askama::Template;
 use axum::{
-    extract::{Query, State},
+    extract::{Path as AxumPath, Query, State},
     response::Html,
 };
 use chrono::{TimeZone, Utc};
@@ -15,9 +15,9 @@ use crate::{
 
 use super::{
     ARTICLE_PAGE_SIZE, ArticleFilter, ArticleSort, DynamicCard, PageMeta, SEARCH_ARTICLE_LIMIT,
-    avatar_fallback, cover_class, escape_html, host_of, load_articles, load_dynamics,
-    load_moment_comments, load_site, media_url, moment_comment_count, moment_comments_html, page,
-    page_head,
+    absolute_url, avatar_fallback, cover_class, escape_html, host_of, load_articles,
+    load_dynamic_by_key, load_dynamics, load_moment_comments, load_site, media_url,
+    moment_comment_count, moment_comments_html, page, page_head, plain_excerpt,
 };
 
 struct FriendCard {
@@ -207,6 +207,55 @@ pub async fn dynamic_list(
     page(&site, &PageMeta::new(&site, "动态", "/dynamics"), &content)
 }
 
+pub async fn dynamic_detail(
+    State(state): State<AppState>,
+    AxumPath(key): AxumPath<String>,
+) -> Result<Html<String>, AppError> {
+    let site = load_site(&state).await?;
+    let Some(mut item) = load_dynamic_by_key(&state, &key).await? else {
+        return Err(AppError::NotFound);
+    };
+    let mut comments = load_moment_comments(&state, &[item.id], &site.owner_name).await?;
+    item.comments = comments.remove(&item.id).unwrap_or_default();
+    item.comment_count = moment_comment_count(&item.comments);
+    item.comments_html = moment_comments_html(&item.comments);
+
+    let excerpt = plain_excerpt(&item.content_html, 160);
+    let page_title = format!("动态 · {}", item.published);
+    let mut meta = PageMeta::new(&site, &page_title, &format!("/dynamics/{}", item.short_id));
+    meta.og_type = "article".to_owned();
+    meta.description = if excerpt.is_empty() {
+        format!("{} 发布于 {} 的一条动态", site.owner_name, item.published)
+    } else {
+        excerpt
+    };
+    if let Some(first_media) = item.media.first() {
+        meta.og_image = absolute_url(&site.origin, &first_media.url);
+    }
+
+    let items = [item];
+    let timeline = DynamicListTemplate {
+        dynamics: &items,
+        owner_name: &site.owner_name,
+        owner_avatar: &site.avatar_url,
+        owner_fallback: avatar_fallback(&site.owner_name),
+    }
+    .render()
+    .map_err(|_| AppError::Internal("render dynamic detail"))?;
+    let mut content = format!(
+        r#"{}{timeline}<nav class="pager" aria-label="返回"><a href="/dynamics">← 返回全部动态</a></nav>"#,
+        page_head(
+            &site,
+            "YukiLog — Moment",
+            "动态",
+            "分享直达单条动态 · 完整配图与讨论。",
+            false,
+        )
+    );
+    super::gateway::inject_enhance(&mut content);
+    page(&site, &meta, &content)
+}
+
 pub async fn friend_list(
     State(state): State<AppState>,
     axum::extract::RawQuery(query): axum::extract::RawQuery,
@@ -372,8 +421,8 @@ pub async fn search(
                         .get(..10)
                         .unwrap_or(&hit.dynamic.created_at);
                     content.push_str(&format!(
-                        r#"<a class="result" href="/dynamics#dynamic-{}"><div class="meta"><span class="cat">动态</span><time>{}</time></div><p>{}</p></a>"#,
-                        hit.dynamic.id,
+                        r#"<a class="result" href="/dynamics/{}"><div class="meta"><span class="cat">动态</span><time>{}</time></div><p>{}</p></a>"#,
+                        escape_html(&hit.dynamic.short_id),
                         escape_html(created),
                         highlight(&hit.snippet, term)
                     ));

@@ -14,6 +14,7 @@ use crate::{
 };
 
 pub struct CreateDynamic {
+    pub id: Uuid,
     pub content_markdown: String,
     pub mood: Option<String>,
     pub allow_comments: bool,
@@ -76,12 +77,29 @@ pub async fn lock_by_id(
         .await?)
 }
 
+pub async fn exists_by_short_prefix(
+    db: &impl ConnectionTrait,
+    prefix: &str,
+) -> Result<bool, AppError> {
+    let pattern = format!("{prefix}%");
+    let row = db
+        .query_one(Statement::from_sql_and_values(
+            DatabaseBackend::Postgres,
+            "SELECT EXISTS(SELECT 1 FROM dynamics WHERE id::text LIKE $1) AS hit",
+            [pattern.into()],
+        ))
+        .await?;
+    Ok(row
+        .and_then(|r| r.try_get::<bool>("", "hit").ok())
+        .unwrap_or(false))
+}
+
 pub async fn create(
     db: &impl ConnectionTrait,
     input: CreateDynamic,
 ) -> Result<dynamics::Model, AppError> {
     Ok(dynamics::ActiveModel {
-        id: NotSet,
+        id: Set(input.id),
         content_markdown: Set(input.content_markdown),
         mood: Set(input.mood),
         status: Set(ContentStatus::Draft.as_str().to_owned()),

@@ -297,7 +297,7 @@ pub async fn create_dynamic_comment(
             friend_link_id: None,
             title: "动态收到新评论".to_owned(),
             message: excerpt(&model.content, 500),
-            target_url: format!("/dynamics#dynamic-{dynamic_id}"),
+            target_url: format!("/dynamics/{}", crate::service::dynamics::short_id(dynamic_id)),
         },
     )
     .await?;

@@ -248,8 +248,11 @@ impl MailWorker {
                             && let Some(dynamic) =
                                 repo::dynamics::find_by_id(connection, dynamic_id).await?
                         {
-                            let link =
-                                format!("{}/dynamics#dynamic-{}", self.public_origin, dynamic.id);
+                            let link = format!(
+                                "{}/dynamics/{}",
+                                self.public_origin,
+                                crate::service::dynamics::short_id(dynamic.id)
+                            );
                             digest_dynamics.push((excerpt(&dynamic.content_markdown, 160), link));
                         }
                     }
@@ -338,7 +341,11 @@ impl MailWorker {
                             .collect::<Vec<_>>()
                     })
                     .unwrap_or_default();
-                let link = format!("{}/dynamics#dynamic-{}", self.public_origin, dynamic.id);
+                let link = format!(
+                    "{}/dynamics/{}",
+                    self.public_origin,
+                    crate::service::dynamics::short_id(dynamic.id)
+                );
                 Ok(Some(dynamic_published_content(
                     &self.unsubscribe_url(subscriber.id, &subscriber.token_nonce)?,
                     &link,
@@ -457,7 +464,11 @@ impl MailWorker {
             };
             (
                 "一条动态".to_owned(),
-                format!("{}/dynamics#dynamic-{}", self.public_origin, dynamic.id),
+                format!(
+                    "{}/dynamics/{}",
+                    self.public_origin,
+                    crate::service::dynamics::short_id(dynamic.id)
+                ),
             )
         } else {
             return Ok(None);

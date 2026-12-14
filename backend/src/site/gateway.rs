@@ -216,6 +216,34 @@ pub async fn dynamic_list_page(
     ))
 }
 
+pub async fn dynamic_detail_page(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    uri: Uri,
+) -> Result<Response, AppError> {
+    if !wants_ssr(&headers, uri.query()) {
+        if let Some(shell) = spa_shell(&state, &uri).await? {
+            return Ok(render_cookie_layer(
+                shell.into_response(),
+                &headers,
+                uri.query(),
+            ));
+        }
+    }
+    let key = uri
+        .path()
+        .strip_prefix("/dynamics/")
+        .unwrap_or_default()
+        .to_owned();
+    Ok(render_cookie_layer(
+        lists::dynamic_detail(State(state), AxumPath(key))
+            .await?
+            .into_response(),
+        &headers,
+        uri.query(),
+    ))
+}
+
 pub async fn series_list_page(
     State(state): State<AppState>,
     headers: HeaderMap,

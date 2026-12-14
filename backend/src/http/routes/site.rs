@@ -23,6 +23,7 @@ pub(super) fn routes(state: &AppState) -> Router<AppState> {
         .route("/articles", get(gateway::article_list_page))
         .route("/articles/{slug}", get(gateway::article_detail_page))
         .route("/dynamics", get(gateway::dynamic_list_page))
+        .route("/dynamics/{id}", get(gateway::dynamic_detail_page))
         .route("/series", get(gateway::series_list_page))
         .route("/series/{slug}", get(gateway::series_detail_page))
         .route("/friends", get(gateway::friend_list_page))

@@ -108,7 +108,8 @@ pub async fn dynamic_comment_form(
         .events
         .publish(AdminEvent::comment_created(format!("动态收到来自 {author} 的新评论")));
     Ok(Redirect::to(&format!(
-        "/dynamics?comment=sent#dynamic-{dynamic_id}"
+        "/dynamics/{}?comment=sent",
+        crate::service::dynamics::short_id(dynamic_id)
     )))
 }
 
@@ -140,7 +141,13 @@ pub async fn dynamic_like_form(
     enforce_like_limit(&state, &headers, peer, dynamic_id).await?;
     let (jar, visitor_hash) = visitor_identity(&state, jar);
     interactions::like_dynamic(&state.database, dynamic_id, visitor_hash).await?;
-    Ok((jar, Redirect::to(&format!("/dynamics#dynamic-{dynamic_id}"))))
+    Ok((
+        jar,
+        Redirect::to(&format!(
+            "/dynamics/{}",
+            crate::service::dynamics::short_id(dynamic_id)
+        )),
+    ))
 }
 
 pub async fn friend_apply_form(

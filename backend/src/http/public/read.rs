@@ -5,7 +5,11 @@ use std::{net::SocketAddr, time::Duration};
 use axum::{
     Json,
     extract::{ConnectInfo, Path, Query, State},
-    http::HeaderMap,
+    http::{
+        HeaderMap, HeaderValue, StatusCode,
+        header::{CACHE_CONTROL, CONTENT_TYPE},
+    },
+    response::{IntoResponse, Response},
 };
 use sea_orm::prelude::Uuid;
 use serde::Deserialize;
@@ -37,9 +41,10 @@ pub struct ArticleListParams {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PageParams {
+pub struct DynamicListParams {
     page: Option<u64>,
     page_size: Option<u64>,
+    focus: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -59,6 +64,21 @@ pub struct SearchParams {
 
 pub async fn site(State(state): State<AppState>) -> Result<Json<PublicSiteResponse>, AppError> {
     Ok(Json(public_read::site(&state.database).await?))
+}
+
+pub async fn avatar(State(state): State<AppState>) -> Result<Response, AppError> {
+    let Some((bytes, mime)) = public_read::avatar_bytes(&state.database, &state.media).await?
+    else {
+        return Ok(StatusCode::NOT_FOUND.into_response());
+    };
+    let mut response = bytes.into_response();
+    let headers = response.headers_mut();
+    headers.insert(CONTENT_TYPE, HeaderValue::from_static(mime));
+    headers.insert(
+        CACHE_CONTROL,
+        HeaderValue::from_static("public, max-age=3600"),
+    );
+    Ok(response)
 }
 
 pub async fn articles(
@@ -118,11 +138,17 @@ pub async fn dynamic_list(
     State(state): State<AppState>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
-    Query(params): Query<PageParams>,
+    Query(params): Query<DynamicListParams>,
 ) -> Result<Json<DynamicListResponse>, AppError> {
     rate_limit(&state, &headers, peer, "public-dynamics", LIST_COOLDOWN).await?;
     Ok(Json(
-        public_read::dynamic_list(&state.database, params.page, params.page_size).await?,
+        public_read::dynamic_list(
+            &state.database,
+            params.page,
+            params.page_size,
+            params.focus.as_deref(),
+        )
+        .await?,
     ))
 }
 

@@ -96,6 +96,7 @@ impl ArticleSort {
 
 pub(super) struct DynamicCard {
     pub(super) id: Uuid,
+    pub(super) short_id: String,
     pub(super) content_html: String,
     pub(super) mood: Option<String>,
     pub(super) published: String,

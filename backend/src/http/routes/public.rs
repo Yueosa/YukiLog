@@ -37,6 +37,7 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/robots.txt", get(seo::robots))
         // 公开只读 JSON API
         .route("/api/public/site", get(read::site))
+        .route("/api/public/avatar", get(read::avatar))
         .route("/api/public/articles", get(read::articles))
         .route("/api/public/articles/{slug}", get(read::article_detail))
         .route(

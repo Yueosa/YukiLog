@@ -160,6 +160,7 @@ pub async fn list_published_dynamics_page(
     let total = query.clone().count(db).await?;
     let models = query
         .order_by_desc(dynamics::Column::PublishedAt)
+        .order_by_desc(dynamics::Column::Id)
         .offset(offset)
         .limit(limit)
         .all(db)
@@ -175,6 +176,82 @@ pub async fn find_published_dynamic_by_id(
         .filter(dynamics::Column::Id.eq(id))
         .one(db)
         .await?)
+}
+
+/// 按完整 UUID 或 8+ 位短前缀查找唯一已发布动态（前缀存在歧义或格式非法时返回 None）。
+pub async fn find_published_dynamic_by_key(
+    db: &impl ConnectionTrait,
+    raw_key: &str,
+) -> Result<Option<dynamics::Model>, AppError> {
+    let key = raw_key.trim().to_ascii_lowercase();
+    if key.is_empty() || key.len() > 36 {
+        return Ok(None);
+    }
+    if let Ok(full_id) = Uuid::parse_str(&key) {
+        return find_published_dynamic_by_id(db, full_id).await;
+    }
+    if key.len() < 8
+        || !key
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit() || b == b'-')
+    {
+        return Ok(None);
+    }
+    let now = Utc::now().fixed_offset();
+    let pattern = format!("{key}%");
+    let matches = dynamics::Entity::find()
+        .from_raw_sql(Statement::from_sql_and_values(
+            DatabaseBackend::Postgres,
+            r#"
+SELECT id, content_markdown, mood, status, allow_comments, published_at, created_at, updated_at
+FROM dynamics
+WHERE status = $1 AND published_at <= $2 AND id::text LIKE $3
+LIMIT 2
+"#,
+            [
+                ContentStatus::Published.as_str().into(),
+                now.into(),
+                pattern.into(),
+            ],
+        ))
+        .all(db)
+        .await?;
+    if matches.len() == 1 {
+        Ok(matches.into_iter().next())
+    } else {
+        Ok(None)
+    }
+}
+
+/// 统计排序在 `(published_at, id)` 之前的公开动态条数，用于按动态 ID 精准换算所在页码。
+pub async fn count_published_dynamics_newer_than(
+    db: &impl ConnectionTrait,
+    published_at: DateTime<FixedOffset>,
+    id: Uuid,
+) -> Result<u64, AppError> {
+    let now = Utc::now().fixed_offset();
+    let row = db
+        .query_one(Statement::from_sql_and_values(
+            DatabaseBackend::Postgres,
+            r#"
+SELECT COUNT(*)::bigint AS cnt
+FROM dynamics
+WHERE status = $1
+  AND published_at <= $2
+  AND (published_at > $3 OR (published_at = $3 AND id > $4))
+"#,
+            [
+                ContentStatus::Published.as_str().into(),
+                now.into(),
+                published_at.into(),
+                id.into(),
+            ],
+        ))
+        .await?;
+    Ok(row
+        .and_then(|r| r.try_get::<i64>("", "cnt").ok())
+        .unwrap_or(0)
+        .max(0) as u64)
 }
 
 pub async fn dynamic_like_counts_batch(

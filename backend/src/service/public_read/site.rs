@@ -1,7 +1,13 @@
 //! 公开站站点概览、友链列表与站点脉搏（评论+新友链时间线）装配。
 
+use std::{
+    sync::LazyLock,
+    time::{Duration, Instant},
+};
+
 use chrono::Utc;
 use sea_orm::DatabaseConnection;
+use tokio::sync::RwLock;
 
 use super::{
     FriendItem, FriendListResponse, HeroBackgroundJson, PublicSiteResponse, PulseItem,
@@ -9,12 +15,78 @@ use super::{
 };
 use crate::{
     error::AppError,
+    ops::media::{MediaStorage, detect_media, download_remote},
     repo,
     service::{
-        interactions::comment_avatar_url, media as media_service, settings as settings_service,
-        subscriptions,
+        dynamics::short_id as dynamic_short_id, interactions::comment_avatar_url,
+        media as media_service, settings as settings_service, subscriptions,
     },
 };
+
+const AVATAR_CACHE_TTL: Duration = Duration::from_secs(300);
+
+struct CachedAvatar {
+    url: String,
+    bytes: Vec<u8>,
+    mime: &'static str,
+    fetched_at: Instant,
+}
+
+static AVATAR_CACHE: LazyLock<RwLock<Option<CachedAvatar>>> = LazyLock::new(|| RwLock::new(None));
+
+/// 同源返回站点自身头像字节（支持本地 `/media/*` 与管理员配置的外链头像如 QQ 头像），
+/// 供公开站与管理端纯前端海报导出无 CORS 污染使用；仅读取站点配置，绝不接受用户任意 URL。
+pub async fn avatar_bytes(
+    db: &DatabaseConnection,
+    storage: &MediaStorage,
+) -> Result<Option<(Vec<u8>, &'static str)>, AppError> {
+    let settings = settings_service::get_public_required(db).await?.fields;
+    if let Some(media_id) = settings.avatar_media_id {
+        if let Some(media) = repo::media::find_by_id(db, media_id).await? {
+            let path = storage.public_dir().join(&media.storage_key);
+            if let Ok(bytes) = tokio::fs::read(&path).await {
+                if let Ok(kind) = detect_media(&bytes, bytes.len() as u64) {
+                    if kind.image {
+                        return Ok(Some((bytes, kind.mime)));
+                    }
+                }
+            }
+        }
+    }
+    let Some(external_url) = settings
+        .avatar_external_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|u| !u.is_empty())
+    else {
+        return Ok(None);
+    };
+    {
+        let guard = AVATAR_CACHE.read().await;
+        if let Some(cached) = guard.as_ref() {
+            if cached.url == external_url && cached.fetched_at.elapsed() < AVATAR_CACHE_TTL {
+                return Ok(Some((cached.bytes.clone(), cached.mime)));
+            }
+        }
+    }
+    let Ok((bytes, _)) = download_remote(external_url).await else {
+        return Ok(None);
+    };
+    let Ok(kind) = detect_media(&bytes, bytes.len() as u64) else {
+        return Ok(None);
+    };
+    if !kind.image {
+        return Ok(None);
+    }
+    let mut guard = AVATAR_CACHE.write().await;
+    *guard = Some(CachedAvatar {
+        url: external_url.to_owned(),
+        bytes: bytes.clone(),
+        mime: kind.mime,
+        fetched_at: Instant::now(),
+    });
+    Ok(Some((bytes, kind.mime)))
+}
 
 pub async fn site(db: &DatabaseConnection) -> Result<PublicSiteResponse, AppError> {
     let settings = settings_service::get_public_required(db).await?.fields;
@@ -98,7 +170,7 @@ pub async fn pulse(db: &DatabaseConnection) -> Result<PulseResponse, AppError> {
             };
             (article.title, format!("/articles/{}#comments", article.slug))
         } else if let Some(dynamic_id) = comment.dynamic_id {
-            (String::new(), format!("/dynamics#dynamic-{dynamic_id}"))
+            (String::new(), format!("/dynamics/{}", dynamic_short_id(dynamic_id)))
         } else {
             continue;
         };

@@ -198,6 +198,7 @@ pub struct CommentListResponse {
 #[serde(rename_all = "camelCase")]
 pub struct DynamicItem {
     pub id: Uuid,
+    pub short_id: String,
     pub content_html: String,
     pub mood: Option<String>,
     pub media_urls: Vec<String>,
@@ -214,6 +215,8 @@ pub struct DynamicListResponse {
     pub page: u64,
     pub total_pages: u64,
     pub total: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub focus_id: Option<Uuid>,
 }
 
 #[derive(Debug, Serialize)]

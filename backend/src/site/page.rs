@@ -116,6 +116,7 @@ pub(super) fn page(
         "搜索" => "search",
         _ if meta.canonical_path.starts_with("/series/") => "series",
         _ if meta.canonical_path.starts_with("/articles/") => "articles",
+        _ if meta.canonical_path.starts_with("/dynamics/") => "dynamics",
         _ => "",
     };
     let canonical_url = format!("{}{}", site.origin, meta.canonical_path);
@@ -242,5 +243,16 @@ mod tests {
             absolute_url("https://a.com", "/m/x.png"),
             "https://a.com/m/x.png"
         );
+    }
+
+    #[test]
+    fn dynamic_detail_path_highlights_dynamics_nav_section() {
+        let site = test_site();
+        let meta = PageMeta::new(&site, "动态 · 2026-12-14", "/dynamics/14a2a611");
+        let Html(html) = page(&site, &meta, "<p>moment</p>").expect("render");
+        assert!(html.contains(r#"class="nav-item active" href="/dynamics""#));
+        assert!(html.contains(
+            r#"<link rel="canonical" href="https://blog.example.com/dynamics/14a2a611">"#
+        ));
     }
 }

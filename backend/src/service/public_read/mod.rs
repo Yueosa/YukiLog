@@ -16,7 +16,7 @@ pub use dto::*;
 pub use dynamics::{dynamic_comments, dynamic_list};
 pub use search::{search, search_facets};
 pub use series::{series_detail, series_list};
-pub use site::{friends, pulse, site};
+pub use site::{avatar_bytes, friends, pulse, site};
 
 pub const DEFAULT_PAGE_SIZE: u64 = 10;
 pub const MAX_PAGE_SIZE: u64 = 100;
