@@ -5,18 +5,20 @@ import { html } from '../core/html.js';
 
 const TOAST_EVENT = 'yukilog:toast';
 
+function emitToast(message, tone = 'info', duration = 3200) {
+  window.dispatchEvent(new CustomEvent(TOAST_EVENT, { detail: { message, tone, duration } }));
+}
+
 export const toast = Object.freeze({
-  show(message, tone = 'info', duration = 3200) {
-    window.dispatchEvent(new CustomEvent(TOAST_EVENT, { detail: { message, tone, duration } }));
-  },
+  show: emitToast,
   info(message) {
-    this.show(message, 'info');
+    emitToast(message, 'info');
   },
   success(message) {
-    this.show(message, 'success');
+    emitToast(message, 'success');
   },
   error(message) {
-    this.show(message, 'danger', 4500);
+    emitToast(message, 'danger', 4500);
   },
 });
 

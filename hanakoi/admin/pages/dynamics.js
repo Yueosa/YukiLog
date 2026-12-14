@@ -341,7 +341,12 @@ export class YukilogAdminDynamics extends YukilogElement {
             dynamic: item,
             site: adminStore.publicSite || adminStore.settings || {},
             resolveHtml: async () => (await adminApi.previewMarkup(item.content_markdown)).html,
-            onToast: (msg, kind) => (toast[kind] ?? toast.info)(msg),
+            onToast: (msg, kind) =>
+              kind === 'success'
+                ? toast.success(msg)
+                : kind === 'error'
+                  ? toast.error(msg)
+                  : toast.info(msg),
           });
         } finally {
           menu.removeAttribute('busy');

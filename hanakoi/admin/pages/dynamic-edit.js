@@ -799,7 +799,12 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
               dynamic: dynamicForShare,
               site: adminStore.publicSite || adminStore.settings || {},
               resolveHtml: async () => (await adminApi.previewMarkup(this.#draft.content_markdown)).html,
-              onToast: (msg, kind) => (toast[kind] ?? toast.info)(msg),
+              onToast: (msg, kind) =>
+                kind === 'success'
+                  ? toast.success(msg)
+                  : kind === 'error'
+                    ? toast.error(msg)
+                    : toast.info(msg),
             });
           } finally {
             shareMenu.removeAttribute('busy');

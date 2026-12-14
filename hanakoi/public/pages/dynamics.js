@@ -509,7 +509,12 @@ export class YukilogPageDynamics extends YukilogElement {
             await handleDynamicShareAction(e.detail?.id, {
               dynamic: dyn,
               site: this.#site,
-              onToast: (msg, kind) => (toast[kind] ?? toast.info)(msg),
+              onToast: (msg, kind) =>
+                kind === 'success'
+                  ? toast.success(msg)
+                  : kind === 'error'
+                    ? toast.error(msg)
+                    : toast.info(msg),
             });
           } finally {
             menu.removeAttribute('busy');
