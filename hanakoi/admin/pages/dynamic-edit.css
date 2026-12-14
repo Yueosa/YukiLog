@@ -12,6 +12,8 @@
 
 /* ===== 顶栏 ===== */
 .topbar {
+  position: relative;
+  z-index: 15;
   flex: none;
   display: flex;
   flex-wrap: wrap;

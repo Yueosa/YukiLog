@@ -63,8 +63,10 @@ function seriesDetailPath(slug) {
   return `/api/public/series/${encodeURIComponent(slug)}`;
 }
 
-function dynamicsPath({ page = 1, pageSize = 12 } = {}) {
-  return `/api/public/dynamics?page=${page}&pageSize=${pageSize}`;
+function dynamicsPath({ page = 1, pageSize = 12, focus = '' } = {}) {
+  const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+  if (focus) params.set('focus', focus);
+  return `/api/public/dynamics?${params}`;
 }
 
 export const publicApi = Object.freeze({
@@ -154,7 +156,20 @@ export const publicApi = Object.freeze({
       return;
     }
     if (path === '/dynamics') {
-      void cachedGet(dynamicsPath({ page: Math.max(1, Number(q.get('page')) || 1), pageSize: 12 }), 45_000).catch(() => {});
+      const focus = url.hash.startsWith('#dynamic-')
+        ? decodeURIComponent(url.hash.slice('#dynamic-'.length))
+        : '';
+      void cachedGet(
+        dynamicsPath({ page: Math.max(1, Number(q.get('page')) || 1), pageSize: 12, focus }),
+        45_000,
+      ).catch(() => {});
+      return;
+    }
+    if (path.startsWith('/dynamics/')) {
+      const focus = decodeURIComponent(path.slice('/dynamics/'.length));
+      if (focus) {
+        void cachedGet(dynamicsPath({ page: 1, pageSize: 12, focus }), 45_000).catch(() => {});
+      }
       return;
     }
     if (path === '/friends') {

@@ -92,4 +92,22 @@ export const COMMON_COPY = Object.freeze({
   mediaToken: Object.freeze({
     imagePlaceholder: '[图片]',
   }),
+  share: Object.freeze({
+    button: '分享',
+    ariaLabel: '分享动态',
+    copyUrl: '复制动态链接',
+    saveImage: '保存动态为图片',
+    copyImage: '复制动态为图片',
+    urlCopied: '已复制动态链接',
+    urlCopyFailed: '复制链接失败，请手动复制',
+    generating: '正在生成分享图片…',
+    imageSaved: '分享图片已保存',
+    imageCopied: '分享图片已复制，可直接粘贴发送',
+    imageCopyFallback: '当前浏览器不支持复制图片，已自动下载保存',
+    imageFailed: '生成分享图片失败，请稍后重试',
+    posterTagline: '重构 · 叙事 · 幻想',
+    posterKicker: 'YukiLog · Moment',
+    posterHint: '扫码直达原动态 · 查看完整配图与讨论',
+    posterQrAria: '动态直达二维码',
+  }),
 });

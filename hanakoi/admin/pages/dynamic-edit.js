@@ -11,6 +11,11 @@
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html, renderInto } from '../../shared/core/html.js';
 import { formatDate } from '../../shared/core/format.js';
+import {
+  DYNAMIC_SHARE_ITEMS,
+  handleDynamicShareAction,
+  shortDynamicId,
+} from '../../shared/core/dynamic-share.js';
 import { navigateHash } from '../../shared/core/router.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
@@ -43,11 +48,14 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
   #blankDraft() {
     return {
       id: null,
+      short_id: '',
       content_markdown: '',
       mood: '',
       allow_comments: true,
       media_ids: [],
       status: 'draft',
+      published_at: null,
+      created_at: null,
       updated_at: null,
     };
   }
@@ -123,11 +131,14 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
     if (cached) {
       this.#draft = {
         id: cached.id,
+        short_id: cached.short_id || shortDynamicId(cached.id),
         content_markdown: cached.content_markdown,
         mood: cached.mood || '',
         allow_comments: cached.allow_comments,
         media_ids: (cached.media || []).map((m) => m.id),
         status: cached.status,
+        published_at: cached.published_at,
+        created_at: cached.created_at,
         updated_at: cached.updated_at,
       };
       if (this.#mounted) this.#syncAllFields();
@@ -138,11 +149,14 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
       const data = await adminApi.getDynamic(id);
       this.#draft = {
         id: data.id,
+        short_id: data.short_id || shortDynamicId(data.id),
         content_markdown: data.content_markdown,
         mood: data.mood || '',
         allow_comments: data.allow_comments,
         media_ids: (data.media || []).map((m) => m.id),
         status: data.status,
+        published_at: data.published_at,
+        created_at: data.created_at,
         updated_at: data.updated_at,
       };
       if (this.#mounted) this.#syncAllFields();
@@ -450,10 +464,19 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
     }
   }
 
+  #syncShareMenu() {
+    const menu = this.$('#dyn-share-menu');
+    if (!menu) return;
+    const canShare = Boolean(this.#draft.id && this.#draft.status === 'published');
+    menu.classList.toggle('is-hidden', !canShare);
+    if (!canShare) menu.open = false;
+  }
+
   #syncAllFields() {
     this.#syncModeView();
     this.#syncCounters();
     this.#syncStatusFoot();
+    this.#syncShareMenu();
     this.#renderMoodPresets();
     this.#renderMediaGallery();
 
@@ -505,13 +528,17 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
         if (publishAfter) {
           saved = await adminApi.publishDynamic(saved.id);
         }
+        this.#draft.short_id = saved.short_id || shortDynamicId(saved.id);
         this.#draft.status = saved.status;
+        this.#draft.published_at = saved.published_at;
+        this.#draft.created_at = saved.created_at;
         this.#draft.updated_at = saved.updated_at;
         adminStore.patchDynamic(saved);
         if (isCreate) {
           navigateHash(`#/dynamics/${saved.id}`, { replace: true });
         }
         this.#syncStatusFoot();
+        this.#syncShareMenu();
       }, publishAfter ? c.savedAndPublishedToast : COMMON_COPY.status.saved);
     } finally {
       this.#saving = false;
@@ -533,6 +560,15 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
 
         <div class="topbar-right">
           <yukilog-segmented value="${this.#mode}" data-role="mode" memory-key="admin:dyn-editor-mode"></yukilog-segmented>
+          <yukilog-action-menu
+            id="dyn-share-menu"
+            class="is-hidden"
+            variant="pill"
+            align="right"
+            icon="share"
+            label="${COMMON_COPY.share.button}"
+            aria-label="${COMMON_COPY.share.ariaLabel}"
+          ></yukilog-action-menu>
           <yukilog-button tone="secondary" size="sm" pill data-act="save">
             ${c.saveDraft}
           </yukilog-button>
@@ -740,6 +776,38 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
       },
       { signal: this.signal },
     );
+
+    const shareMenu = this.$('#dyn-share-menu');
+    if (shareMenu) {
+      shareMenu.items = DYNAMIC_SHARE_ITEMS;
+      shareMenu.addEventListener(
+        'select',
+        async (e) => {
+          if (!this.#draft.id || this.#draft.status !== 'published') return;
+          const mediaMap = new Map(adminStore.media.map((m) => [m.id, m]));
+          const dynamicForShare = {
+            id: this.#draft.id,
+            short_id: this.#draft.short_id || shortDynamicId(this.#draft.id),
+            mood: this.#draft.mood.trim() || null,
+            published_at: this.#draft.published_at || this.#draft.updated_at || this.#draft.created_at,
+            created_at: this.#draft.created_at || this.#draft.updated_at,
+            media: this.#draft.media_ids.map((mid) => mediaMap.get(mid)).filter(Boolean),
+          };
+          shareMenu.setAttribute('busy', '');
+          try {
+            await handleDynamicShareAction(e.detail?.id, {
+              dynamic: dynamicForShare,
+              site: adminStore.publicSite || adminStore.settings || {},
+              resolveHtml: async () => (await adminApi.previewMarkup(this.#draft.content_markdown)).html,
+              onToast: (msg, kind) => (toast[kind] ?? toast.info)(msg),
+            });
+          } finally {
+            shareMenu.removeAttribute('busy');
+          }
+        },
+        { signal: this.signal },
+      );
+    }
 
     this.$('[data-act="save"]')?.addEventListener('click', () => void this.#save(false), { signal: this.signal });
     this.$('[data-act="publish"]')?.addEventListener('click', () => void this.#save(true), { signal: this.signal });

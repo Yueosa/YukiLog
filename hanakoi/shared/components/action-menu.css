@@ -1,0 +1,216 @@
+:host {
+  position: relative;
+  display: inline-flex;
+  vertical-align: middle;
+}
+
+.wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    border-color var(--yk-dur-fast) var(--yk-ease-out),
+    background var(--yk-dur-fast) var(--yk-ease-out),
+    color var(--yk-dur-fast) var(--yk-ease-out),
+    transform var(--yk-dur-fast) var(--yk-ease-out);
+}
+
+.trigger:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.trigger:disabled {
+  opacity: 0.62;
+  cursor: not-allowed;
+}
+
+:host([busy]) .trigger {
+  cursor: progress;
+}
+
+/* 公开站动态卡操作胶囊（与 .act-pill 严丝合缝） */
+:host([variant='pill']) .trigger {
+  padding: 5px 13px;
+  border: 1px solid var(--yk-color-border);
+  border-radius: var(--yk-radius-pill);
+  background: var(--yk-color-surface-subtle);
+  color: var(--yk-color-ink-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+:host([variant='pill']) .trigger:hover:not(:disabled),
+:host([variant='pill'][open]) .trigger {
+  border-color: var(--yk-color-primary);
+  color: var(--yk-color-primary-strong);
+  background: var(--yk-color-surface);
+}
+
+:host([variant='pill'][open]) .trigger {
+  background: var(--yk-color-primary-soft);
+  font-weight: 600;
+}
+
+/* 管理端卡片底栏轻透明小按钮（与 <yukilog-button size="sm" tone="ghost"> 对齐） */
+:host([variant='ghost']) .trigger {
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: var(--yk-radius-sm);
+  background: transparent;
+  color: var(--yk-color-ink-muted);
+  font-size: var(--yk-text-xs);
+  font-weight: 600;
+}
+
+:host([variant='ghost']) .trigger:hover:not(:disabled),
+:host([variant='ghost'][open]) .trigger {
+  border-color: color-mix(in srgb, var(--yk-color-primary) 34%, transparent);
+  background: var(--yk-color-primary-soft);
+  color: var(--yk-color-primary-strong);
+}
+
+/* 管理端顶栏/工具栏描边按钮 */
+:host(:not([variant='pill']):not([variant='ghost'])) .trigger {
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--yk-color-border);
+  border-radius: var(--yk-radius-sm);
+  background: var(--yk-color-surface);
+  color: var(--yk-color-ink-muted);
+  font-size: var(--yk-text-xs);
+  font-weight: 600;
+}
+
+:host(:not([variant='pill']):not([variant='ghost'])) .trigger:hover:not(:disabled),
+:host(:not([variant='pill']):not([variant='ghost'])[open]) .trigger {
+  border-color: var(--yk-color-primary);
+  background: var(--yk-color-primary-soft);
+  color: var(--yk-color-primary-strong);
+}
+
+/* 紧凑磨砂弹出菜单（支持自动向上翻转，禁止 fill: both 残留 transform） */
+.menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: var(--yk-z-dropdown);
+  min-width: 174px;
+  padding: 6px;
+  border: 1px solid var(--yk-color-border);
+  border-radius: var(--yk-radius-md);
+  background: rgb(255 255 255 / 96%);
+  backdrop-filter: blur(14px);
+  box-shadow: var(--yk-shadow-md), 0 0 0 1px rgb(255 255 255 / 60%) inset;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  transform-origin: top right;
+  animation: yk-action-menu-down 180ms var(--yk-ease-wave) backwards;
+}
+
+.menu[hidden] {
+  display: none;
+}
+
+:host([align='left']) .menu {
+  left: 0;
+  right: auto;
+  transform-origin: top left;
+}
+
+.menu[data-place='top'] {
+  top: auto;
+  bottom: calc(100% + 8px);
+  transform-origin: bottom right;
+  animation-name: yk-action-menu-up;
+}
+
+:host([align='left']) .menu[data-place='top'] {
+  transform-origin: bottom left;
+}
+
+@keyframes yk-action-menu-down {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes yk-action-menu-up {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.opt {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 8px 11px;
+  border: 0;
+  border-radius: var(--yk-radius-sm);
+  background: transparent;
+  color: var(--yk-color-ink);
+  font: inherit;
+  font-size: var(--yk-text-sm);
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background var(--yk-dur-fast) var(--yk-ease-out),
+    color var(--yk-dur-fast) var(--yk-ease-out);
+}
+
+.opt yukilog-icon {
+  flex: none;
+  color: var(--yk-color-ink-muted);
+  transition: color var(--yk-dur-fast) var(--yk-ease-out);
+}
+
+.opt:hover:not(:disabled),
+.opt:focus-visible {
+  outline: none;
+  background: var(--yk-color-primary-soft);
+  color: var(--yk-color-primary-strong);
+}
+
+.opt:hover:not(:disabled) yukilog-icon,
+.opt:focus-visible yukilog-icon {
+  color: var(--yk-color-primary-strong);
+}
+
+.opt:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.opt:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .menu {
+    animation: none;
+  }
+}

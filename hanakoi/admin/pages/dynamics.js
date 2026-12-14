@@ -8,11 +8,16 @@
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html, renderInto } from '../../shared/core/html.js';
 import { formatDate } from '../../shared/core/format.js';
+import {
+  DYNAMIC_SHARE_ITEMS,
+  handleDynamicShareAction,
+} from '../../shared/core/dynamic-share.js';
 import { animateStagger } from '../../shared/core/motion.js';
 import { navigateHash } from '../../shared/core/router.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
 import { openImageViewer } from '../../shared/components/image-viewer.js';
+import { toast } from '../../shared/components/toast.js';
 import { adminApi } from '../api/client.js';
 import { adminStore } from '../state/store.js';
 
@@ -189,7 +194,17 @@ export class YukilogAdminDynamics extends YukilogElement {
       </yukilog-button>
       <div class="card-ops-right">
         ${isPub
-          ? html`<yukilog-button size="sm" tone="ghost" data-withdraw="${item.id}">${c.withdraw}</yukilog-button>`
+          ? html`
+              <yukilog-action-menu
+                variant="ghost"
+                align="right"
+                icon="share"
+                label="${COMMON_COPY.share.button}"
+                aria-label="${COMMON_COPY.share.ariaLabel}"
+                data-share="${item.id}"
+              ></yukilog-action-menu>
+              <yukilog-button size="sm" tone="ghost" data-withdraw="${item.id}">${c.withdraw}</yukilog-button>
+            `
           : html`<yukilog-button size="sm" tone="primary" data-publish="${item.id}">${c.publish}</yukilog-button>`}
         <button
           class="icon-del-btn"
@@ -313,6 +328,25 @@ export class YukilogAdminDynamics extends YukilogElement {
 
     for (const el of scope.querySelectorAll('[data-del]')) {
       el.addEventListener('click', () => this.#openDeleteModal(el.dataset.del));
+    }
+
+    for (const menu of scope.querySelectorAll('yukilog-action-menu[data-share]')) {
+      menu.items = DYNAMIC_SHARE_ITEMS;
+      menu.addEventListener('select', async (e) => {
+        const item = adminStore.dynamics.find((d) => d.id === menu.dataset.share);
+        if (!item) return;
+        menu.setAttribute('busy', '');
+        try {
+          await handleDynamicShareAction(e.detail?.id, {
+            dynamic: item,
+            site: adminStore.publicSite || adminStore.settings || {},
+            resolveHtml: async () => (await adminApi.previewMarkup(item.content_markdown)).html,
+            onToast: (msg, kind) => (toast[kind] ?? toast.info)(msg),
+          });
+        } finally {
+          menu.removeAttribute('busy');
+        }
+      });
     }
   }
 

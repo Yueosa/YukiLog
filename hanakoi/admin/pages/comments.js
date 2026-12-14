@@ -8,6 +8,7 @@
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html, renderInto } from '../../shared/core/html.js';
 import { formatDate } from '../../shared/core/format.js';
+import { dynamicSharePath } from '../../shared/core/dynamic-share.js';
 import { animateStagger } from '../../shared/core/motion.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
@@ -122,7 +123,7 @@ export class YukilogAdminComments extends YukilogElement {
         kind: 'dynamic',
         label: dyn ? (cleanSnippet(dyn.content_markdown) || c.tagDynamic) : c.deletedTarget,
         publicHref: dyn?.status === 'published'
-          ? `/dynamics#dynamic-${encodeURIComponent(item.dynamic_id)}`
+          ? dynamicSharePath(dyn)
           : '',
       };
     }

@@ -21,6 +21,7 @@ import {
   syncPillThumb,
 } from '../../shared/core/motion.js';
 import { formatMonthDay, relTime, textFromHtml, truncate } from '../../shared/core/format.js';
+import { dynamicSharePath } from '../../shared/core/dynamic-share.js';
 import { navigatePath, parseQuery } from '../../shared/core/router.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
@@ -533,7 +534,7 @@ export class YukilogPageHome extends YukilogElement {
               const shown = thumbs.slice(0, 3);
               const overflow = thumbs.length - shown.length;
               return html`
-                <a class="dyn-card" href="/dynamics#dynamic-${dyn.id}" data-spa>
+                <a class="dyn-card" href="${dynamicSharePath(dyn)}" data-spa>
                   <div class="dyn-head">
                     <time>${formatMonthDay(dyn.createdAt)}</time>
                     ${dyn.mood ? html`<span class="dyn-mood">${dyn.mood}</span>` : ''}

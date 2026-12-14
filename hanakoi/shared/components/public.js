@@ -2,6 +2,7 @@
 
 import './icon.js';
 import './button.js';
+import './action-menu.js';
 import './select.js';
 import './checkbox.js';
 import './segmented.js';

@@ -125,6 +125,29 @@
   box-shadow: 0 14px 30px -18px rgb(74 147 194 / 30%);
 }
 
+.moment-card:has(yukilog-action-menu[open]) {
+  z-index: 20;
+}
+
+.moment-card.is-focus-highlight {
+  animation: moment-focus-pulse 1500ms var(--yk-ease-wave) backwards;
+}
+
+@keyframes moment-focus-pulse {
+  0% {
+    border-color: var(--yk-color-primary-strong);
+    box-shadow: 0 0 0 0 rgb(126 182 217 / 52%), 0 18px 38px -16px rgb(74 147 194 / 42%);
+  }
+  38% {
+    border-color: var(--yk-color-primary-strong);
+    box-shadow: 0 0 0 8px rgb(126 182 217 / 18%), 0 18px 38px -16px rgb(74 147 194 / 38%);
+  }
+  100% {
+    border-color: color-mix(in srgb, var(--yk-color-primary) 65%, var(--yk-color-border));
+    box-shadow: 0 0 0 0 rgb(126 182 217 / 0%), 0 16px 34px -18px rgb(74 147 194 / 34%);
+  }
+}
+
 .moment-card.is-selected {
   border-color: color-mix(in srgb, var(--yk-color-primary) 65%, var(--yk-color-border));
   box-shadow: 0 16px 34px -18px rgb(74 147 194 / 34%);
@@ -294,6 +317,10 @@
   background: var(--yk-color-primary-soft);
   color: var(--yk-color-primary-strong);
   font-weight: 600;
+}
+
+.share-menu {
+  margin-left: auto;
 }
 
 .pager-wrap {

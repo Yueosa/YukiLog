@@ -1,0 +1,356 @@
+/* YukiLog 动态分享海报卡样式（纯纸面 640px，导出 2× = 1280px 高清 PNG）
+ * 严格零 backdrop-filter，确保 SVG foreignObject → Canvas 100% 像素级还原；
+ * 仅收敛块级竖向间距与静态防横滚折行，Callout / 行内代码 / 分割线 / 多栏等 100% 交由上游 prose.css 原生渲染。 */
+
+.yk-poster-root,
+.yk-poster-root *,
+.yk-poster-root *::before,
+.yk-poster-root *::after {
+  box-sizing: border-box;
+}
+
+.yk-poster-root {
+  margin: 0;
+  color: var(--yk-color-ink);
+  font-family: var(--yk-font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* 外层雪霁微光浅蓝/樱粉宣纸衬底（方角铺满 PNG 画布，明暗聊天气泡下边缘均洁净） */
+.share-poster {
+  width: 640px;
+  padding: 28px;
+  background:
+    radial-gradient(75% 42% at 8% 0%, rgb(126 182 217 / 22%) 0%, transparent 70%),
+    radial-gradient(68% 38% at 95% 6%, rgb(232 164 180 / 20%) 0%, transparent 70%),
+    radial-gradient(60% 35% at 50% 100%, rgb(126 182 217 / 14%) 0%, transparent 72%),
+    linear-gradient(180deg, #f5f8fa 0%, var(--yk-color-page) 52%, var(--yk-color-surface-subtle) 100%);
+}
+
+.poster-card {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--yk-color-border);
+  border-radius: 20px;
+  background: var(--yk-color-surface);
+  box-shadow: 0 12px 32px -18px rgb(28 39 51 / 16%);
+}
+
+/* 顶部极细冰蓝→樱粉折光色带 */
+.poster-card::before {
+  content: '';
+  display: block;
+  height: 3.5px;
+  background: linear-gradient(
+    90deg,
+    var(--yk-color-primary) 0%,
+    var(--yk-color-secondary) 56%,
+    var(--yk-color-primary) 100%
+  );
+}
+
+/* 顶栏：站点信息 + 头像 + 时间 + 心情 */
+.poster-head {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 24px 28px 18px;
+  border-bottom: 1px solid var(--yk-color-surface-muted);
+}
+
+.poster-avatar {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  overflow: hidden;
+  flex: none;
+  background: linear-gradient(145deg, var(--yk-color-secondary), var(--yk-color-primary));
+  box-shadow: 0 0 0 2.5px var(--yk-color-surface), 0 0 0 4px rgb(126 182 217 / 28%);
+  display: grid;
+  place-items: center;
+  color: var(--yk-color-surface);
+  font-family: var(--yk-font-serif);
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.poster-avatar img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.poster-identity {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.poster-author-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.poster-author {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--yk-color-ink);
+  line-height: 1.2;
+}
+
+.poster-site-tag {
+  color: var(--yk-color-primary-strong);
+  font-family: var(--yk-font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+.poster-tagline {
+  color: var(--yk-color-ink-muted);
+  font-size: 11.5px;
+  letter-spacing: 0.14em;
+}
+
+.poster-meta-right {
+  margin-left: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  flex: none;
+}
+
+.poster-mood {
+  padding: 4px 11px;
+  border-radius: var(--yk-radius-pill);
+  background: var(--yk-color-secondary-soft);
+  color: var(--yk-color-secondary-strong);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.poster-time {
+  color: var(--yk-color-ink-faint);
+  font-family: var(--yk-font-mono);
+  font-size: 11px;
+  letter-spacing: 0.05em;
+}
+
+/* 中间内容区：LianMarkup 原生正文（静态长图防横滚折行与紧凑节律微调） */
+.poster-body {
+  padding: 22px 28px 24px;
+}
+
+.poster-body .lm-prose {
+  font-size: 15px;
+  line-height: 1.9;
+  color: var(--yk-color-ink);
+}
+
+.poster-body .lm-prose > :first-child {
+  margin-top: 0;
+}
+
+.poster-body .lm-prose > :last-child {
+  margin-bottom: 0;
+}
+
+.poster-body .lm-prose p {
+  margin: 0 0 1.05em;
+}
+
+.poster-body .lm-prose .lm-callout {
+  margin: 1.15em 0;
+}
+
+.poster-body .lm-prose .lm-fold {
+  margin: 1.15em 0;
+}
+
+.poster-body .lm-prose hr {
+  margin: 1.8em auto;
+}
+
+/* 静态长图隐藏仅交互用按钮与缩放提示 */
+.poster-body .lm-prose .codebox-copy,
+.poster-body .lm-prose .copy-chip,
+.poster-body .lm-prose figure.diagram > span {
+  display: none !important;
+}
+
+/* 静态长图代码块：自动折行防横向滚动裁切 */
+.poster-body .lm-prose .codebox {
+  margin: 1.15em 0;
+  overflow: hidden;
+  border-radius: var(--yk-radius-md);
+  background: var(--yk-color-code-bg);
+  box-shadow: 0 8px 22px -12px rgb(28 39 51 / 28%);
+}
+
+.poster-body .lm-prose .codebox-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-bottom: 1px solid rgb(255 255 255 / 7%);
+  background: rgb(255 255 255 / 4%);
+}
+
+.poster-body .lm-prose .codebox-dots {
+  display: inline-flex;
+  gap: 5px;
+}
+
+.poster-body .lm-prose .codebox-dots i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 20%);
+  display: block;
+}
+
+.poster-body .lm-prose .codebox-lang {
+  margin-left: auto;
+  color: #8fb8d4;
+  font-family: var(--yk-font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.poster-body .lm-prose .codebox pre,
+.poster-body .lm-prose pre.lm-verbatim {
+  margin: 0;
+  padding: 13px 16px;
+  background: transparent;
+  color: var(--yk-color-code-ink);
+  font-family: var(--yk-font-mono);
+  font-size: 12.8px;
+  line-height: 1.72;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: visible;
+}
+
+.poster-body .lm-prose pre.lm-verbatim {
+  background: var(--yk-color-surface-subtle);
+  color: var(--yk-color-ink);
+}
+
+.poster-body .lm-prose .table-scroll {
+  overflow: visible;
+}
+
+.poster-body .lm-prose .lm-math {
+  overflow: visible;
+}
+
+.poster-body .lm-prose img {
+  max-width: 100%;
+  height: auto;
+}
+
+/* 配图画廊（默认携带） */
+.poster-media {
+  margin-top: 16px;
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.poster-media.count-1 {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.poster-media.count-2,
+.poster-media.count-4 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.poster-media img {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: var(--yk-radius-md);
+  border: 1px solid var(--yk-color-surface-muted);
+  display: block;
+}
+
+.poster-media.count-1 img {
+  aspect-ratio: auto;
+  max-height: 440px;
+  object-fit: contain;
+  background: var(--yk-color-surface-subtle);
+}
+
+/* 底栏：直达链接 + 二维码 */
+.poster-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 16px 28px 20px;
+  border-top: 1px dashed var(--yk-color-border);
+  background: linear-gradient(180deg, #fafcfd 0%, #f6f9fb 100%);
+}
+
+.poster-foot-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.poster-foot-kicker {
+  color: var(--yk-color-primary-strong);
+  font-family: var(--yk-font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.poster-foot-hint {
+  color: var(--yk-color-ink-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.poster-foot-url {
+  color: var(--yk-color-ink-faint);
+  font-family: var(--yk-font-mono);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 410px;
+}
+
+.poster-qr-frame {
+  flex: none;
+  width: 74px;
+  height: 74px;
+  padding: 5px;
+  border: 1px solid var(--yk-color-border);
+  border-radius: 11px;
+  background: var(--yk-color-surface);
+  box-shadow: 0 4px 12px -6px rgb(28 39 51 / 12%);
+  display: grid;
+  place-items: center;
+}
+
+.poster-qr-frame svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}

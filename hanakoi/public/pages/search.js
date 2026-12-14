@@ -11,6 +11,7 @@ import { html, renderInto } from '../../shared/core/html.js';
 import { highlightTermsHtml } from '../../shared/core/highlight.js';
 import { animateEntrance, animateStagger, isReducedMotion, notifyBootPageReady, onPageReveal, scaleEnterMs } from '../../shared/core/motion.js';
 import { formatDotDate } from '../../shared/core/format.js';
+import { dynamicSharePath } from '../../shared/core/dynamic-share.js';
 import { navigatePath, parseQuery } from '../../shared/core/router.js';
 import { paletteFor } from '../../shared/components/cover.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
@@ -314,7 +315,7 @@ export class YukilogPageSearch extends YukilogElement {
     const params = new URLSearchParams();
     if (hit.matchText) params.set('hl', hit.matchText);
     const qs = params.toString();
-    return `/dynamics${qs ? `?${qs}` : ''}#dynamic-${encodeURIComponent(hit.id)}`;
+    return `${dynamicSharePath(hit)}${qs ? `?${qs}` : ''}`;
   }
 
   /** 直接同步持久化的 <yukilog-segmented> 属性，零重建零闪屏 */

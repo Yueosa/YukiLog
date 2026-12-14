@@ -108,6 +108,11 @@
   transform: translateY(-2px);
 }
 
+.dyn-card:has(yukilog-action-menu[open]) {
+  position: relative;
+  z-index: 25;
+}
+
 .dyn-card.is-draft {
   border-style: dashed;
   border-color: color-mix(in srgb, var(--yk-color-warn) 44%, var(--yk-color-border));

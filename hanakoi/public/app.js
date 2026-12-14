@@ -82,7 +82,10 @@ function matchRoute(pathname) {
   if (path.startsWith('/articles/')) return { name: 'article', slug: decodeURIComponent(path.slice('/articles/'.length)) };
   if (path === '/series') return { name: 'series' };
   if (path.startsWith('/series/')) return { name: 'series-detail', slug: decodeURIComponent(path.slice('/series/'.length)) };
-  if (path === '/dynamics') return { name: 'dynamics' };
+  if (path === '/dynamics') return { name: 'dynamics', focus: '' };
+  if (path.startsWith('/dynamics/')) {
+    return { name: 'dynamics', focus: decodeURIComponent(path.slice('/dynamics/'.length)) };
+  }
   if (path === '/friends') return { name: 'friends' };
   if (path === '/search') return { name: 'search' };
   return { name: 'home' };
@@ -537,9 +540,16 @@ export class YukilogApp extends YukilogElement {
           const existing = content.firstElementChild;
           if (existing && existing.tagName.toLowerCase() === tag) {
             if (slug !== null) existing.setAttribute('slug', slug);
+            if (this.#route.name === 'dynamics') {
+              if (this.#route.focus) existing.setAttribute('focus', this.#route.focus);
+              else existing.removeAttribute('focus');
+            }
           } else {
             const el = document.createElement(tag);
             if (slug !== null) el.setAttribute('slug', slug);
+            if (this.#route.name === 'dynamics' && this.#route.focus) {
+              el.setAttribute('focus', this.#route.focus);
+            }
             content.replaceChildren(el);
           }
           const page = content.firstElementChild;
@@ -557,6 +567,15 @@ export class YukilogApp extends YukilogElement {
           return Promise.resolve();
         }
         return ensureRouteLoaded(this.#route.name).then(mountPage);
+      }
+    } else if (this.#route.name === 'dynamics') {
+      const page = this.$('.content')?.firstElementChild;
+      if (page?.tagName?.toLowerCase() === 'yukilog-page-dynamics') {
+        const nextFocus = this.#route.focus || '';
+        if ((page.getAttribute('focus') || '') !== nextFocus) {
+          if (nextFocus) page.setAttribute('focus', nextFocus);
+          else page.removeAttribute('focus');
+        }
       }
     }
     this.#onScroll();

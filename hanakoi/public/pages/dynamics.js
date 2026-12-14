@@ -11,6 +11,11 @@ import { html, rawHtml, renderInto } from '../../shared/core/html.js';
 import { scrollAndHighlightInRoot } from '../../shared/core/highlight.js';
 import { animateEntrance, animateStagger, isReducedMotion, notifyBootPageReady, onPageReveal, scrollToHashTarget } from '../../shared/core/motion.js';
 import { formatDate, relTime } from '../../shared/core/format.js';
+import {
+  DYNAMIC_SHARE_ITEMS,
+  handleDynamicShareAction,
+  shortDynamicId,
+} from '../../shared/core/dynamic-share.js';
 import { parseQuery } from '../../shared/core/router.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
@@ -24,6 +29,7 @@ const sheet = await loadStyleSheet(new URL('./dynamics.css', import.meta.url));
 
 export class YukilogPageDynamics extends YukilogElement {
   static styles = [sheet];
+  static observedAttributes = ['focus'];
 
   #site = null;
   #items = [];
@@ -35,6 +41,8 @@ export class YukilogPageDynamics extends YukilogElement {
   #revealed = isReducedMotion();
   #feedEntered = false;
   #commentsEntered = false;
+  #pendingFocusHighlightId = '';
+  #focusHighlightTimer = 0;
 
   #selectedId = '';
   #commentsCache = new Map();
@@ -58,8 +66,75 @@ export class YukilogPageDynamics extends YukilogElement {
   }
 
   onConnect() {
+    const queryPage = Number(parseQuery().get('page'));
+    if (Number.isInteger(queryPage) && queryPage > 1) {
+      this.#page = queryPage;
+    }
     onPageReveal(() => this.#playEntrance(), { signal: this.signal });
     void this.#load();
+  }
+
+  onDisconnect() {
+    clearTimeout(this.#focusHighlightTimer);
+  }
+
+  attributeChangedCallback(name, oldVal, newVal) {
+    if (name !== 'focus' || !this.isConnected || oldVal === newVal) return;
+    const focusKey = (newVal || '').trim();
+    if (!focusKey) return;
+    const localMatch = this.#findItemByKey(focusKey);
+    if (localMatch) {
+      void this.#selectDynamic(localMatch.id);
+      this.#scrollToFocusedCard(localMatch.id, { smooth: true, highlight: true });
+      return;
+    }
+    void this.#load(focusKey);
+  }
+
+  #findItemByKey(rawKey) {
+    const key = String(rawKey || '').trim().toLowerCase();
+    if (!key) return null;
+    return (
+      this.#items.find(
+        (d) =>
+          String(d.id || '').toLowerCase() === key ||
+          shortDynamicId(d) === key ||
+          String(d.id || '').toLowerCase().startsWith(key),
+      ) || null
+    );
+  }
+
+  #pulseFocusedCard(id) {
+    if (!id || isReducedMotion()) return;
+    const card = this.$(`#dynamic-${CSS.escape(id)}`);
+    if (!card) return;
+    clearTimeout(this.#focusHighlightTimer);
+    card.classList.remove('is-focus-highlight');
+    void card.offsetWidth;
+    card.classList.add('is-focus-highlight');
+    this.#focusHighlightTimer = setTimeout(() => {
+      card.classList.remove('is-focus-highlight');
+    }, 1600);
+  }
+
+  #scrollToFocusedCard(id, { smooth = false, highlight = true } = {}) {
+    if (!id) return;
+    requestAnimationFrame(() => {
+      if (!this.isConnected) return;
+      const card = this.$(`#dynamic-${CSS.escape(id)}`);
+      if (!card) return;
+      card.scrollIntoView({
+        behavior: smooth && !isReducedMotion() ? 'smooth' : 'instant',
+        block: 'center',
+      });
+      if (highlight) {
+        if (this.#revealed) {
+          this.#pulseFocusedCard(id);
+        } else {
+          this.#pendingFocusHighlightId = id;
+        }
+      }
+    });
   }
 
   /** 首进斜切揭示后的双栏工作台分幕入场：刊头揭幕 → 左动态流渐次浮起 + 右评论台对向滑入。 */
@@ -88,6 +163,14 @@ export class YukilogPageDynamics extends YukilogElement {
     if (cmItems.length && !this.#commentsEntered) {
       this.#commentsEntered = true;
       animateEntrance(cmItems.slice(0, 8), { dx: 12, dy: 10, stagger: 34, duration: 420, delayBase: 250, scale: 0.99 });
+    }
+
+    if (this.#pendingFocusHighlightId) {
+      const pendingId = this.#pendingFocusHighlightId;
+      this.#pendingFocusHighlightId = '';
+      setTimeout(() => {
+        if (this.isConnected) this.#pulseFocusedCard(pendingId);
+      }, 360);
     }
   }
 
@@ -120,21 +203,29 @@ export class YukilogPageDynamics extends YukilogElement {
     if (stat) stat.textContent = PUBLIC_COPY.dynamics.totalStat(this.#total);
   }
 
-  async #load() {
+  async #load(explicitFocus = null) {
     this.#loading = true;
     this.#renderFeed();
+    const hashId = window.location.hash.startsWith('#dynamic-')
+      ? decodeURIComponent(window.location.hash.slice('#dynamic-'.length))
+      : '';
+    const focusKey = (explicitFocus ?? (this.getAttribute('focus') || hashId)).trim();
     try {
-      const res = await publicApi.dynamics({ page: this.#page, pageSize: 12 });
+      const res = await publicApi.dynamics({
+        page: this.#page,
+        pageSize: 12,
+        focus: focusKey,
+      });
       this.#items = res.items || [];
       this.#total = res.total ?? this.#items.length;
+      this.#page = Math.max(1, res.page || this.#page);
       this.#totalPages = Math.max(1, res.totalPages || 1);
       this.#loading = false;
       this.#syncHead();
 
-      const hashId = window.location.hash.startsWith('#dynamic-')
-        ? window.location.hash.slice('#dynamic-'.length)
-        : '';
-      const matched = hashId && this.#items.find((d) => d.id === hashId);
+      const matched =
+        (res.focusId && this.#items.find((d) => d.id === res.focusId)) ||
+        (focusKey ? this.#findItemByKey(focusKey) : null);
       const targetId = matched ? matched.id : (this.#items[0]?.id || '');
 
       this.#selectedId = targetId;
@@ -147,7 +238,13 @@ export class YukilogPageDynamics extends YukilogElement {
       }
       if (matched) {
         const hl = parseQuery().get('hl') || '';
-        scrollToHashTarget(this.root);
+        this.#scrollToFocusedCard(matched.id, {
+          smooth: Boolean(explicitFocus),
+          highlight: !hl,
+        });
+        if (!this.getAttribute('focus') && hashId) {
+          scrollToHashTarget(this.root);
+        }
         if (hl) {
           const card = this.$(`#dynamic-${CSS.escape(matched.id)}`);
           const proseEl = card?.querySelector('yukilog-prose');
@@ -362,6 +459,15 @@ export class YukilogPageDynamics extends YukilogElement {
                           <yukilog-icon name="comment" size="14"></yukilog-icon>
                           <span>${c.commentsToggle(item.commentCount)}</span>
                         </button>
+                        <yukilog-action-menu
+                          class="share-menu"
+                          variant="pill"
+                          align="right"
+                          icon="share"
+                          label="${COMMON_COPY.share.button}"
+                          aria-label="${COMMON_COPY.share.ariaLabel}"
+                          data-share="${item.id}"
+                        ></yukilog-action-menu>
                       </div>
                     </article>
                   `;
@@ -386,9 +492,31 @@ export class YukilogPageDynamics extends YukilogElement {
 
     for (const card of host.querySelectorAll('.moment-card[data-select]')) {
       card.addEventListener('click', (e) => {
-        if (e.target.closest('img[data-dyn], button, a')) return;
+        if (e.target.closest('img[data-dyn], button, a, yukilog-action-menu')) return;
         void this.#selectDynamic(card.dataset.select);
       }, { signal: this.signal });
+    }
+
+    for (const menu of host.querySelectorAll('yukilog-action-menu[data-share]')) {
+      menu.items = DYNAMIC_SHARE_ITEMS;
+      menu.addEventListener(
+        'select',
+        async (e) => {
+          const dyn = this.#items.find((d) => d.id === menu.dataset.share);
+          if (!dyn) return;
+          menu.setAttribute('busy', '');
+          try {
+            await handleDynamicShareAction(e.detail?.id, {
+              dynamic: dyn,
+              site: this.#site,
+              onToast: (msg, kind) => (toast[kind] ?? toast.info)(msg),
+            });
+          } finally {
+            menu.removeAttribute('busy');
+          }
+        },
+        { signal: this.signal },
+      );
     }
 
     for (const img of host.querySelectorAll('.m-grid img')) {
@@ -413,8 +541,11 @@ export class YukilogPageDynamics extends YukilogElement {
 
     host.querySelector('yukilog-pager')?.addEventListener('page-change', (e) => {
       this.#page = e.detail.page;
+      if (this.hasAttribute('focus')) this.removeAttribute('focus');
+      const nextUrl = this.#page > 1 ? `/dynamics?page=${this.#page}` : '/dynamics';
+      window.history.replaceState(window.history.state, '', nextUrl);
       host.scrollTop = 0;
-      void this.#load();
+      void this.#load('');
     }, { signal: this.signal });
 
     if (allowAnimate && !this.#loading && this.#items.length && this.#revealed) {
