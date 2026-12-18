@@ -26,6 +26,7 @@ export class YukilogToggle extends YukilogElement {
           class="switch"
           type="button"
           role="switch"
+          aria-label="${label}"
           aria-checked="${this.checked ? 'true' : 'false'}"
           ${disabled ? 'disabled' : ''}
         >

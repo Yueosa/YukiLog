@@ -4,10 +4,12 @@
  * - 左侧零横滚目录 + 右侧 Tufte 正文同行挂边多级旁注 + 文内点击弹出多级叠层旁注栈（绝不修改地址栏 URL）；
  * - 开头与文末双来源感知返回胶囊（配合 nav-state.js 无损回到上一页筛选状态与滚动高度）；
  * - CC BY-NC-SA 4.0 版权小卡片 + 封面背景化上一篇/下一篇 + 失焦收起两级评论区；
- * - 右下角「一键评论/跳回正文 + 阅读工具（三档布局/三档字号/复制链接）」+ 左下角非侵入系列选集浮窗。
+ * - 右下角「一键评论/跳回正文 + 阅读工具（三档布局/三档字号/代码显示/复制链接）」+ 左下角非侵入系列选集浮窗。
  */
 
 import '../../shared/components/prose.js';
+import '../../shared/components/toggle.js';
+import { setCodeDisplay } from '../../shared/lianmarkup/prose-enhance.js';
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html, rawHtml, renderInto } from '../../shared/core/html.js';
 import { scrollAndHighlightInRoot } from '../../shared/core/highlight.js';
@@ -531,7 +533,15 @@ export class YukilogPageArticle extends YukilogElement {
       inner.dataset.layout = readingPrefs.layout;
     }
     if (page) page.dataset.layout = readingPrefs.layout;
-    if (prose) prose.style.setProperty('--lm-prose-scale', String(readingPrefs.fontScale));
+    if (prose) {
+      prose.style.setProperty('--lm-prose-scale', String(readingPrefs.fontScale));
+      setCodeDisplay(prose, readingPrefs.codeDisplay);
+    }
+    const codeDisplay = readingPrefs.codeDisplay;
+    const numbersToggle = this.$('#code-numbers-toggle');
+    const wrapToggle = this.$('#code-wrap-toggle');
+    if (numbersToggle && numbersToggle.checked !== codeDisplay.lineNumbers) numbersToggle.checked = codeDisplay.lineNumbers;
+    if (wrapToggle && wrapToggle.checked !== codeDisplay.wrap) wrapToggle.checked = codeDisplay.wrap;
 
     for (const btn of this.$$('[data-layout-opt]')) {
       btn.classList.toggle('is-active', btn.dataset.layoutOpt === readingPrefs.layout);
@@ -1574,7 +1584,7 @@ export class YukilogPageArticle extends YukilogElement {
           <yukilog-icon name="sliders" size="18"></yukilog-icon>
         </button>
 
-        <div class="tools-popover" id="tools-popover" role="menu">
+        <div class="tools-popover" id="tools-popover" role="group" aria-label="${c.toolsAria}">
           <div class="tools-section is-layout-section">
             <p class="tools-kicker">${c.toolsLayoutHeading}</p>
             <div class="preset-grid">
@@ -1611,6 +1621,14 @@ export class YukilogPageArticle extends YukilogElement {
             </div>
           </div>
 
+          <div class="tools-section">
+            <p class="tools-kicker">${c.toolsCodeHeading}</p>
+            <div class="tools-code-options">
+              <yukilog-toggle id="code-numbers-toggle" label="${c.toolsCodeLineNumbers}" ${readingPrefs.codeDisplay.lineNumbers ? 'checked' : ''}></yukilog-toggle>
+              <yukilog-toggle id="code-wrap-toggle" label="${c.toolsCodeWrap}" ${readingPrefs.codeDisplay.wrap ? 'checked' : ''}></yukilog-toggle>
+            </div>
+          </div>
+
           <button type="button" class="tools-copy-btn" data-act="copy-link">
             <yukilog-icon name="copy" size="14"></yukilog-icon>
             <span>${c.copyLink}</span>
@@ -1626,6 +1644,7 @@ export class YukilogPageArticle extends YukilogElement {
     const prose = this.$('yukilog-prose');
     if (prose) {
       prose.style.setProperty('--lm-prose-scale', String(readingPrefs.fontScale));
+      setCodeDisplay(prose, readingPrefs.codeDisplay);
       const hl = parseQuery().get('hl') || '';
       const anchor = decodeURIComponent((window.location.hash || '').replace(/^#/, ''));
       const hlKey = `${this.#article.slug}|${hl}|${anchor}`;
@@ -1772,6 +1791,17 @@ export class YukilogPageArticle extends YukilogElement {
     for (const btn of this.$$('[data-font-opt]')) {
       btn.addEventListener('click', () => readingPrefs.setFont(btn.dataset.fontOpt), { signal: this.signal });
     }
+
+    this.$('#code-numbers-toggle')?.addEventListener(
+      'change',
+      (event) => readingPrefs.setCodeLineNumbers(event.detail.checked),
+      { signal: this.signal },
+    );
+    this.$('#code-wrap-toggle')?.addEventListener(
+      'change',
+      (event) => readingPrefs.setCodeWrap(event.detail.checked),
+      { signal: this.signal },
+    );
 
     // 左下角系列选集浮窗
     this.$('#episodes-fab')?.addEventListener(

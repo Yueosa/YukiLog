@@ -1581,12 +1581,14 @@
   color: var(--yk-color-secondary-strong);
 }
 
-/* 右下角阅读设置浮窗（三档布局 + 三档字号严丝合缝对齐 + 一键复制链接） */
+/* 右下角阅读设置浮窗 */
 .tools-popover {
   position: absolute;
   right: 0;
   bottom: 58px;
-  width: 268px;
+  width: min(268px, calc(100vw - var(--yk-space-4)));
+  max-height: calc(100dvh - var(--yk-space-16) - var(--yk-space-8));
+  overflow-y: auto;
   padding: 14px;
   border: 1px solid var(--yk-color-border);
   border-radius: 18px;
@@ -1607,6 +1609,12 @@
   display: flex;
   flex-direction: column;
   gap: 7px;
+}
+
+.tools-code-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--yk-space-2);
 }
 
 .tools-kicker {

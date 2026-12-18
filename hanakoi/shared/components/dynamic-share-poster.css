@@ -188,6 +188,11 @@
 }
 
 /* 静态长图代码块：自动折行防横向滚动裁切 */
+.poster-body .lm-prose {
+  --lm-code-line-width: 100%;
+  --lm-code-white-space: pre-wrap;
+  --lm-code-overflow-wrap: anywhere;
+}
 .poster-body .lm-prose .codebox {
   margin: 1.15em 0;
   overflow: hidden;
