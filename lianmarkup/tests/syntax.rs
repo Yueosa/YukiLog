@@ -868,3 +868,17 @@ fn ordered_list_preserves_explicit_numbering() {
     assert!(out.contains("<li class=\"lm-list-labeled\" data-list-label=\"07.\">前导零</li>"));
     assert_eq!(html("1.2倍\nv1.2 版本\n1..2 正文\n1\\.2 正文"), "<p>1.2倍\nv1.2 版本\n1..2 正文\n1.2 正文</p>\n");
 }
+
+#[test]
+fn preview_source_map_tracks_front_matter_and_nested_blocks() {
+    let input = "---\ntitle: example\n---\n# Title\n\n>>> Fold\n    first\n    \n    - item\n    - second\n\n||| First\nleft\n=== Right\nright\n|||\n\nafter[^note]\n";
+    let html = lianmarkup::parse_with_source_map(input).html;
+    assert!(html.contains("<h1 data-lm-source-start=\"4\" data-lm-source-end=\"4\""));
+    assert!(html.contains("<details data-lm-source-start=\"6\" data-lm-source-end=\"10\""));
+    assert!(html.contains("<p data-lm-source-start=\"7\" data-lm-source-end=\"7\">first"));
+    assert!(html.contains("<li data-lm-source-start=\"10\" data-lm-source-end=\"10\">second"));
+    assert!(html.contains("<p data-lm-source-start=\"13\" data-lm-source-end=\"13\">left"));
+    assert!(html.contains("<p data-lm-source-start=\"15\" data-lm-source-end=\"15\">right"));
+    assert!(html.contains("<p data-lm-source-start=\"18\" data-lm-source-end=\"18\">after"));
+    assert!(!lianmarkup::parse(input).html.contains("data-lm-source"));
+}

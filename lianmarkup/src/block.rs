@@ -25,6 +25,7 @@ impl ListMarker<'_> {
 
 impl Parser {
     pub(crate) fn parse_blocks(&mut self, text: &str) -> String {
+        let base_line = self.source_line;
         let lines: Vec<&str> = text.split('\n').collect();
         let mut out = String::new();
         let mut i = 0;
@@ -38,6 +39,9 @@ impl Parser {
                 i += 1;
                 continue;
             }
+            let start = i;
+            let output_start = out.len();
+            self.source_line = base_line + start;
             if line.starts_with("```") {
                 i = self.parse_code_fence(&lines, i, &mut out);
             } else if line.starts_with("~~~") {
@@ -77,8 +81,28 @@ impl Parser {
             } else {
                 i = self.parse_paragraph(&lines, i, &mut out);
             }
+            self.mark_source(&mut out, output_start, base_line + start, base_line + i.saturating_sub(1));
         }
+        self.source_line = base_line;
         out
+    }
+
+    fn parse_nested(&mut self, text: &str, offset: usize) -> String {
+        let parent = self.source_line;
+        self.source_line += offset;
+        let html = self.parse_blocks(text);
+        self.source_line = parent;
+        html
+    }
+
+    // The parser owns the opening tag, so adding attributes here leaves ordinary HTML unchanged.
+    fn mark_source(&self, out: &mut String, offset: usize, start: usize, end: usize) {
+        if !self.source_map || out.len() == offset {
+            return;
+        }
+        if let Some(tag_end) = out[offset..].find(|c: char| c == ' ' || c == '>') {
+            out.insert_str(offset + tag_end, &format!(" data-lm-source-start=\"{start}\" data-lm-source-end=\"{end}\""));
+        }
     }
 
     /// 围栏代码块: 内部 HTML 转义, 不做高亮 (syntect 是集成方的事)
@@ -186,9 +210,9 @@ impl Parser {
             out.push_str("</div>");
         }
         self.container_depth += 1;
-        for section in sections {
+        for (index, section) in sections.into_iter().enumerate() {
             out.push_str("<div class=\"lm-card\">");
-            out.push_str(&self.parse_blocks(&section.join("\n")));
+            out.push_str(&self.parse_nested(&section.join("\n"), boundaries[index] - start));
             out.push_str("</div>");
         }
         self.container_depth -= 1;
@@ -200,7 +224,7 @@ impl Parser {
     fn parse_cols(&mut self, lines: &[&str], start: usize, out: &mut String) -> usize {
         let (fence, first_title) = columns_fence(lines[start]).expect("column opener");
         let outer = Fence::Columns(fence);
-        let mut rows: Vec<Vec<(&str, &[&str])>> = vec![vec![(first_title, &[])]];
+        let mut rows: Vec<Vec<(&str, &[&str], usize)>> = vec![vec![(first_title, &[], start + 1)]];
         let mut cell_start = start + 1;
         let mut end = lines.len();
         for (index, line) in direct_lines(lines, start, outer) {
@@ -210,11 +234,11 @@ impl Parser {
             }
             if let Some(title) = column_label(line, "+++") {
                 rows.last_mut().unwrap().last_mut().unwrap().1 = &lines[cell_start..index];
-                rows.push(vec![(title, &[])]);
+                rows.push(vec![(title, &[], index + 1)]);
             } else if let Some(title) = column_label(line, "===") {
                 let row = rows.last_mut().unwrap();
                 row.last_mut().unwrap().1 = &lines[cell_start..index];
-                row.push((title, &[]));
+                row.push((title, &[], index + 1));
             } else {
                 continue;
             }
@@ -233,7 +257,7 @@ impl Parser {
                 out.push_str("<div class=\"lm-cols-row\">");
             }
             let empty = columns - row.len();
-            for (title, segment) in row {
+            for (title, segment, segment_start) in row {
                 out.push_str("<div class=\"lm-col\">");
                 if !title.is_empty() {
                     out.push_str("<div class=\"lm-col-title\">");
@@ -241,7 +265,7 @@ impl Parser {
                     out.push_str("</div>");
                 }
                 self.container_depth += 1;
-                out.push_str(&self.parse_blocks(&segment.join("\n")));
+                out.push_str(&self.parse_nested(&segment.join("\n"), segment_start - start));
                 self.container_depth -= 1;
                 out.push_str("</div>");
             }
@@ -311,7 +335,7 @@ impl Parser {
             i = (end + 1).min(lines.len());
         }
         self.container_depth += 1;
-        let inner = self.parse_blocks(&content.join("\n"));
+        let inner = self.parse_nested(&content.join("\n"), 1);
         self.container_depth -= 1;
         out.push_str("<details class=\"lm-fold\"");
         if open {
@@ -356,7 +380,7 @@ impl Parser {
         out.push_str("</p>");
         if !body.is_empty() {
             self.container_depth += 1;
-            out.push_str(&self.parse_blocks(&body.join("\n")));
+            out.push_str(&self.parse_nested(&body.join("\n"), 1));
             self.container_depth -= 1;
         }
         out.push_str("</div>\n");
@@ -380,7 +404,7 @@ impl Parser {
         }
         out.push_str("<blockquote>");
         self.container_depth += 1;
-        out.push_str(&self.parse_blocks(&content.join("\n")));
+        out.push_str(&self.parse_nested(&content.join("\n"), 0));
         self.container_depth -= 1;
         out.push_str("</blockquote>\n");
         i
@@ -451,6 +475,7 @@ impl Parser {
             let mut next_number = Some(1);
             while i < items.len() && items[i].depth == depth && items[i].marker.is_ordered() == ordered {
                 let entry = &items[i];
+                let item_start = out.len();
                 match entry.marker {
                     ListMarker::Bullet { star, checked } => match checked {
                         Some(checked) => {
@@ -485,6 +510,7 @@ impl Parser {
                         }
                     }
                 }
+                self.mark_source(out, item_start, self.source_line + i, self.source_line + i);
                 out.push_str(&self.parse_inline(entry.text));
                 i += 1;
                 if i < items.len() && items[i].depth > depth {
@@ -514,15 +540,20 @@ impl Parser {
             rows.push(cells);
             i += 1;
         }
-        out.push_str("<table><thead><tr>");
+        out.push_str("<table><thead>");
+        let header_start = out.len();
+        out.push_str("<tr>");
+        self.mark_source(out, header_start, self.source_line, self.source_line + 1);
         for h in headers {
             out.push_str("<th>");
             out.push_str(&self.parse_inline(&h));
             out.push_str("</th>");
         }
         out.push_str("</tr></thead><tbody>");
-        for row in rows {
+        for (index, row) in rows.into_iter().enumerate() {
+            let row_start = out.len();
             out.push_str("<tr>");
+            self.mark_source(out, row_start, self.source_line + index + 2, self.source_line + index + 2);
             for cell in row {
                 out.push_str("<td>");
                 out.push_str(&self.parse_inline(&cell));

@@ -37,9 +37,19 @@ pub struct Note {
 
 /// 解析入口, 永不报错: 无法匹配的行优雅回退为正文段落
 pub fn parse(input: &str) -> Document {
+    parse_document(input, false)
+}
+
+/// 浏览器预览专用：在正文块上附加原始源码的行范围（1 起始、闭区间）。
+pub fn parse_with_source_map(input: &str) -> Document {
+    parse_document(input, true)
+}
+
+fn parse_document(input: &str, source_map: bool) -> Document {
     let normalized = input.replace("\r\n", "\n");
     let body = strip_front_matter(&normalized);
-    let mut parser = Parser::default();
+    let first_line = normalized[..normalized.len() - body.len()].bytes().filter(|&b| b == b'\n').count() + 1;
+    let mut parser = Parser { source_map, source_line: first_line, ..Parser::default() };
     let html = parser.parse_blocks(body);
     parser.render_pending_notes();
     Document {
@@ -81,6 +91,8 @@ pub(crate) struct Parser {
     /// 当前旁注的位置和已有的子旁注数。
     pub note_context: Option<(usize, u32)>,
     pub pending_notes: VecDeque<(usize, String)>,
+    pub source_map: bool,
+    pub source_line: usize,
 }
 
 impl Parser {

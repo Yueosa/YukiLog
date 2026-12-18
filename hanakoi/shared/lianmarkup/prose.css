@@ -377,6 +377,43 @@
   box-shadow: none;
 }
 
+:where(.lm-prose, .prose) .lm-code-lines {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  white-space: var(--lm-code-white-space, pre);
+}
+
+:where(.lm-prose, .prose) .lm-code-line {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  width: var(--lm-code-line-width, max-content);
+  min-width: 100%;
+  min-height: 1lh;
+  box-sizing: border-box;
+}
+
+:where(.lm-prose, .prose) .lm-code-gutter {
+  display: var(--lm-code-gutter-display, block);
+  grid-column: 1;
+  grid-row: 1;
+  min-width: calc(var(--lm-code-gutter-width, 1ch) + 1.5ch);
+  padding-inline-end: 1.5ch;
+  color: var(--lm-code-muted);
+  text-align: end;
+  user-select: none;
+}
+
+:where(.lm-prose, .prose) .lm-code-gutter::before {
+  content: attr(data-line-number);
+}
+
+:where(.lm-prose, .prose) .lm-code-line-body {
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
+  overflow-wrap: var(--lm-code-overflow-wrap, normal);
+}
+
 :where(.lm-prose, .prose) .lm-verbatim-box {
   position: relative;
   margin: 2em 0;
@@ -392,6 +429,8 @@
   color: var(--lm-muted);
   font-family: var(--lm-font-mono);
   font-size: 0.82em;
+  white-space: var(--lm-code-white-space, pre);
+  overflow-wrap: var(--lm-code-overflow-wrap, normal);
 }
 
 :where(.lm-prose, .prose) .lm-verbatim-box::after {
@@ -427,16 +466,16 @@
 
 :where(.lm-prose, .prose) pre.lm-diff {
   display: grid;
-  grid-template-columns: minmax(max-content, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   padding: 12px 0;
 }
 
 :where(.lm-prose, .prose) pre.lm-diff > code {
-  display: contents;
+  display: grid;
 }
 
 :where(.lm-prose, .prose) pre.lm-diff .dl {
-  display: block;
+  display: grid;
   box-sizing: border-box;
   padding: 1.5px 20px;
 }

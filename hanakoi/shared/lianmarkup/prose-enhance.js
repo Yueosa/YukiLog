@@ -649,6 +649,101 @@ function enhancePlayerGroups(root) {
   }
 }
 
+function highlightSource(code, language, text, highlightCode, sanitizeHtml) {
+  if (language === 'text' || !highlightCode) return;
+  const highlighted = highlightCode(language, text);
+  if (!highlighted) return;
+  const frag = sanitizeHtml
+    ? sanitizeHtml(highlighted)
+    : document.createRange().createContextualFragment(highlighted);
+  const output = frag.querySelector('pre');
+  if (output?.textContent === text) code.replaceChildren(...output.childNodes);
+}
+
+// Render expensive static assets before serializing an exported article.
+export async function prepareStaticProse(root, options) {
+  const { vendorBase, highlightCode, sanitizeHtml, sanitizeSvg } = options;
+  for (const code of root.querySelectorAll('pre:not(.lm-mermaid) > code')) {
+    const language = [...code.classList].find((name) => name.startsWith('language-'))?.slice(9);
+    if (language && language !== 'diff') {
+      highlightSource(code, language, code.textContent ?? '', highlightCode, sanitizeHtml);
+    }
+  }
+  await renderStaticElements(root, vendorBase, sanitizeSvg);
+}
+
+async function renderStaticElements(root, vendorBase, sanitizeSvg) {
+  const maths = [...root.querySelectorAll('.lm-math:not([data-lm-done])')];
+  const mermaids = [...root.querySelectorAll('pre.lm-mermaid:not([data-lm-done])')];
+  for (const el of [...maths, ...mermaids]) el.dataset.lmDone = '1';
+  const tasks = [];
+  if (maths.length) tasks.push(renderMathElements(root, maths, vendorBase));
+  if (mermaids.length) tasks.push(renderMermaidElements(mermaids, vendorBase, sanitizeSvg));
+  const results = await Promise.allSettled(tasks);
+  const failure = results.find((result) => result.status === 'rejected');
+  if (failure) throw failure.reason;
+}
+
+// Split highlighted DOM into logical lines, preserving token spans across line breaks.
+function splitCodeLines(source) {
+  const lines = [document.createDocumentFragment()];
+  function append(node, parents) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      const parts = node.data.split('\n');
+      for (const [index, part] of parts.entries()) {
+        if (index) lines.push(document.createDocumentFragment());
+        if (!part) continue;
+        let target = lines.at(-1);
+        for (const parent of parents) {
+          const clone = parent.cloneNode(false);
+          target.append(clone);
+          target = clone;
+        }
+        target.append(part);
+      }
+    } else if (node.nodeType === Node.ELEMENT_NODE) {
+      for (const child of node.childNodes) append(child, [...parents, node]);
+    }
+  }
+  for (const child of source.childNodes) append(child, []);
+  return lines;
+}
+
+function formatCodeLines(source, diffRows = null) {
+  const lines = diffRows ?? splitCodeLines(source);
+  const rows = lines.map((line, index) => {
+    const row = document.createElement('span');
+    row.className = diffRows ? line.className + ' lm-code-line' : 'lm-code-line';
+    row.dataset.lineNumber = String(index);
+    const gutter = document.createElement('span');
+    gutter.className = 'lm-code-gutter';
+    gutter.dataset.lineNumber = String(index);
+    gutter.setAttribute('aria-hidden', 'true');
+    const body = document.createElement('span');
+    body.className = 'lm-code-line-body';
+    body.append(...line.childNodes);
+    row.append(gutter, body);
+    return row;
+  });
+  const width = String(Math.max(0, rows.length - 1)).length;
+  source.classList.remove('keep-final-line');
+  source.classList.add('lm-code-lines');
+  source.style.setProperty('--lm-code-gutter-width', width + 'ch');
+  source.replaceChildren();
+  for (const [index, row] of rows.entries()) {
+    if (index) source.append('\n');
+    source.append(row);
+  }
+}
+
+// Inherited properties cross Shadow DOM boundaries without rebuilding the article.
+export function setCodeDisplay(root, { lineNumbers = true, wrap = false } = {}) {
+  root.style.setProperty('--lm-code-gutter-display', lineNumbers ? 'block' : 'none');
+  root.style.setProperty('--lm-code-line-width', wrap ? '100%' : 'max-content');
+  root.style.setProperty('--lm-code-white-space', wrap ? 'pre-wrap' : 'pre');
+  root.style.setProperty('--lm-code-overflow-wrap', wrap ? 'anywhere' : 'normal');
+}
+
 function enhanceCodeBlocks(root, { highlightCode, sanitizeHtml }) {
   for (const pre of root.querySelectorAll('pre:not([data-lm-code-done])')) {
     if (pre.classList.contains('lm-mermaid')) continue;
@@ -671,7 +766,6 @@ function enhanceCodeBlocks(root, { highlightCode, sanitizeHtml }) {
     const text = isServerDiff
       ? [...pre.querySelectorAll(':scope > .dl')].map((row) => row.textContent ?? '').join('\n')
       : (code ?? pre).textContent ?? '';
-    if (!isServerDiff && text.endsWith('\n')) (code ?? pre).classList.add('keep-final-line');
 
     const header = document.createElement('div');
     header.className = 'codebox-head';
@@ -696,17 +790,13 @@ function enhanceCodeBlocks(root, { highlightCode, sanitizeHtml }) {
           if (!line) row.append(document.createElement('br'));
           code.append(row);
         }
-      } else if (language !== 'text' && highlightCode) {
-        const highlighted = highlightCode(language, text);
-        if (highlighted) {
-          const frag = sanitizeHtml
-            ? sanitizeHtml(highlighted)
-            : document.createRange().createContextualFragment(highlighted);
-          const output = frag.querySelector('pre');
-          if (output?.textContent === text) code.replaceChildren(...output.childNodes);
-        }
+      } else {
+        highlightSource(code, language, text, highlightCode, sanitizeHtml);
       }
     }
+    const source = code ?? pre;
+    const diffRows = pre.classList.contains('lm-diff') ? [...source.querySelectorAll(':scope > .dl')] : null;
+    formatCodeLines(source, diffRows);
   }
 }
 
@@ -794,6 +884,9 @@ async function renderMermaidElements(elements, vendorBase, sanitizeSvg) {
     }
     const figure = document.createElement('figure');
     figure.className = 'diagram';
+    for (const name of ['data-lm-source-start', 'data-lm-source-end']) {
+      if (diagram.hasAttribute(name)) figure.setAttribute(name, diagram.getAttribute(name));
+    }
     image.tabIndex = 0;
     image.role = 'button';
     image.setAttribute('aria-label', '放大 Mermaid 流程图');
@@ -886,14 +979,7 @@ export async function enhanceProse(root, options = {}) {
     bindProseWheel(root, { signal });
   }
 
-  const maths = [...root.querySelectorAll('.lm-math:not([data-lm-done])')];
-  const mermaids = [...root.querySelectorAll('pre.lm-mermaid:not([data-lm-done])')];
-  for (const el of [...maths, ...mermaids]) el.dataset.lmDone = '1';
-
-  const tasks = [];
-  if (maths.length > 0) tasks.push(renderMathElements(root, maths, vendorBase));
-  if (mermaids.length > 0) tasks.push(renderMermaidElements(mermaids, vendorBase, sanitizeSvg));
-  await Promise.allSettled(tasks);
+  await renderStaticElements(root, vendorBase, sanitizeSvg).catch(() => {});
 
   return { stripLayouts };
 }
