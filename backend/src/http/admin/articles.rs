@@ -117,5 +117,5 @@ pub async fn markup_preview(
     Json(input): Json<PreviewRequest>,
 ) -> Result<Json<PreviewResponse>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    Ok(Json(markup::render_preview(input.source).await?))
+    Ok(Json(markup::render_preview(input.source, input.inspect).await?))
 }

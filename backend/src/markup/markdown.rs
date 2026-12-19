@@ -26,9 +26,25 @@ static CODE_THEME: LazyLock<Theme> =
 /// 正文渲染入口：LianMarkup(.ly) 解析 → 代码块服务端高亮 → 消毒。
 /// 调用方统一通过本接口获取正文、目录与旁注。
 pub fn render(source: &str) -> Rendered {
-    let document = lianmarkup::parse(source);
-    let html = highlight_code_blocks(&document.html);
-    let html = sanitize(&html);
+    render_document(source, false)
+}
+
+/// 管理端检查使用真实解析器的块级行号，跳过无需展示的代码高亮。
+pub fn inspect(source: &str) -> Rendered {
+    render_document(source, true)
+}
+
+fn render_document(source: &str, inspection: bool) -> Rendered {
+    let document = if inspection {
+        lianmarkup::parse_with_source_map(source)
+    } else {
+        lianmarkup::parse(source)
+    };
+    let html = if inspection {
+        sanitize_with_source_map(&document.html, true)
+    } else {
+        sanitize(&highlight_code_blocks(&document.html))
+    };
     Rendered {
         html,
         headings: flatten_toc(&document.toc),
@@ -36,7 +52,7 @@ pub fn render(source: &str) -> Rendered {
             .notes
             .into_iter()
             .map(|note| lianmarkup::Note {
-                html: sanitize(&note.html),
+                html: sanitize_with_source_map(&note.html, inspection),
                 ..note
             })
             .collect(),
@@ -168,7 +184,15 @@ fn unescape_html(text: &str) -> String {
 /// 纵深防御：LianMarkup 禁止内嵌 HTML（源文本一律转义），但高亮与模板
 /// 都在服务端拼 HTML，白名单照跑。lm-* 构造的标签/属性在这里登记。
 fn sanitize(html: &str) -> String {
-    Builder::default()
+    sanitize_with_source_map(html, false)
+}
+
+fn sanitize_with_source_map(html: &str, source_map: bool) -> String {
+    let mut builder = Builder::default();
+    if source_map {
+        builder.add_generic_attributes(["data-lm-source-start", "data-lm-source-end"]);
+    }
+    builder
         .link_rel(Some("noopener noreferrer"))
         .add_tags(["input", "section", "span", "details", "summary", "ruby", "rp", "rt", "video", "audio"])
         .add_tag_attributes("input", ["type", "checked", "disabled"])
@@ -189,6 +213,25 @@ fn sanitize(html: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inspection_maps_real_headings_and_code_without_changing_public_rendering() {
+        let source = "---\ntitle: Test\n---\n\n## Section {#test}\n\n```ly\n## Example {#example}\n```\n\n>>> Nested\n## Embedded {#embedded}\n<<<\n\n[Jump](#test)\n";
+        let inspected = inspect(source);
+        assert!(inspected.html.contains("data-lm-source-start=\"5\""));
+        assert!(inspected.html.contains("data-lm-source-end=\"9\""));
+        assert!(inspected.html.contains("id=\"test\""));
+        assert!(!inspected.html.contains("id=\"example\""));
+        assert!(!inspected.html.contains("id=\"embedded\""));
+        assert!(!render(source).html.contains("data-lm-source"));
+    }
+
+    #[test]
+    fn inspection_keeps_all_heading_ids_even_when_toc_is_shallow_and_sanitizes_html() {
+        let inspected = inspect("@toc depth=1\n\n## Second {#same}\n\n### Third {#same}\n\n<script>alert(1)</script>\n");
+        assert_eq!(inspected.html.matches("id=\"same\"").count(), 2);
+        assert!(!inspected.html.contains("<script>"));
+    }
 
     #[test]
     fn ordered_list_custom_value_and_label_survive_sanitizer() {

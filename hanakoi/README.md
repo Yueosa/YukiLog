@@ -21,3 +21,5 @@ YukiLog 纯原生零构建前端（标准 HTML + 独立 CSS + 原生 ES Modules 
 1. **JS 与独立 `.css` 严格分离**：组件样式一律放同目录 `.css`，通过 `await loadStyleSheet(new URL('./xxx.css', import.meta.url))` 加载，禁止 JS 内联 CSS 或写静态内联 `style="..."`。
 2. **优先复用共享组件**：返回胶囊用 `<yukilog-back-pill>`、分段胶囊用 `<yukilog-segmented>`、下拉选择用 `<yukilog-select>`、动作浮层菜单用 `<yukilog-action-menu>`、正文渲染用 `<yukilog-prose>`、源码编辑用 `<yukilog-editor>`、按钮用 `<yukilog-button>`，禁止在单页重复造轮子。
 3. **局部更新防抖动**：涉及输入框、滚动列表或高频交互的页面采用持久化外壳 + 局部 `renderInto` 更新，避免整棵 DOM 重建导致丢焦或闪烁；自定义表单组件内部一律对原生 `input`/`change` 调用 `event.stopPropagation()`。
+
+文章写作检查位于 `admin/state/article-checks.js`，元数据诊断复用现有导入格式，正文结构以后端检查模式的真实渲染产物为准，不另建 LianMarkup 解析器。共享 `<yukilog-editor>` 提供 `revealLine(number)`（1 起始、越界截取），只更新 CodeMirror 选区并滚动，不替换文档或清空撤销栈。UI 沿用 `article-edit.css` 外置样式、设计 Token、共享按钮与徽标，问题文案集中在 `shared/copy/admin.js`。

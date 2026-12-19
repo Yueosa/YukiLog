@@ -210,3 +210,9 @@ User-Agent 请求头捕获原文（截断到 512 字符，不从请求体收）�
 
 Markdown 原文由公开 Askama 页面统一安全渲染。管理后台不接收或保存生成后的
 HTML。
+
+## 管理端正文预览与检查
+
+`POST /api/admin/markup-preview` 仍要求管理员 Session、Origin 与 CSRF。请求为 `{ source: string, inspect?: boolean }`，省略 `inspect` 时保持原有预览行为；未知字段仍拒绝。
+
+响应为 `{ html, headings, notes, frontMatter }`。`inspect: true` 供文章写作检查使用：通过 LianMarkup `parse_with_source_map` 生成 HTML，消毒后保留 `data-lm-source-start` / `data-lm-source-end`（1 起始、闭区间），跳过代码高亮，旁注 HTML 同样经过消毒。检查模式不落库、不更改发布行为；普通预览与公开正文不附加源码行号。`headings` 仍是现有 TOC 展平结果，客户端重复锚点检查读取检查 HTML 中的实际 ID，以覆盖 TOC 深度以外的标题。

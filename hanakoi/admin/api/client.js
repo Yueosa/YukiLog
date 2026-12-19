@@ -34,6 +34,8 @@ export const adminApi = Object.freeze({
     apiRequest(`/api/admin/articles/${id}/featured`, { method: 'PUT', body: { featured } }),
   previewMarkup: (source) =>
     apiRequest('/api/admin/markup-preview', { method: 'POST', body: { source } }),
+  inspectMarkup: (source, signal) =>
+    apiRequest('/api/admin/markup-preview', { method: 'POST', body: { source, inspect: true }, signal }),
 
   /* 系列与章节 */
   listSeries: () => apiRequest('/api/admin/series'),

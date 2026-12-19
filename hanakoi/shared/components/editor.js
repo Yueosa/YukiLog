@@ -27,6 +27,15 @@ export class YukilogEditor extends YukilogElement {
     this.#instance?.focus();
   }
 
+  /** 定位源码行；只更新选区，不替换文档或撤销栈。 */
+  revealLine(number) {
+    const view = this.#instance?.view;
+    if (!view || !Number.isFinite(number)) return;
+    const line = view.state.doc.line(Math.max(1, Math.min(view.state.doc.lines, Math.trunc(number))));
+    view.dispatch({ selection: { anchor: line.from, head: line.to }, scrollIntoView: true });
+    view.focus();
+  }
+
   insertAtCursor(text) {
     this.#instance?.insertAtCursor(text);
   }

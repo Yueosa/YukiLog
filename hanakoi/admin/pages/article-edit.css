@@ -336,7 +336,7 @@
   width: 100%;
 }
 
-/* 主元数据面板：自动贴合剩余高度，极矮屏才轻滚 */
+/* 主元数据面板：自动贴合剩余高度，字段与检查共用单一滚动容器 */
 .meta-panel {
   flex: 1;
   min-height: 0;
@@ -421,4 +421,61 @@
   .meta-pair {
     grid-template-columns: 1fr;
   }
+}
+
+/* 写作检查只更新自身内容，不重建左侧编辑器。窄屏由面板自然滚动。 */
+.article-checks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yk-space-2);
+  padding-top: var(--yk-space-3);
+  border-top: 1px solid var(--yk-color-border);
+  min-width: 0;
+}
+
+.check-heading,
+.check-location {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--yk-space-2);
+  font-size: var(--yk-text-sm);
+}
+
+.check-hint,
+.check-status {
+  margin: 0;
+  color: var(--yk-color-ink-muted);
+  font-size: var(--yk-text-xs);
+  line-height: var(--yk-leading-normal);
+}
+
+.check-status:empty {
+  display: none;
+}
+
+.check-list {
+  display: grid;
+  gap: var(--yk-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.check-item {
+  display: grid;
+  gap: var(--yk-space-1);
+  padding: var(--yk-space-2);
+  border-radius: var(--yk-radius-sm);
+  background: var(--yk-color-warn-soft);
+  color: var(--yk-color-ink);
+  font-size: var(--yk-text-sm);
+  line-height: var(--yk-leading-normal);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.check-item[data-severity='error'] {
+  background: var(--yk-color-danger-soft);
 }

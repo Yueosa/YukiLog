@@ -10,6 +10,8 @@ use crate::{
 #[serde(deny_unknown_fields)]
 pub struct PreviewRequest {
     pub source: String,
+    #[serde(default)]
+    pub inspect: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -22,10 +24,10 @@ pub struct PreviewResponse {
 }
 
 /// 渲染 LianMarkup 草稿并同步解析 Front Matter 元数据（供管理端写作工作台预览与元数据差异导入）。
-pub async fn render_preview(source: String) -> Result<PreviewResponse, AppError> {
+pub async fn render_preview(source: String, inspect: bool) -> Result<PreviewResponse, AppError> {
     tokio::task::spawn_blocking(move || {
         let front_matter = front_matter::extract(&source);
-        let rendered = markup::render(&source);
+        let rendered = if inspect { markup::inspect(&source) } else { markup::render(&source) };
         PreviewResponse {
             html: rendered.html,
             headings: rendered.headings,

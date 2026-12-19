@@ -1,7 +1,7 @@
 /**
  * 管理端文章写作工作台：<yukilog-admin-article-edit>
  * - 持久化双模外壳：<yukilog-editor> 与 <yukilog-prose> 并存切换，写作 ↔ 预览绝不丢失光标与 Undo 历史；
- * - 7:3 一屏 100dvh 布局：右栏由「紧凑封面横条卡 + 双列元数据面板（分类/系列并排 + 聚焦浮出标签下拉 + 自适应摘要）」组成，一屏无裁剪展示全部字段；
+ * - 7:3 一屏 100dvh 布局：右栏由紧凑封面横条卡与元数据面板组成，字段及写作检查共用面板滚动；
  * - 支持 Ctrl+S / Cmd+S 快捷保存，保存后原地同步 adminStore 不触发编辑器重建。
  */
 
@@ -13,6 +13,8 @@ import { COMMON_COPY } from '../../shared/copy/common.js';
 import { toast } from '../../shared/components/toast.js';
 import '../../shared/components/checkbox.js';
 import '../../shared/components/modal.js';
+import '../../shared/components/badge.js';
+import { checkFrontMatter, checkRenderedArticle } from '../state/article-checks.js';
 import { adminApi } from '../api/client.js';
 import { adminStore } from '../state/store.js';
 import { classifyMediaList } from '../state/media-usage.js';
@@ -39,6 +41,11 @@ export class YukilogAdminArticleEdit extends YukilogElement {
   #matterPlan = null;
   #dismissedMatterKey = '';
   #matterTimer = 0;
+  #checkTimer = 0;
+  #checkAbort = null;
+  #checkSource = null;
+  #checkIssues = [];
+  #checkState = 'pending';
   #matterModalItems = [];
   #applyingMatter = false;
   #loadedId = '__init__';
@@ -94,6 +101,9 @@ export class YukilogAdminArticleEdit extends YukilogElement {
   onDisconnect() {
     clearTimeout(this.#matterTimer);
     this.#matterTimer = 0;
+    clearTimeout(this.#checkTimer);
+    this.#checkAbort?.abort();
+    this.#checkSource = null;
   }
 
   attributeChangedCallback(name, _old, next) {
@@ -161,6 +171,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
   }
 
   #scheduleMatterDetection() {
+    this.#scheduleChecks();
     clearTimeout(this.#matterTimer);
     this.#matterTimer = setTimeout(() => {
       this.#refreshMatterDetection();
@@ -168,6 +179,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
   }
 
   #refreshMatterDetection(overrideMatter = undefined) {
+    this.#scheduleChecks();
     const fm =
       overrideMatter !== undefined
         ? overrideMatter
@@ -182,6 +194,66 @@ export class YukilogAdminArticleEdit extends YukilogElement {
     if (this.#mounted) {
       this.#syncMatterBanner();
     }
+  }
+
+  #scheduleChecks(force = false) {
+    if (!this.#mounted) return;
+    const source = this.#draft.body_markdown;
+    if (!force && source === this.#checkSource) return;
+    this.#checkSource = source;
+    clearTimeout(this.#checkTimer);
+    this.#checkAbort?.abort();
+    const controller = new AbortController();
+    this.#checkAbort = controller;
+    this.#checkIssues = checkFrontMatter(source);
+    this.#checkState = source.trim() ? 'pending' : 'ready';
+    this.#renderChecks();
+    if (!source.trim()) return;
+    this.#checkTimer = setTimeout(async () => {
+      try {
+        const rendered = await adminApi.inspectMarkup(source, controller.signal);
+        if (controller.signal.aborted || !this.isConnected || this.#draft.body_markdown !== source) return;
+        this.#checkIssues = [...checkFrontMatter(source), ...checkRenderedArticle(source, rendered)];
+        this.#checkState = 'ready';
+      } catch {
+        if (controller.signal.aborted || !this.isConnected) return;
+        this.#checkState = 'failed';
+      }
+      this.#renderChecks();
+    }, 600);
+  }
+
+  #renderChecks() {
+    const host = this.$('#article-checks');
+    if (!host) return;
+    const c = ADMIN_COPY.articles;
+    const errors = this.#checkIssues.filter((issue) => issue.severity === 'error').length;
+    const warnings = this.#checkIssues.length - errors;
+    const panel = this.$('.meta-panel');
+    const previousScroll = panel?.scrollTop || 0;
+    renderInto(host, html`
+      <div class="check-heading">
+        <strong>${c.checksTitle}</strong>
+        <yukilog-badge tone="${errors ? 'danger' : warnings ? 'warn' : this.#checkState === 'ready' ? 'success' : 'default'}">${c.checksSummary(errors, warnings)}</yukilog-badge>
+      </div>
+      <p class="check-hint">${c.checksHint}</p>
+      <p class="check-status" role="status">${this.#checkState === 'pending' ? c.checksPending
+        : this.#checkState === 'failed' ? c.checksFailed : !this.#checkIssues.length ? c.checksClean : ''}</p>
+      ${this.#checkState === 'failed' ? html`<yukilog-button size="sm" tone="ghost" data-check-retry>${c.checksRetry}</yukilog-button>` : ''}
+      <ul class="check-list">
+        ${this.#checkIssues.map((issue) => {
+          const message = c.checkMessages[issue.code];
+          return html`<li class="check-item" data-severity="${issue.severity}" data-check-line="${issue.line}">
+            <div class="check-location">
+              <yukilog-badge tone="${issue.severity === 'error' ? 'danger' : 'warn'}">${issue.severity === 'error' ? c.checksError : c.checksWarn}</yukilog-badge>
+              <yukilog-button size="sm" tone="ghost" data-check-line="${issue.line}">${c.checksLine(issue.line)}</yukilog-button>
+            </div>
+            <span>${typeof message === 'function' ? message(issue.detail) : message}</span>
+          </li>`;
+        })}
+      </ul>
+    `);
+    if (panel) panel.scrollTop = previousScroll;
   }
 
   #syncMatterBanner() {
@@ -735,6 +807,8 @@ export class YukilogAdminArticleEdit extends YukilogElement {
               </div>
             </div>
 
+            <section id="article-checks" class="article-checks"></section>
+
             <footer class="meta-foot">
               <yukilog-toggle label="${c.fieldAllowComments}"></yukilog-toggle>
             </footer>
@@ -752,6 +826,18 @@ export class YukilogAdminArticleEdit extends YukilogElement {
 
   onRendered() {
     const c = ADMIN_COPY.articles;
+
+    this.$('#article-checks')?.addEventListener('click', (event) => {
+      const target = event.target.closest('[data-check-line], [data-check-retry]');
+      if (!target) return;
+      if (target.hasAttribute('data-check-retry')) {
+        this.#scheduleChecks(true);
+        return;
+      }
+      this.#mode = 'write';
+      this.#syncModeView();
+      this.$('yukilog-editor')?.revealLine(Number(target.dataset.checkLine));
+    }, { signal: this.signal });
 
     const modeSeg = this.$('[data-role="mode"]');
     if (modeSeg) {
