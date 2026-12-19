@@ -8,7 +8,7 @@ import '../shared/components/public.js';
 import './components/prelude.js';
 import './components/cursor.js';
 import './components/transition-stage.js';
-import './components/subscribe-modal.js';
+import { openSubscribeModal } from './components/subscribe-loader.js';
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../shared/core/element.js';
 import { html, renderInto } from '../shared/core/html.js';
@@ -32,7 +32,6 @@ import {
 } from '../shared/core/motion.js';
 import { ensureCurrentNavState, getSavedScrollYForCurrent, restoreScrollForCurrent } from '../shared/core/nav-state.js';
 import { navigatePath } from '../shared/core/router.js';
-import { openSubscribeModal } from './components/subscribe-modal.js';
 import { PUBLIC_COPY } from '../shared/copy/public.js';
 import { COMMON_COPY } from '../shared/copy/common.js';
 import { publicApi } from './api/client.js';
@@ -96,6 +95,7 @@ const sheet = await loadStyleSheet(new URL('./app.css', import.meta.url));
 export class YukilogApp extends YukilogElement {
   static styles = [sheet];
 
+  #coverMountHeld = false;
   #site = null;
   #route = matchRoute(window.location.pathname);
   #pastHero = false;
@@ -106,30 +106,31 @@ export class YukilogApp extends YukilogElement {
   #navSeq = 0;
   #navChoreoTimer = 0;
   #idlePreloadScheduled = false;
+  #idlePreloadTimer = 0;
+  #idlePreloadCallback = 0;
 
   #scheduleIdleRoutePreload() {
     if (this.#idlePreloadScheduled) return;
     this.#idlePreloadScheduled = true;
-    const queue = ['home', 'articles', 'article', 'series', 'dynamics', 'friends', 'search'];
-    const run = () => {
-      void (async () => {
-        for (const key of queue) {
-          if (!this.isConnected) return;
-          if (!routeModulePromises.has(key)) {
-            await ensureRouteLoaded(key).catch(() => {});
-            await new Promise((r) => setTimeout(r, 240));
-          }
+    const connection = navigator.connection;
+    if (connection?.saveData || /(^|-)2g$/.test(connection?.effectiveType || '')) return;
+    // Only warm likely destinations; every import gets a fresh idle opportunity.
+    const queue = ['articles', 'series'];
+    const schedule = () => {
+      if (!this.isConnected || !queue.length) return;
+      const run = (deadline) => {
+        if (!this.isConnected) return;
+        if (document.hidden || deadline?.timeRemaining() < 12 || navigator.scheduling?.isInputPending?.()) {
+          this.#idlePreloadTimer = setTimeout(schedule, 1000);
+          return;
         }
-      })();
+        const key = queue.shift();
+        void ensureRouteLoaded(key).catch(() => {}).finally(schedule);
+      };
+      if (window.requestIdleCallback) this.#idlePreloadCallback = window.requestIdleCallback(run);
+      else this.#idlePreloadTimer = setTimeout(() => run(), 1500);
     };
-    setTimeout(() => {
-      if (!this.isConnected) return;
-      if (typeof window.requestIdleCallback === 'function') {
-        window.requestIdleCallback(run, { timeout: 3000 });
-      } else {
-        run();
-      }
-    }, 900);
+    this.#idlePreloadTimer = setTimeout(schedule, 1500);
   }
 
   #playNavChoreo() {
@@ -146,10 +147,17 @@ export class YukilogApp extends YukilogElement {
   }
 
   onDisconnect() {
+    clearTimeout(this.#idlePreloadTimer);
+    if (this.#idlePreloadCallback) window.cancelIdleCallback?.(this.#idlePreloadCallback);
+    this.#idlePreloadScheduled = false;
     clearTimeout(this.#navChoreoTimer);
   }
 
   onConnect() {
+    window.addEventListener('yukilog:subscribe-ready', () => {
+      const modal = this.$('yukilog-subscribe-modal');
+      if (modal && this.#site) modal.site = this.#site;
+    }, { signal: this.signal });
     if ('scrollRestoration' in history) {
       history.scrollRestoration = 'manual';
     }
@@ -168,7 +176,12 @@ export class YukilogApp extends YukilogElement {
       const nextRouteKey = `${nextRoute.name}:${nextRoute.slug || ''}`;
       const returningHomeFromFeed =
         nextRoute.name === 'home' && prevRouteKey === 'home:' && window.scrollY > 40 && !window.location.hash;
-      const pageChanged = nextRouteKey !== prevRouteKey;
+      // Back can arrive before a pending cover flight has mounted its article.
+      // Recreate the retained source page: its exit animations and hidden cover
+      // must not survive cancellation of the pending navigation.
+      const cancelledPendingMount = isPop && nextRouteKey === prevRouteKey
+        && `${prevRoute.name}:${prevRoute.slug || ''}` !== nextRouteKey;
+      const pageChanged = nextRouteKey !== prevRouteKey || cancelledPendingMount;
       const savedPopScrollY = isPop ? getSavedScrollYForCurrent() : 0;
 
       // 在切换路由前先捕获来源页与已登记的共享变形/书页翻篇意图
@@ -185,6 +198,10 @@ export class YukilogApp extends YukilogElement {
         && ['home', 'articles', 'series-detail'].includes(nextRoute.name);
       const returnOrigin = canCoverReturn ? prevPage?.captureMastheadOrigin?.() : null;
 
+      if (cancelledPendingMount) {
+        this.#currentRouteKey = '';
+        this.$('.content')?.replaceChildren();
+      }
       this.#route = nextRoute;
       const nextKey = this.#activeNavKey();
       this.#mobileOpen = false;
@@ -222,7 +239,12 @@ export class YukilogApp extends YukilogElement {
             if (currentEl?.tagName?.toLowerCase() === 'yukilog-page-article') {
               currentEl.setMorphHold?.(true);
             }
-            await applyNow(false);
+            this.#coverMountHeld = true;
+            try {
+              await applyNow(false);
+            } finally {
+              this.#coverMountHeld = false;
+            }
             if (seq !== this.#navSeq) return;
             const page = this.$('.content')?.firstElementChild;
             page?.setMorphHold?.(true);
@@ -539,6 +561,7 @@ export class YukilogApp extends YukilogElement {
           if (this.#currentRouteKey !== routeKey || !this.isConnected) return;
           const existing = content.firstElementChild;
           if (existing && existing.tagName.toLowerCase() === tag) {
+            if (this.#coverMountHeld) existing.setMorphHold?.(true);
             if (slug !== null) existing.setAttribute('slug', slug);
             if (this.#route.name === 'dynamics') {
               if (this.#route.focus) existing.setAttribute('focus', this.#route.focus);
@@ -546,6 +569,7 @@ export class YukilogApp extends YukilogElement {
             }
           } else {
             const el = document.createElement(tag);
+            if (this.#coverMountHeld) el.setMorphHold?.(true);
             if (slug !== null) el.setAttribute('slug', slug);
             if (this.#route.name === 'dynamics' && this.#route.focus) {
               el.setAttribute('focus', this.#route.focus);
@@ -788,7 +812,7 @@ export class YukilogApp extends YukilogElement {
       void smoothScrollTo(0, { duration: 780 });
     }, { signal: this.signal });
     this.$('[data-act="open-subscribe"]')?.addEventListener('click', () => {
-      openSubscribeModal();
+      void openSubscribeModal();
     }, { signal: this.signal });
 
     for (const a of this.$$('a[data-spa]')) {

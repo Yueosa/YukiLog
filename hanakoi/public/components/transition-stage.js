@@ -149,6 +149,8 @@ export class YukilogTransitionStage extends YukilogElement {
     }
 
     const runId = ++this.#transRunId;
+    // A scene transition supersedes any interrupted cover flight.
+    this.#resetMorphLayer();
     layer.classList.remove('is-covering', 'is-revealing');
     this.#applyBackdrop(opts.backdrop, Boolean(opts.toHero));
 

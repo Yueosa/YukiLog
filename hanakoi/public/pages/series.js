@@ -30,7 +30,7 @@ import { paletteFor } from '../../shared/components/cover.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
 import { toast } from '../../shared/components/toast.js';
-import { openSubscribeModal } from '../components/subscribe-modal.js';
+import { openSubscribeModal } from '../components/subscribe-loader.js';
 import { publicApi } from '../api/client.js';
 
 const [showcaseSheet, sheet] = await Promise.all([
@@ -216,9 +216,8 @@ export class YukilogPageSeries extends YukilogElement {
       const scrollR = scrollL + viewW;
       const edgeZone = Math.min(280, viewW * 0.24);
 
-      for (const spot of this.$$('.series-reel yukilog-series-spot')) {
-        const left = spot.offsetLeft;
-        const width = spot.offsetWidth;
+      const cards = this.$$('.series-reel yukilog-series-spot').map((spot) => ({ spot, left: spot.offsetLeft, width: spot.offsetWidth }));
+      for (const { spot, left, width } of cards) {
         if (!width) continue;
         const center = left + width / 2;
 

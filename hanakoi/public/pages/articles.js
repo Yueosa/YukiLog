@@ -28,7 +28,7 @@ import { PUBLIC_COPY } from '../../shared/copy/public.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
 import { paletteFor } from '../../shared/components/cover.js';
 import { toast } from '../../shared/components/toast.js';
-import { openSubscribeModal } from '../components/subscribe-modal.js';
+import { openSubscribeModal } from '../components/subscribe-loader.js';
 import { publicApi } from '../api/client.js';
 
 const PAGE_SIZE = 6;

@@ -496,6 +496,9 @@ fn render_shell(site: &SiteView, assets: &ShellAssets, current: &str) -> String 
   <title>{site_title}</title>
   {css}
   <style>html,body{{margin:0;padding:0;background:#f7f8f7}}</style>
+  <link rel="modulepreload" href="/static/shared/core/element.js">
+  <link rel="preload" href="/static/shared/tokens/shadow-reset.css" as="fetch" crossorigin>
+  <link rel="preload" href="/static/public/app.css" as="fetch" crossorigin>
   <script type="module" crossorigin src="{}"></script>
 </head>
 <body>

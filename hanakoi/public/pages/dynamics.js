@@ -22,7 +22,7 @@ import { COMMON_COPY } from '../../shared/copy/common.js';
 import { paletteFor } from '../../shared/components/cover.js';
 import { openImageViewer } from '../../shared/components/image-viewer.js';
 import { toast } from '../../shared/components/toast.js';
-import { openSubscribeModal } from '../components/subscribe-modal.js';
+import { openSubscribeModal } from '../components/subscribe-loader.js';
 import { publicApi } from '../api/client.js';
 
 const sheet = await loadStyleSheet(new URL('./dynamics.css', import.meta.url));

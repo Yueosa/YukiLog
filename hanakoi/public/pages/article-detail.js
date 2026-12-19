@@ -169,6 +169,8 @@ export class YukilogPageArticle extends YukilogElement {
   }
 
   onDisconnect() {
+    cancelAnimationFrame(this.#scrollFrame);
+    this.#scrollFrame = 0;
     clearTimeout(this.#composeBlurTimer);
     clearTimeout(this.#programmaticIdleTimer);
     this.#resolveMastheadReady();
@@ -569,15 +571,25 @@ export class YukilogPageArticle extends YukilogElement {
     this.#relayoutSidenotes();
   };
 
+  #headingArticle = null;
+  #headingNodes = [];
+  #scrollFrame = 0;
   #onScroll = () => {
+    if (this.#scrollFrame) return;
+    this.#scrollFrame = requestAnimationFrame(() => {
+      this.#scrollFrame = 0;
+      if (this.isConnected) this.#updateScroll();
+    });
+  };
+
+  #updateScroll = () => {
     const scrollable = document.documentElement.scrollHeight - window.innerHeight;
     const pct = scrollable > 0 ? Math.min(100, Math.max(0, Math.round((window.scrollY / scrollable) * 100))) : 0;
+    const pctChanged = this.#readPct !== pct;
     this.#readPct = pct;
 
-    const track = this.$('.toc-progress');
-    if (track) track.style.height = `calc(${pct}% - 8px)`;
-    const pctEl = this.$('.toc-foot b');
-    if (pctEl) pctEl.textContent = `${pct}%`;
+    const cmSection = this.$('#comments');
+    const commentsTop = cmSection?.getBoundingClientRect().top;
 
     // 主动滚动超过 48px 时才自动收起旁注栈，绝不会因点击微抖 1px 被误杀
     const pop = this.$('#note-pop-stack');
@@ -586,7 +598,12 @@ export class YukilogPageArticle extends YukilogElement {
     }
 
     const prose = this.$('yukilog-prose');
-    const headings = prose?.root?.querySelectorAll('h2[id], h3[id], h4[id]') || [];
+    const article = prose?.root?.querySelector('article');
+    if (article !== this.#headingArticle) {
+      this.#headingArticle = article;
+      this.#headingNodes = [...(article?.querySelectorAll('h2[id], h3[id], h4[id]') || [])];
+    }
+    const headings = this.#headingNodes;
     let current = '';
     for (const h of headings) {
       if (h.getBoundingClientRect().top <= 136) current = h.id;
@@ -598,6 +615,11 @@ export class YukilogPageArticle extends YukilogElement {
       }
     }
 
+    const track = this.$('.toc-progress');
+    if (track && pctChanged) track.style.transform = `scaleY(${pct / 100})`;
+    const pctEl = this.$('.toc-foot b');
+    if (pctEl && pctChanged) pctEl.textContent = `${pct}%`;
+
     // 编程平滑滚动期间不断续期静止检测，绝不在半路（如 99% 处）提前解锁覆盖原正文高度！
     if (this.#programmaticScrolling) {
       clearTimeout(this.#programmaticIdleTimer);
@@ -606,10 +628,8 @@ export class YukilogPageArticle extends YukilogElement {
     }
 
     // 仅在用户主动滚动离开评论区时才重置「回到正文」状态
-    const cmSection = this.$('#comments');
     if (cmSection) {
-      const rect = cmSection.getBoundingClientRect();
-      const inZone = rect.top <= window.innerHeight * 0.65;
+      const inZone = commentsTop <= window.innerHeight * 0.65;
       if (inZone !== this.#inCommentsZone) {
         this.#inCommentsZone = inZone;
         if (!inZone) {

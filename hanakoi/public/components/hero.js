@@ -487,7 +487,7 @@ export class YukilogHero extends YukilogElement {
   #stepParallax = () => {
     this.#parallaxRaf = 0;
     const hero = this.$('.hero');
-    if (!hero || this.#reducedMotion()) return;
+    if (!hero || document.hidden || !this.#heroVisible || this.#reducedMotion()) return;
 
     // 远景背景最沉稳、中景标题居中、近景语录卡最灵动跟手，形成鲜明空间纵深错动
     this.#pxBg += (this.#pxTarget - this.#pxBg) * 0.055;

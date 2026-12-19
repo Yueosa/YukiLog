@@ -451,9 +451,11 @@
   top: 4px;
   left: 0;
   width: 1.5px;
-  height: 0;
+  height: calc(100% - 8px);
+  transform: scaleY(0);
+  transform-origin: top;
   background: linear-gradient(var(--yk-color-primary-strong), var(--yk-color-secondary-strong));
-  transition: height 120ms linear;
+  transition: transform var(--yk-dur-fast) linear;
 }
 
 .post-toc-item {
@@ -1978,6 +1980,11 @@
 .inner-page.is-morph-holding .article-page,
 .inner-page.is-morph-holding .post-toc {
   opacity: 0;
+}
+
+/* Visibility also suppresses a running opacity animation during asynchronous mount. */
+.inner-page.is-morph-holding .post-masthead {
+  visibility: hidden;
 }
 
 /* 100% 像素落位交接帧：真实刊头封面与立绘提前在浮层背后亮出完成 GPU 栅格化，文字/白纸/目录继续等待浮层撤去再优雅淡入 */
