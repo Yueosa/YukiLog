@@ -440,6 +440,8 @@ mod tests {
         assert!(sql.contains("ADD COLUMN IF NOT EXISTS is_owner boolean NOT NULL DEFAULT false"));
         assert!(sql.contains("UPDATE comments"));
         assert!(sql.contains("SET is_owner = true"));
+        assert!(sql.contains("WHERE singleton = true"));
+        assert!(!sql.contains("WHERE id = 1"));
         assert!(!sql.contains("BEGIN;"));
         assert!(!sql.contains("COMMIT;"));
     }

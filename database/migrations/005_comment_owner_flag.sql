@@ -11,5 +11,6 @@ WHERE status = 'visible'
   AND btrim(display_name) = (
       SELECT btrim(owner_name)
       FROM site_settings
-      WHERE id = 1
+      WHERE singleton = true
+      LIMIT 1
   );
