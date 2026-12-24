@@ -72,6 +72,11 @@ pub const MIGRATIONS: &[MigrationSpec] = &[
         name: "005_comment_owner_flag",
         sql: include_str!("../migrations/005_comment_owner_flag.sql"),
     },
+    MigrationSpec {
+        version: "006",
+        name: "006_media_perceptual_hash",
+        sql: include_str!("../migrations/006_media_perceptual_hash.sql"),
+    },
 ];
 
 #[derive(Clone, Debug)]
@@ -442,6 +447,15 @@ mod tests {
         assert!(sql.contains("SET is_owner = true"));
         assert!(sql.contains("WHERE singleton = true"));
         assert!(!sql.contains("WHERE id = 1"));
+        assert!(!sql.contains("BEGIN;"));
+        assert!(!sql.contains("COMMIT;"));
+    }
+
+    #[test]
+    fn media_perceptual_hash_migration_adds_column_and_index() {
+        let sql = MIGRATIONS[6].sql;
+        assert!(sql.contains("ADD COLUMN IF NOT EXISTS perceptual_hash bigint"));
+        assert!(sql.contains("CREATE INDEX IF NOT EXISTS media_assets_perceptual_hash_idx"));
         assert!(!sql.contains("BEGIN;"));
         assert!(!sql.contains("COMMIT;"));
     }

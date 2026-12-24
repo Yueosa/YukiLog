@@ -516,19 +516,49 @@ export const ADMIN_COPY = Object.freeze({
     dropHint: '支持 JPG · PNG · WebP · GIF · AVIF · MP4 · WebM（可一次多选）',
     uploadingProgress: (done, total) => `正在上传 ${done} / ${total}…`,
     uploadedToast: (n) => `已上传 ${n} 个媒体文件`,
+    uploadedBatchSummary: (fresh, dup) =>
+      dup
+        ? fresh
+          ? `已上传 ${fresh} 张新图，${dup} 张与库中完全相同已自动复用`
+          : `所选 ${dup} 张图片均已在媒体库中，已自动复用`
+        : `已上传 ${fresh} 个媒体文件`,
+    duplicatedToast: (refsText) =>
+      refsText
+        ? `该图片已在媒体库中，已复用原图（当前用于：${refsText}）`
+        : '该图片已在媒体库中，已为你直接定位原图',
     fetchUrl: '从 URL 拉取',
     fetchUrlPlaceholder: '粘贴图片或媒体 https:// 链接，自动预览…',
     fetchAction: '拉取入库',
     fetchingAction: '拉取中…',
     fetchedToast: '外链媒体已拉取入库',
+    fetchedDupToast: (refsText) =>
+      refsText
+        ? `该外链图片已在媒体库中（当前用于：${refsText}），已直接复用`
+        : '该外链图片已在媒体库中，已直接复用',
     fetchPreviewLoading: '正在加载预览图…',
     fetchPreviewReady: (w, h) => (w && h ? `预览就绪 · ${w} × ${h}，点击右侧拉取入库` : '预览就绪，点击右侧拉取入库'),
     fetchPreviewBlocked: '浏览器无法直接预览（可能存在防盗链），仍可尝试由服务端拉取入库',
     fetchPreviewInvalid: '请输入有效的 http:// 或 https:// 媒体链接',
     originFetched: '外链入库',
     copyUrl: '复制 URL',
+    copyUrlShort: 'URL',
     copyMarkup: '复制 .ly',
+    copyMarkupShort: '.ly',
     copiedMarkup: '已复制 LianMarkup 引用',
+    similarBadge: (pct) => `相似 ${pct}%`,
+    similarModalTitle: '发现库中已有高度相似图片',
+    similarModalLead: '刚入库的图片与媒体库中已有图片视觉高度相似（可能是同图的不同格式或分辨率版本），可直接复用旧图避免重复占用与重复当封面：',
+    similarNewLabel: '刚上传的新图',
+    similarExistingLabel: (pct) => `库中已有（相似度 ${pct}%）`,
+    similarUnusedNote: '库中该图当前未使用',
+    similarUsedNote: (refsText) => `已使用：${refsText}`,
+    similarUseExisting: '删除新图，复用旧图',
+    similarKeepNew: '保留这张新图',
+    similarReusedToast: '已删除重复新图，并为你定位复用库中已有图片',
+    similarDynamicToast: (pct, refsText) =>
+      refsText
+        ? `提醒：这张图与库中已有图片相似度 ${pct}%（当前用于：${refsText}），可前往媒体库清理重复副本`
+        : `提醒：这张图与库中已有图片相似度 ${pct}%，可前往媒体库确认是否去重`,
     groupCount: (n) => `${n} 个文件`,
     resultSummary: (total, page, pages) => (pages > 1 ? `共 ${total} 个文件 · 第 ${page}/${pages} 页` : `共 ${total} 个文件`),
     emptyCategory: '该分类下暂无媒体文件。',
@@ -559,6 +589,8 @@ export const ADMIN_COPY = Object.freeze({
     categories: Object.freeze({
       all: '全部',
       unused: '未使用',
+      used: '已使用',
+      similar: '疑似重复',
       hero: '首屏背景',
       masthead: '刊头背景',
       article_cover: '文章封面',

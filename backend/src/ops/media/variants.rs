@@ -11,6 +11,8 @@ const MAX_IMAGE_PIXELS: usize = 100_000_000;
 
 pub const VARIANT_CARD_EDGE: u32 = 1200;
 pub const VARIANT_THUMB_EDGE: u32 = 360;
+/// 64 位 dHash 视觉相似判定最大汉明距离（≤ 8 约等于 ≥ 87.5% 位一致，覆盖格式转换/缩放/轻度重压缩）。
+pub const SIMILAR_HASH_MAX_DISTANCE: u32 = 8;
 
 #[derive(Copy, Clone)]
 pub struct MediaKind {
@@ -103,33 +105,96 @@ pub fn variant_keys(hash_hex: &str) -> (String, String) {
     )
 }
 
+/// 计算 64 位梯度感知哈希（dHash）：灰度化并缩放到 9×8 后逐行比较相邻像素亮度，
+/// 对格式转换（PNG/JPG/WebP）、分辨率缩放与轻度压缩高度鲁棒；单张耗时 < 2ms。
+pub fn compute_dhash(image: &image::DynamicImage) -> i64 {
+    let small = image
+        .grayscale()
+        .resize_exact(9, 8, image::imageops::FilterType::Triangle)
+        .to_luma8();
+    let mut bits: u64 = 0;
+    for y in 0..8_u32 {
+        for x in 0..8_u32 {
+            let left = small.get_pixel(x, y)[0];
+            let right = small.get_pixel(x + 1, y)[0];
+            bits <<= 1;
+            if left > right {
+                bits |= 1;
+            }
+        }
+    }
+    bits as i64
+}
+
+/// 两个 64 位 dHash 之间的汉明距离（0 表示视觉几乎一致，64 表示完全相反）。
+pub fn dhash_distance(a: i64, b: i64) -> u32 {
+    ((a as u64) ^ (b as u64)).count_ones()
+}
+
+/// 将 64 位汉明距离换算为直观相似度百分比（0–100）。
+pub fn dhash_similarity_percent(distance: u32) -> u8 {
+    ((64_u32.saturating_sub(distance.min(64)) * 100) / 64) as u8
+}
+
+/// 将带符号 `i64` dHash 编码为定长 16 位小写十六进制字符串供前后端稳定传输（避免 JS Number 53 位精度截断）。
+pub fn format_dhash_hex(hash: i64) -> String {
+    format!("{:016x}", hash as u64)
+}
+
+/// 异步计算磁盘图片的 64 位 dHash（用于历史图片回填或不支持变体的图片格式）。
+pub async fn compute_dhash_file(path: std::path::PathBuf) -> Result<i64, AppError> {
+    tokio::task::spawn_blocking(move || -> Result<i64, std::io::Error> {
+        let image = image::ImageReader::open(&path)?
+            .with_guessed_format()?
+            .decode()
+            .map_err(std::io::Error::other)?;
+        Ok(compute_dhash(&image))
+    })
+    .await
+    .map_err(|_| AppError::Internal("media dhash task"))?
+    .map_err(AppError::from)
+}
+
+/// 异步入口：单次解码同时产出 `card.webp`、`thumb.webp` 与 64 位 dHash。
+pub async fn generate_variants_and_hash(
+    media: &MediaStorage,
+    sha256: &[u8],
+    storage_key: &str,
+) -> Result<(String, String, i64), AppError> {
+    let hash_hex = hex_lower(sha256);
+    let public_dir = media.public_dir().to_owned();
+    let source = public_dir.join(storage_key);
+    tokio::task::spawn_blocking(move || {
+        render_variant_files_with_hash(&public_dir, &source, &hash_hex)
+    })
+    .await
+    .map_err(|_| AppError::Internal("media variant task"))?
+    .map_err(AppError::from)
+}
+
 /// 异步入口：解码/缩放/编码全部放进阻塞线程池，不占 async runtime。
-/// 上传管线与 `media-backfill-variants` 回填命令共用。
+/// `yukilog-admin backfill-variants` 回填命令共用。
 pub async fn generate_variants(
     media: &MediaStorage,
     sha256: &[u8],
     storage_key: &str,
 ) -> Result<(String, String), AppError> {
-    let hash_hex = hex_lower(sha256);
-    let public_dir = media.public_dir().to_owned();
-    let source = public_dir.join(storage_key);
-    tokio::task::spawn_blocking(move || render_variant_files(&public_dir, &source, &hash_hex))
-        .await
-        .map_err(|_| AppError::Internal("media variant task"))?
-        .map_err(AppError::from)
+    let (card, thumb, _) = generate_variants_and_hash(media, sha256, storage_key).await?;
+    Ok((card, thumb))
 }
 
-/// 同步核心（可单测）：解码原图（GIF 取首帧）→ 最长边等比缩到目标边长（只缩
+/// 同步核心（可单测）：解码原图（GIF 取首帧）→ 计算 dHash → 最长边等比缩到目标边长（只缩
 /// 不放）→ webp 编码写盘；失败时清掉已写出的半成品，保证两档全有或全无。
-fn render_variant_files(
+fn render_variant_files_with_hash(
     public_dir: &Path,
     source: &Path,
     hash_hex: &str,
-) -> Result<(String, String), std::io::Error> {
+) -> Result<(String, String, i64), std::io::Error> {
     let image = image::ImageReader::open(source)?
         .with_guessed_format()?
         .decode()
         .map_err(std::io::Error::other)?;
+    let dhash = compute_dhash(&image);
     let (card_key, thumb_key) = variant_keys(hash_hex);
     for (key, max_edge) in [
         (&card_key, VARIANT_CARD_EDGE),
@@ -143,7 +208,17 @@ fn render_variant_files(
             return Err(error);
         }
     }
-    Ok((card_key, thumb_key))
+    Ok((card_key, thumb_key, dhash))
+}
+
+#[cfg(test)]
+fn render_variant_files(
+    public_dir: &Path,
+    source: &Path,
+    hash_hex: &str,
+) -> Result<(String, String), std::io::Error> {
+    let (card, thumb, _) = render_variant_files_with_hash(public_dir, source, hash_hex)?;
+    Ok((card, thumb))
 }
 
 fn write_variant(
@@ -283,5 +358,42 @@ mod tests {
         assert!(!supports_variants("image/avif"));
         assert!(!supports_variants("video/mp4"));
         assert!(!supports_variants("video/webm"));
+    }
+
+    #[test]
+    fn dhash_matches_resized_and_reencoded_copies_and_separates_distinct_images() {
+        let dir = temp_dir("dhash");
+        let original_img = image::DynamicImage::ImageRgb8(image::RgbImage::from_fn(1200, 900, |x, y| {
+            let rx = (x as f32 / 1200.0 * std::f32::consts::TAU).sin();
+            let ry = (y as f32 / 900.0 * std::f32::consts::PI).cos();
+            let v = (((rx * 0.5 + 0.5) * 180.0 + (ry * 0.5 + 0.5) * 75.0) as u8).clamp(0, 255);
+            image::Rgb([v, v.saturating_sub(20), 255 - v / 2])
+        }));
+        let png_path = dir.join("orig.png");
+        let jpg_path = dir.join("resized.jpg");
+        original_img.save(&png_path).unwrap();
+        original_img.thumbnail(360, 360).save(&jpg_path).unwrap();
+
+        let h_png = compute_dhash(&image::ImageReader::open(&png_path).unwrap().decode().unwrap());
+        let h_jpg = compute_dhash(&image::ImageReader::open(&jpg_path).unwrap().decode().unwrap());
+        let dist_same = dhash_distance(h_png, h_jpg);
+        assert!(
+            dist_same <= 3,
+            "same image resized & re-encoded to JPEG should have tiny dHash distance, got {dist_same}"
+        );
+        assert!(dhash_similarity_percent(dist_same) >= 95);
+        assert_eq!(format_dhash_hex(h_png).len(), 16);
+
+        let distinct_img = image::DynamicImage::ImageRgb8(image::RgbImage::from_fn(600, 450, |x, y| {
+            let stripe = if ((x / 75) + (y / 75)) % 2 == 0 { 240 } else { 20 };
+            image::Rgb([stripe, 255 - stripe, (y % 255) as u8])
+        }));
+        let h_distinct = compute_dhash(&distinct_img);
+        let dist_diff = dhash_distance(h_png, h_distinct);
+        assert!(
+            dist_diff > SIMILAR_HASH_MAX_DISTANCE,
+            "distinct image should exceed similarity threshold, got {dist_diff}"
+        );
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

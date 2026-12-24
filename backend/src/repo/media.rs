@@ -1,11 +1,12 @@
 use sea_orm::{
-    ActiveModelTrait, ActiveValue::NotSet, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter,
-    QueryOrder, Set, prelude::Uuid,
+    ActiveModelTrait, ActiveValue::NotSet, ColumnTrait, ConnectionTrait, EntityTrait,
+    IntoActiveModel, QueryFilter, QueryOrder, Set, prelude::Uuid,
 };
 use serde::Serialize;
 
 use crate::{
-    entities::{articles, dynamic_media, dynamics, friend_links, media_assets, site_settings},
+    domain::settings::HeroBackground,
+    entities::{articles, dynamic_media, dynamics, friend_links, media_assets, series, site_settings},
     error::AppError,
 };
 
@@ -21,6 +22,7 @@ pub struct InsertMediaAsset {
     pub thumb_key: Option<String>,
     pub origin: String,
     pub source_url: Option<String>,
+    pub perceptual_hash: Option<i64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -67,6 +69,37 @@ pub async fn find_by_sha256(
         .await?)
 }
 
+pub async fn list_missing_perceptual_hash(
+    db: &impl ConnectionTrait,
+) -> Result<Vec<media_assets::Model>, AppError> {
+    Ok(media_assets::Entity::find()
+        .filter(media_assets::Column::MediaType.starts_with("image/"))
+        .filter(media_assets::Column::PerceptualHash.is_null())
+        .order_by_desc(media_assets::Column::CreatedAt)
+        .all(db)
+        .await?)
+}
+
+pub async fn list_with_perceptual_hash(
+    db: &impl ConnectionTrait,
+) -> Result<Vec<media_assets::Model>, AppError> {
+    Ok(media_assets::Entity::find()
+        .filter(media_assets::Column::PerceptualHash.is_not_null())
+        .order_by_desc(media_assets::Column::CreatedAt)
+        .all(db)
+        .await?)
+}
+
+pub async fn update_perceptual_hash(
+    db: &impl ConnectionTrait,
+    model: media_assets::Model,
+    perceptual_hash: i64,
+) -> Result<media_assets::Model, AppError> {
+    let mut active = model.into_active_model();
+    active.perceptual_hash = Set(Some(perceptual_hash));
+    Ok(active.update(db).await?)
+}
+
 pub async fn insert(
     db: &impl ConnectionTrait,
     input: InsertMediaAsset,
@@ -84,6 +117,7 @@ pub async fn insert(
         thumb_key: Set(input.thumb_key),
         origin: Set(input.origin),
         source_url: Set(input.source_url),
+        perceptual_hash: Set(input.perceptual_hash),
         created_at: NotSet,
     }
     .insert(db)
@@ -97,8 +131,9 @@ pub async fn delete_by_id(db: &impl ConnectionTrait, id: Uuid) -> Result<(), App
 
 pub async fn find_references(
     db: &impl ConnectionTrait,
-    id: Uuid,
+    media: &media_assets::Model,
 ) -> Result<Vec<MediaReference>, AppError> {
+    let id = media.id;
     let mut references = Vec::new();
     let covering = articles::Entity::find()
         .filter(articles::Column::CoverMediaId.eq(id))
@@ -108,6 +143,16 @@ pub async fn find_references(
         kind: "article_cover",
         id: Some(article.id),
         label: article.title,
+    }));
+
+    let series_covering = series::Entity::find()
+        .filter(series::Column::CoverMediaId.eq(id))
+        .all(db)
+        .await?;
+    references.extend(series_covering.into_iter().map(|item| MediaReference {
+        kind: "series_cover",
+        id: Some(item.id),
+        label: item.name,
     }));
 
     let attachments = dynamic_media::Entity::find()
@@ -142,6 +187,17 @@ pub async fn find_references(
                 label: "刊头背景".to_owned(),
             });
         }
+        if let Ok(heroes) =
+            serde_json::from_value::<Vec<HeroBackground>>(row.hero_background_media_ids)
+        {
+            if heroes.iter().any(|item| item.media_id() == id) {
+                references.push(MediaReference {
+                    kind: "site_hero",
+                    id: None,
+                    label: "首屏背景".to_owned(),
+                });
+            }
+        }
     }
 
     let linked = friend_links::Entity::find()
@@ -153,6 +209,42 @@ pub async fn find_references(
         id: Some(friend.id),
         label: friend.name,
     }));
+
+    // 补充检查文章与动态正文里的本地 /media/... 内联引用，避免误删正文插图
+    let mut needles = vec![format!("/media/{}", media.storage_key)];
+    if let Some(card_key) = media.card_key.as_deref() {
+        needles.push(format!("/media/{card_key}"));
+    }
+    if let Some(thumb_key) = media.thumb_key.as_deref() {
+        needles.push(format!("/media/{thumb_key}"));
+    }
+    let all_articles = articles::Entity::find().all(db).await?;
+    for article in all_articles {
+        if needles
+            .iter()
+            .any(|needle| article.body_markdown.contains(needle))
+        {
+            references.push(MediaReference {
+                kind: "article_body",
+                id: Some(article.id),
+                label: format!("文章正文：{}", article.title),
+            });
+        }
+    }
+    let all_dynamics = dynamics::Entity::find().all(db).await?;
+    for dynamic in all_dynamics {
+        if needles
+            .iter()
+            .any(|needle| dynamic.content_markdown.contains(needle))
+        {
+            let snippet: String = dynamic.content_markdown.chars().take(40).collect();
+            references.push(MediaReference {
+                kind: "dynamic_body",
+                id: Some(dynamic.id),
+                label: format!("动态正文：{snippet}"),
+            });
+        }
+    }
 
     Ok(references)
 }

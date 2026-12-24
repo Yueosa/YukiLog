@@ -49,6 +49,10 @@ impl AppState {
         self.events.clone()
     }
 
+    pub fn media_storage(&self) -> ops::media::MediaStorage {
+        self.media.clone()
+    }
+
     #[cfg(test)]
     pub(crate) fn for_test() -> Self {
         Self {

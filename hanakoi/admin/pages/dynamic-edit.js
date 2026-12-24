@@ -23,7 +23,7 @@ import { toast } from '../../shared/components/toast.js';
 import { openImageViewer } from '../../shared/components/image-viewer.js';
 import { adminApi } from '../api/client.js';
 import { adminStore } from '../state/store.js';
-import { classifyMediaList } from '../state/media-usage.js';
+import { classifyMediaList, describeMediaRefs } from '../state/media-usage.js';
 
 const MAX_MEDIA = 9;
 
@@ -438,12 +438,17 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
     }
 
     let done = 0;
+    let dupCount = 0;
+    let firstSimilar = null;
     this.#uploadingText = c.uploadingProgress(0, queue.length);
     this.#syncDropStatus();
     try {
       for (const file of queue) {
-        const created = await adminApi.uploadMedia(file);
+        const res = await adminApi.uploadMedia(file);
+        const { duplicated, similar_media: similarMedia, ...created } = res;
         done += 1;
+        if (duplicated) dupCount += 1;
+        else if (!firstSimilar && similarMedia?.length) firstSimilar = similarMedia[0];
         adminStore.addMedia(created);
         if (!this.#draft.media_ids.includes(created.id) && this.#draft.media_ids.length < MAX_MEDIA) {
           this.#draft.media_ids = [...this.#draft.media_ids, created.id];
@@ -453,7 +458,16 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
         this.#renderMediaGallery();
       }
       if (this.#mode === 'preview') this.#renderPreviewCard();
-      toast.success(c.uploadedMediaToast(done));
+      if (dupCount > 0) {
+        toast.info(ADMIN_COPY.media.uploadedBatchSummary(done - dupCount, dupCount));
+      } else {
+        toast.success(c.uploadedMediaToast(done));
+      }
+      if (firstSimilar) {
+        const classified = classifyMediaList(adminStore.media, adminStore);
+        const refsText = describeMediaRefs(classified.find((item) => item.id === firstSimilar.id));
+        toast.info(ADMIN_COPY.media.similarDynamicToast(firstSimilar.similarity, refsText));
+      }
     } catch (error) {
       toast.error(error?.message || c.uploadMediaFailed);
     } finally {

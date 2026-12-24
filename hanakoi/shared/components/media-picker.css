@@ -54,6 +54,12 @@
   color: var(--yk-color-secondary-strong);
 }
 
+.cat-pill.is-used {
+  border-color: color-mix(in srgb, var(--yk-color-primary) 40%, var(--yk-color-border));
+  background: color-mix(in srgb, var(--yk-color-primary-soft) 62%, #ffffff);
+  color: var(--yk-color-primary-strong);
+}
+
 .cat-pill.is-active {
   border-color: var(--yk-color-ink);
   background: var(--yk-color-ink);
@@ -82,7 +88,6 @@
   border: 2px solid var(--yk-color-border);
   border-radius: var(--yk-radius-md);
   background: var(--yk-color-surface);
-  overflow: hidden;
   padding: 0;
   text-align: left;
   cursor: pointer;
@@ -106,7 +111,7 @@
 
 .thumb-wrap {
   position: relative;
-  overflow: hidden;
+  border-radius: calc(var(--yk-radius-md) - 2px) calc(var(--yk-radius-md) - 2px) 0 0;
   background: var(--yk-color-surface-muted);
 }
 
@@ -115,6 +120,7 @@
   aspect-ratio: 4 / 3;
   object-fit: cover;
   display: block;
+  border-radius: calc(var(--yk-radius-md) - 2px) calc(var(--yk-radius-md) - 2px) 0 0;
 }
 
 .usage-chip {
@@ -130,7 +136,7 @@
   font-weight: 700;
   line-height: 1.4;
   box-shadow: 0 2px 8px rgb(16 24 34 / 14%);
-  pointer-events: none;
+  pointer-events: auto;
 }
 
 .usage-chip.is-unused {
@@ -217,13 +223,20 @@
   white-space: nowrap;
 }
 
-.size {
+.size,
+.ref-line {
   font-family: var(--yk-font-mono);
   font-size: 10.5px;
   color: var(--yk-color-ink-faint);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.ref-line {
+  font-family: var(--yk-font-sans);
+  color: var(--yk-color-primary-strong);
+  font-weight: 500;
 }
 
 .footer-ops {

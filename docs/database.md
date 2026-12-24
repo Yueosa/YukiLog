@@ -87,6 +87,7 @@ outbox 或邮件供应商 webhook。
 | `thumb_key` | 缩略图变体（最长边 360 webp）的 storage key；可选，入库时生成或回填写。 |
 | `origin` | 媒体来源：`upload`（本地上传，默认）或 `fetched`（管理端从 URL 拉取入库）。 |
 | `source_url` | `origin = 'fetched'` 时的原始外链；上传媒体为 NULL，最长 2048 字符。 |
+| `perceptual_hash` | 64 位梯度感知哈希（dHash，存为 `bigint`）；图片入库或启动后台回填时写入，用于识别不同格式/分辨率/压缩版本的视觉重复图片。 |
 | `created_at` | 上传完成时间。 |
 
 文件本体保存在发布目录之外的媒体目录，数据库不保存 Base64。删除媒体前必须没有外键引用。
@@ -362,7 +363,8 @@ URL 协议与 SSRF、JSON 组件 schema、限流及把约束错误转换为可�
 - `003_drop_owner_bio.sql`：移除不再使用的 `site_settings.owner_bio` 列；
 - `004_friend_health_and_series_sub.sql`：为 `friend_links` 新增 24 小时健康巡检与自动下架/复活字段，为 `subscribers` 新增独立系列订阅开关 `subscribe_series` 并扩展选择约束；
 - `005_comment_owner_flag.sql`：为 `comments` 新增 `is_owner` 服务端鉴权标记，并一次性回填既有已公开且昵称等于站长名的历史评论；
-- 后续所有改动一律追加 `006_xxx.sql`……禁止修改已发布版本 SQL。
+- `006_media_perceptual_hash.sql`：为 `media_assets` 新增 `perceptual_hash`（64 位 dHash）列与部分索引，用于视觉相似图片查重；
+- 后续所有改动一律追加 `007_xxx.sql`……禁止修改已发布版本 SQL。
 
 版本元数据自标注于 `yukilog_schema_migrations (version, name, checksum, applied_at)`。
 迁移执行器（`yukilog-migration up|status|verify` 与纯 `psql` 入口 `database/scripts/migrate.sh`）

@@ -16,6 +16,7 @@ pub struct Model {
     pub thumb_key: Option<String>,
     pub origin: String,
     pub source_url: Option<String>,
+    pub perceptual_hash: Option<i64>,
     pub created_at: DateTimeWithTimeZone,
 }
 

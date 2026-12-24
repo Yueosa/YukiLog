@@ -23,7 +23,8 @@ use crate::{
     http::{admin::notify_content, guard},
     ops::media::{MAX_UPLOAD_BYTES, SNIFF_BYTES},
     service::media::{
-        self, ExternalRefDto, MediaDeleteOutcome, MediaDto, MediaReference, StagedMedia,
+        self, ExternalRefDto, MediaDeleteOutcome, MediaDto, MediaReference, MediaUploadDto,
+        StagedMedia,
     },
 };
 
@@ -52,7 +53,7 @@ pub async fn upload(
     headers: HeaderMap,
     jar: CookieJar,
     mut multipart: Multipart,
-) -> Result<Json<MediaDto>, AppError> {
+) -> Result<Json<MediaUploadDto>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
     let mut field = multipart
         .next_field()
@@ -106,7 +107,7 @@ pub async fn fetch_url(
     headers: HeaderMap,
     jar: CookieJar,
     Json(input): Json<FetchUrlInput>,
-) -> Result<Json<MediaDto>, AppError> {
+) -> Result<Json<MediaUploadDto>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
     let (dto, inserted) =
         media::fetch_from_url(&state.database, &state.media, &input.url).await?;

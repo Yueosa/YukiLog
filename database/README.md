@@ -13,6 +13,7 @@ database/
     003_drop_owner_bio.sql         # 移除已废弃的 owner_bio 列
     004_friend_health_and_series_sub.sql # 友链 24h 健康巡检列与独立系列订阅列
     005_comment_owner_flag.sql     # 评论站长本人鉴权标记与历史公开评论回填
+    006_media_perceptual_hash.sql  # 媒体资产 64 位梯度感知哈希（dHash）列与索引
   scripts/
     migrate.sh                     # 纯 psql 按序执行脚本（无需 Rust 也可直接运行）
   src/

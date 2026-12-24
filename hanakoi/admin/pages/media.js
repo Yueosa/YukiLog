@@ -21,6 +21,8 @@ import {
   MEDIA_GROUP_ORDER,
   buildMediaCategoryOptions,
   classifyMediaList,
+  describeMediaRefs,
+  matchesMediaCategory,
 } from '../state/media-usage.js';
 
 const PAGE_SIZE = 18;
@@ -124,6 +126,7 @@ export class YukilogAdminMedia extends YukilogElement {
   #externalRefs = null;
   #loadingExternal = false;
   #pendingDelete = null;
+  #pendingSimilar = null;
   #previewTimer = 0;
 
   onConnect() {
@@ -165,7 +168,7 @@ export class YukilogAdminMedia extends YukilogElement {
           return;
         }
         if (e.metaKey || e.ctrlKey || e.altKey) return;
-        if (this.$('#media-delete-modal')?.open) return;
+        if (this.$('#media-delete-modal')?.open || this.$('#media-similar-modal')?.open) return;
         const target = e.composedPath?.()[0];
         const tag = target?.tagName || '';
         if (tag === 'INPUT' || tag === 'TEXTAREA' || target?.isContentEditable) return;
@@ -259,25 +262,110 @@ export class YukilogAdminMedia extends YukilogElement {
     }, 2600);
   }
 
+  #findClassifiedById(id) {
+    if (!id) return null;
+    const classified = classifyMediaList(adminStore.media, adminStore);
+    return classified.find((item) => item.id === id) || null;
+  }
+
+  #stripUploadMeta(res) {
+    const { duplicated: _d, similar_media: _s, ...media } = res || {};
+    return media;
+  }
+
+  #openSimilarModal(uploadedItem, similarList) {
+    const best = Array.isArray(similarList) ? similarList[0] : null;
+    if (!uploadedItem || !best) return;
+    this.#pendingSimilar = { uploaded: uploadedItem, existing: best };
+
+    const host = this.$('#media-similar-body');
+    const modal = this.$('#media-similar-modal');
+    if (!host || !modal) return;
+    const c = ADMIN_COPY.media;
+    const classifiedExisting = this.#findClassifiedById(best.id);
+    const refsText = describeMediaRefs(classifiedExisting);
+    const newSrc = uploadedItem.card_url || uploadedItem.thumb_url || uploadedItem.url;
+    const oldSrc = best.card_url || best.thumb_url || best.url;
+
+    renderInto(
+      host,
+      html`
+        <p class="similar-lead">${c.similarModalLead}</p>
+        <div class="similar-compare">
+          <div class="similar-pane">
+            <div class="similar-pane-head"><span>${c.similarNewLabel}</span></div>
+            <img class="similar-thumb" src="${newSrc}" alt="${uploadedItem.original_name}" data-sim-zoom="new">
+            <div class="similar-name" data-tip="${uploadedItem.original_name}">${uploadedItem.original_name}</div>
+            <div class="similar-meta">
+              ${uploadedItem.width && uploadedItem.height ? `${uploadedItem.width}×${uploadedItem.height} · ` : ''}${formatBytes(uploadedItem.byte_size)}
+            </div>
+          </div>
+          <div class="similar-pane is-match">
+            <div class="similar-pane-head"><span>${c.similarExistingLabel(best.similarity)}</span></div>
+            <img class="similar-thumb" src="${oldSrc}" alt="${best.original_name}" data-sim-zoom="old">
+            <div class="similar-name" data-tip="${best.original_name}">${best.original_name}</div>
+            <div class="similar-meta">
+              ${best.width && best.height ? `${best.width}×${best.height} · ` : ''}${formatBytes(best.byte_size)}
+            </div>
+            <div class="similar-ref ${refsText ? '' : 'is-unused'}">
+              ${refsText ? c.similarUsedNote(refsText) : c.similarUnusedNote}
+            </div>
+          </div>
+        </div>
+      `,
+    );
+
+    const gallery = [
+      { src: uploadedItem.url, alt: uploadedItem.original_name || '' },
+      { src: best.url, alt: best.original_name || '' },
+    ];
+    host.querySelector('[data-sim-zoom="new"]')?.addEventListener('click', () => openImageViewer(gallery, 0));
+    host.querySelector('[data-sim-zoom="old"]')?.addEventListener('click', () => openImageViewer(gallery, 1));
+    modal.open = true;
+  }
+
   async #uploadFiles(files) {
     if (!files.length || this.#uploadingText) return;
     const c = ADMIN_COPY.media;
     let done = 0;
-    const uploaded = [];
+    let freshCount = 0;
+    let dupCount = 0;
+    let singleDupItem = null;
+    let firstSimilar = null;
     this.#uploadingText = c.uploadingProgress(0, files.length);
     this.#syncDropStatus();
     try {
       for (const file of files) {
-        const created = await adminApi.uploadMedia(file);
+        const res = await adminApi.uploadMedia(file);
+        const media = this.#stripUploadMeta(res);
         done += 1;
-        uploaded.push(created);
-        this.#markFresh(created.id);
+        if (res.duplicated) {
+          dupCount += 1;
+          singleDupItem = media;
+        } else {
+          freshCount += 1;
+          if (!firstSimilar && res.similar_media?.length) {
+            firstSimilar = { uploaded: media, similar: res.similar_media };
+          }
+        }
+        this.#markFresh(media.id);
+        this.#category = 'all';
         this.#page = 1;
-        adminStore.addMedia(created);
+        adminStore.addMedia(media);
         this.#uploadingText = c.uploadingProgress(done, files.length);
         this.#syncDropStatus();
       }
-      toast.success(c.uploadedToast(uploaded.length));
+      if (files.length === 1 && dupCount === 1 && singleDupItem) {
+        const refsText = describeMediaRefs(this.#findClassifiedById(singleDupItem.id));
+        toast.info(c.duplicatedToast(refsText));
+      } else {
+        const msg = c.uploadedBatchSummary(freshCount, dupCount);
+        if (dupCount > 0) toast.info(msg);
+        else toast.success(msg);
+      }
+      if (firstSimilar) {
+        this.#openSimilarModal(firstSimilar.uploaded, firstSimilar.similar);
+      }
     } catch (error) {
       toast.error(error?.message || c.uploadFailed);
     } finally {
@@ -299,15 +387,25 @@ export class YukilogAdminMedia extends YukilogElement {
     this.#fetching = true;
     this.#syncFetchButton();
     try {
-      const created = await adminApi.fetchMediaUrl(parsed.href);
+      const res = await adminApi.fetchMediaUrl(parsed.href);
+      const media = this.#stripUploadMeta(res);
       this.#fetchUrl = '';
       const urlInput = this.$('#fetch-url-input');
       if (urlInput) urlInput.value = '';
       this.#closeFetchPreview();
-      this.#markFresh(created.id);
+      this.#markFresh(media.id);
+      this.#category = 'all';
       this.#page = 1;
-      adminStore.addMedia(created);
-      toast.success(c.fetchedToast);
+      adminStore.addMedia(media);
+      if (res.duplicated) {
+        const refsText = describeMediaRefs(this.#findClassifiedById(media.id));
+        toast.info(c.fetchedDupToast(refsText));
+      } else {
+        toast.success(c.fetchedToast);
+        if (res.similar_media?.length) {
+          this.#openSimilarModal(media, res.similar_media);
+        }
+      }
     } catch (error) {
       toast.error(error?.message || c.fetchFailed);
     } finally {
@@ -550,6 +648,9 @@ export class YukilogAdminMedia extends YukilogElement {
           </span>
 
           <div class="corner-tags">
+            ${item._bestSimilarity
+              ? html`<button type="button" class="similar-pill" data-jump-similar="1">${c.similarBadge(item._bestSimilarity)}</button>`
+              : ''}
             ${isGif ? html`<span class="gif-pill">${c.gifBadge}</span>` : ''}
             ${item.origin === 'fetched'
               ? html`<span class="origin-pill">${c.originFetched}</span>`
@@ -565,8 +666,14 @@ export class YukilogAdminMedia extends YukilogElement {
             ${item.width && item.height ? `${item.width}×${item.height} · ` : ''}${formatBytes(item.byte_size)}
           </div>
           <div class="card-ops">
-            <yukilog-button size="sm" tone="secondary" data-copy-url="${item.url}">${c.copyUrl}</yukilog-button>
-            <yukilog-button size="sm" tone="ghost" data-copy-ly="${item.id}">${c.copyMarkup}</yukilog-button>
+            <button type="button" class="card-op-btn" data-copy-url="${item.url}" data-tip="${c.copyUrl}">
+              <yukilog-icon name="link" size="11"></yukilog-icon>
+              <span>${c.copyUrlShort}</span>
+            </button>
+            <button type="button" class="card-op-btn is-ghost" data-copy-ly="${item.id}" data-tip="${c.copyMarkup}">
+              <yukilog-icon name="copy" size="11"></yukilog-icon>
+              <span>${c.copyMarkupShort}</span>
+            </button>
             <button
               class="icon-del-btn"
               type="button"
@@ -603,7 +710,7 @@ export class YukilogAdminMedia extends YukilogElement {
           ${catOpts.map(
             (opt) => html`
               <button
-                class="cat-pill ${this.#category === opt.key ? 'is-active' : ''} ${opt.key === 'unused' ? 'is-unused' : ''}"
+                class="cat-pill ${this.#category === opt.key ? 'is-active' : ''} ${opt.key === 'unused' ? 'is-unused' : ''} ${opt.key === 'used' ? 'is-used' : ''} ${opt.key === 'similar' ? 'is-similar' : ''}"
                 type="button"
                 data-cat="${opt.key}"
               >
@@ -628,7 +735,7 @@ export class YukilogAdminMedia extends YukilogElement {
 
     const q = this.#query.trim().toLowerCase();
     let filtered = classified.filter((item) => {
-      if (this.#category !== 'all' && !item._usages.includes(this.#category)) return false;
+      if (!matchesMediaCategory(item, this.#category)) return false;
       if (q) {
         const hay = `${item.original_name || ''} ${item.source_url || ''} ${(item._refs || []).join(' ')}`.toLowerCase();
         if (!hay.includes(q)) return false;
@@ -636,7 +743,12 @@ export class YukilogAdminMedia extends YukilogElement {
       return true;
     });
 
-    if (this.#category === 'all') {
+    if (this.#category === 'similar') {
+      filtered = [...filtered].sort((a, b) => {
+        if (a._similarCluster !== b._similarCluster) return a._similarCluster - b._similarCluster;
+        return (b._isUsed ? 1 : 0) - (a._isUsed ? 1 : 0);
+      });
+    } else if (this.#category === 'all') {
       filtered = [...filtered].sort((a, b) => {
         const freshDiff = (this.#freshIds.has(b.id) ? 1 : 0) - (this.#freshIds.has(a.id) ? 1 : 0);
         if (freshDiff) return freshDiff;
@@ -694,8 +806,18 @@ export class YukilogAdminMedia extends YukilogElement {
     );
 
     for (const box of bodyHost.querySelectorAll('[data-gallery-idx]')) {
-      box.addEventListener('click', () => {
+      box.addEventListener('click', (e) => {
+        if (e.target.closest('[data-jump-similar]')) return;
         openImageViewer(gallery, Number(box.dataset.galleryIdx) || 0);
+      });
+    }
+
+    for (const pill of bodyHost.querySelectorAll('[data-jump-similar]')) {
+      pill.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.#category = 'similar';
+        this.#page = 1;
+        this.#renderLibrary(0, true);
       });
     }
 
@@ -945,11 +1067,12 @@ export class YukilogAdminMedia extends YukilogElement {
         btn.setAttribute('loading', '');
         void adminStore
           .runQuiet(async () => {
-            const created = await adminApi.fetchMediaUrl(url);
-            this.#markFresh(created.id);
-            adminStore.addMedia(created);
+            const res = await adminApi.fetchMediaUrl(url);
+            const media = this.#stripUploadMeta(res);
+            this.#markFresh(media.id);
+            adminStore.addMedia(media);
             try {
-              await navigator.clipboard.writeText(created.url);
+              await navigator.clipboard.writeText(media.url);
             } catch {
               // 剪贴板不可用时忽略
             }
@@ -1026,6 +1149,14 @@ export class YukilogAdminMedia extends YukilogElement {
         <div slot="footer" class="modal-ops">
           <yukilog-button tone="ghost" data-act="cancel-delete">${COMMON_COPY.actions.cancel}</yukilog-button>
           <yukilog-button tone="danger" data-act="confirm-delete">${COMMON_COPY.actions.delete}</yukilog-button>
+        </div>
+      </yukilog-modal>
+
+      <yukilog-modal id="media-similar-modal" size="md" title="${c.similarModalTitle}">
+        <div id="media-similar-body"></div>
+        <div slot="footer" class="modal-ops">
+          <yukilog-button tone="ghost" data-act="similar-keep">${c.similarKeepNew}</yukilog-button>
+          <yukilog-button tone="primary" data-act="similar-reuse">${c.similarUseExisting}</yukilog-button>
         </div>
       </yukilog-modal>
     `;
@@ -1174,6 +1305,39 @@ export class YukilogAdminMedia extends YukilogElement {
             adminStore.removeMedia(target.id);
           }, COMMON_COPY.status.deleted)
           .finally(() => confirmBtn?.removeAttribute('loading'));
+      },
+      { signal: this.signal },
+    );
+
+    // 相似图片对比弹窗
+    const simModal = this.$('#media-similar-modal');
+    this.$('[data-act="similar-keep"]')?.addEventListener(
+      'click',
+      () => {
+        this.#pendingSimilar = null;
+        if (simModal) simModal.open = false;
+      },
+      { signal: this.signal },
+    );
+    this.$('[data-act="similar-reuse"]')?.addEventListener(
+      'click',
+      () => {
+        const pair = this.#pendingSimilar;
+        if (!pair) return;
+        const reuseBtn = this.$('[data-act="similar-reuse"]');
+        reuseBtn?.setAttribute('loading', '');
+        void adminStore
+          .runQuiet(async () => {
+            await adminApi.deleteMedia(pair.uploaded.id);
+            adminStore.removeMedia(pair.uploaded.id);
+            this.#pendingSimilar = null;
+            if (simModal) simModal.open = false;
+            this.#markFresh(pair.existing.id);
+            this.#category = 'all';
+            this.#page = 1;
+            this.#renderLibrary(0, false);
+          }, ADMIN_COPY.media.similarReusedToast)
+          .finally(() => reuseBtn?.removeAttribute('loading'));
       },
       { signal: this.signal },
     );

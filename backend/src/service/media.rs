@@ -13,12 +13,15 @@ use crate::{
     entities::media_assets,
     error::AppError,
     ops::media::{
-        MAX_FETCH_BYTES, MediaStorage, detect_media, download_remote, generate_variants,
-        hex_lower, image_dimensions, remote_file_name, remove_media_file, scan_external_images,
-        supports_variants, write_staging_bytes,
+        MAX_FETCH_BYTES, MediaStorage, SIMILAR_HASH_MAX_DISTANCE, compute_dhash_file, detect_media,
+        dhash_distance, dhash_similarity_percent, download_remote, format_dhash_hex,
+        generate_variants_and_hash, hex_lower, image_dimensions, remote_file_name,
+        remove_media_file, scan_external_images, supports_variants, write_staging_bytes,
     },
     repo,
 };
+
+const MAX_SIMILAR_RESULTS: usize = 5;
 
 #[derive(Debug, Serialize)]
 pub struct MediaDto {
@@ -33,6 +36,25 @@ pub struct MediaDto {
     pub height: Option<i32>,
     pub origin: String,
     pub source_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub perceptual_hash: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SimilarMediaDto {
+    #[serde(flatten)]
+    pub media: MediaDto,
+    pub distance: u32,
+    pub similarity: u8,
+}
+
+#[derive(Debug, Serialize)]
+pub struct MediaUploadDto {
+    #[serde(flatten)]
+    pub media: MediaDto,
+    pub duplicated: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub similar_media: Vec<SimilarMediaDto>,
 }
 
 impl From<media_assets::Model> for MediaDto {
@@ -49,6 +71,7 @@ impl From<media_assets::Model> for MediaDto {
             height: media.height,
             origin: media.origin,
             source_url: media.source_url,
+            perceptual_hash: media.perceptual_hash.map(format_dhash_hex),
         }
     }
 }
@@ -95,7 +118,7 @@ pub async fn delete(
         .await?
         .ok_or(AppError::NotFound)?;
 
-    let references = repo::media::find_references(db, id).await?;
+    let references = repo::media::find_references(db, &media).await?;
     if !references.is_empty() {
         return Ok(MediaDeleteOutcome::InUse(references));
     }
@@ -108,13 +131,13 @@ pub async fn delete(
     Ok(MediaDeleteOutcome::Deleted)
 }
 
-/// 把暂存文件落为媒体资产：魔数探测 → 尺寸校验 → 硬链接入正式目录 → 哈希去重 → 变体生成 → 插行。
-/// 返回 `(MediaDto, newly_inserted)`，失败时自动清理暂存与孤儿正式文件。
+/// 把暂存文件落为媒体资产：魔数探测 → 尺寸校验 → 硬链接入正式目录 → 哈希去重 → 变体与感知哈希生成 → 视觉查重 → 插行。
+/// 返回 `(MediaUploadDto, newly_inserted)`，失败时自动清理暂存与孤儿正式文件。
 pub async fn persist_staged(
     db: &DatabaseConnection,
     storage: &MediaStorage,
     staged: StagedMedia,
-) -> Result<(MediaDto, bool), AppError> {
+) -> Result<(MediaUploadDto, bool), AppError> {
     let StagedMedia {
         staging_path,
         byte_size,
@@ -166,21 +189,39 @@ pub async fn persist_staged(
         tracing::warn!(path = %staging_path.display(), %error, "failed to remove media staging file");
     }
 
-    if let Some(existing) = repo::media::find_by_sha256(db, &sha256).await? {
-        return Ok((MediaDto::from(existing), false));
-    }
-
-    // 生成 card/thumb 变体；失败不致命，变体列留 NULL，原图照常入库
-    let (card_key, thumb_key) = if kind.image && supports_variants(kind.mime) {
-        match generate_variants(storage, &sha256, &storage_key).await {
-            Ok((card_key, thumb_key)) => (Some(card_key), Some(thumb_key)),
-            Err(error) => {
-                tracing::warn!(storage_key = %storage_key, %error, "failed to generate media variants");
-                (None, None)
+    if let Some(mut existing) = repo::media::find_by_sha256(db, &sha256).await? {
+        if existing.perceptual_hash.is_none() && kind.image {
+            if let Ok(hash) = compute_dhash_for_model(storage, &existing).await {
+                if let Ok(updated) = repo::media::update_perceptual_hash(db, existing.clone(), hash).await {
+                    existing = updated;
+                }
             }
         }
+        return Ok((
+            MediaUploadDto {
+                media: MediaDto::from(existing),
+                duplicated: true,
+                similar_media: Vec::new(),
+            },
+            false,
+        ));
+    }
+
+    // 生成 card/thumb 变体与 64 位感知哈希；变体失败不致命，尽量仍保留感知哈希
+    let (card_key, thumb_key, perceptual_hash) = if kind.image && supports_variants(kind.mime) {
+        match generate_variants_and_hash(storage, &sha256, &storage_key).await {
+            Ok((card_key, thumb_key, dhash)) => (Some(card_key), Some(thumb_key), Some(dhash)),
+            Err(error) => {
+                tracing::warn!(storage_key = %storage_key, %error, "failed to generate media variants");
+                let hash = compute_dhash_file(final_path.clone()).await.ok();
+                (None, None, hash)
+            }
+        }
+    } else if kind.image {
+        let hash = compute_dhash_file(final_path.clone()).await.ok();
+        (None, None, hash)
     } else {
-        (None, None)
+        (None, None, None)
     };
 
     let (width, height) = dimensions
@@ -201,15 +242,39 @@ pub async fn persist_staged(
             thumb_key: thumb_key.clone(),
             origin: origin.to_owned(),
             source_url,
+            perceptual_hash,
         },
     )
     .await;
 
     match model {
-        Ok(model) => Ok((MediaDto::from(model), true)),
+        Ok(model) => {
+            let similar_media = match model.perceptual_hash {
+                Some(hash) => {
+                    let _ = backfill_missing_perceptual_hashes(db, storage).await;
+                    find_similar_media(db, model.id, hash).await.unwrap_or_default()
+                }
+                None => Vec::new(),
+            };
+            Ok((
+                MediaUploadDto {
+                    media: MediaDto::from(model),
+                    duplicated: false,
+                    similar_media,
+                },
+                true,
+            ))
+        }
         Err(error) => {
             if let Some(existing) = repo::media::find_by_sha256(db, &sha256).await? {
-                return Ok((MediaDto::from(existing), false));
+                return Ok((
+                    MediaUploadDto {
+                        media: MediaDto::from(existing),
+                        duplicated: true,
+                        similar_media: Vec::new(),
+                    },
+                    false,
+                ));
             }
             if created_file {
                 let _ = fs::remove_file(final_path).await;
@@ -226,7 +291,7 @@ pub async fn fetch_from_url(
     db: &DatabaseConnection,
     storage: &MediaStorage,
     raw_url: &str,
-) -> Result<(MediaDto, bool), AppError> {
+) -> Result<(MediaUploadDto, bool), AppError> {
     let (bytes, final_url) = download_remote(raw_url).await?;
     let original_name = remote_file_name(&final_url);
     let staging_path = storage.new_staging_path("fetch");
@@ -252,6 +317,78 @@ pub async fn fetch_from_url(
         },
     )
     .await
+}
+
+/// 服务启动时后台静默为尚未计算感知哈希的历史图片补全 `perceptual_hash`，无需人工跑回填命令。
+pub fn spawn_hash_backfill(db: DatabaseConnection, storage: MediaStorage) {
+    tokio::spawn(async move {
+        let count = backfill_missing_perceptual_hashes(&db, &storage).await;
+        if count > 0 {
+            tracing::info!(backfilled = count, "media perceptual hashes backfilled");
+        }
+    });
+}
+
+/// 为所有 `perceptual_hash IS NULL` 的历史图片计算 64 位 dHash（优先读取 360px 缩略图，耗时极低）。
+pub async fn backfill_missing_perceptual_hashes(
+    db: &DatabaseConnection,
+    storage: &MediaStorage,
+) -> usize {
+    let Ok(missing) = repo::media::list_missing_perceptual_hash(db).await else {
+        return 0;
+    };
+    if missing.is_empty() {
+        return 0;
+    }
+    let mut updated = 0;
+    for model in missing {
+        let Ok(hash) = compute_dhash_for_model(storage, &model).await else {
+            continue;
+        };
+        if repo::media::update_perceptual_hash(db, model, hash)
+            .await
+            .is_ok()
+        {
+            updated += 1;
+        }
+    }
+    updated
+}
+
+async fn compute_dhash_for_model(
+    storage: &MediaStorage,
+    model: &media_assets::Model,
+) -> Result<i64, AppError> {
+    let key = model
+        .thumb_key
+        .as_deref()
+        .or(model.card_key.as_deref())
+        .unwrap_or(&model.storage_key);
+    compute_dhash_file(storage.public_dir().join(key)).await
+}
+
+async fn find_similar_media(
+    db: &DatabaseConnection,
+    exclude_id: Uuid,
+    target_hash: i64,
+) -> Result<Vec<SimilarMediaDto>, AppError> {
+    let candidates = repo::media::list_with_perceptual_hash(db).await?;
+    let mut matches: Vec<SimilarMediaDto> = candidates
+        .into_iter()
+        .filter(|row| row.id != exclude_id)
+        .filter_map(|row| {
+            let hash = row.perceptual_hash?;
+            let distance = dhash_distance(target_hash, hash);
+            (distance <= SIMILAR_HASH_MAX_DISTANCE).then(|| SimilarMediaDto {
+                media: MediaDto::from(row),
+                distance,
+                similarity: dhash_similarity_percent(distance),
+            })
+        })
+        .collect();
+    matches.sort_by_key(|item| item.distance);
+    matches.truncate(MAX_SIMILAR_RESULTS);
+    Ok(matches)
 }
 
 /// 实时扫描文章/动态正文中的外链图片引用，按 URL 归组并去重。

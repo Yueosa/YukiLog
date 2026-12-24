@@ -39,19 +39,20 @@
   IP，无从返回）；
 - `/api/admin/friend-links`、`/api/admin/friend-links/{id}`：友链 CRUD（响应包含健康巡检状态字段 `next_check_at`、`last_checked_at`、`last_check_status`、`last_check_error`、`consecutive_failures`、`auto_hidden`）；
 - `POST /api/admin/friend-links/{id}/check`：立即执行一次单条友链可达性探测（复用公网 IP 防 SSRF 校验，并按连续失败 3 次自动隐藏 / 恢复自动上架规则更新状态与站内通知）；
-- `GET /api/admin/media`：媒体选择列表（含 `origin`（`upload`/`fetched`）与
-  `source_url` 字段；图片另带 `card_url`/`thumb_url` 变体地址，无变体为 `null`）；
-- `POST /api/admin/media/fetch-url`：从外链 URL 拉取图片入库（body: `{url}`）。
-  SSRF 防护：仅 `http(s)`、禁止 URL 凭据、域名解析后逐 IP 拒绝内网/保留地址
-  （含 CGNAT 100.64/10 与组播）、手动跟随重定向（每跳重新校验，最多 3 跳）、
-  15MB 上限、文件魔数与上传同一探测；入库媒体 `origin='fetched'` 且记录
-  `source_url`，内容相同自动去重复用；
+- `GET /api/admin/media`：媒体选择列表（含 `origin`（`upload`/`fetched`）、
+  `source_url`、`perceptual_hash`（图片 16 位十六进制 64 位 dHash，视频为空）与
+  `card_url`/`thumb_url` 变体地址，无变体为 `null`）；
+- `POST /api/admin/media` 与 `POST /api/admin/media/fetch-url`：上传或拉取外链图片入库，
+  响应在 `MediaDto` 基础上额外附带 `duplicated`（是否命中 SHA-256 精确去重复用旧图）与
+  `similar_media`（视觉高度相似的已有媒体列表，含 `distance` 与 `similarity` 百分比）。
+  外链拉取带完整 SSRF 防护（仅 `http(s)`、禁止 URL 凭据、逐跳解析并拒绝内网/保留 IP、最多 3 跳、15MB 上限、魔数探测）；
 - `GET /api/admin/media/external-refs`：实时扫描文章/动态正文的
   `![alt](http...)` 外链图片，按 URL 归组返回 `usages`（kind/id/label）；
 - `DELETE /api/admin/media/{id}`：删除媒体记录并尝试删除磁盘文件。仍被引用时
-  返回 `409` 与 `references` 引用清单（文章封面 `article_cover`、动态配图
-  `dynamic_media`、站点头像 `site_avatar`、刊头背景 `site_masthead`、友链头像
-  `friend_link_avatar`）；
+  返回 `409` 与 `references` 引用清单（文章封面 `article_cover`、系列封面
+  `series_cover`、动态配图 `dynamic_media`、站点头像 `site_avatar`、刊头背景
+  `site_masthead`、首屏背景 `site_hero`、友链头像 `friend_link_avatar`、文章正文
+  `article_body` 与动态正文 `dynamic_body`）；
 - `GET|PUT /api/admin/settings`：站点资料、主题 Token 与页面外壳；站点资料另含
   `avatarExternalUrl`（可选外部头像 URL，仅 `http(s)` 且不超过 512 字符，本地头像
   为空时作为公开头像与 favicon 回退）、`mastheadMediaId`（可选刊头背景图片，

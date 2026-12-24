@@ -15,6 +15,8 @@ pub use storage::{
     write_staging_bytes,
 };
 pub use variants::{
-    MediaKind, VARIANT_CARD_EDGE, VARIANT_THUMB_EDGE, detect_media, generate_variants,
-    image_dimensions, supports_variants, variant_keys,
+    MediaKind, SIMILAR_HASH_MAX_DISTANCE, VARIANT_CARD_EDGE, VARIANT_THUMB_EDGE, compute_dhash,
+    compute_dhash_file, detect_media, dhash_distance, dhash_similarity_percent, format_dhash_hex,
+    generate_variants, generate_variants_and_hash, image_dimensions, supports_variants,
+    variant_keys,
 };
