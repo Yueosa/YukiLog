@@ -17,6 +17,7 @@ pub struct Model {
     pub origin: String,
     pub source_url: Option<String>,
     pub perceptual_hash: Option<i64>,
+    pub visual_fingerprint: Option<Vec<u8>>,
     pub created_at: DateTimeWithTimeZone,
 }
 

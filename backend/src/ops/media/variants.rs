@@ -11,8 +11,19 @@ const MAX_IMAGE_PIXELS: usize = 100_000_000;
 
 pub const VARIANT_CARD_EDGE: u32 = 1200;
 pub const VARIANT_THUMB_EDGE: u32 = 360;
-/// 64 位 dHash 视觉相似判定最大汉明距离（≤ 8 约等于 ≥ 87.5% 位一致，覆盖格式转换/缩放/轻度重压缩）。
-pub const SIMILAR_HASH_MAX_DISTANCE: u32 = 8;
+/// 208 字节多维视觉指纹布局：8B 水平 dHash + 8B 垂直 dHash + 192B (8×8×3) RGB 色彩网格。
+pub const VISUAL_FINGERPRINT_LEN: usize = 16 + 8 * 8 * 3;
+const MAX_AXIS_HASH_DISTANCE: u32 = 6;
+const MAX_COMBINED_HASH_DISTANCE: u32 = 10;
+const MAX_RGB_MAE: f32 = 16.0;
+const MAX_RGB_P90: f32 = 30.0;
+const MAX_ASPECT_RATIO_DIFF: f64 = 0.08;
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct VisualMatch {
+    pub distance: u32,
+    pub similarity: u8,
+}
 
 #[derive(Copy, Clone)]
 pub struct MediaKind {
@@ -105,62 +116,137 @@ pub fn variant_keys(hash_hex: &str) -> (String, String) {
     )
 }
 
-/// 计算 64 位梯度感知哈希（dHash）：灰度化并缩放到 9×8 后逐行比较相邻像素亮度，
-/// 对格式转换（PNG/JPG/WebP）、分辨率缩放与轻度压缩高度鲁棒；单张耗时 < 2ms。
-pub fn compute_dhash(image: &image::DynamicImage) -> i64 {
-    let small = image
-        .grayscale()
+/// 计算 208 字节多维视觉指纹 `(h_dhash_i64, fingerprint_bytes)`：
+/// - 前 8 字节：水平 64 位 dHash（9×8 灰度 `left > right`）
+/// - 次 8 字节：垂直 64 位 dHash（8×9 灰度 `top > bottom`）
+/// - 后 192 字节：8×8 RGB 色彩均值网格
+/// 同时覆盖结构梯度与局部色彩分布，能准确捕获格式/分辨率/压缩不同的同图，
+/// 并有效过滤同壁纸或同暗色主题的不同界面截图。
+pub fn compute_visual_fingerprint(image: &image::DynamicImage) -> (i64, Vec<u8>) {
+    let gray = image.grayscale();
+    let horiz = gray
         .resize_exact(9, 8, image::imageops::FilterType::Triangle)
         .to_luma8();
-    let mut bits: u64 = 0;
+    let vert = gray
+        .resize_exact(8, 9, image::imageops::FilterType::Triangle)
+        .to_luma8();
+    let rgb = image
+        .resize_exact(8, 8, image::imageops::FilterType::Triangle)
+        .to_rgb8();
+
+    let mut h_bits: u64 = 0;
+    let mut v_bits: u64 = 0;
     for y in 0..8_u32 {
         for x in 0..8_u32 {
-            let left = small.get_pixel(x, y)[0];
-            let right = small.get_pixel(x + 1, y)[0];
-            bits <<= 1;
-            if left > right {
-                bits |= 1;
+            h_bits <<= 1;
+            if horiz.get_pixel(x, y)[0] > horiz.get_pixel(x + 1, y)[0] {
+                h_bits |= 1;
+            }
+            v_bits <<= 1;
+            if vert.get_pixel(x, y)[0] > vert.get_pixel(x, y + 1)[0] {
+                v_bits |= 1;
             }
         }
     }
-    bits as i64
+
+    let mut fp = Vec::with_capacity(VISUAL_FINGERPRINT_LEN);
+    fp.extend_from_slice(&h_bits.to_be_bytes());
+    fp.extend_from_slice(&v_bits.to_be_bytes());
+    fp.extend_from_slice(rgb.as_raw());
+    (h_bits as i64, fp)
 }
 
-/// 两个 64 位 dHash 之间的汉明距离（0 表示视觉几乎一致，64 表示完全相反）。
-pub fn dhash_distance(a: i64, b: i64) -> u32 {
-    ((a as u64) ^ (b as u64)).count_ones()
+/// 比较两张图片的多维视觉指纹与宽高比，仅在双向梯度、全局色彩均值、局部 90 分位色差
+/// 与宽高比全部满足严格阈值时才判定为高度相似重复图。
+pub fn match_visual_fingerprints(
+    a: &[u8],
+    a_dims: Option<(i32, i32)>,
+    b: &[u8],
+    b_dims: Option<(i32, i32)>,
+) -> Option<VisualMatch> {
+    if a.len() != VISUAL_FINGERPRINT_LEN || b.len() != VISUAL_FINGERPRINT_LEN {
+        return None;
+    }
+    if let (Some((aw, ah)), Some((bw, bh))) = (a_dims, b_dims) {
+        if aw > 0 && ah > 0 && bw > 0 && bh > 0 {
+            let ra = aw as f64 / ah as f64;
+            let rb = bw as f64 / bh as f64;
+            let ratio_diff = (ra - rb).abs() / ra.max(rb);
+            if ratio_diff > MAX_ASPECT_RATIO_DIFF {
+                return None;
+            }
+        }
+    }
+
+    let ah = u64::from_be_bytes(a[0..8].try_into().ok()?);
+    let av = u64::from_be_bytes(a[8..16].try_into().ok()?);
+    let bh = u64::from_be_bytes(b[0..8].try_into().ok()?);
+    let bv = u64::from_be_bytes(b[8..16].try_into().ok()?);
+
+    let dh = (ah ^ bh).count_ones();
+    let dv = (av ^ bv).count_ones();
+    let combined = dh + dv;
+    if dh > MAX_AXIS_HASH_DISTANCE || dv > MAX_AXIS_HASH_DISTANCE || combined > MAX_COMBINED_HASH_DISTANCE {
+        return None;
+    }
+
+    let mut cell_diffs = [0.0_f32; 64];
+    let mut sum = 0.0_f32;
+    for cell in 0..64 {
+        let offset = 16 + cell * 3;
+        let dr = a[offset].abs_diff(b[offset]) as f32;
+        let dg = a[offset + 1].abs_diff(b[offset + 1]) as f32;
+        let db = a[offset + 2].abs_diff(b[offset + 2]) as f32;
+        let diff = (dr + dg + db) / 3.0;
+        cell_diffs[cell] = diff;
+        sum += diff;
+    }
+    let mae = sum / 64.0;
+    if mae > MAX_RGB_MAE {
+        return None;
+    }
+    cell_diffs.sort_by(|x, y| x.total_cmp(y));
+    let p90 = cell_diffs[57]; // 64 * 0.90 ≈ 57.6
+    if p90 > MAX_RGB_P90 {
+        return None;
+    }
+
+    let struct_sim = 1.0 - (combined as f32 / 128.0);
+    let color_sim = 1.0 - (mae / 255.0).min(1.0);
+    let similarity = ((struct_sim * 0.65 + color_sim * 0.35) * 100.0)
+        .round()
+        .clamp(0.0, 100.0) as u8;
+    Some(VisualMatch {
+        distance: combined,
+        similarity,
+    })
 }
 
-/// 将 64 位汉明距离换算为直观相似度百分比（0–100）。
-pub fn dhash_similarity_percent(distance: u32) -> u8 {
-    ((64_u32.saturating_sub(distance.min(64)) * 100) / 64) as u8
-}
-
-/// 将带符号 `i64` dHash 编码为定长 16 位小写十六进制字符串供前后端稳定传输（避免 JS Number 53 位精度截断）。
+/// 将带符号 `i64` dHash 编码为定长 16 位小写十六进制字符串。
 pub fn format_dhash_hex(hash: i64) -> String {
     format!("{:016x}", hash as u64)
 }
 
-/// 异步计算磁盘图片的 64 位 dHash（用于历史图片回填或不支持变体的图片格式）。
-pub async fn compute_dhash_file(path: std::path::PathBuf) -> Result<i64, AppError> {
-    tokio::task::spawn_blocking(move || -> Result<i64, std::io::Error> {
+/// 异步计算磁盘图片的多维视觉指纹（用于历史图片回填或不支持变体的图片格式）。
+pub async fn compute_fingerprint_file(path: std::path::PathBuf) -> Result<(i64, Vec<u8>), AppError> {
+    tokio::task::spawn_blocking(move || -> Result<(i64, Vec<u8>), std::io::Error> {
         let image = image::ImageReader::open(&path)?
             .with_guessed_format()?
             .decode()
             .map_err(std::io::Error::other)?;
-        Ok(compute_dhash(&image))
+        Ok(compute_visual_fingerprint(&image))
     })
     .await
-    .map_err(|_| AppError::Internal("media dhash task"))?
+    .map_err(|_| AppError::Internal("media fingerprint task"))?
     .map_err(AppError::from)
 }
 
-/// 异步入口：单次解码同时产出 `card.webp`、`thumb.webp` 与 64 位 dHash。
+/// 异步入口：单次解码同时产出 `card.webp`、`thumb.webp`、64 位 dHash 与 208 字节多维视觉指纹。
 pub async fn generate_variants_and_hash(
     media: &MediaStorage,
     sha256: &[u8],
     storage_key: &str,
-) -> Result<(String, String, i64), AppError> {
+) -> Result<(String, String, i64, Vec<u8>), AppError> {
     let hash_hex = hex_lower(sha256);
     let public_dir = media.public_dir().to_owned();
     let source = public_dir.join(storage_key);
@@ -179,22 +265,22 @@ pub async fn generate_variants(
     sha256: &[u8],
     storage_key: &str,
 ) -> Result<(String, String), AppError> {
-    let (card, thumb, _) = generate_variants_and_hash(media, sha256, storage_key).await?;
+    let (card, thumb, _, _) = generate_variants_and_hash(media, sha256, storage_key).await?;
     Ok((card, thumb))
 }
 
-/// 同步核心（可单测）：解码原图（GIF 取首帧）→ 计算 dHash → 最长边等比缩到目标边长（只缩
+/// 同步核心（可单测）：解码原图（GIF 取首帧）→ 计算视觉指纹 → 最长边等比缩到目标边长（只缩
 /// 不放）→ webp 编码写盘；失败时清掉已写出的半成品，保证两档全有或全无。
 fn render_variant_files_with_hash(
     public_dir: &Path,
     source: &Path,
     hash_hex: &str,
-) -> Result<(String, String, i64), std::io::Error> {
+) -> Result<(String, String, i64, Vec<u8>), std::io::Error> {
     let image = image::ImageReader::open(source)?
         .with_guessed_format()?
         .decode()
         .map_err(std::io::Error::other)?;
-    let dhash = compute_dhash(&image);
+    let (dhash, fingerprint) = compute_visual_fingerprint(&image);
     let (card_key, thumb_key) = variant_keys(hash_hex);
     for (key, max_edge) in [
         (&card_key, VARIANT_CARD_EDGE),
@@ -208,7 +294,7 @@ fn render_variant_files_with_hash(
             return Err(error);
         }
     }
-    Ok((card_key, thumb_key, dhash))
+    Ok((card_key, thumb_key, dhash, fingerprint))
 }
 
 #[cfg(test)]
@@ -217,7 +303,7 @@ fn render_variant_files(
     source: &Path,
     hash_hex: &str,
 ) -> Result<(String, String), std::io::Error> {
-    let (card, thumb, _) = render_variant_files_with_hash(public_dir, source, hash_hex)?;
+    let (card, thumb, _, _) = render_variant_files_with_hash(public_dir, source, hash_hex)?;
     Ok((card, thumb))
 }
 
@@ -361,38 +447,58 @@ mod tests {
     }
 
     #[test]
-    fn dhash_matches_resized_and_reencoded_copies_and_separates_distinct_images() {
-        let dir = temp_dir("dhash");
-        let original_img = image::DynamicImage::ImageRgb8(image::RgbImage::from_fn(1200, 900, |x, y| {
+    fn visual_fingerprint_matches_resized_copies_and_rejects_shared_bg_ui_screenshots() {
+        let dir = temp_dir("vfp");
+        let base_fn = |x: u32, y: u32| {
             let rx = (x as f32 / 1200.0 * std::f32::consts::TAU).sin();
             let ry = (y as f32 / 900.0 * std::f32::consts::PI).cos();
             let v = (((rx * 0.5 + 0.5) * 180.0 + (ry * 0.5 + 0.5) * 75.0) as u8).clamp(0, 255);
             image::Rgb([v, v.saturating_sub(20), 255 - v / 2])
-        }));
+        };
+        let original_img = image::DynamicImage::ImageRgb8(image::RgbImage::from_fn(1200, 900, base_fn));
         let png_path = dir.join("orig.png");
         let jpg_path = dir.join("resized.jpg");
         original_img.save(&png_path).unwrap();
         original_img.thumbnail(360, 360).save(&jpg_path).unwrap();
 
-        let h_png = compute_dhash(&image::ImageReader::open(&png_path).unwrap().decode().unwrap());
-        let h_jpg = compute_dhash(&image::ImageReader::open(&jpg_path).unwrap().decode().unwrap());
-        let dist_same = dhash_distance(h_png, h_jpg);
-        assert!(
-            dist_same <= 3,
-            "same image resized & re-encoded to JPEG should have tiny dHash distance, got {dist_same}"
-        );
-        assert!(dhash_similarity_percent(dist_same) >= 95);
+        let (h_png, fp_png) =
+            compute_visual_fingerprint(&image::ImageReader::open(&png_path).unwrap().decode().unwrap());
+        let (_, fp_jpg) =
+            compute_visual_fingerprint(&image::ImageReader::open(&jpg_path).unwrap().decode().unwrap());
         assert_eq!(format_dhash_hex(h_png).len(), 16);
+        assert_eq!(fp_png.len(), VISUAL_FINGERPRINT_LEN);
 
-        let distinct_img = image::DynamicImage::ImageRgb8(image::RgbImage::from_fn(600, 450, |x, y| {
-            let stripe = if ((x / 75) + (y / 75)) % 2 == 0 { 240 } else { 20 };
-            image::Rgb([stripe, 255 - stripe, (y % 255) as u8])
+        let dup = match_visual_fingerprints(&fp_png, Some((1200, 900)), &fp_jpg, Some((360, 270)))
+            .expect("resized JPEG copy of same image must match");
+        assert!(dup.similarity >= 95, "expected >=95% similarity, got {}", dup.similarity);
+
+        // 同壁纸但中间叠加不同对话框/表格的界面截图必须被拒绝（防止误报）
+        let ui_dialog = image::DynamicImage::ImageRgb8(image::RgbImage::from_fn(1200, 900, |x, y| {
+            if (300..900).contains(&x) && (220..680).contains(&y) {
+                image::Rgb([240, 240, 246])
+            } else {
+                base_fn(x, y)
+            }
         }));
-        let h_distinct = compute_dhash(&distinct_img);
-        let dist_diff = dhash_distance(h_png, h_distinct);
+        let ui_table = image::DynamicImage::ImageRgb8(image::RgbImage::from_fn(1200, 900, |x, y| {
+            if (80..1120).contains(&x) && (420..820).contains(&y) {
+                image::Rgb([245, 246, 250])
+            } else {
+                base_fn(x, y)
+            }
+        }));
+        let (_, fp_dialog) = compute_visual_fingerprint(&ui_dialog);
+        let (_, fp_table) = compute_visual_fingerprint(&ui_table);
         assert!(
-            dist_diff > SIMILAR_HASH_MAX_DISTANCE,
-            "distinct image should exceed similarity threshold, got {dist_diff}"
+            match_visual_fingerprints(&fp_dialog, Some((1200, 900)), &fp_table, Some((1200, 900)))
+                .is_none(),
+            "different UI screens sharing the same wallpaper must NOT be flagged as duplicates"
+        );
+
+        // 宽高比差异过大时直接排除
+        assert!(
+            match_visual_fingerprints(&fp_png, Some((1200, 900)), &fp_jpg, Some((900, 900)))
+                .is_none()
         );
         std::fs::remove_dir_all(&dir).ok();
     }

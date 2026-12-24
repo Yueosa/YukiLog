@@ -77,6 +77,11 @@ pub const MIGRATIONS: &[MigrationSpec] = &[
         name: "006_media_perceptual_hash",
         sql: include_str!("../migrations/006_media_perceptual_hash.sql"),
     },
+    MigrationSpec {
+        version: "007",
+        name: "007_media_visual_fingerprint",
+        sql: include_str!("../migrations/007_media_visual_fingerprint.sql"),
+    },
 ];
 
 #[derive(Clone, Debug)]
@@ -456,6 +461,14 @@ mod tests {
         let sql = MIGRATIONS[6].sql;
         assert!(sql.contains("ADD COLUMN IF NOT EXISTS perceptual_hash bigint"));
         assert!(sql.contains("CREATE INDEX IF NOT EXISTS media_assets_perceptual_hash_idx"));
+        assert!(!sql.contains("BEGIN;"));
+        assert!(!sql.contains("COMMIT;"));
+    }
+
+    #[test]
+    fn media_visual_fingerprint_migration_adds_bytea_column() {
+        let sql = MIGRATIONS[7].sql;
+        assert!(sql.contains("ADD COLUMN IF NOT EXISTS visual_fingerprint bytea"));
         assert!(!sql.contains("BEGIN;"));
         assert!(!sql.contains("COMMIT;"));
     }

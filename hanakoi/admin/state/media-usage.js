@@ -6,8 +6,6 @@
 
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
 
-export const SIMILAR_HASH_MAX_DISTANCE = 8;
-
 export const MEDIA_CATEGORY_ORDER = Object.freeze([
   'all',
   'unused',
@@ -32,29 +30,6 @@ export const MEDIA_GROUP_ORDER = Object.freeze([
   'inline',
   'avatar',
 ]);
-
-export function parsePerceptualHash(hex) {
-  if (!hex || typeof hex !== 'string') return null;
-  try {
-    return BigInt(`0x${hex}`);
-  } catch {
-    return null;
-  }
-}
-
-export function hashDistance(a, b) {
-  let x = a ^ b;
-  let count = 0;
-  while (x > 0n) {
-    x &= x - 1n;
-    count += 1;
-  }
-  return count;
-}
-
-export function similarityPercent(distance) {
-  return Math.floor((Math.max(0, 64 - Math.min(64, distance)) * 100) / 64);
-}
 
 export function describeMediaRefs(item) {
   const refs = Array.isArray(item?._refs) ? item._refs : [];
@@ -171,12 +146,11 @@ export function classifyMediaList(mediaList, store) {
     }
   }
 
-  // 计算 64 位感知哈希两两汉明距离，找出视觉高度相似的图片并按连通簇分组，便于成对清理
-  const hashed = [];
-  for (let i = 0; i < list.length; i += 1) {
-    const h = parsePerceptualHash(list[i].perceptual_hash);
-    if (h !== null) hashed.push({ idx: i, id: list[i].id, hash: h });
-  }
+  // 直接消费后端多维视觉指纹（128 位双向 H+V dHash + 8×8 RGB 网格 + 宽高比）产出的 similar_peers，
+  // 并在当前列表内自动对称补边、剔除已删除项并按连通簇分组，保证前后端判定口径唯一一致。
+  const idxById = new Map();
+  for (let i = 0; i < list.length; i += 1) idxById.set(list[i].id, i);
+
   const peersByIdx = new Map();
   const parent = new Map();
   const findRoot = (x) => {
@@ -195,28 +169,29 @@ export function classifyMediaList(mediaList, store) {
     const rb = findRoot(b);
     if (ra !== rb) parent.set(rb, ra);
   };
-  for (let i = 0; i < hashed.length; i += 1) {
-    for (let j = i + 1; j < hashed.length; j += 1) {
-      const dist = hashDistance(hashed[i].hash, hashed[j].hash);
-      if (dist > SIMILAR_HASH_MAX_DISTANCE) continue;
-      const pct = similarityPercent(dist);
-      const a = hashed[i];
-      const b = hashed[j];
-      if (!parent.has(a.idx)) parent.set(a.idx, a.idx);
-      if (!parent.has(b.idx)) parent.set(b.idx, b.idx);
-      union(a.idx, b.idx);
-      let pa = peersByIdx.get(a.idx);
-      if (!pa) {
-        pa = [];
-        peersByIdx.set(a.idx, pa);
-      }
-      pa.push({ id: b.id, distance: dist, similarity: pct });
-      let pb = peersByIdx.get(b.idx);
-      if (!pb) {
-        pb = [];
-        peersByIdx.set(b.idx, pb);
-      }
-      pb.push({ id: a.id, distance: dist, similarity: pct });
+  const addEdge = (fromIdx, toId, distance, similarity) => {
+    let arr = peersByIdx.get(fromIdx);
+    if (!arr) {
+      arr = [];
+      peersByIdx.set(fromIdx, arr);
+    }
+    if (!arr.some((p) => p.id === toId)) {
+      arr.push({ id: toId, distance, similarity });
+    }
+  };
+
+  for (let i = 0; i < list.length; i += 1) {
+    const rawPeers = Array.isArray(list[i].similar_peers) ? list[i].similar_peers : [];
+    for (const peer of rawPeers) {
+      const j = idxById.get(peer?.id);
+      if (j === undefined || j === i) continue;
+      if (!parent.has(i)) parent.set(i, i);
+      if (!parent.has(j)) parent.set(j, j);
+      union(i, j);
+      const dist = Number(peer.distance) || 0;
+      const sim = Number(peer.similarity) || 0;
+      addEdge(i, list[j].id, dist, sim);
+      addEdge(j, list[i].id, dist, sim);
     }
   }
   const clusterOrder = new Map();
@@ -230,7 +205,9 @@ export function classifyMediaList(mediaList, store) {
     const primary = ordered[0] || 'unused';
     const refs = refMap.get(item.id) || [];
     const peers = peersByIdx.get(idx) || [];
-    if (peers.length > 1) peers.sort((a, b) => a.distance - b.distance);
+    if (peers.length > 1) {
+      peers.sort((a, b) => (b.similarity - a.similarity) || (a.distance - b.distance));
+    }
     let cluster = 0;
     if (peers.length) {
       const root = findRoot(idx);

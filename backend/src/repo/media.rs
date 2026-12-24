@@ -23,6 +23,7 @@ pub struct InsertMediaAsset {
     pub origin: String,
     pub source_url: Option<String>,
     pub perceptual_hash: Option<i64>,
+    pub visual_fingerprint: Option<Vec<u8>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -69,34 +70,36 @@ pub async fn find_by_sha256(
         .await?)
 }
 
-pub async fn list_missing_perceptual_hash(
+pub async fn list_missing_fingerprint(
     db: &impl ConnectionTrait,
 ) -> Result<Vec<media_assets::Model>, AppError> {
     Ok(media_assets::Entity::find()
         .filter(media_assets::Column::MediaType.starts_with("image/"))
-        .filter(media_assets::Column::PerceptualHash.is_null())
+        .filter(media_assets::Column::VisualFingerprint.is_null())
         .order_by_desc(media_assets::Column::CreatedAt)
         .all(db)
         .await?)
 }
 
-pub async fn list_with_perceptual_hash(
+pub async fn list_with_fingerprint(
     db: &impl ConnectionTrait,
 ) -> Result<Vec<media_assets::Model>, AppError> {
     Ok(media_assets::Entity::find()
-        .filter(media_assets::Column::PerceptualHash.is_not_null())
+        .filter(media_assets::Column::VisualFingerprint.is_not_null())
         .order_by_desc(media_assets::Column::CreatedAt)
         .all(db)
         .await?)
 }
 
-pub async fn update_perceptual_hash(
+pub async fn update_fingerprint(
     db: &impl ConnectionTrait,
     model: media_assets::Model,
     perceptual_hash: i64,
+    visual_fingerprint: Vec<u8>,
 ) -> Result<media_assets::Model, AppError> {
     let mut active = model.into_active_model();
     active.perceptual_hash = Set(Some(perceptual_hash));
+    active.visual_fingerprint = Set(Some(visual_fingerprint));
     Ok(active.update(db).await?)
 }
 
@@ -118,6 +121,7 @@ pub async fn insert(
         origin: Set(input.origin),
         source_url: Set(input.source_url),
         perceptual_hash: Set(input.perceptual_hash),
+        visual_fingerprint: Set(input.visual_fingerprint),
         created_at: NotSet,
     }
     .insert(db)

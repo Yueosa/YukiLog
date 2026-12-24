@@ -14,6 +14,7 @@ database/
     004_friend_health_and_series_sub.sql # 友链 24h 健康巡检列与独立系列订阅列
     005_comment_owner_flag.sql     # 评论站长本人鉴权标记与历史公开评论回填
     006_media_perceptual_hash.sql  # 媒体资产 64 位梯度感知哈希（dHash）列与索引
+    007_media_visual_fingerprint.sql # 媒体资产 208 字节多维视觉指纹（双向 H+V dHash + 8×8 RGB）
   scripts/
     migrate.sh                     # 纯 psql 按序执行脚本（无需 Rust 也可直接运行）
   src/

@@ -13,15 +13,22 @@ use crate::{
     entities::media_assets,
     error::AppError,
     ops::media::{
-        MAX_FETCH_BYTES, MediaStorage, SIMILAR_HASH_MAX_DISTANCE, compute_dhash_file, detect_media,
-        dhash_distance, dhash_similarity_percent, download_remote, format_dhash_hex,
-        generate_variants_and_hash, hex_lower, image_dimensions, remote_file_name,
-        remove_media_file, scan_external_images, supports_variants, write_staging_bytes,
+        MAX_FETCH_BYTES, MediaStorage, compute_fingerprint_file, detect_media, download_remote,
+        format_dhash_hex, generate_variants_and_hash, hex_lower, image_dimensions,
+        match_visual_fingerprints, remote_file_name, remove_media_file, scan_external_images,
+        supports_variants, write_staging_bytes,
     },
     repo,
 };
 
 const MAX_SIMILAR_RESULTS: usize = 5;
+
+#[derive(Clone, Debug, Serialize)]
+pub struct SimilarPeerRef {
+    pub id: Uuid,
+    pub distance: u32,
+    pub similarity: u8,
+}
 
 #[derive(Debug, Serialize)]
 pub struct MediaDto {
@@ -38,6 +45,8 @@ pub struct MediaDto {
     pub source_url: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub perceptual_hash: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub similar_peers: Vec<SimilarPeerRef>,
 }
 
 #[derive(Debug, Serialize)]
@@ -72,6 +81,7 @@ impl From<media_assets::Model> for MediaDto {
             origin: media.origin,
             source_url: media.source_url,
             perceptual_hash: media.perceptual_hash.map(format_dhash_hex),
+            similar_peers: Vec::new(),
         }
     }
 }
@@ -106,7 +116,45 @@ pub struct ExternalRefDto {
 
 pub async fn list_all(db: &DatabaseConnection) -> Result<Vec<MediaDto>, AppError> {
     let models = repo::media::list_all(db).await?;
-    Ok(models.into_iter().map(MediaDto::from).collect())
+    let mut peers: Vec<Vec<SimilarPeerRef>> = vec![Vec::new(); models.len()];
+    for i in 0..models.len() {
+        let Some(fp_a) = models[i].visual_fingerprint.as_deref() else {
+            continue;
+        };
+        let dims_a = model_dims(&models[i]);
+        for j in (i + 1)..models.len() {
+            let Some(fp_b) = models[j].visual_fingerprint.as_deref() else {
+                continue;
+            };
+            let dims_b = model_dims(&models[j]);
+            if let Some(matched) = match_visual_fingerprints(fp_a, dims_a, fp_b, dims_b) {
+                peers[i].push(SimilarPeerRef {
+                    id: models[j].id,
+                    distance: matched.distance,
+                    similarity: matched.similarity,
+                });
+                peers[j].push(SimilarPeerRef {
+                    id: models[i].id,
+                    distance: matched.distance,
+                    similarity: matched.similarity,
+                });
+            }
+        }
+    }
+    Ok(models
+        .into_iter()
+        .zip(peers)
+        .map(|(model, mut peer_list)| {
+            peer_list.sort_by(|a, b| {
+                b.similarity
+                    .cmp(&a.similarity)
+                    .then_with(|| a.distance.cmp(&b.distance))
+            });
+            let mut dto = MediaDto::from(model);
+            dto.similar_peers = peer_list;
+            dto
+        })
+        .collect())
 }
 
 pub async fn delete(
@@ -190,9 +238,11 @@ pub async fn persist_staged(
     }
 
     if let Some(mut existing) = repo::media::find_by_sha256(db, &sha256).await? {
-        if existing.perceptual_hash.is_none() && kind.image {
-            if let Ok(hash) = compute_dhash_for_model(storage, &existing).await {
-                if let Ok(updated) = repo::media::update_perceptual_hash(db, existing.clone(), hash).await {
+        if existing.visual_fingerprint.is_none() && kind.image {
+            if let Ok((hash, fp)) = compute_fingerprint_for_model(storage, &existing).await {
+                if let Ok(updated) =
+                    repo::media::update_fingerprint(db, existing.clone(), hash, fp).await
+                {
                     existing = updated;
                 }
             }
@@ -207,22 +257,29 @@ pub async fn persist_staged(
         ));
     }
 
-    // 生成 card/thumb 变体与 64 位感知哈希；变体失败不致命，尽量仍保留感知哈希
-    let (card_key, thumb_key, perceptual_hash) = if kind.image && supports_variants(kind.mime) {
-        match generate_variants_and_hash(storage, &sha256, &storage_key).await {
-            Ok((card_key, thumb_key, dhash)) => (Some(card_key), Some(thumb_key), Some(dhash)),
-            Err(error) => {
-                tracing::warn!(storage_key = %storage_key, %error, "failed to generate media variants");
-                let hash = compute_dhash_file(final_path.clone()).await.ok();
-                (None, None, hash)
+    // 生成 card/thumb 变体与 208 字节多维视觉指纹；变体失败不致命，尽量仍保留视觉指纹
+    let (card_key, thumb_key, perceptual_hash, visual_fingerprint) =
+        if kind.image && supports_variants(kind.mime) {
+            match generate_variants_and_hash(storage, &sha256, &storage_key).await {
+                Ok((card_key, thumb_key, dhash, fp)) => {
+                    (Some(card_key), Some(thumb_key), Some(dhash), Some(fp))
+                }
+                Err(error) => {
+                    tracing::warn!(storage_key = %storage_key, %error, "failed to generate media variants");
+                    match compute_fingerprint_file(final_path.clone()).await {
+                        Ok((dhash, fp)) => (None, None, Some(dhash), Some(fp)),
+                        Err(_) => (None, None, None, None),
+                    }
+                }
             }
-        }
-    } else if kind.image {
-        let hash = compute_dhash_file(final_path.clone()).await.ok();
-        (None, None, hash)
-    } else {
-        (None, None, None)
-    };
+        } else if kind.image {
+            match compute_fingerprint_file(final_path.clone()).await {
+                Ok((dhash, fp)) => (None, None, Some(dhash), Some(fp)),
+                Err(_) => (None, None, None, None),
+            }
+        } else {
+            (None, None, None, None)
+        };
 
     let (width, height) = dimensions
         .map(|(w, h)| (Some(w), Some(h)))
@@ -243,22 +300,35 @@ pub async fn persist_staged(
             origin: origin.to_owned(),
             source_url,
             perceptual_hash,
+            visual_fingerprint,
         },
     )
     .await;
 
     match model {
         Ok(model) => {
-            let similar_media = match model.perceptual_hash {
-                Some(hash) => {
+            let similar_media = match model.visual_fingerprint.as_deref() {
+                Some(fp) => {
                     let _ = backfill_missing_perceptual_hashes(db, storage).await;
-                    find_similar_media(db, model.id, hash).await.unwrap_or_default()
+                    find_similar_media(db, model.id, fp, model_dims(&model))
+                        .await
+                        .unwrap_or_default()
                 }
                 None => Vec::new(),
             };
+            let peer_refs: Vec<SimilarPeerRef> = similar_media
+                .iter()
+                .map(|item| SimilarPeerRef {
+                    id: item.media.id,
+                    distance: item.distance,
+                    similarity: item.similarity,
+                })
+                .collect();
+            let mut dto = MediaDto::from(model);
+            dto.similar_peers = peer_refs;
             Ok((
                 MediaUploadDto {
-                    media: MediaDto::from(model),
+                    media: dto,
                     duplicated: false,
                     similar_media,
                 },
@@ -319,22 +389,22 @@ pub async fn fetch_from_url(
     .await
 }
 
-/// 服务启动时后台静默为尚未计算感知哈希的历史图片补全 `perceptual_hash`，无需人工跑回填命令。
+/// 服务启动时后台静默为尚未计算多维视觉指纹的历史图片补全 `visual_fingerprint`（同时更新 `perceptual_hash`）。
 pub fn spawn_hash_backfill(db: DatabaseConnection, storage: MediaStorage) {
     tokio::spawn(async move {
         let count = backfill_missing_perceptual_hashes(&db, &storage).await;
         if count > 0 {
-            tracing::info!(backfilled = count, "media perceptual hashes backfilled");
+            tracing::info!(backfilled = count, "media visual fingerprints backfilled");
         }
     });
 }
 
-/// 为所有 `perceptual_hash IS NULL` 的历史图片计算 64 位 dHash（优先读取 360px 缩略图，耗时极低）。
+/// 为所有 `visual_fingerprint IS NULL` 的历史图片计算多维视觉指纹（优先读取 360px 缩略图，耗时极低）。
 pub async fn backfill_missing_perceptual_hashes(
     db: &DatabaseConnection,
     storage: &MediaStorage,
 ) -> usize {
-    let Ok(missing) = repo::media::list_missing_perceptual_hash(db).await else {
+    let Ok(missing) = repo::media::list_missing_fingerprint(db).await else {
         return 0;
     };
     if missing.is_empty() {
@@ -342,10 +412,10 @@ pub async fn backfill_missing_perceptual_hashes(
     }
     let mut updated = 0;
     for model in missing {
-        let Ok(hash) = compute_dhash_for_model(storage, &model).await else {
+        let Ok((hash, fp)) = compute_fingerprint_for_model(storage, &model).await else {
             continue;
         };
-        if repo::media::update_perceptual_hash(db, model, hash)
+        if repo::media::update_fingerprint(db, model, hash, fp)
             .await
             .is_ok()
         {
@@ -355,38 +425,50 @@ pub async fn backfill_missing_perceptual_hashes(
     updated
 }
 
-async fn compute_dhash_for_model(
+async fn compute_fingerprint_for_model(
     storage: &MediaStorage,
     model: &media_assets::Model,
-) -> Result<i64, AppError> {
+) -> Result<(i64, Vec<u8>), AppError> {
     let key = model
         .thumb_key
         .as_deref()
         .or(model.card_key.as_deref())
         .unwrap_or(&model.storage_key);
-    compute_dhash_file(storage.public_dir().join(key)).await
+    compute_fingerprint_file(storage.public_dir().join(key)).await
+}
+
+fn model_dims(model: &media_assets::Model) -> Option<(i32, i32)> {
+    match (model.width, model.height) {
+        (Some(w), Some(h)) if w > 0 && h > 0 => Some((w, h)),
+        _ => None,
+    }
 }
 
 async fn find_similar_media(
     db: &DatabaseConnection,
     exclude_id: Uuid,
-    target_hash: i64,
+    target_fp: &[u8],
+    target_dims: Option<(i32, i32)>,
 ) -> Result<Vec<SimilarMediaDto>, AppError> {
-    let candidates = repo::media::list_with_perceptual_hash(db).await?;
+    let candidates = repo::media::list_with_fingerprint(db).await?;
     let mut matches: Vec<SimilarMediaDto> = candidates
         .into_iter()
         .filter(|row| row.id != exclude_id)
         .filter_map(|row| {
-            let hash = row.perceptual_hash?;
-            let distance = dhash_distance(target_hash, hash);
-            (distance <= SIMILAR_HASH_MAX_DISTANCE).then(|| SimilarMediaDto {
+            let fp = row.visual_fingerprint.as_deref()?;
+            let matched = match_visual_fingerprints(target_fp, target_dims, fp, model_dims(&row))?;
+            Some(SimilarMediaDto {
                 media: MediaDto::from(row),
-                distance,
-                similarity: dhash_similarity_percent(distance),
+                distance: matched.distance,
+                similarity: matched.similarity,
             })
         })
         .collect();
-    matches.sort_by_key(|item| item.distance);
+    matches.sort_by(|a, b| {
+        b.similarity
+            .cmp(&a.similarity)
+            .then_with(|| a.distance.cmp(&b.distance))
+    });
     matches.truncate(MAX_SIMILAR_RESULTS);
     Ok(matches)
 }

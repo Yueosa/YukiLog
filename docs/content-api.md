@@ -40,8 +40,8 @@
 - `/api/admin/friend-links`、`/api/admin/friend-links/{id}`：友链 CRUD（响应包含健康巡检状态字段 `next_check_at`、`last_checked_at`、`last_check_status`、`last_check_error`、`consecutive_failures`、`auto_hidden`）；
 - `POST /api/admin/friend-links/{id}/check`：立即执行一次单条友链可达性探测（复用公网 IP 防 SSRF 校验，并按连续失败 3 次自动隐藏 / 恢复自动上架规则更新状态与站内通知）；
 - `GET /api/admin/media`：媒体选择列表（含 `origin`（`upload`/`fetched`）、
-  `source_url`、`perceptual_hash`（图片 16 位十六进制 64 位 dHash，视频为空）与
-  `card_url`/`thumb_url` 变体地址，无变体为 `null`）；
+  `source_url`、`perceptual_hash`、`similar_peers`（后端多维视觉指纹算出的高度相似媒体引
+  用列表，无相似项时省略）与 `card_url`/`thumb_url` 变体地址，无变体为 `null`）；
 - `POST /api/admin/media` 与 `POST /api/admin/media/fetch-url`：上传或拉取外链图片入库，
   响应在 `MediaDto` 基础上额外附带 `duplicated`（是否命中 SHA-256 精确去重复用旧图）与
   `similar_media`（视觉高度相似的已有媒体列表，含 `distance` 与 `similarity` 百分比）。
