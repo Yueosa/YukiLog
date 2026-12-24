@@ -21,6 +21,11 @@ import {
   syncPillThumb,
 } from '../../shared/core/motion.js';
 import { formatMonthDay, relTime, textFromHtml, truncate } from '../../shared/core/format.js';
+import {
+  bindAvatarFallbacks,
+  buildCommentAvatarChain,
+  renderAvatarImg,
+} from '../../shared/core/avatar.js';
 import { dynamicSharePath } from '../../shared/core/dynamic-share.js';
 import { navigatePath, parseQuery } from '../../shared/core/router.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
@@ -565,11 +570,15 @@ export class YukilogPageHome extends YukilogElement {
     const pulseHost = this.$('#rail-pulse-list');
     if (pulseHost) {
       const idCopy = PUBLIC_COPY.identity;
+      const ownerAvatarUrl = this.#site?.avatarUrl || '';
       renderInto(
         pulseHost,
         this.#pulse.length
-          ? html`${this.#pulse.map(
-              (item) => html`
+          ? html`${this.#pulse.map((item) => {
+              const chain = buildCommentAvatarChain(item, {
+                ownerAvatarUrl: item.kind === 'comment' ? ownerAvatarUrl : '',
+              });
+              return html`
                 <a
                   class="pulse-row"
                   href="${item.targetUrl}"
@@ -577,7 +586,7 @@ export class YukilogPageHome extends YukilogElement {
                 >
                   <span class="pulse-avatar" style="background:${paletteFor(item.author)}">
                     ${item.author.slice(0, 1)}
-                    ${item.avatarUrl ? html`<img src="${item.avatarUrl}" alt="" loading="lazy" data-fallback-img>` : ''}
+                    ${renderAvatarImg(chain)}
                   </span>
                   <div class="pulse-body">
                     <div class="pulse-meta">
@@ -591,13 +600,11 @@ export class YukilogPageHome extends YukilogElement {
                     </span>
                   </div>
                 </a>
-              `,
-            )}`
+              `;
+            })}`
           : html`<yukilog-empty text="${idCopy.pulseEmpty}"></yukilog-empty>`,
       );
-      for (const img of pulseHost.querySelectorAll('img[data-fallback-img]')) {
-        img.addEventListener('error', () => img.remove(), { once: true, signal: this.signal });
-      }
+      bindAvatarFallbacks(pulseHost, { signal: this.signal });
       this.#bindSpaLinks(pulseHost);
     }
   }

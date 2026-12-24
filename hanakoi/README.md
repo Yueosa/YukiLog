@@ -7,7 +7,7 @@ YukiLog 纯原生零构建前端（标准 HTML + 独立 CSS + 原生 ES Modules 
 - `shared/`：全站共享基础设施（公开站、管理端与 SSR 书简版共用）
   - `tokens/`：全站唯一设计 Token（`tokens.css`、独立按频分片 WOFF2 字体声明 `fonts.css`：寒蝉全圆 `unicode-range` 切片 + FiraCode 无损 WOFF2）、基础重置（`base.css`）、Shadow DOM 共享底座（`shadow-reset.css`：统一 `[data-tip]` 气泡、`.yk-pill-thumb` 弹簧滑块、`.yk-search-hit` 定位高亮、柔和 `::selection` 与防 `img` 蓝选拖拽）与自定义光标外置样式（`cursor-hide.css`）
   - `copy/`：UI 文案字典（`common.js` / `public.js` / `admin.js`），严禁在页面逻辑内散落硬编码 UI 文案
-  - `core/`：Web Components 基类（`element.js`、`loadStyleSheet` 零闪烁外置样式加载）、防 XSS 模板引擎（`html.js`）、路由（`router.js`）、全站导航历史与滚动进度恢复（`nav-state.js`）、响应式阅读偏好 Store（`reading-prefs.js`）、HTTP 客户端（`http.js`）、流体动效内核（`motion.js`）、跨页正文精准定位高亮（`highlight.js`）、零依赖二维码 SVG 生成器（`qrcode.js`）与纯前端动态分享海报导出引擎（`dynamic-share.js`）
+  - `core/`：Web Components 基类（`element.js`、`loadStyleSheet` 零闪烁外置样式加载）、防 XSS 模板引擎（`html.js`）、路由（`router.js`）、全站导航历史与滚动进度恢复（`nav-state.js`）、响应式阅读偏好 Store（`reading-prefs.js`）、HTTP 客户端（`http.js`）、流体动效内核（`motion.js`）、跨页正文精准定位高亮（`highlight.js`）、评论头像多级回退链与域名解析工具（`avatar.js`）、零依赖二维码 SVG 生成器（`qrcode.js`）与纯前端动态分享海报导出引擎（`dynamic-share.js`）
   - `components/`：全站共享 `<yukilog-*>` 组件库，拆分为公开站精简入口 `public.js`（含 `icon`、`button`、`action-menu`、`select`、`checkbox`、`segmented`、`pager`、`back-pill`、`toast`、`empty`、`image-viewer`、`cover`，绝不引入后台编辑器/CodeMirror 6）与管理端全量入口 `index.js`（含 `input`、`textarea`、`toggle`、`badge`、`card`、`modal`、`tag-input`、`tabs`、`prose`、`editor`、`media-picker`、`focal-picker`），并附独立分享海报样式表 `dynamic-share-poster.css`；`<yukilog-image-viewer>` 采用普通层级叠层（`--yk-z-lightbox: 400`）确保公开站自定义光标（`900`）与 Toast（`500`）不被 Top Layer 遮挡
   - `lianmarkup/`：由上游 `../LianMarkup` 单向同步的正文渲染样式/增强与 CodeMirror 6 源码编辑器（只同步不直接修改）
   - `ssr/`：书简版（`?ssr=1`）极简纯内容纸面样式表（`paper.css`，与 `tokens.css` / `prose.css` 配合使用）

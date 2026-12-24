@@ -199,6 +199,7 @@ export const publicApi = Object.freeze({
   createDynamicComment: async (id, body) => {
     const res = await apiRequest(`/api/dynamics/${id}/comments`, { method: 'POST', body });
     invalidatePrefix(`/api/public/dynamics/${id}/comments`);
+    if (res?.status === 'visible') invalidatePrefix('/api/public/dynamics?');
     invalidatePrefix('/api/public/pulse');
     return res;
   },

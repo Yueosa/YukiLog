@@ -2,7 +2,13 @@ use chrono::{DateTime, FixedOffset};
 use sea_orm::{DatabaseConnection, prelude::Uuid};
 use serde::{Deserialize, Serialize};
 
-use crate::{domain::status::CommentStatus, entities::comments, error::AppError, repo};
+use crate::{
+    domain::status::CommentStatus,
+    entities::comments,
+    error::AppError,
+    repo,
+    service::interactions::comment_avatar_urls,
+};
 
 #[derive(Debug, Deserialize)]
 pub struct CommentStatusWrite {
@@ -18,6 +24,10 @@ pub struct CommentDto {
     pub display_name: String,
     pub email: Option<String>,
     pub website: Option<String>,
+    pub avatar_url: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub avatar_fallbacks: Vec<String>,
+    pub is_owner: bool,
     pub content: String,
     pub user_agent: Option<String>,
     pub status: String,
@@ -26,6 +36,12 @@ pub struct CommentDto {
 
 impl From<comments::Model> for CommentDto {
     fn from(model: comments::Model) -> Self {
+        let mut urls = comment_avatar_urls(model.website.as_deref(), model.email.as_deref());
+        let avatar_url = if urls.is_empty() {
+            String::new()
+        } else {
+            urls.remove(0)
+        };
         Self {
             id: model.id,
             article_id: model.article_id,
@@ -34,6 +50,9 @@ impl From<comments::Model> for CommentDto {
             display_name: model.display_name,
             email: model.email,
             website: model.website,
+            avatar_url,
+            avatar_fallbacks: urls,
+            is_owner: model.is_owner,
             content: model.content,
             user_agent: model.user_agent,
             status: model.status,
@@ -73,9 +92,9 @@ pub async fn update_status(
     Ok(updated.into())
 }
 
-/// 审核通过一条“回复别人的评论”时调用：被回复者留了邮箱且不是自答，
+/// 审核通过或站长本人直接发布一条“回复别人的评论”时调用：被回复者留了邮箱且不是自答，
 /// 就入队一封 `comment_reply` 通知。唯一索引保证反复审核只发一封。
-async fn queue_comment_reply_notification(
+pub(crate) async fn queue_comment_reply_notification(
     db: &DatabaseConnection,
     reply: &comments::Model,
 ) -> Result<(), AppError> {

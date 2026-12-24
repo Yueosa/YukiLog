@@ -295,7 +295,7 @@ async fn build_dynamic_cards(
 pub(super) async fn load_moment_comments(
     state: &AppState,
     dynamic_ids: &[Uuid],
-    owner_name: &str,
+    owner_avatar: &str,
 ) -> Result<HashMap<Uuid, Vec<MomentComment>>, AppError> {
     let mut grouped = HashMap::new();
     if dynamic_ids.is_empty() {
@@ -307,7 +307,6 @@ pub(super) async fn load_moment_comments(
         .order_by_asc(comments::Column::CreatedAt)
         .all(&state.database)
         .await?;
-    let owner = owner_name.trim();
     let mut by_dynamic: HashMap<Uuid, Vec<comments::Model>> = HashMap::new();
     for model in models {
         if let Some(dynamic_id) = model.dynamic_id {
@@ -319,7 +318,7 @@ pub(super) async fn load_moment_comments(
         for model in models {
             by_parent.entry(model.parent_id).or_default().push(model);
         }
-        let roots = build_moment_comments(None, &mut by_parent, owner);
+        let roots = build_moment_comments(None, &mut by_parent, owner_avatar);
         grouped.insert(dynamic_id, roots);
     }
     Ok(grouped)
@@ -328,7 +327,7 @@ pub(super) async fn load_moment_comments(
 fn build_moment_comments(
     parent: Option<Uuid>,
     by_parent: &mut HashMap<Option<Uuid>, Vec<comments::Model>>,
-    owner: &str,
+    owner_avatar: &str,
 ) -> Vec<MomentComment> {
     by_parent
         .remove(&parent)
@@ -336,14 +335,18 @@ fn build_moment_comments(
         .into_iter()
         .map(|model| {
             let id = model.id;
-            let avatar_url = interactions::comment_avatar_url(
-                model.website.as_deref(),
-                model.email.as_deref(),
-            );
-            let children = build_moment_comments(Some(id), by_parent, owner);
+            let avatar_url = if model.is_owner && !owner_avatar.is_empty() {
+                owner_avatar.to_owned()
+            } else {
+                interactions::comment_avatar_url(
+                    model.website.as_deref(),
+                    model.email.as_deref(),
+                )
+            };
+            let children = build_moment_comments(Some(id), by_parent, owner_avatar);
             MomentComment {
                 fallback_svg: avatar_fallback(&model.display_name),
-                is_owner: model.display_name.trim() == owner,
+                is_owner: model.is_owner,
                 display_name: model.display_name,
                 website: model.website.unwrap_or_default(),
                 agent_label: markup::agent_label(model.user_agent.as_deref().unwrap_or("")),

@@ -7,12 +7,15 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::{
-    domain::{settings::validate_http_url, status::ContentStatus},
+    domain::{
+        settings::validate_http_url,
+        status::{CommentStatus, ContentStatus},
+    },
     entities::{articles, comments, dynamics},
     error::AppError,
     repo,
     service::{
-        normalize_optional_text,
+        comments as comment_service, normalize_optional_text,
         notifications::{self, NewNotification, NotificationKind},
     },
 };
@@ -33,6 +36,9 @@ pub struct PublicCommentDto {
     pub display_name: String,
     pub email: Option<String>,
     pub avatar_url: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub avatar_fallbacks: Vec<String>,
+    pub is_owner: bool,
     pub agent_label: String,
     pub website: Option<String>,
     pub content: String,
@@ -43,6 +49,7 @@ pub struct PublicCommentDto {
 pub struct SubmittedCommentDto {
     pub id: Uuid,
     pub status: &'static str,
+    pub is_owner: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -69,7 +76,12 @@ pub struct DynamicMetricsDto {
 
 impl From<comments::Model> for PublicCommentDto {
     fn from(model: comments::Model) -> Self {
-        let avatar_url = comment_avatar_url(model.website.as_deref(), model.email.as_deref());
+        let mut urls = comment_avatar_urls(model.website.as_deref(), model.email.as_deref());
+        let avatar_url = if urls.is_empty() {
+            String::new()
+        } else {
+            urls.remove(0)
+        };
         let agent_label = crate::markup::agent_label(model.user_agent.as_deref().unwrap_or(""));
         Self {
             id: model.id,
@@ -77,6 +89,8 @@ impl From<comments::Model> for PublicCommentDto {
             display_name: model.display_name,
             email: model.email,
             avatar_url,
+            avatar_fallbacks: urls,
+            is_owner: model.is_owner,
             agent_label,
             website: model.website,
             content: model.content,
@@ -219,17 +233,23 @@ pub async fn create_article_comment(
     article: &articles::Model,
     input: CommentWrite,
     user_agent: Option<String>,
+    is_owner: bool,
 ) -> Result<SubmittedCommentDto, AppError> {
     let email = normalize_optional_text(input.email);
     let website = normalize_optional_text(input.website);
     validate_comment_email(email.as_deref())?;
     validate_website(website.as_deref())?;
+    let status = if is_owner {
+        CommentStatus::Visible
+    } else {
+        CommentStatus::Pending
+    };
 
     let tx = db.begin().await?;
     ensure_visible_parent(&tx, input.parent_id, Some(article.id), None).await?;
-    let model = repo::comments::create_pending(
+    let model = repo::comments::create(
         &tx,
-        repo::comments::CreatePendingComment {
+        repo::comments::CreateComment {
             article_id: Some(article.id),
             dynamic_id: None,
             parent_id: input.parent_id,
@@ -238,26 +258,41 @@ pub async fn create_article_comment(
             website,
             content: input.content,
             user_agent,
+            status,
+            is_owner,
         },
     )
     .await?;
-    notifications::create(
-        &tx,
-        NewNotification {
-            kind: NotificationKind::Comment,
-            article_id: Some(article.id),
-            comment_id: Some(model.id),
-            friend_link_id: None,
-            title: format!("文章收到新评论：{}", article.title),
-            message: excerpt(&model.content, 500),
-            target_url: format!("/articles/{}#comments", article.slug),
-        },
-    )
-    .await?;
+    if !is_owner {
+        notifications::create(
+            &tx,
+            NewNotification {
+                kind: NotificationKind::Comment,
+                article_id: Some(article.id),
+                comment_id: Some(model.id),
+                friend_link_id: None,
+                title: format!("文章收到新评论：{}", article.title),
+                message: excerpt(&model.content, 500),
+                target_url: format!("/articles/{}#comments", article.slug),
+            },
+        )
+        .await?;
+    }
     tx.commit().await?;
+
+    if is_owner && model.parent_id.is_some() {
+        if let Err(error) = comment_service::queue_comment_reply_notification(db, &model).await {
+            tracing::warn!(
+                comment_id = %model.id,
+                %error,
+                "owner comment reply notification could not be queued"
+            );
+        }
+    }
     Ok(SubmittedCommentDto {
         id: model.id,
-        status: "pending",
+        status: status.as_str(),
+        is_owner,
     })
 }
 
@@ -266,17 +301,23 @@ pub async fn create_dynamic_comment(
     dynamic_id: Uuid,
     input: CommentWrite,
     user_agent: Option<String>,
+    is_owner: bool,
 ) -> Result<SubmittedCommentDto, AppError> {
     let email = normalize_optional_text(input.email);
     let website = normalize_optional_text(input.website);
     validate_comment_email(email.as_deref())?;
     validate_website(website.as_deref())?;
+    let status = if is_owner {
+        CommentStatus::Visible
+    } else {
+        CommentStatus::Pending
+    };
 
     let tx = db.begin().await?;
     ensure_visible_parent(&tx, input.parent_id, None, Some(dynamic_id)).await?;
-    let model = repo::comments::create_pending(
+    let model = repo::comments::create(
         &tx,
-        repo::comments::CreatePendingComment {
+        repo::comments::CreateComment {
             article_id: None,
             dynamic_id: Some(dynamic_id),
             parent_id: input.parent_id,
@@ -285,26 +326,41 @@ pub async fn create_dynamic_comment(
             website,
             content: input.content,
             user_agent,
+            status,
+            is_owner,
         },
     )
     .await?;
-    notifications::create(
-        &tx,
-        NewNotification {
-            kind: NotificationKind::Comment,
-            article_id: None,
-            comment_id: Some(model.id),
-            friend_link_id: None,
-            title: "动态收到新评论".to_owned(),
-            message: excerpt(&model.content, 500),
-            target_url: format!("/dynamics/{}", crate::service::dynamics::short_id(dynamic_id)),
-        },
-    )
-    .await?;
+    if !is_owner {
+        notifications::create(
+            &tx,
+            NewNotification {
+                kind: NotificationKind::Comment,
+                article_id: None,
+                comment_id: Some(model.id),
+                friend_link_id: None,
+                title: "动态收到新评论".to_owned(),
+                message: excerpt(&model.content, 500),
+                target_url: format!("/dynamics/{}", crate::service::dynamics::short_id(dynamic_id)),
+            },
+        )
+        .await?;
+    }
     tx.commit().await?;
+
+    if is_owner && model.parent_id.is_some() {
+        if let Err(error) = comment_service::queue_comment_reply_notification(db, &model).await {
+            tracing::warn!(
+                comment_id = %model.id,
+                %error,
+                "owner dynamic comment reply notification could not be queued"
+            );
+        }
+    }
     Ok(SubmittedCommentDto {
         id: model.id,
-        status: "pending",
+        status: status.as_str(),
+        is_owner,
     })
 }
 
@@ -456,18 +512,64 @@ async fn load_dynamic_metrics(
     })
 }
 
-pub fn comment_avatar_url(website: Option<&str>, email: Option<&str>) -> String {
+/// 评论头像多级候选链（按命中率与国内可达性排序）：
+/// 1. 纯数字 QQ 邮箱 → QQ 头像 CDN
+/// 2. 任意邮箱 → Cravatar (SHA-256) → WeAvatar (SHA-256)（均支持 `d=404` 以便自动回退）
+/// 3. 个人站点 → `https://{host}/favicon.ico`
+pub fn comment_avatar_urls(website: Option<&str>, email: Option<&str>) -> Vec<String> {
+    let mut urls = Vec::new();
+    if let Some(normalized_email) = email
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_lowercase)
+    {
+        if let Some(qq) = extract_qq_number(&normalized_email) {
+            push_unique(
+                &mut urls,
+                format!("https://q1.qlogo.cn/g?b=qq&nk={qq}&s=100"),
+            );
+        }
+        let digest = Sha256::digest(normalized_email.as_bytes());
+        push_unique(
+            &mut urls,
+            format!("https://cravatar.com/avatar/{digest:x}?d=404&s=128"),
+        );
+        push_unique(
+            &mut urls,
+            format!("https://weavatar.com/avatar/{digest:x}?d=404&s=128"),
+        );
+    }
     if let Some(host) = website
         .and_then(|value| value.parse::<Uri>().ok())
         .and_then(|uri| uri.host().map(str::to_owned))
     {
-        return format!("https://{host}/favicon.ico");
+        push_unique(&mut urls, format!("https://{host}/favicon.ico"));
     }
-    if let Some(email) = email {
-        let digest = Sha256::digest(email.trim().to_lowercase().as_bytes());
-        return format!("https://www.gravatar.com/avatar/{digest:x}?d=404");
+    urls
+}
+
+pub fn comment_avatar_url(website: Option<&str>, email: Option<&str>) -> String {
+    comment_avatar_urls(website, email)
+        .into_iter()
+        .next()
+        .unwrap_or_default()
+}
+
+fn extract_qq_number(normalized_email: &str) -> Option<&str> {
+    let local = normalized_email.strip_suffix("@qq.com")?;
+    let valid_len = (5..=11).contains(&local.len());
+    let starts_nonzero = local
+        .as_bytes()
+        .first()
+        .is_some_and(|b| (b'1'..=b'9').contains(b));
+    let all_digits = local.bytes().all(|b| b.is_ascii_digit());
+    (valid_len && starts_nonzero && all_digits).then_some(local)
+}
+
+fn push_unique(list: &mut Vec<String>, candidate: String) {
+    if !candidate.is_empty() && !list.contains(&candidate) {
+        list.push(candidate);
     }
-    String::new()
 }
 
 pub fn stable_rate_key(value: &str) -> Uuid {
@@ -537,14 +639,32 @@ mod tests {
     }
 
     #[test]
-    fn avatar_url_prefers_website_favicon_then_gravatar() {
+    fn avatar_urls_build_ordered_fallback_chain() {
+        let qq_and_site = comment_avatar_urls(
+            Some("https://example.com/blog"),
+            Some(" 12345678@QQ.COM "),
+        );
+        assert_eq!(qq_and_site.len(), 4);
+        assert_eq!(qq_and_site[0], "https://q1.qlogo.cn/g?b=qq&nk=12345678&s=100");
+        assert!(qq_and_site[1].starts_with("https://cravatar.com/avatar/"));
+        assert!(qq_and_site[1].ends_with("?d=404&s=128"));
+        assert!(qq_and_site[2].starts_with("https://weavatar.com/avatar/"));
+        assert_eq!(qq_and_site[3], "https://example.com/favicon.ico");
+
+        let normal_email = comment_avatar_urls(None, Some(" A@B.co "));
+        assert_eq!(normal_email.len(), 2);
+        assert!(normal_email[0].starts_with("https://cravatar.com/avatar/"));
+        assert!(normal_email[1].starts_with("https://weavatar.com/avatar/"));
+
+        // 非纯数字 @qq.com 别名不拼 QQ 头像，直接走 Cravatar/WeAvatar
+        let qq_alias = comment_avatar_urls(None, Some("alice@qq.com"));
+        assert_eq!(qq_alias.len(), 2);
+        assert!(qq_alias[0].starts_with("https://cravatar.com/avatar/"));
+
         assert_eq!(
-            comment_avatar_url(Some("https://example.com/blog"), Some("a@b.co")),
+            comment_avatar_url(Some("https://example.com/blog"), None),
             "https://example.com/favicon.ico"
         );
-        let gravatar = comment_avatar_url(None, Some(" A@B.co "));
-        assert!(gravatar.starts_with("https://www.gravatar.com/avatar/"));
-        assert!(gravatar.ends_with("?d=404"));
         assert_eq!(comment_avatar_url(None, None), "");
         assert_eq!(comment_avatar_url(Some("not a url"), None), "");
     }

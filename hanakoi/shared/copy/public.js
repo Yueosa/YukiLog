@@ -257,6 +257,7 @@ export const PUBLIC_COPY = Object.freeze({
     fieldContentPlaceholder: '想说什么都可以，慢一点也没关系。',
     submit: '寄出评论',
     submitted: '评论已寄出，审核通过后会显示。',
+    submittedOwner: '已以站长身份公开发布。',
     closed: '当前内容已关闭评论。',
     note: '评论审核后公开展示。',
   }),

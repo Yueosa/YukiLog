@@ -18,7 +18,7 @@ use crate::{
     ops::media::{MediaStorage, detect_media, download_remote},
     repo,
     service::{
-        dynamics::short_id as dynamic_short_id, interactions::comment_avatar_url,
+        dynamics::short_id as dynamic_short_id, interactions::comment_avatar_urls,
         media as media_service, settings as settings_service, subscriptions,
     },
 };
@@ -174,10 +174,18 @@ pub async fn pulse(db: &DatabaseConnection) -> Result<PulseResponse, AppError> {
         } else {
             continue;
         };
+        let mut urls = comment_avatar_urls(comment.website.as_deref(), comment.email.as_deref());
+        let avatar_url = if urls.is_empty() {
+            String::new()
+        } else {
+            urls.remove(0)
+        };
         items.push(PulseItem {
             kind: "comment",
             author: comment.display_name,
-            avatar_url: comment_avatar_url(comment.website.as_deref(), comment.email.as_deref()),
+            avatar_url,
+            avatar_fallbacks: urls,
+            is_owner: comment.is_owner,
             target_title: title,
             target_url: url,
             created_at: comment.created_at,
@@ -201,6 +209,8 @@ pub async fn pulse(db: &DatabaseConnection) -> Result<PulseResponse, AppError> {
             kind: "friend",
             author: friend.name,
             avatar_url,
+            avatar_fallbacks: Vec::new(),
+            is_owner: false,
             target_title: String::new(),
             target_url: friend.url,
             created_at: friend.created_at,

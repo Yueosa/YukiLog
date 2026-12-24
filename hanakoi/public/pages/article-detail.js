@@ -27,6 +27,12 @@ import {
 } from '../../shared/core/motion.js';
 import { FONT_PRESETS, LAYOUT_PRESETS, readingPrefs } from '../../shared/core/reading-prefs.js';
 import { formatDate, formatDotDate } from '../../shared/core/format.js';
+import {
+  bindAvatarFallbacks,
+  buildCommentAvatarChain,
+  hostOfUrl,
+  renderAvatarImg,
+} from '../../shared/core/avatar.js';
 import { navigatePath, parseQuery } from '../../shared/core/router.js';
 import { paletteFor } from '../../shared/components/cover.js';
 import { openImageViewer } from '../../shared/components/image-viewer.js';
@@ -1092,7 +1098,7 @@ export class YukilogPageArticle extends YukilogElement {
     if (!host || !this.#article) return;
 
     const cm = PUBLIC_COPY.comments;
-    const ownerName = this.#site?.ownerName || '';
+    const ownerAvatarUrl = this.#site?.avatarUrl || '';
     const roots = this.#comments.filter((item) => !item.parentId);
     const childrenByParent = new Map();
     for (const item of this.#comments) {
@@ -1102,11 +1108,60 @@ export class YukilogPageArticle extends YukilogElement {
       childrenByParent.set(item.parentId, list);
     }
 
-    const renderAvatar = (item) => html`
-      <span class="comment-avatar" style="background:${paletteFor(item.displayName)}">
-        ${item.displayName.slice(0, 1)}
-        ${item.avatarUrl ? html`<img src="${item.avatarUrl}" alt="" loading="lazy" data-fallback-img>` : ''}
-      </span>
+    const renderAvatar = (item) => {
+      const chain = buildCommentAvatarChain(item, { ownerAvatarUrl });
+      return html`
+        <span class="comment-avatar" style="background:${paletteFor(item.displayName)}">
+          ${item.displayName.slice(0, 1)}
+          ${renderAvatarImg(chain)}
+        </span>
+      `;
+    };
+
+    const renderMeta = (item) => {
+      if (!item.website && !item.email) return '';
+      const host = hostOfUrl(item.website);
+      return html`
+        <div class="comment-meta">
+          ${item.website
+            ? html`
+                <a class="comment-meta-item is-link" href="${item.website}" target="_blank" rel="ugc nofollow noopener noreferrer">
+                  <yukilog-icon name="globe" size="11"></yukilog-icon>
+                  <span>${host || item.website}</span>
+                </a>
+              `
+            : ''}
+          ${item.email
+            ? html`
+                <span class="comment-meta-item">
+                  <yukilog-icon name="mail" size="11"></yukilog-icon>
+                  <span>${item.email}</span>
+                </span>
+              `
+            : ''}
+        </div>
+      `;
+    };
+
+    const renderHeader = (item, replyTargetId) => html`
+      <header>
+        ${renderAvatar(item)}
+        <div class="comment-who">
+          <div class="comment-line">
+            ${item.website
+              ? html`<a class="comment-name is-link" href="${item.website}" target="_blank" rel="ugc nofollow noopener noreferrer">${item.displayName}</a>`
+              : html`<span class="comment-name">${item.displayName}</span>`}
+            ${item.isOwner
+              ? html`<span class="comment-owner-tag">${PUBLIC_COPY.articles.ownerBadge}</span>`
+              : ''}
+            <time>${formatDate(item.createdAt, { withTime: true })}</time>
+          </div>
+          ${renderMeta(item)}
+        </div>
+        ${this.#article.allowComments
+          ? html`<button type="button" class="comment-reply-btn" data-reply="${replyTargetId}" data-rname="${item.displayName}">${cm.reply}</button>`
+          : ''}
+      </header>
     `;
 
     renderInto(
@@ -1117,19 +1172,7 @@ export class YukilogPageArticle extends YukilogElement {
               ${roots.map(
                 (item) => html`
                   <li class="comment">
-                    <header>
-                      ${renderAvatar(item)}
-                      <div class="comment-line">
-                        <span class="comment-name">${item.displayName}</span>
-                        ${ownerName && item.displayName === ownerName
-                          ? html`<span class="comment-owner-tag">${PUBLIC_COPY.articles.ownerBadge}</span>`
-                          : ''}
-                        <time>${formatDate(item.createdAt, { withTime: true })}</time>
-                      </div>
-                      ${this.#article.allowComments
-                        ? html`<button type="button" class="comment-reply-btn" data-reply="${item.id}" data-rname="${item.displayName}">${cm.reply}</button>`
-                        : ''}
-                    </header>
+                    ${renderHeader(item, item.id)}
                     <p>${rawHtml(item.contentHtml)}</p>
                     ${(childrenByParent.get(item.id) || []).length
                       ? html`
@@ -1137,19 +1180,7 @@ export class YukilogPageArticle extends YukilogElement {
                             ${childrenByParent.get(item.id).map(
                               (child) => html`
                                 <li class="comment">
-                                  <header>
-                                    ${renderAvatar(child)}
-                                    <div class="comment-line">
-                                      <span class="comment-name">${child.displayName}</span>
-                                      ${ownerName && child.displayName === ownerName
-                                        ? html`<span class="comment-owner-tag">${PUBLIC_COPY.articles.ownerBadge}</span>`
-                                        : ''}
-                                      <time>${formatDate(child.createdAt, { withTime: true })}</time>
-                                    </div>
-                                    ${this.#article.allowComments
-                                      ? html`<button type="button" class="comment-reply-btn" data-reply="${item.id}" data-rname="${child.displayName}">${cm.reply}</button>`
-                                      : ''}
-                                  </header>
+                                  ${renderHeader(child, item.id)}
                                   <p>${rawHtml(child.contentHtml)}</p>
                                 </li>
                               `,
@@ -1165,9 +1196,7 @@ export class YukilogPageArticle extends YukilogElement {
         : html`<p class="comment-note is-spaced">${cm.empty}</p>`,
     );
 
-    for (const img of host.querySelectorAll('img[data-fallback-img]')) {
-      img.addEventListener('error', () => img.remove(), { once: true });
-    }
+    bindAvatarFallbacks(host, { signal: this.signal });
     for (const btn of host.querySelectorAll('[data-reply]')) {
       btn.addEventListener('click', () => {
         this.#replyTo = { id: btn.dataset.reply, name: btn.dataset.rname };
@@ -1197,7 +1226,7 @@ export class YukilogPageArticle extends YukilogElement {
       const finalContent = this.#replyTo && !rawContent.startsWith(`@${this.#replyTo.name}`)
         ? `${prefix}${rawContent}`
         : rawContent;
-      await publicApi.createArticleComment(this.#article.id, {
+      const submitted = await publicApi.createArticleComment(this.#article.id, {
         parent_id: this.#replyTo?.id || null,
         display_name: this.#form.display_name.trim(),
         email: this.#form.email.trim() || null,
@@ -1210,7 +1239,18 @@ export class YukilogPageArticle extends YukilogElement {
       const ta = this.$('#compose-textarea');
       if (ta) ta.value = '';
       this.#syncComposeState();
-      toast.success(PUBLIC_COPY.comments.submitted);
+      if (submitted?.status === 'visible') {
+        try {
+          const refreshed = await publicApi.articleComments(this.#article.slug);
+          this.#comments = refreshed.items || [];
+          this.#renderCommentsList();
+        } catch {
+          // 忽略列表刷新异常，评论本身已落库
+        }
+        toast.success(PUBLIC_COPY.comments.submittedOwner);
+      } else {
+        toast.success(PUBLIC_COPY.comments.submitted);
+      }
     } catch (err) {
       toast.error(err?.message || COMMON_COPY.status.unknownError);
     } finally {

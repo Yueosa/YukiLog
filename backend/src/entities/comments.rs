@@ -14,6 +14,7 @@ pub struct Model {
     pub content: String,
     pub user_agent: Option<String>,
     pub status: String,
+    pub is_owner: bool,
     pub created_at: DateTimeWithTimeZone,
 }
 

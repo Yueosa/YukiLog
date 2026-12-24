@@ -12,6 +12,12 @@ import { scrollAndHighlightInRoot } from '../../shared/core/highlight.js';
 import { animateEntrance, animateStagger, isReducedMotion, notifyBootPageReady, onPageReveal, scrollToHashTarget } from '../../shared/core/motion.js';
 import { formatDate, relTime } from '../../shared/core/format.js';
 import {
+  bindAvatarFallbacks,
+  buildCommentAvatarChain,
+  hostOfUrl,
+  renderAvatarImg,
+} from '../../shared/core/avatar.js';
+import {
   DYNAMIC_SHARE_ITEMS,
   handleDynamicShareAction,
   shortDynamicId,
@@ -377,8 +383,9 @@ export class YukilogPageDynamics extends YukilogElement {
 
     this.#submitting = true;
     this.#renderComposer();
+    const targetId = this.#selectedId;
     try {
-      await publicApi.createDynamicComment(this.#selectedId, {
+      const submitted = await publicApi.createDynamicComment(targetId, {
         parent_id: this.#replyTo?.id || null,
         display_name: this.#draft.display_name.trim(),
         email: this.#draft.email.trim() || null,
@@ -388,7 +395,23 @@ export class YukilogPageDynamics extends YukilogElement {
       this.#draft.content = '';
       this.#replyTo = null;
       this.#composerExpanded = false;
-      toast.success(PUBLIC_COPY.comments.submitted);
+      if (submitted?.status === 'visible') {
+        try {
+          const refreshed = await publicApi.dynamicComments(targetId);
+          const items = refreshed.items || [];
+          this.#commentsCache.set(targetId, items);
+          const dyn = this.#items.find((d) => d.id === targetId);
+          if (dyn) dyn.commentCount = items.length;
+          const btnSpan = this.$(`[data-open-cm="${CSS.escape(targetId)}"] span`);
+          if (btnSpan) btnSpan.textContent = PUBLIC_COPY.dynamics.commentsToggle(items.length);
+          if (this.#selectedId === targetId) this.#renderCommentPane(false);
+        } catch {
+          // 忽略列表刷新异常，评论本身已落库
+        }
+        toast.success(PUBLIC_COPY.comments.submittedOwner);
+      } else {
+        toast.success(PUBLIC_COPY.comments.submitted);
+      }
     } catch (err) {
       toast.error(err?.message || COMMON_COPY.status.unknownError);
     } finally {
@@ -564,7 +587,7 @@ export class YukilogPageDynamics extends YukilogElement {
     const comments = selected ? (this.#commentsCache.get(selected.id) || []) : [];
     const c = PUBLIC_COPY.dynamics;
     const cmCopy = PUBLIC_COPY.comments;
-    const ownerName = this.#site?.ownerName || PUBLIC_COPY.identity.defaultOwner;
+    const ownerAvatarUrl = this.#site?.avatarUrl || '';
 
     const countEl = this.$('#cm-pane-count');
     if (countEl) {
@@ -587,12 +610,10 @@ export class YukilogPageDynamics extends YukilogElement {
                     <span>${c.emptyComments}</span>
                   </div>
                 `
-              : this.#buildCommentTreeHtml(comments, ownerName),
+              : this.#buildCommentTreeHtml(comments, ownerAvatarUrl),
       );
 
-      for (const img of scrollHost.querySelectorAll('img[data-fallback-img]')) {
-        img.addEventListener('error', () => img.remove(), { once: true, signal: this.signal });
-      }
+      bindAvatarFallbacks(scrollHost, { signal: this.signal });
       for (const btn of scrollHost.querySelectorAll('[data-reply]')) {
         btn.addEventListener('click', () => {
           const rootId = btn.dataset.reply;
@@ -622,7 +643,7 @@ export class YukilogPageDynamics extends YukilogElement {
     this.#renderComposer();
   }
 
-  #buildCommentTreeHtml(comments, ownerName) {
+  #buildCommentTreeHtml(comments, ownerAvatarUrl) {
     const roots = comments.filter((cm) => !cm.parentId);
     const childrenByParent = new Map();
     for (const cm of comments) {
@@ -634,17 +655,19 @@ export class YukilogPageDynamics extends YukilogElement {
 
     // 后端约束两层结构：回复一级评论挂其 id；回复楼中楼子评论同样归入该楼一级 id 并自动 @对方
     const renderRow = (cm, rootId, isChild) => {
-      const isOwner = ownerName && cm.displayName === ownerName;
+      const isOwner = Boolean(cm.isOwner);
+      const chain = buildCommentAvatarChain(cm, { ownerAvatarUrl });
+      const host = hostOfUrl(cm.website);
       return html`
         <div class="cm-row">
           <span class="cm-avatar" style="background:${paletteFor(cm.displayName)}">
             ${cm.displayName.slice(0, 1)}
-            ${cm.avatarUrl ? html`<img src="${cm.avatarUrl}" alt="" loading="lazy" data-fallback-img>` : ''}
+            ${renderAvatarImg(chain)}
           </span>
           <div class="cm-main">
             <div class="cm-head">
               ${cm.website
-                ? html`<a class="cm-name" href="${cm.website}" target="_blank" rel="noopener noreferrer">${cm.displayName}</a>`
+                ? html`<a class="cm-name" href="${cm.website}" target="_blank" rel="ugc nofollow noopener noreferrer">${cm.displayName}</a>`
                 : html`<span class="cm-name">${cm.displayName}</span>`}
               ${isOwner ? html`<span class="owner-badge">${PUBLIC_COPY.articles.ownerBadge}</span>` : ''}
               <time data-tip="${formatDate(cm.createdAt, { withTime: true })}">${relTime(cm.createdAt)}</time>
@@ -656,6 +679,28 @@ export class YukilogPageDynamics extends YukilogElement {
                 data-child="${isChild ? '1' : '0'}"
               >${PUBLIC_COPY.comments.reply}</button>
             </div>
+            ${cm.website || cm.email
+              ? html`
+                  <div class="cm-meta">
+                    ${cm.website
+                      ? html`
+                          <a class="cm-meta-item is-link" href="${cm.website}" target="_blank" rel="ugc nofollow noopener noreferrer">
+                            <yukilog-icon name="globe" size="11"></yukilog-icon>
+                            <span>${host || cm.website}</span>
+                          </a>
+                        `
+                      : ''}
+                    ${cm.email
+                      ? html`
+                          <span class="cm-meta-item">
+                            <yukilog-icon name="mail" size="11"></yukilog-icon>
+                            <span>${cm.email}</span>
+                          </span>
+                        `
+                      : ''}
+                  </div>
+                `
+              : ''}
             <p class="cm-text">${rawHtml(cm.contentHtml)}</p>
           </div>
         </div>

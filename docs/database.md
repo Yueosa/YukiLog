@@ -179,11 +179,12 @@ Slug 历史表。部分索引 `articles_featured_idx` 只覆盖已发布且带�
 | `dynamic_id` | 被评论动态；与 `article_id` 必须且只能有一个。 |
 | `parent_id` | 可选父评论；回复时写。 |
 | `display_name` | 访客公开昵称；提交时写，评论区读取。 |
-| `email` | 可选邮箱；提交时写，填了随评论公开展示，另用于派生 Gravatar。可空；非空时受 `comments_email_shape` 约束（3–254 字符且含非首尾 `@`）。 |
-| `website` | 可选公开网站；提交时写。 |
+| `email` | 可选邮箱；提交时写，填了随评论公开展示，并用于派生 QQ 头像 / Cravatar / WeAvatar 候选链。可空；非空时受 `comments_email_shape` 约束（3–254 字符且含非首尾 `@`）。 |
+| `website` | 可选公开网站；提交时写，另作为头像候选链末尾 `https://{host}/favicon.ico` 兜底。 |
 | `content` | 评论正文；提交时写，审核和评论区读取。 |
-| `user_agent` | 提交时的 User-Agent 请求头原文（截断 512 字符）；公开时解析为 `agent_label` 短标签展示。 |
-| `status` | `pending`、`visible` 或 `hidden`；提交和审核时写。 |
+| `user_agent` | 提交时的 User-Agent 请求头原文（截断 512 字符）；沉浸版 SPA 公开评论区刻意不展示 UA。 |
+| `status` | `pending`、`visible` 或 `hidden`；普通访客默认 `pending`，服务端验证管理员会话后自动 `visible`。 |
+| `is_owner` | 布尔标记，默认 `false`；仅后端校验管理员登录会话通过时写入 `true`，杜绝访客凭同名昵称伪造「站长」身份。 |
 | `created_at` | 提交时间。 |
 
 数据库触发器保证回复与父评论属于同一篇文章或同一条动态。后端仍负责 URL
@@ -360,7 +361,8 @@ URL 协议与 SSRF、JSON 组件 schema、限流及把约束错误转换为可�
 - `002_cleanup_legacy_appearance.sql`：将 `hero_title` / `hero_title_accent` 提升为一等字段（兼容从旧 `theme.parts` 无损迁移），移除废弃的 `theme` 与 `shell_layout` 列；
 - `003_drop_owner_bio.sql`：移除不再使用的 `site_settings.owner_bio` 列；
 - `004_friend_health_and_series_sub.sql`：为 `friend_links` 新增 24 小时健康巡检与自动下架/复活字段，为 `subscribers` 新增独立系列订阅开关 `subscribe_series` 并扩展选择约束；
-- 后续所有改动一律追加 `005_xxx.sql`……禁止修改已发布版本 SQL。
+- `005_comment_owner_flag.sql`：为 `comments` 新增 `is_owner` 服务端鉴权标记，并一次性回填既有已公开且昵称等于站长名的历史评论；
+- 后续所有改动一律追加 `006_xxx.sql`……禁止修改已发布版本 SQL。
 
 版本元数据自标注于 `yukilog_schema_migrations (version, name, checksum, applied_at)`。
 迁移执行器（`yukilog-migration up|status|verify` 与纯 `psql` 入口 `database/scripts/migrate.sh`）

@@ -161,7 +161,7 @@ pub async fn dynamic_list(
     let has_next = dynamics.len() as u64 > DYNAMIC_PAGE_SIZE;
     dynamics.truncate(DYNAMIC_PAGE_SIZE as usize);
     let ids = dynamics.iter().map(|item| item.id).collect::<Vec<_>>();
-    let mut comments = load_moment_comments(&state, &ids, &site.owner_name).await?;
+    let mut comments = load_moment_comments(&state, &ids, &site.avatar_url).await?;
     for item in &mut dynamics {
         item.comments = comments.remove(&item.id).unwrap_or_default();
         item.comment_count = moment_comment_count(&item.comments);
@@ -215,7 +215,7 @@ pub async fn dynamic_detail(
     let Some(mut item) = load_dynamic_by_key(&state, &key).await? else {
         return Err(AppError::NotFound);
     };
-    let mut comments = load_moment_comments(&state, &[item.id], &site.owner_name).await?;
+    let mut comments = load_moment_comments(&state, &[item.id], &site.avatar_url).await?;
     item.comments = comments.remove(&item.id).unwrap_or_default();
     item.comment_count = moment_comment_count(&item.comments);
     item.comments_html = moment_comments_html(&item.comments);

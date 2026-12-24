@@ -69,24 +69,33 @@ pub async fn create_article_comment(
     Path(article_id): Path<Uuid>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
+    jar: CookieJar,
     Json(input): Json<CommentWrite>,
 ) -> Result<Json<SubmittedCommentDto>, AppError> {
     guard::verify_public_origin(&state.auth, &headers)?;
     interactions::validate_comment_input(&input)?;
     let article = interactions::ensure_article_published(&state.database, article_id, true).await?;
-    enforce_comment_limit(&state, &headers, peer, article_id).await?;
+    let is_owner = guard::authorize_write(&state, &headers, &jar).await.is_ok();
+    if !is_owner {
+        enforce_comment_limit(&state, &headers, peer, article_id).await?;
+    }
     let author = input.display_name.trim().to_owned();
     let submitted = interactions::create_article_comment(
         &state.database,
         &article,
         input,
         capture_user_agent(&headers),
+        is_owner,
     )
     .await?;
-    state.events.publish(AdminEvent::comment_created(format!(
-        "文章《{}》收到来自 {} 的新评论",
-        article.title, author
-    )));
+    if is_owner {
+        state.events.publish(AdminEvent::content_changed("comments"));
+    } else {
+        state.events.publish(AdminEvent::comment_created(format!(
+            "文章《{}》收到来自 {} 的新评论",
+            article.title, author
+        )));
+    }
     Ok(Json(submitted))
 }
 
@@ -104,23 +113,32 @@ pub async fn create_dynamic_comment(
     Path(dynamic_id): Path<Uuid>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
+    jar: CookieJar,
     Json(input): Json<CommentWrite>,
 ) -> Result<Json<SubmittedCommentDto>, AppError> {
     guard::verify_public_origin(&state.auth, &headers)?;
     interactions::validate_comment_input(&input)?;
     interactions::ensure_dynamic_published(&state.database, dynamic_id, true).await?;
-    enforce_comment_limit(&state, &headers, peer, dynamic_id).await?;
+    let is_owner = guard::authorize_write(&state, &headers, &jar).await.is_ok();
+    if !is_owner {
+        enforce_comment_limit(&state, &headers, peer, dynamic_id).await?;
+    }
     let author = input.display_name.trim().to_owned();
     let submitted = interactions::create_dynamic_comment(
         &state.database,
         dynamic_id,
         input,
         capture_user_agent(&headers),
+        is_owner,
     )
     .await?;
-    state
-        .events
-        .publish(AdminEvent::comment_created(format!("动态收到来自 {author} 的新评论")));
+    if is_owner {
+        state.events.publish(AdminEvent::content_changed("comments"));
+    } else {
+        state
+            .events
+            .publish(AdminEvent::comment_created(format!("动态收到来自 {author} 的新评论")));
+    }
     Ok(Json(submitted))
 }
 

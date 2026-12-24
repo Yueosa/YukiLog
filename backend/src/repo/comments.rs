@@ -5,7 +5,7 @@ use sea_orm::{
 
 use crate::{domain::status::CommentStatus, entities::comments, error::AppError};
 
-pub struct CreatePendingComment {
+pub struct CreateComment {
     pub article_id: Option<Uuid>,
     pub dynamic_id: Option<Uuid>,
     pub parent_id: Option<Uuid>,
@@ -14,6 +14,8 @@ pub struct CreatePendingComment {
     pub website: Option<String>,
     pub content: String,
     pub user_agent: Option<String>,
+    pub status: CommentStatus,
+    pub is_owner: bool,
 }
 
 pub async fn list_all(db: &impl ConnectionTrait) -> Result<Vec<comments::Model>, AppError> {
@@ -75,9 +77,9 @@ pub async fn find_visible_parent(
         .await?)
 }
 
-pub async fn create_pending(
+pub async fn create(
     db: &impl ConnectionTrait,
-    input: CreatePendingComment,
+    input: CreateComment,
 ) -> Result<comments::Model, AppError> {
     Ok(comments::ActiveModel {
         id: NotSet,
@@ -89,7 +91,8 @@ pub async fn create_pending(
         website: Set(input.website),
         content: Set(input.content),
         user_agent: Set(input.user_agent),
-        status: Set(CommentStatus::Pending.as_str().to_owned()),
+        status: Set(input.status.as_str().to_owned()),
+        is_owner: Set(input.is_owner),
         created_at: NotSet,
     }
     .insert(db)

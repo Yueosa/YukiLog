@@ -181,8 +181,12 @@ pub struct CommentItem {
     pub id: Uuid,
     pub parent_id: Option<Uuid>,
     pub display_name: String,
+    pub email: Option<String>,
     pub avatar_url: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub avatar_fallbacks: Vec<String>,
     pub website: Option<String>,
+    pub is_owner: bool,
     pub content_html: String,
     pub created_at: String,
 }
@@ -241,6 +245,9 @@ pub struct PulseItem {
     pub kind: &'static str,
     pub author: String,
     pub avatar_url: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub avatar_fallbacks: Vec<String>,
+    pub is_owner: bool,
     pub target_title: String,
     pub target_url: String,
     pub created_at: DateTime<FixedOffset>,

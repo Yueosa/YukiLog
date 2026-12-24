@@ -314,16 +314,27 @@
 }
 
 .cm-avatar {
+  position: relative;
   display: grid;
   width: 38px;
   height: 38px;
   place-items: center;
+  overflow: hidden;
   border-radius: 50%;
   color: #ffffff;
   font-family: var(--yk-font-serif);
   font-size: 15px;
   font-weight: 700;
   flex: none;
+}
+
+.cm-avatar img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: var(--yk-color-surface);
 }
 
 .cm-main {
@@ -389,7 +400,41 @@
   color: var(--yk-color-ink-muted);
 }
 
+.cm-owner-badge {
+  padding: 2px 7px;
+  border-radius: var(--yk-radius-pill);
+  background: var(--yk-color-secondary-soft);
+  color: var(--yk-color-secondary-strong);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.cm-site {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 220px;
+  font-family: var(--yk-font-mono);
+  font-size: 11px;
+  color: var(--yk-color-primary-strong);
+  text-decoration: none;
+}
+
+.cm-site span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cm-site:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 .cm-email {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-family: var(--yk-font-mono);
   font-size: 11px;
   color: var(--yk-color-ink-faint);

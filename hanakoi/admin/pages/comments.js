@@ -8,6 +8,12 @@
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html, renderInto } from '../../shared/core/html.js';
 import { formatDate } from '../../shared/core/format.js';
+import {
+  bindAvatarFallbacks,
+  buildCommentAvatarChain,
+  hostOfUrl,
+  renderAvatarImg,
+} from '../../shared/core/avatar.js';
 import { dynamicSharePath } from '../../shared/core/dynamic-share.js';
 import { animateStagger } from '../../shared/core/motion.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
@@ -52,7 +58,11 @@ export class YukilogAdminComments extends YukilogElement {
       'change',
       (event) => {
         const kind = event?.detail?.kind;
-        if (kind === 'busy' || kind === 'overview' || kind === 'identity') return;
+        if (kind === 'busy' || kind === 'overview') return;
+        if (kind === 'identity') {
+          if (this.#mounted) this.#renderList(0, false);
+          return;
+        }
         if (!this.#mounted) {
           this.requestRender();
           return;
@@ -138,7 +148,7 @@ export class YukilogAdminComments extends YukilogElement {
     if (this.#targetKey && target.key !== this.#targetKey) return false;
     const q = this.#query.trim().toLowerCase();
     if (q) {
-      const hay = `${item.content || ''} ${item.display_name || ''} ${item.email || ''} ${target.label}`.toLowerCase();
+      const hay = `${item.content || ''} ${item.display_name || ''} ${item.email || ''} ${item.website || ''} ${target.label}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -407,6 +417,7 @@ export class YukilogAdminComments extends YukilogElement {
 
     const start = (this.#page - 1) * PAGE_SIZE;
     const pageItems = filtered.slice(start, start + PAGE_SIZE);
+    const ownerAvatarUrl = adminStore.publicSite?.avatarUrl || '/api/public/avatar';
 
     renderInto(
       listHost,
@@ -417,13 +428,18 @@ export class YukilogAdminComments extends YukilogElement {
             const parent = item.parent_id ? cmMap.get(item.parent_id) : null;
             const initial = String(item.display_name || '?').trim().slice(0, 1).toUpperCase();
             const avatarBg = paletteFor(item.display_name || item.id);
+            const avatarChain = buildCommentAvatarChain(item, { ownerAvatarUrl });
+            const siteHost = hostOfUrl(item.website);
 
             return html`
               <article
                 class="cm-card ${item.status === 'pending' ? 'is-pending' : ''} ${item.status === 'hidden' ? 'is-hidden-cm' : ''}"
                 data-cm-id="${item.id}"
               >
-                <span class="cm-avatar" style="background:${avatarBg}" aria-hidden="true">${initial}</span>
+                <span class="cm-avatar" style="background:${avatarBg}" aria-hidden="true">
+                  ${initial}
+                  ${renderAvatarImg(avatarChain)}
+                </span>
 
                 <div class="cm-main">
                   <header class="cm-head">
@@ -431,9 +447,25 @@ export class YukilogAdminComments extends YukilogElement {
                       ${item.website
                         ? html`<a class="cm-author is-link" href="${item.website}" target="_blank" rel="noopener nofollow">${item.display_name}</a>`
                         : html`<strong class="cm-author">${item.display_name}</strong>`}
+                      ${item.is_owner ? html`<span class="cm-owner-badge">${c.ownerBadge}</span>` : ''}
                       ${parent ? html`<span class="cm-reply-to">${c.replyTo(parent.display_name)}</span>` : ''}
                       <span class="cm-status-slot">${this.#renderStatusBadge(item)}</span>
-                      ${item.email ? html`<span class="cm-email">${item.email}</span>` : ''}
+                      ${item.website
+                        ? html`
+                            <a class="cm-site" href="${item.website}" target="_blank" rel="noopener nofollow">
+                              <yukilog-icon name="globe" size="11"></yukilog-icon>
+                              <span>${siteHost || item.website}</span>
+                            </a>
+                          `
+                        : ''}
+                      ${item.email
+                        ? html`
+                            <span class="cm-email">
+                              <yukilog-icon name="mail" size="11"></yukilog-icon>
+                              <span>${item.email}</span>
+                            </span>
+                          `
+                        : ''}
                     </div>
                     <span class="cm-time">${formatDate(item.created_at, { withTime: true })}</span>
                   </header>
@@ -484,6 +516,8 @@ export class YukilogAdminComments extends YukilogElement {
         <span class="foot-spacer" aria-hidden="true"></span>
       `,
     );
+
+    bindAvatarFallbacks(listHost, { signal: this.signal });
 
     for (const btn of listHost.querySelectorAll('[data-filter-target]')) {
       btn.addEventListener('click', () => {

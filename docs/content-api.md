@@ -143,8 +143,9 @@ UUID 必须存在于媒体库，数组顺序即 `position` 展示顺序，传 `[
   `sectionNumber`；不存在返回 404；
 - `GET /api/public/articles/{slug}/comments` → `{ items: [CommentItem], total }`，
   只含 visible、按时间升序；`CommentItem = { id, parentId | null, displayName,
-  avatarUrl, website | null, contentHtml, createdAt }`，`contentHtml` 是转义后
-  的纯文本；列表保持平铺，前端按 `parentId` 自行组树（最多两层）；
+  email | null, avatarUrl, avatarFallbacks?, website | null, isOwner, contentHtml,
+  createdAt }`，`contentHtml` 是转义后的纯文本；`isOwner` 仅由服务端校验管理员会话写入，
+  前端不通过昵称字符串判断站长身份，且沉浸版响应不返回 UA；列表保持平铺，前端按 `parentId` 自行组树（最多两层）；
 - `GET /api/public/avatar`：公开站点头像同源二进制流（本地媒体直读磁盘，外链头像走 SSRF 防护下载器并带 5 分钟进程内缓存，无头像返回 204），专供公开站与管理端纯前端海报导出绘制头像零 Canvas 跨域污染；
 - `GET /api/public/dynamics?page=N&pageSize=M&focus=<key>`（分页规则同上；`focus` 支持 8 位短 ID 或完整 UUID）→ `{ items: [{ id,
   shortId, contentHtml, mood | null, mediaUrls: [], mediaCardUrls: [], likes, commentCount,
@@ -158,8 +159,8 @@ UUID 必须存在于媒体库，数组顺序即 `position` 展示顺序，传 `[
   host }] }`，只含 `is_visible` 友链；头像口径与 SSR 相同（外链头像 > 本地媒体 >
   对方站点 `/favicon.ico`）；
 - `GET /api/public/pulse` → `{ items: [{ kind: "comment" | "friend", author,
-  avatarUrl, targetTitle, targetUrl, createdAt }] }`：站点脉搏，最近 8 条可见评论 +
-  最近 6 条可见友链按时间混排取前 12；`avatarUrl` 为评论人头像或友链站点头像/favicon；
+  avatarUrl, avatarFallbacks?, isOwner, targetTitle, targetUrl, createdAt }] }`：站点脉搏，最近 8 条可见评论 +
+  最近 6 条可见友链按时间混排取前 12；`avatarUrl` / `avatarFallbacks` 为评论人头像候选链或友链站点头像/favicon；
 - `GET /api/public/search/facets` → `{ categories, tags, series, months }`：公开搜索元数据（仅统计已发布公开内容的分类、标签、系列及东八区有序 `YYYY-MM` 月份刻度）；
 - `GET /api/public/search?q=&scope=all|articles|series|dynamics&sort=relevance|recent|popular&category=&tag=&series=&from=YYYY-MM&to=YYYY-MM&page=N&pageSize=M` → `{ query, terms, scope, sort, page, pageSize, articles, series, dynamics }`：
   - 仅检索博主本人的公开文章（标题/摘要/正文/分类/标签/系列）、公开系列（名称/简介）与公开动态（正文/心情），**绝不检索评论与友链以防第三方隐私聚合**；
@@ -186,14 +187,20 @@ UUID 必须存在于媒体库，数组顺序即 `position` 展示顺序，传 `[
 - `GET /api/dynamics/{id}/metrics`
 - `POST|DELETE /api/dynamics/{id}/like`
 
-评论默认进入 `pending`，仅 `visible` 评论公开。评论表单中的昵称、邮箱、网站与
-正文按页面声明公开——邮箱选填，但填了就会随评论公开展示，表单底部有文字提醒；
-订阅邮箱仍然私密。公开响应另带两个服务端派生字段：`avatar_url`（评论者网站存在
-时取其 `https://{host}/favicon.ico`，否则用邮箱 trim+小写后的 SHA-256 拼
-Gravatar `?d=404`，两者皆无则为空串）和 `agent_label`——提交时服务端从
-User-Agent 请求头捕获原文（截断到 512 字符，不从请求体收），公开时解析成
-「Desktop Edge 146 · Windows 10」式短标签（设备 Desktop/Mobile/Tablet + 浏览器
-主版本 · 系统主版本），解析不出则为空串。
+评论默认进入 `pending`，仅 `visible` 评论公开。若同源请求携带有效管理员会话 Cookie
+与 CSRF 令牌（或书简版表单携带有效管理员会话 Cookie 且通过 `Origin` 校验），服务端自动
+标记 `is_owner = true`、跳过公开评论频控与站内自提醒、直接以 `visible` 发布，并在回复他人
+评论时立即入队 `comment_reply` 邮件；返回体为 `{ id, status, is_owner }`。未登录访客
+即使填写站长昵称也恒为 `is_owner = false`，杜绝冒充。
+
+评论表单中的昵称、邮箱、网站与正文按页面声明公开——邮箱选填，但填了就会随评论公开
+展示，表单底部有文字提醒；订阅邮箱仍然私密。服务端按国内可达性与命中率生成有序头像
+候选链（`avatar_url` + `avatar_fallbacks`）：纯数字 `@qq.com` 优先 QQ 头像，其次邮箱
+trim+小写后的 SHA-256 拼 Cravatar (`?d=404&s=128`) 与 WeAvatar (`?d=404&s=128`)，最后
+拼接评论者站点 `https://{host}/favicon.ico`；经服务端鉴权的站长评论（`is_owner = true`）
+在前端与 SSR 中优先使用站点配置的站点头像。公开沉浸版评论接口刻意省略 User-Agent
+信息；管理端评论接口（`GET /api/admin/comments`）同步返回 `avatar_url`、`avatar_fallbacks`
+与 `is_owner`。
 
 友链申请只接收名称、HTTP(S) URL、简介、联系邮箱与可选图标 URL，不抓取访客 URL
 或远程头像。申请以不可见友链保存，管理员通过后才公开，并同时建立站内通知。

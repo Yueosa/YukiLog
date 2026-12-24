@@ -47,6 +47,7 @@ pub async fn article_comment_form(
     Path(slug): Path<String>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
+    jar: CookieJar,
     Form(input): Form<CommentFormWrite>,
 ) -> Result<Redirect, AppError> {
     guard::verify_public_origin(&state.auth, &headers)?;
@@ -60,22 +61,31 @@ pub async fn article_comment_form(
     interactions::validate_comment_input(&write)?;
     let article =
         interactions::find_published_article_by_slug(&state.database, &slug, true).await?;
-    enforce_comment_limit(&state, &headers, peer, article.id).await?;
+    let is_owner = guard::authenticate(&state, &jar).await.is_ok();
+    if !is_owner {
+        enforce_comment_limit(&state, &headers, peer, article.id).await?;
+    }
     let author = write.display_name.trim().to_owned();
     interactions::create_article_comment(
         &state.database,
         &article,
         write,
         capture_user_agent(&headers),
+        is_owner,
     )
     .await?;
-    state.events.publish(AdminEvent::comment_created(format!(
-        "文章《{}》收到来自 {} 的新评论",
-        article.title, author
-    )));
-    Ok(Redirect::to(&format!(
-        "/articles/{slug}?comment=sent#comments"
-    )))
+    if is_owner {
+        state.events.publish(AdminEvent::content_changed("comments"));
+        Ok(Redirect::to(&format!("/articles/{slug}#comments")))
+    } else {
+        state.events.publish(AdminEvent::comment_created(format!(
+            "文章《{}》收到来自 {} 的新评论",
+            article.title, author
+        )));
+        Ok(Redirect::to(&format!(
+            "/articles/{slug}?comment=sent#comments"
+        )))
+    }
 }
 
 pub async fn dynamic_comment_form(
@@ -83,6 +93,7 @@ pub async fn dynamic_comment_form(
     Path(dynamic_id): Path<Uuid>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
+    jar: CookieJar,
     Form(input): Form<CommentFormWrite>,
 ) -> Result<Redirect, AppError> {
     guard::verify_public_origin(&state.auth, &headers)?;
@@ -95,22 +106,29 @@ pub async fn dynamic_comment_form(
     };
     interactions::validate_comment_input(&write)?;
     interactions::ensure_dynamic_published(&state.database, dynamic_id, true).await?;
-    enforce_comment_limit(&state, &headers, peer, dynamic_id).await?;
+    let is_owner = guard::authenticate(&state, &jar).await.is_ok();
+    if !is_owner {
+        enforce_comment_limit(&state, &headers, peer, dynamic_id).await?;
+    }
     let author = write.display_name.trim().to_owned();
     interactions::create_dynamic_comment(
         &state.database,
         dynamic_id,
         write,
         capture_user_agent(&headers),
+        is_owner,
     )
     .await?;
-    state
-        .events
-        .publish(AdminEvent::comment_created(format!("动态收到来自 {author} 的新评论")));
-    Ok(Redirect::to(&format!(
-        "/dynamics/{}?comment=sent",
-        crate::service::dynamics::short_id(dynamic_id)
-    )))
+    let short = crate::service::dynamics::short_id(dynamic_id);
+    if is_owner {
+        state.events.publish(AdminEvent::content_changed("comments"));
+        Ok(Redirect::to(&format!("/dynamics/{short}")))
+    } else {
+        state
+            .events
+            .publish(AdminEvent::comment_created(format!("动态收到来自 {author} 的新评论")));
+        Ok(Redirect::to(&format!("/dynamics/{short}?comment=sent")))
+    }
 }
 
 pub async fn article_like_form(

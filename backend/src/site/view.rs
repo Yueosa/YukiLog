@@ -163,7 +163,7 @@ fn push_moment_comment(out: &mut String, comment: &MomentComment) {
         out.push_str(r#"<span class="comment-avatar has-img"><img src=""#);
         out.push_str(&escape_html(&comment.avatar_url));
         out.push_str(
-            r#"" alt="" loading="lazy" onerror="this.classList.add('is-broken')">"#,
+            r#"" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.classList.add('is-broken')">"#,
         );
         out.push_str(comment.fallback_svg);
         out.push_str("</span>");
@@ -183,7 +183,7 @@ fn push_moment_comment(out: &mut String, comment: &MomentComment) {
         ));
     }
     if comment.is_owner {
-        out.push_str(r#"<span class="comment-badge">作者</span>"#);
+        out.push_str(r#"<span class="comment-badge">站长</span>"#);
     }
     out.push_str(&format!("<time>{}</time></div>", escape_html(&comment.created)));
     out.push_str(&format!("<p>{}</p>", escape_html(&comment.content)));

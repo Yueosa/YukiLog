@@ -11,7 +11,7 @@ use crate::{
     entities::{articles as article_entity, comments},
     error::AppError,
     markup, repo,
-    service::interactions::comment_avatar_url,
+    service::interactions::comment_avatar_urls,
 };
 
 pub async fn articles(
@@ -181,12 +181,21 @@ pub(super) async fn article_item(
 }
 
 pub(super) fn comment_item(model: comments::Model) -> CommentItem {
+    let mut urls = comment_avatar_urls(model.website.as_deref(), model.email.as_deref());
+    let avatar_url = if urls.is_empty() {
+        String::new()
+    } else {
+        urls.remove(0)
+    };
     CommentItem {
         id: model.id,
         parent_id: model.parent_id,
         display_name: model.display_name,
-        avatar_url: comment_avatar_url(model.website.as_deref(), model.email.as_deref()),
+        email: model.email,
+        avatar_url,
+        avatar_fallbacks: urls,
         website: model.website,
+        is_owner: model.is_owner,
         content_html: escape_html(&model.content),
         created_at: model.created_at.to_rfc3339(),
     }
@@ -206,11 +215,12 @@ mod tests {
             dynamic_id: None,
             parent_id: None,
             display_name: "来访者".to_owned(),
-            email: None,
-            website: None,
+            email: Some("guest@example.com".to_owned()),
+            website: Some("https://guest.example".to_owned()),
             content: "<script>alert('x')</script>".to_owned(),
             user_agent: None,
             status: "visible".to_owned(),
+            is_owner: false,
             created_at: Utc::now().fixed_offset(),
         };
         let item = comment_item(comment);
@@ -218,5 +228,9 @@ mod tests {
             item.content_html,
             "&lt;script&gt;alert(&#39;x&#39;)&lt;/script&gt;"
         );
+        assert_eq!(item.email.as_deref(), Some("guest@example.com"));
+        assert!(!item.is_owner);
+        assert!(item.avatar_url.starts_with("https://cravatar.com/avatar/"));
+        assert_eq!(item.avatar_fallbacks.len(), 2);
     }
 }

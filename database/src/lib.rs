@@ -67,6 +67,11 @@ pub const MIGRATIONS: &[MigrationSpec] = &[
         name: "004_friend_health_and_series_sub",
         sql: include_str!("../migrations/004_friend_health_and_series_sub.sql"),
     },
+    MigrationSpec {
+        version: "005",
+        name: "005_comment_owner_flag",
+        sql: include_str!("../migrations/005_comment_owner_flag.sql"),
+    },
 ];
 
 #[derive(Clone, Debug)]
@@ -425,6 +430,16 @@ mod tests {
         assert!(sql.contains("ADD COLUMN IF NOT EXISTS auto_hidden"));
         assert!(sql.contains("ADD COLUMN IF NOT EXISTS subscribe_series"));
         assert!(sql.contains("CHECK (subscribe_articles OR subscribe_dynamics OR subscribe_series)"));
+        assert!(!sql.contains("BEGIN;"));
+        assert!(!sql.contains("COMMIT;"));
+    }
+
+    #[test]
+    fn comment_owner_flag_migration_adds_column_and_backfills() {
+        let sql = MIGRATIONS[5].sql;
+        assert!(sql.contains("ADD COLUMN IF NOT EXISTS is_owner boolean NOT NULL DEFAULT false"));
+        assert!(sql.contains("UPDATE comments"));
+        assert!(sql.contains("SET is_owner = true"));
         assert!(!sql.contains("BEGIN;"));
         assert!(!sql.contains("COMMIT;"));
     }

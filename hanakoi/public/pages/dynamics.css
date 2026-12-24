@@ -463,10 +463,47 @@ a.cm-name:hover {
 .owner-badge {
   padding: 1px 7px;
   border-radius: 999px;
-  background: var(--yk-color-primary-soft);
-  color: var(--yk-color-primary-strong);
+  background: var(--yk-color-secondary-soft);
+  color: var(--yk-color-secondary-strong);
   font-size: 10px;
   font-weight: 700;
+}
+
+.cm-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 10px;
+  margin-top: 3px;
+  font-family: var(--yk-font-mono);
+  font-size: 10.5px;
+  color: var(--yk-color-ink-faint);
+}
+
+.cm-meta-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.cm-meta-item span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cm-meta-item.is-link {
+  color: var(--yk-color-ink-muted);
+  text-decoration: none;
+  transition: color 160ms ease;
+}
+
+.cm-meta-item.is-link:hover {
+  color: var(--yk-color-primary-strong);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .cm-head time {
