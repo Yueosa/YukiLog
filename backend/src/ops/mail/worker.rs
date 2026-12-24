@@ -11,7 +11,8 @@ use sea_orm::{ConnectionTrait, DatabaseConnection, TransactionTrait, prelude::Uu
 use super::{
     smtp::{SmtpFailureDisposition, multipart_message, retry_delay, smtp_failure_disposition},
     templates::{
-        MailContent, admin_notification_content, article_published_content, comment_reply_content,
+        AdminDigestItem, MailContent, admin_notification_content,
+        admin_notification_digest_content, article_published_content, comment_reply_content,
         confirm_subscription_content, digest_published_content, dynamic_published_content, excerpt,
     },
 };
@@ -25,6 +26,7 @@ const BATCH_SIZE: u32 = 1;
 const MAX_ATTEMPTS: i16 = 10;
 const STALE_AFTER_MINUTES: i16 = 15;
 const DIGEST_SIBLING_LIMIT: i64 = 30;
+const ADMIN_DIGEST_SIBLING_LIMIT: i64 = 50;
 
 type WorkerError = Box<dyn Error + Send + Sync>;
 
@@ -516,96 +518,159 @@ impl MailWorker {
             transaction.rollback().await?;
             return Ok(());
         }
-        let kind_enabled = match current.kind.as_str() {
-            "comment" => account.notify_on_comments,
-            "friend_link_application" => account.notify_on_friend_links,
-            "article_like" => account.notify_on_likes,
-            _ => false,
+
+        // 每小时 / 每日汇总模式：合并同一管理员下全部已到期的待发通知为 1 封汇总邮件
+        let siblings = if account.notification_frequency != "immediate" {
+            repo::notifications::find_due_siblings_for_digest(
+                &transaction,
+                account.id,
+                current.id,
+                MAX_ATTEMPTS,
+                ADMIN_DIGEST_SIBLING_LIMIT,
+            )
+            .await?
+        } else {
+            Vec::new()
         };
-        let Some(recipient) = account
-            .notification_email
-            .as_deref()
-            .filter(|_| account.is_active && account.email_notifications_enabled && kind_enabled)
-        else {
-            repo::notifications::mark_email_cancelled(&transaction, current).await?;
+
+        let mut cancelled_items = Vec::new();
+        let mut already_emailed_items = Vec::new();
+        let mut deliverable_items = Vec::new();
+
+        let mail_active = account.is_active
+            && account.email_notifications_enabled
+            && account.notification_email.is_some();
+
+        for item in std::iter::once(current).chain(siblings) {
+            let kind_enabled = match item.kind.as_str() {
+                "comment" => account.notify_on_comments,
+                "friend_link_application" => account.notify_on_friend_links,
+                "article_like" => account.notify_on_likes,
+                _ => false,
+            };
+            if !mail_active || !kind_enabled {
+                cancelled_items.push(item);
+            } else if item.event_count - item.emailed_event_count <= 0 {
+                already_emailed_items.push(item);
+            } else {
+                deliverable_items.push(item);
+            }
+        }
+
+        let now = chrono::Utc::now().fixed_offset();
+        for item in cancelled_items {
+            repo::notifications::mark_email_cancelled(&transaction, item).await?;
+        }
+        for item in already_emailed_items {
+            repo::notifications::mark_email_sent(&transaction, item, None, now).await?;
+        }
+
+        if deliverable_items.is_empty() {
+            transaction.commit().await?;
+            return Ok(());
+        }
+
+        let Some(recipient_raw) = account.notification_email.as_deref() else {
+            for item in deliverable_items {
+                repo::notifications::mark_email_cancelled(&transaction, item).await?;
+            }
             transaction.commit().await?;
             return Ok(());
         };
-        let recipient = match recipient.parse::<Mailbox>() {
+        let recipient = match recipient_raw.parse::<Mailbox>() {
             Ok(recipient) => recipient,
             Err(error) => {
-                repo::notifications::mark_email_failed_permanent(
-                    &transaction,
-                    current,
-                    MAX_ATTEMPTS,
-                    excerpt(&error.to_string(), 2000),
-                )
-                .await?;
+                let err_msg = excerpt(&error.to_string(), 2000);
+                for item in deliverable_items {
+                    repo::notifications::mark_email_failed_permanent(
+                        &transaction,
+                        item,
+                        MAX_ATTEMPTS,
+                        err_msg.clone(),
+                    )
+                    .await?;
+                }
                 transaction.commit().await?;
                 return Ok(());
             }
         };
-        let new_events = current.event_count - current.emailed_event_count;
-        if new_events <= 0 {
-            repo::notifications::mark_email_sent(
-                &transaction,
-                current,
-                None,
-                chrono::Utc::now().fixed_offset(),
+
+        let content = if deliverable_items.len() == 1 {
+            let only = &deliverable_items[0];
+            admin_notification_content(
+                &self.public_origin,
+                &only.title,
+                &only.message,
+                only.event_count - only.emailed_event_count,
+                &only.target_url,
             )
-            .await?;
-            transaction.commit().await?;
-            return Ok(());
-        }
-        let content = admin_notification_content(
-            &self.public_origin,
-            &current.title,
-            &current.message,
-            new_events,
-            &current.target_url,
-        );
+        } else {
+            let digest_items: Vec<AdminDigestItem<'_>> = deliverable_items
+                .iter()
+                .map(|item| AdminDigestItem {
+                    kind: &item.kind,
+                    title: &item.title,
+                    message: &item.message,
+                    new_events: item.event_count - item.emailed_event_count,
+                    target_url: &item.target_url,
+                })
+                .collect();
+            admin_notification_digest_content(
+                &self.public_origin,
+                &account.notification_frequency,
+                &digest_items,
+            )
+        };
+
         let message = multipart_message(self.from.clone(), recipient, &content)?;
         match self.transport.send(message).await {
             Ok(_) => {
-                let event_count = current.event_count;
-                repo::notifications::mark_email_sent(
-                    &transaction,
-                    current,
-                    Some(event_count),
-                    chrono::Utc::now().fixed_offset(),
-                )
-                .await?;
+                let sent_at = chrono::Utc::now().fixed_offset();
+                for item in deliverable_items {
+                    let event_count = item.event_count;
+                    repo::notifications::mark_email_sent(
+                        &transaction,
+                        item,
+                        Some(event_count),
+                        sent_at,
+                    )
+                    .await?;
+                }
                 transaction.commit().await?;
             }
             Err(error) => {
                 let disposition = smtp_failure_disposition(&error);
                 let detail = excerpt(&error.to_string(), 2000);
-                match disposition {
-                    SmtpFailureDisposition::Retry => {
-                        let due_at = chrono::Utc::now().fixed_offset()
-                            + chrono::Duration::seconds(
-                                retry_delay(claimed.email_attempt_count) as i64,
-                            );
-                        repo::notifications::mark_email_failed_retry(
-                            &transaction,
-                            current,
-                            due_at,
-                            detail,
-                        )
-                        .await?;
-                    }
-                    SmtpFailureDisposition::Permanent => {
-                        repo::notifications::mark_email_failed_permanent(
-                            &transaction,
-                            current,
-                            MAX_ATTEMPTS,
-                            detail,
-                        )
-                        .await?;
-                    }
-                    SmtpFailureDisposition::Uncertain => {
-                        repo::notifications::mark_email_uncertain(&transaction, current, detail)
+                let retry_due = chrono::Utc::now().fixed_offset()
+                    + chrono::Duration::seconds(retry_delay(claimed.email_attempt_count) as i64);
+                for item in deliverable_items {
+                    match disposition {
+                        SmtpFailureDisposition::Retry => {
+                            repo::notifications::mark_email_failed_retry(
+                                &transaction,
+                                item,
+                                retry_due,
+                                detail.clone(),
+                            )
                             .await?;
+                        }
+                        SmtpFailureDisposition::Permanent => {
+                            repo::notifications::mark_email_failed_permanent(
+                                &transaction,
+                                item,
+                                MAX_ATTEMPTS,
+                                detail.clone(),
+                            )
+                            .await?;
+                        }
+                        SmtpFailureDisposition::Uncertain => {
+                            repo::notifications::mark_email_uncertain(
+                                &transaction,
+                                item,
+                                detail.clone(),
+                            )
+                            .await?;
+                        }
                     }
                 }
                 transaction.commit().await?;

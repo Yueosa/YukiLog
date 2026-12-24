@@ -1,6 +1,10 @@
-use chrono::{DateTime, Duration, FixedOffset, Utc};
+use chrono::{DateTime, Duration, FixedOffset, Timelike, Utc};
 use sea_orm::{ConnectionTrait, DatabaseConnection, TransactionTrait, prelude::Uuid};
 use serde::{Deserialize, Serialize};
+
+/// 管理员汇总邮件对齐时区（东八区 UTC+8）与每日汇总触发时刻（每日 21:00）。
+const DIGEST_TZ_OFFSET_SECS: i32 = 8 * 3600;
+const DAILY_DIGEST_HOUR: u32 = 21;
 
 use crate::{
     domain::status::NotificationFrequency,
@@ -256,11 +260,12 @@ pub async fn update_settings(
     if input.email_notifications_enabled && notification_email.is_none() {
         return Err(AppError::InvalidRequest("开启邮件通知前请先填写通知邮箱"));
     }
-    let account = repo::auth::find_account_by_id(db, account_id)
+    let tx = db.begin().await?;
+    let account = repo::auth::find_account_by_id(&tx, account_id)
         .await?
         .ok_or(AppError::Unauthorized)?;
     let updated = repo::notifications::update_account_settings(
-        db,
+        &tx,
         account,
         repo::notifications::UpdateNotificationSettings {
             notification_email,
@@ -272,6 +277,29 @@ pub async fn update_settings(
         },
     )
     .await?;
+    let now = Utc::now().fixed_offset();
+    let active_for_mail =
+        mail_enabled() && updated.email_notifications_enabled && updated.notification_email.is_some();
+    let mut enabled_kinds = Vec::new();
+    if active_for_mail {
+        if updated.notify_on_comments {
+            enabled_kinds.push(NotificationKind::Comment.as_str());
+        }
+        if updated.notify_on_friend_links {
+            enabled_kinds.push(NotificationKind::FriendLinkApplication.as_str());
+        }
+        if updated.notify_on_likes {
+            enabled_kinds.push(NotificationKind::ArticleLike.as_str());
+        }
+    }
+    let next_due = if active_for_mail {
+        next_digest_due_at(&updated.notification_frequency, now)
+    } else {
+        None
+    };
+    repo::notifications::reschedule_pending_for_account(&tx, account_id, &enabled_kinds, next_due)
+        .await?;
+    tx.commit().await?;
     Ok(updated.into())
 }
 
@@ -307,6 +335,41 @@ fn email_plan(
     )
 }
 
+/// 按汇总频率对齐到固定时间桶，确保同一汇总周期内的所有事件共享同一 `email_due_at` 并由 Worker 合并为 1 封邮件：
+/// - `immediate`：立即到期；
+/// - `hourly`：对齐到下一个自然整点（UTC+8，如 14:07 与 14:52 均在 15:00:00 合并发送）；
+/// - `daily`：对齐到下一个东八区 21:00:00（当天 21:00 前归入今日 21:00，之后归入次日 21:00）。
+pub(crate) fn next_digest_due_at(
+    frequency: &str,
+    now: DateTime<FixedOffset>,
+) -> Option<DateTime<FixedOffset>> {
+    let tz = FixedOffset::east_opt(DIGEST_TZ_OFFSET_SECS)?;
+    let local = now.with_timezone(&tz);
+    match frequency {
+        "immediate" => Some(now),
+        "hourly" => {
+            let hour_start = local
+                .with_minute(0)?
+                .with_second(0)?
+                .with_nanosecond(0)?;
+            Some(hour_start + Duration::hours(1))
+        }
+        "daily" => {
+            let today_slot = local
+                .with_hour(DAILY_DIGEST_HOUR)?
+                .with_minute(0)?
+                .with_second(0)?
+                .with_nanosecond(0)?;
+            if local < today_slot {
+                Some(today_slot)
+            } else {
+                Some(today_slot + Duration::days(1))
+            }
+        }
+        _ => None,
+    }
+}
+
 fn email_plan_for(
     globally_enabled: bool,
     enabled: bool,
@@ -318,41 +381,62 @@ fn email_plan_for(
     if !globally_enabled || !enabled || !has_email || !kind_enabled {
         return ("suppressed".to_owned(), None);
     }
-    let due_at = match frequency {
-        "immediate" => now,
-        "hourly" => now + Duration::hours(1),
-        "daily" => now + Duration::days(1),
-        _ => return ("suppressed".to_owned(), None),
+    let Some(due_at) = next_digest_due_at(frequency, now) else {
+        return ("suppressed".to_owned(), None);
     };
     ("pending".to_owned(), Some(due_at))
 }
 
 #[cfg(test)]
 mod tests {
+    use chrono::TimeZone;
+
     use super::*;
 
     #[test]
-    fn email_plan_requires_all_switches_and_applies_frequency() {
-        let now = Utc::now().fixed_offset();
+    fn email_plan_requires_all_switches_and_applies_aligned_buckets() {
+        let tz = FixedOffset::east_opt(DIGEST_TZ_OFFSET_SECS).unwrap();
+        let morning = tz.with_ymd_and_hms(2026, 12, 24, 13, 48, 12).unwrap();
+        let two_mins_later = tz.with_ymd_and_hms(2026, 12, 24, 13, 50, 5).unwrap();
+        let late_night = tz.with_ymd_and_hms(2026, 12, 24, 21, 5, 0).unwrap();
+
         assert_eq!(
-            email_plan_for(true, false, true, true, "immediate", now),
+            email_plan_for(true, false, true, true, "immediate", morning),
             ("suppressed".to_owned(), None)
         );
         assert_eq!(
-            email_plan_for(true, true, true, false, "immediate", now),
+            email_plan_for(true, true, true, false, "immediate", morning),
             ("suppressed".to_owned(), None)
         );
         assert_eq!(
-            email_plan_for(true, true, true, true, "hourly", now),
-            ("pending".to_owned(), Some(now + Duration::hours(1)))
-        );
-        assert_eq!(
-            email_plan_for(true, true, true, true, "daily", now),
-            ("pending".to_owned(), Some(now + Duration::days(1)))
-        );
-        assert_eq!(
-            email_plan_for(false, true, true, true, "immediate", now),
+            email_plan_for(false, true, true, true, "immediate", morning),
             ("suppressed".to_owned(), None)
+        );
+
+        let expected_hour = tz.with_ymd_and_hms(2026, 12, 24, 14, 0, 0).unwrap();
+        assert_eq!(
+            email_plan_for(true, true, true, true, "hourly", morning),
+            ("pending".to_owned(), Some(expected_hour))
+        );
+        assert_eq!(
+            email_plan_for(true, true, true, true, "hourly", two_mins_later),
+            ("pending".to_owned(), Some(expected_hour))
+        );
+
+        let expected_today_daily = tz.with_ymd_and_hms(2026, 12, 24, 21, 0, 0).unwrap();
+        assert_eq!(
+            email_plan_for(true, true, true, true, "daily", morning),
+            ("pending".to_owned(), Some(expected_today_daily))
+        );
+        assert_eq!(
+            email_plan_for(true, true, true, true, "daily", two_mins_later),
+            ("pending".to_owned(), Some(expected_today_daily))
+        );
+
+        let expected_next_daily = tz.with_ymd_and_hms(2026, 12, 25, 21, 0, 0).unwrap();
+        assert_eq!(
+            email_plan_for(true, true, true, true, "daily", late_night),
+            ("pending".to_owned(), Some(expected_next_daily))
         );
     }
 }

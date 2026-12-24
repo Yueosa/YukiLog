@@ -101,7 +101,11 @@ DO UPDATE SET
     target_url = EXCLUDED.target_url,
     event_count = admin_notifications.event_count + 1,
     email_status = EXCLUDED.email_status,
-    email_due_at = LEAST(admin_notifications.email_due_at, EXCLUDED.email_due_at),
+    email_due_at = CASE
+        WHEN admin_notifications.email_status = 'pending' AND admin_notifications.email_due_at IS NOT NULL
+        THEN LEAST(admin_notifications.email_due_at, EXCLUDED.email_due_at)
+        ELSE EXCLUDED.email_due_at
+    END,
     email_attempt_count = 0,
     email_locked_at = NULL,
     email_last_error = NULL,
@@ -238,6 +242,60 @@ pub async fn update_account_settings(
     Ok(active.update(db).await?)
 }
 
+/// 管理员修改邮件提醒设置/频率后，立即同步重排该账户尚未发出的 `pending` 通知：
+/// 保留已启用类别并对齐到新汇总窗口 `due_at`，关闭的总开关或细分事件直接取消待发。
+pub async fn reschedule_pending_for_account(
+    db: &impl ConnectionTrait,
+    account_id: Uuid,
+    enabled_kinds: &[&str],
+    due_at: Option<DateTime<FixedOffset>>,
+) -> Result<(), AppError> {
+    let Some(due_at) = due_at.filter(|_| !enabled_kinds.is_empty()) else {
+        admin_notifications::Entity::update_many()
+            .filter(admin_notifications::Column::AccountId.eq(account_id))
+            .filter(admin_notifications::Column::EmailStatus.eq("pending"))
+            .col_expr(
+                admin_notifications::Column::EmailStatus,
+                sea_orm::sea_query::Expr::value("cancelled"),
+            )
+            .col_expr(
+                admin_notifications::Column::EmailLockedAt,
+                sea_orm::sea_query::Expr::value(Option::<DateTime<FixedOffset>>::None),
+            )
+            .exec(db)
+            .await?;
+        return Ok(());
+    };
+
+    let kinds: Vec<String> = enabled_kinds.iter().map(|s| (*s).to_owned()).collect();
+    admin_notifications::Entity::update_many()
+        .filter(admin_notifications::Column::AccountId.eq(account_id))
+        .filter(admin_notifications::Column::EmailStatus.eq("pending"))
+        .filter(admin_notifications::Column::Kind.is_in(kinds.clone()))
+        .col_expr(
+            admin_notifications::Column::EmailDueAt,
+            sea_orm::sea_query::Expr::value(Some(due_at)),
+        )
+        .exec(db)
+        .await?;
+
+    admin_notifications::Entity::update_many()
+        .filter(admin_notifications::Column::AccountId.eq(account_id))
+        .filter(admin_notifications::Column::EmailStatus.eq("pending"))
+        .filter(admin_notifications::Column::Kind.is_not_in(kinds))
+        .col_expr(
+            admin_notifications::Column::EmailStatus,
+            sea_orm::sea_query::Expr::value("cancelled"),
+        )
+        .col_expr(
+            admin_notifications::Column::EmailLockedAt,
+            sea_orm::sea_query::Expr::value(Option::<DateTime<FixedOffset>>::None),
+        )
+        .exec(db)
+        .await?;
+    Ok(())
+}
+
 pub async fn quarantine_stale_emails(
     db: &impl ConnectionTrait,
     stale_after_minutes: i16,
@@ -290,6 +348,38 @@ RETURNING notification.*
         ),
     ))
     .all(db)
+    .await
+}
+
+pub async fn find_due_siblings_for_digest(
+    tx: &DatabaseTransaction,
+    account_id: Uuid,
+    exclude_id: Uuid,
+    max_attempts: i16,
+    limit: i64,
+) -> Result<Vec<admin_notifications::Model>, sea_orm::DbErr> {
+    admin_notifications::Model::find_by_statement(Statement::from_sql_and_values(
+        DatabaseBackend::Postgres,
+        r#"
+SELECT *
+  FROM admin_notifications
+ WHERE account_id = $1
+   AND id <> $2
+   AND email_status IN ('pending', 'failed')
+   AND email_attempt_count < $3
+   AND email_due_at <= now()
+ ORDER BY created_at ASC
+ FOR UPDATE SKIP LOCKED
+ LIMIT $4
+"#,
+        [
+            account_id.into(),
+            exclude_id.into(),
+            max_attempts.into(),
+            limit.into(),
+        ],
+    ))
+    .all(tx)
     .await
 }
 

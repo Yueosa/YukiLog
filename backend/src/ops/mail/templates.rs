@@ -267,6 +267,14 @@ pub(super) fn dynamic_published_content(
     }
 }
 
+pub(super) struct AdminDigestItem<'a> {
+    pub(super) kind: &'a str,
+    pub(super) title: &'a str,
+    pub(super) message: &'a str,
+    pub(super) new_events: i32,
+    pub(super) target_url: &'a str,
+}
+
 pub(super) fn admin_notification_content(
     origin: &str,
     title: &str,
@@ -285,6 +293,104 @@ pub(super) fn admin_notification_content(
         subject: format!("[YukiLog] {title}"),
         text: format!("{message}\n\n本次新增事件：{new_events}\n查看：{url}\n"),
         html: brand_html("管理通知", &body, "这封邮件发往 YukiLog 管理员通知邮箱。"),
+    }
+}
+
+/// 管理员按周期汇总邮件（每小时 / 每日）：将同一周期内到期的多条提醒合并为一封分节清单。
+pub(super) fn admin_notification_digest_content(
+    origin: &str,
+    frequency: &str,
+    items: &[AdminDigestItem<'_>],
+) -> MailContent {
+    let period_label = match frequency {
+        "hourly" => "每小时管理汇总",
+        "daily" => "每日管理汇总",
+        _ => "管理汇总",
+    };
+
+    let mut comment_events = 0_i32;
+    let mut friend_events = 0_i32;
+    let mut like_events = 0_i32;
+    for item in items {
+        let count = item.new_events.max(1);
+        match item.kind {
+            "comment" => comment_events += count,
+            "friend_link_application" => friend_events += count,
+            "article_like" => like_events += count,
+            _ => {}
+        }
+    }
+    let mut summary_parts = Vec::new();
+    if comment_events > 0 {
+        summary_parts.push(format!("{comment_events} 条新评论"));
+    }
+    if friend_events > 0 {
+        summary_parts.push(format!("{friend_events} 条友链提醒"));
+    }
+    if like_events > 0 {
+        summary_parts.push(format!("{like_events} 次点赞"));
+    }
+    if summary_parts.is_empty() {
+        summary_parts.push(format!("{} 条新提醒", items.len()));
+    }
+    let summary_text = summary_parts.join(" · ");
+    let subject = format!("[YukiLog] {period_label}：{summary_text}");
+    let inbox_url = format!("{origin}/admin#/notifications");
+
+    let mut text = format!("YukiLog {period_label}（{summary_text}）：\n\n");
+    let mut body = format!(
+        r#"<h1 style="margin:0 0 12px;font-size:20px;color:#20232a;">{}</h1><p style="margin:0 0 18px;font-size:14px;color:#667085;">本周期共汇总 {}，已为你合并发送减少打扰。</p>"#,
+        escape_html(period_label),
+        escape_html(&summary_text),
+    );
+
+    let sections: [(&str, &str, &str); 3] = [
+        ("comment", "新评论", "#3278d4"),
+        ("friend_link_application", "友链申请与巡检", "#d57f95"),
+        ("article_like", "文章点赞", "#469661"),
+    ];
+
+    for (kind_key, heading, accent) in sections {
+        let group: Vec<&AdminDigestItem<'_>> =
+            items.iter().filter(|it| it.kind == kind_key).collect();
+        if group.is_empty() {
+            continue;
+        }
+        text.push_str(&format!("【{heading}】\n"));
+        body.push_str(&format!(
+            r#"<h2 style="margin:18px 0 10px;font-size:15px;color:{accent};">{heading}（{}）</h2>"#,
+            group.len()
+        ));
+        for item in group {
+            let link = format!("{origin}{}", item.target_url);
+            let badge = if item.new_events > 1 {
+                format!(" ×{}", item.new_events)
+            } else {
+                String::new()
+            };
+            let snippet = excerpt(item.message, 180);
+            text.push_str(&format!("- {}{badge}\n  {snippet}\n  {link}\n\n", item.title));
+            body.push_str(&format!(
+                r#"<div style="margin:0 0 10px;padding:11px 14px;border-left:3px solid {accent};background:#fafbfd;border-radius:6px;"><div style="font-size:14px;font-weight:700;color:#20232a;margin-bottom:4px;">{}{}</div><p style="margin:0 0 6px;font-size:13px;color:#475467;line-height:1.65;">{}</p><a href="{}" style="font-size:12px;color:{BRAND_COLOR};text-decoration:none;">前往处理 →</a></div>"#,
+                escape_html(item.title),
+                escape_html(&badge),
+                escape_html(&snippet).replace('\n', "<br>"),
+                escape_html(&link),
+            ));
+        }
+    }
+
+    body.push_str(&button_html(&inbox_url, "打开管理台消息中心"));
+    text.push_str(&format!("打开消息中心：{inbox_url}\n"));
+
+    MailContent {
+        subject,
+        text,
+        html: brand_html(
+            period_label,
+            &body,
+            "这封邮件发往 YukiLog 管理员通知邮箱；可在管理台「消息」页调整汇总发送频率。",
+        ),
     }
 }
 
@@ -423,6 +529,57 @@ mod tests {
         );
         assert!(content.html.contains("有人评论了 &lt;文章&gt;"));
         assert!(content.html.contains("前往处理</a>"));
+    }
+
+    #[test]
+    fn admin_digest_content_groups_items_and_escapes() {
+        let items = vec![
+            AdminDigestItem {
+                kind: "comment",
+                title: "文章收到新评论：夜航 <西飞>",
+                message: "写得真好！",
+                new_events: 1,
+                target_url: "/articles/ye-hang#comments",
+            },
+            AdminDigestItem {
+                kind: "comment",
+                title: "动态收到新评论",
+                message: "1001 0100",
+                new_events: 1,
+                target_url: "/dynamics/abcd1234",
+            },
+            AdminDigestItem {
+                kind: "article_like",
+                title: "文章收到新的点赞：夜航 <西飞>",
+                message: "有访客喜欢了这篇文章。",
+                new_events: 3,
+                target_url: "/articles/ye-hang",
+            },
+            AdminDigestItem {
+                kind: "friend_link_application",
+                title: "新的友链申请：星尘小站",
+                message: "https://star.example",
+                new_events: 1,
+                target_url: "/admin#friends",
+            },
+        ];
+
+        let daily = admin_notification_digest_content("https://blog.example.com", "daily", &items);
+        assert_eq!(
+            daily.subject,
+            "[YukiLog] 每日管理汇总：2 条新评论 · 1 条友链提醒 · 3 次点赞"
+        );
+        assert!(daily.html.contains("新评论（2）"));
+        assert!(daily.html.contains("友链申请与巡检（1）"));
+        assert!(daily.html.contains("文章点赞（1）"));
+        assert!(daily.html.contains("夜航 &lt;西飞&gt;"));
+        assert!(daily.html.contains("×3"));
+        assert!(daily.html.contains("https://blog.example.com/admin#/notifications"));
+        assert!(daily.text.contains("打开消息中心：https://blog.example.com/admin#/notifications"));
+
+        let hourly =
+            admin_notification_digest_content("https://blog.example.com", "hourly", &items[..2]);
+        assert_eq!(hourly.subject, "[YukiLog] 每小时管理汇总：2 条新评论");
     }
 
     #[test]
