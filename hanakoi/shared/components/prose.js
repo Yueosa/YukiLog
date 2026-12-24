@@ -11,7 +11,7 @@ const [hostSheet, proseSheet] = await Promise.all([
 
 let katexCssLoaded = null;
 
-function ensureKatexStyleSheet() {
+export function ensureKatexStyleSheet() {
   katexCssLoaded ??= fetch('/static/vendor/katex/katex.min.css')
     .then((res) => (res.ok ? res.text() : ''))
     .then((css) => {
@@ -20,6 +20,15 @@ function ensureKatexStyleSheet() {
       return sheet;
     });
   return katexCssLoaded;
+}
+
+/** 将共享 KaTeX 构造样式表注入目标 ShadowRoot（幂等，跨组件共用单次网络请求）。 */
+export async function adoptKatexStyleSheet(shadowRoot) {
+  if (!shadowRoot) return;
+  const sheet = await ensureKatexStyleSheet();
+  if (!shadowRoot.adoptedStyleSheets.includes(sheet)) {
+    shadowRoot.adoptedStyleSheets = [...shadowRoot.adoptedStyleSheets, sheet];
+  }
 }
 
 export class YukilogProse extends YukilogElement {
@@ -70,12 +79,7 @@ export class YukilogProse extends YukilogElement {
     this.root.replaceChildren(article);
 
     if (article.querySelector('.lm-math')) {
-      void ensureKatexStyleSheet().then((sheet) => {
-        if (!this.isConnected) return;
-        if (!this.root.adoptedStyleSheets.includes(sheet)) {
-          this.root.adoptedStyleSheets = [...this.root.adoptedStyleSheets, sheet];
-        }
-      });
+      void adoptKatexStyleSheet(this.root).catch(() => {});
     }
 
     const { stripLayouts } = await enhanceProse(article, {

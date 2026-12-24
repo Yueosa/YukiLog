@@ -364,4 +364,15 @@ mod tests {
         assert_eq!(rendered.notes[0].anchor, "note-1");
         assert!(rendered.notes[0].html.contains("一条旁注"));
     }
+
+    #[test]
+    fn inline_math_inside_notes_survives_sanitizer() {
+        let rendered = render(
+            "正文[^用信息容量算就是 $\\log_2 1 = 0\\text{ bit}$. 可以把 $\\log_2 N$ 理解为 $N$ 种可能]\n",
+        );
+        assert_eq!(rendered.notes.len(), 1);
+        let note_html = &rendered.notes[0].html;
+        assert_eq!(note_html.matches("class=\"lm-math\"").count(), 3, "{note_html}");
+        assert!(note_html.contains("$\\log_2 1 = 0\\text{ bit}$"), "{note_html}");
+    }
 }

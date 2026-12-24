@@ -7,9 +7,9 @@
  * - 右下角「一键评论/跳回正文 + 阅读工具（三档布局/三档字号/代码显示/复制链接）」+ 左下角非侵入系列选集浮窗。
  */
 
-import '../../shared/components/prose.js';
+import { adoptKatexStyleSheet } from '../../shared/components/prose.js';
 import '../../shared/components/toggle.js';
-import { setCodeDisplay } from '../../shared/lianmarkup/prose-enhance.js';
+import { enhanceProse, setCodeDisplay } from '../../shared/lianmarkup/prose-enhance.js';
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html, rawHtml, renderInto } from '../../shared/core/html.js';
 import { scrollAndHighlightInRoot } from '../../shared/core/highlight.js';
@@ -943,15 +943,9 @@ export class YukilogPageArticle extends YukilogElement {
     card.append(head, body);
     stack.append(card);
 
-    // 先隐形打开 popover 精准测量尺寸与定位，再一次性显现，彻底消除两帧上下跳动！
-    const needsOpen = typeof stack.showPopover === 'function' && !stack.matches(':popover-open');
-    if (needsOpen) {
-      stack.style.visibility = 'hidden';
-      try { stack.showPopover(); } catch { /* 已打开时忽略 */ }
-    }
-
-    const rect = this.#notePopOrigin;
-    if (rect) {
+    const clampPopPosition = () => {
+      const rect = this.#notePopOrigin;
+      if (!rect || !stack.isConnected) return;
       const w = stack.offsetWidth || 320;
       const h = stack.offsetHeight || 120;
       const left = Math.max(12, Math.min(rect.left, window.innerWidth - w - 12));
@@ -961,7 +955,31 @@ export class YukilogPageArticle extends YukilogElement {
         : Math.max(12, Math.min(rect.top - h - 8, window.innerHeight - h - 12));
       stack.style.left = `${left}px`;
       stack.style.top = `${top}px`;
+    };
+
+    // 先隐形打开 popover 精准测量尺寸与定位，再一次性显现，彻底消除两帧上下跳动！
+    const needsOpen = typeof stack.showPopover === 'function' && !stack.matches(':popover-open');
+    if (needsOpen) {
+      stack.style.visibility = 'hidden';
+      try { stack.showPopover(); } catch { /* 已打开时忽略 */ }
     }
+
+    clampPopPosition();
+
+    // 旁注弹窗独立于 <yukilog-prose> Shadow DOM，需补跑行内公式 / 剧透等共享增强并在完成后复校位置
+    if (body.querySelector('.lm-math, .lm-spoiler')) {
+      if (body.querySelector('.lm-math')) {
+        void adoptKatexStyleSheet(this.root).catch(() => {});
+      }
+      void enhanceProse(body, {
+        vendorBase: '/static/vendor',
+        signal: this.signal,
+        buildStrips: false,
+        frameMedia: false,
+        bindWheel: false,
+      }).then(() => clampPopPosition());
+    }
+
     if (needsOpen) {
       stack.style.visibility = '';
     }
@@ -1748,6 +1766,21 @@ export class YukilogPageArticle extends YukilogElement {
 
       prose.contentHtml = this.#article.html;
       if (!hl && anchor) scrollToHashTarget(this.root);
+    }
+
+    // 挂边/文末旁注位于文章页自身 Shadow DOM 内，需独立执行 KaTeX/剧透等行内增强并重排位置
+    const asideNotes = this.$('#post-notes');
+    if (asideNotes) {
+      if (asideNotes.querySelector('.lm-math')) {
+        void adoptKatexStyleSheet(this.root).catch(() => {});
+      }
+      void enhanceProse(asideNotes, {
+        vendorBase: '/static/vendor',
+        signal: this.signal,
+        buildStrips: false,
+        frameMedia: false,
+        bindWheel: false,
+      }).then(() => this.#relayoutSidenotes());
     }
 
     // 目录点击：平滑滚动到对应标题，绝不修改地址栏 URL

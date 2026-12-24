@@ -675,6 +675,41 @@
   background: color-mix(in srgb, var(--yk-color-secondary) 24%, transparent);
 }
 
+.sn-body span.lm-math {
+  display: inline-block;
+  max-width: 100%;
+  padding: 0 3px;
+  border-radius: 5px;
+  vertical-align: baseline;
+  overflow-x: auto;
+}
+
+.sn-body .katex {
+  font-size: 1.02em;
+}
+
+.sn-body code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--yk-color-surface-muted);
+  font-family: var(--yk-font-mono);
+  font-size: 0.9em;
+}
+
+.sn-body .lm-spoiler {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--yk-color-ink);
+  color: transparent;
+  cursor: pointer;
+  transition: background 180ms ease, color 180ms ease;
+}
+
+.sn-body .lm-spoiler.revealed {
+  background: var(--yk-color-surface-muted);
+  color: inherit;
+}
+
 /* ===== 正文/旁注点击弹出的多级叠层旁注栈（原生 Top-Layer popover，零滚动条零抖动） ===== */
 .note-pop-stack {
   position: fixed;
