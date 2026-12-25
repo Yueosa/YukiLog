@@ -72,7 +72,8 @@
 
 .title {
   margin: 0;
-  font-size: var(--yk-text-base);
+  font-family: var(--yk-font-serif);
+  font-size: var(--yk-text-md);
   font-weight: 700;
   color: var(--yk-color-ink);
 }

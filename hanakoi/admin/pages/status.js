@@ -1,10 +1,9 @@
 /**
  * 管理端运行状态页：<yukilog-admin-status>
- * - 严格复用 <yukilog-tabs>/<yukilog-card>/<yukilog-panel>/<yukilog-badge>/<yukilog-toggle>/<yukilog-button>/<yukilog-input>
- *   与全站 tokens.css，零自造控件；
- * - 桌面端 100dvh 零外层滚动双 Tab 布局：
- *   1) 「运行概览」：4 列 KPI + 近 15 分钟流量与安全哨兵 + 等高双联（存储占用细分 / 核心服务进程）；
- *   2) 「预警与阈值」：当前预警与邮件队列 + 持久化 8 项阈值配置（与 30s 自动刷新解耦，编辑绝不丢焦）。
+ * - 一屏自然收口的 62:38 Bento 指挥台：
+ *   顶栏轻盈标题条 → 4 列等节奏 KPI 晶卡 → 左 62%（15 分钟流量哨兵 + 存储细分/核心进程双联）| 右 38%（预警哨兵 + 持久化阈值配置）；
+ * - 100% 复用 <yukilog-card>/<yukilog-panel>/<yukilog-badge>/<yukilog-toggle>/<yukilog-button>/<yukilog-input>/<yukilog-icon> 与全站 tokens.css；
+ * - 右栏阈值表单与 30s 自动刷新完全解耦，编辑期间绝不丢焦或被轮询覆盖。
  */
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
@@ -60,11 +59,12 @@ function healthBadgeTone(health) {
   return 'success';
 }
 
-function meterTone(pct, warn, crit) {
-  if (!warn || warn <= 0) return '';
-  if (pct >= crit) return 'is-critical';
-  if (pct >= warn) return 'is-warn';
-  return '';
+function meterTone(pct, warn, crit, baseTone = '') {
+  if (warn && warn > 0) {
+    if (pct >= crit) return 'is-critical';
+    if (pct >= warn) return 'is-warn';
+  }
+  return baseTone;
 }
 
 function trafficTone(val, warn, critMult = 3) {
@@ -78,7 +78,6 @@ export class YukilogAdminStatus extends YukilogElement {
   static styles = [sheet];
 
   #mounted = false;
-  #tab = 'overview'; // overview | alerts
   #data = null;
   #loading = true;
   #checking = false;
@@ -90,8 +89,6 @@ export class YukilogAdminStatus extends YukilogElement {
   #thresholdDraft = null;
   #thresholdDirty = false;
   #thresholdFormMounted = false;
-  #tabsInitialized = false;
-  #lastTabAlertCount = -1;
 
   onConnect() {
     void this.#fetchStatus(true);
@@ -125,24 +122,11 @@ export class YukilogAdminStatus extends YukilogElement {
     }, AUTO_REFRESH_MS);
   }
 
-  #switchTab(next) {
-    if (next === this.#tab) return;
-    this.#tab = next;
-    this.#syncTabVisibility();
-    const tabsEl = this.$('#status-tabs');
-    if (tabsEl) tabsEl.value = next;
-  }
-
-  #syncTabVisibility() {
-    this.$('#pane-overview')?.classList.toggle('is-hidden', this.#tab !== 'overview');
-    this.$('#pane-alerts')?.classList.toggle('is-hidden', this.#tab !== 'alerts');
-  }
-
   async #fetchStatus(showLoading = false) {
     if (showLoading) {
       this.#loading = true;
       this.#syncHeader();
-      this.#renderOverviewPane();
+      this.#renderTelemetry();
     }
     try {
       this.#data = await adminApi.getSystemStatus();
@@ -156,8 +140,8 @@ export class YukilogAdminStatus extends YukilogElement {
     } finally {
       this.#loading = false;
       this.#syncHeader();
-      this.#renderOverviewPane();
-      this.#renderAlertsTop();
+      this.#renderTelemetry();
+      this.#renderAlertsLive();
     }
   }
 
@@ -181,8 +165,8 @@ export class YukilogAdminStatus extends YukilogElement {
     } finally {
       this.#checking = false;
       this.#syncHeader();
-      this.#renderOverviewPane();
-      this.#renderAlertsTop();
+      this.#renderTelemetry();
+      this.#renderAlertsLive();
     }
   }
 
@@ -226,24 +210,11 @@ export class YukilogAdminStatus extends YukilogElement {
 
   #syncHeader() {
     const c = ADMIN_COPY.status;
-    const alertCount = this.#data?.alerts?.length ?? 0;
-
-    const tabs = this.$('#status-tabs');
-    if (tabs && (!this.#tabsInitialized || alertCount !== this.#lastTabAlertCount)) {
-      this.#tabsInitialized = true;
-      this.#lastTabAlertCount = alertCount;
-      tabs.items = [
-        { value: 'overview', label: c.tabOverview },
-        { value: 'alerts', label: c.tabAlerts, count: alertCount > 0 ? alertCount : null },
-      ];
-      tabs.value = this.#tab;
-    }
-
-    const badgeSlot = this.$('#status-health-slot');
-    if (badgeSlot && this.#data) {
+    const metaSlot = this.$('#status-meta-slot');
+    if (metaSlot && this.#data) {
       const health = this.#data.overall_health || 'healthy';
       renderInto(
-        badgeSlot,
+        metaSlot,
         html`
           <yukilog-badge tone="${healthBadgeTone(health)}">${c.healthLabels[health] || health}</yukilog-badge>
           <span class="host-meta">
@@ -265,18 +236,28 @@ export class YukilogAdminStatus extends YukilogElement {
     }
   }
 
-  #renderOverviewPane() {
-    const host = this.$('#pane-overview');
-    if (!host) return;
+  #renderTelemetry() {
+    const kpiHost = this.$('#status-kpi-host');
+    const mainHost = this.$('#status-main-host');
+    const stateHost = this.$('#status-state-host');
+    const bentoWrap = this.$('#status-bento');
+    if (!kpiHost || !mainHost || !stateHost || !bentoWrap) return;
     const c = ADMIN_COPY.status;
 
     if (this.#loading && !this.#data) {
-      renderInto(host, html`<div class="status-loading"><yukilog-skeleton lines="6"></yukilog-skeleton></div>`);
+      stateHost.classList.remove('is-hidden');
+      kpiHost.classList.add('is-hidden');
+      bentoWrap.classList.add('is-hidden');
+      renderInto(stateHost, html`<div class="status-loading"><yukilog-skeleton lines="6"></yukilog-skeleton></div>`);
       return;
     }
+
     if (!this.#data) {
+      stateHost.classList.remove('is-hidden');
+      kpiHost.classList.add('is-hidden');
+      bentoWrap.classList.add('is-hidden');
       renderInto(
-        host,
+        stateHost,
         html`
           <yukilog-card padding="md">
             <yukilog-empty text="${this.#error || COMMON_COPY.status.unknownError}"></yukilog-empty>
@@ -286,7 +267,11 @@ export class YukilogAdminStatus extends YukilogElement {
       return;
     }
 
-    const { host: h, app, processes, storage, workload, traffic, alerts, thresholds } = this.#data;
+    stateHost.classList.add('is-hidden');
+    kpiHost.classList.remove('is-hidden');
+    bentoWrap.classList.remove('is-hidden');
+
+    const { host: h, app, processes, storage, workload, traffic, thresholds } = this.#data;
     const mediaDisk = storage.media_disk;
     const rootDisk = storage.root_disk;
     const diskPct = mediaDisk ? Math.min(100, Math.max(0, Number(mediaDisk.used_percent) || 0)) : 0;
@@ -295,139 +280,148 @@ export class YukilogAdminStatus extends YukilogElement {
     const diskCrit = Math.min(98, (thresholds.disk_warn_percent || 0) + 10);
 
     const appLimitBytes = (thresholds.app_rss_warn_mb || 0) * 1024 * 1024;
-    const appPct = appLimitBytes > 0 ? Math.min(100, (app.rss_bytes / appLimitBytes) * 100) : 0;
+    const appPct = appLimitBytes > 0 ? Math.min(100, (app.rss_bytes / appLimitBytes) * 100) : 14;
     const appMeterCls = appLimitBytes > 0
       ? (app.rss_bytes >= appLimitBytes * 1.5 ? 'is-critical' : app.rss_bytes >= appLimitBytes ? 'is-warn' : '')
       : '';
 
-    const totalFailedMail =
-      (workload.mail_queue?.failed_permanent || 0) + (workload.mail_queue?.admin_mail_failed || 0);
-    const totalPendingMail =
-      (workload.mail_queue?.pending || 0) + (workload.mail_queue?.admin_mail_pending || 0);
+    const dbLatency = Math.max(0, Number(workload.db_latency_ms) || 0);
+    const dbBarPct = Math.min(100, Math.max(12, Math.round((dbLatency / 80) * 100)));
+    const dbBarCls = dbLatency > 80 ? 'is-critical' : dbLatency > 40 ? 'is-warn' : 'tone-ok';
+    const dbBadgeTone = dbLatency > 80 ? 'danger' : dbLatency > 40 ? 'warn' : 'success';
+
     const rl = traffic?.rate_limits || { login: 0, comment: 0, search_read: 0, other: 0 };
+    const upProcs = processes.filter((p) => p.running).length;
+    const totalStorageBytes =
+      (storage.media_library_disk?.total_bytes || 0) +
+      (storage.comment_media_disk?.total_bytes || 0) +
+      (storage.database_bytes || 0) +
+      (storage.staging_dir?.total_bytes || 0);
+    const totalStorageFiles =
+      (storage.media_library_disk?.file_count || 0) +
+      (storage.comment_media_disk?.file_count || 0) +
+      (storage.staging_dir?.file_count || 0);
 
     renderInto(
-      host,
+      kpiHost,
       html`
-        ${alerts.length
-          ? html`
-              <yukilog-card padding="sm">
-                <div class="alert-strip-inner">
-                  <div class="alert-strip-left">
-                    <yukilog-badge tone="${alerts.some((a) => a.severity === 'critical') ? 'danger' : 'warn'}">
-                      ${alerts.some((a) => a.severity === 'critical') ? c.sevCritical : c.sevWarn}
-                    </yukilog-badge>
-                    <strong>${alerts[0].title}</strong>
-                  </div>
-                  <yukilog-button size="sm" tone="ghost" pill data-switch-alerts="1">
-                    ${c.viewAlerts(alerts.length)}
-                    <yukilog-icon name="chevron-right" size="13"></yukilog-icon>
-                  </yukilog-button>
-                </div>
-              </yukilog-card>
-            `
-          : ''}
-
-        <!-- 4 列核心指标 -->
-        <section class="kpi-grid">
-          <yukilog-card padding="sm">
-            <div class="kpi-body">
-              <div class="kpi-head">
+        <yukilog-card padding="sm">
+          <div class="kpi-body">
+            <div class="kpi-head">
+              <div class="kpi-title-wrap">
+                <span class="icon-chip tone-sky"><yukilog-icon name="activity" size="14"></yukilog-icon></span>
                 <span class="kpi-label">${c.cardApp}</span>
-                <yukilog-badge>v${app.version} · PID ${app.pid}</yukilog-badge>
               </div>
-              <div class="kpi-value">${formatBytes(app.rss_bytes)}</div>
-              ${appLimitBytes > 0
-                ? html`<div class="meter-track"><div class="meter-fill ${appMeterCls}" style="width:${appPct.toFixed(1)}%"></div></div>`
-                : ''}
-              <div class="kpi-sub">${c.appRssNote(formatBytes(app.peak_rss_bytes))} · ${c.appThresholdLabel(thresholds.app_rss_warn_mb)}</div>
-              <div class="kpi-kv-list">
-                <div class="kpi-kv"><span>${c.appUptime}</span><strong>${formatDuration(app.uptime_secs)}</strong></div>
-                <div class="kpi-kv"><span>${c.appThreadsFd}</span><strong>${app.threads} / ${app.open_fds}</strong></div>
-              </div>
+              <yukilog-badge>v${app.version} · PID ${app.pid}</yukilog-badge>
             </div>
-          </yukilog-card>
+            <div class="kpi-value">${formatBytes(app.rss_bytes)}</div>
+            <div class="meter-track"><div class="meter-fill ${appMeterCls}" style="width:${appPct.toFixed(1)}%"></div></div>
+            <div class="kpi-sub">${c.appRssNote(formatBytes(app.peak_rss_bytes))} · ${c.appThresholdLabel(thresholds.app_rss_warn_mb)}</div>
+            <div class="kpi-kv-list">
+              <div class="kpi-kv"><span>${c.appUptime}</span><strong>${formatDuration(app.uptime_secs)}</strong></div>
+              <div class="kpi-kv"><span>${c.appThreadsFd}</span><strong>${app.threads} / ${app.open_fds}</strong></div>
+            </div>
+          </div>
+        </yukilog-card>
 
-          <yukilog-card padding="sm">
-            <div class="kpi-body">
-              <div class="kpi-head">
+        <yukilog-card padding="sm">
+          <div class="kpi-body">
+            <div class="kpi-head">
+              <div class="kpi-title-wrap">
+                <span class="icon-chip tone-rose"><yukilog-icon name="grid-2" size="14"></yukilog-icon></span>
                 <span class="kpi-label">${c.cardHostMem}</span>
-                <yukilog-badge>${h.cpu_cores} vCPU</yukilog-badge>
               </div>
-              <div class="kpi-value">${memPct.toFixed(1)}%</div>
-              <div class="meter-track">
-                <div class="meter-fill ${meterTone(memPct, thresholds.mem_warn_percent, memCrit)}" style="width:${memPct}%"></div>
-              </div>
-              <div class="kpi-sub">${formatBytes(h.mem_used_bytes)} / ${formatBytes(h.mem_total_bytes)} · ${c.availLabel(formatBytes(h.mem_available_bytes))}</div>
-              <div class="kpi-kv-list">
-                <div class="kpi-kv"><span>${c.hostLoad}</span><strong>${h.load_1m.toFixed(2)} · ${h.load_5m.toFixed(2)} · ${h.load_15m.toFixed(2)}</strong></div>
-                <div class="kpi-kv"><span>${c.hostUptime}</span><strong>${formatDuration(h.uptime_secs)}</strong></div>
-              </div>
+              <yukilog-badge>${h.cpu_cores} vCPU</yukilog-badge>
             </div>
-          </yukilog-card>
+            <div class="kpi-value">${memPct.toFixed(1)}%</div>
+            <div class="meter-track">
+              <div class="meter-fill ${meterTone(memPct, thresholds.mem_warn_percent, memCrit, 'tone-rose')}" style="width:${memPct}%"></div>
+            </div>
+            <div class="kpi-sub">${formatBytes(h.mem_used_bytes)} / ${formatBytes(h.mem_total_bytes)} · ${c.availLabel(formatBytes(h.mem_available_bytes))}</div>
+            <div class="kpi-kv-list">
+              <div class="kpi-kv"><span>${c.hostLoad}</span><strong>${h.load_1m.toFixed(2)} · ${h.load_5m.toFixed(2)} · ${h.load_15m.toFixed(2)}</strong></div>
+              <div class="kpi-kv"><span>${c.hostUptime}</span><strong>${formatDuration(h.uptime_secs)}</strong></div>
+            </div>
+          </div>
+        </yukilog-card>
 
-          <yukilog-card padding="sm">
-            <div class="kpi-body">
-              <div class="kpi-head">
+        <yukilog-card padding="sm">
+          <div class="kpi-body">
+            <div class="kpi-head">
+              <div class="kpi-title-wrap">
+                <span class="icon-chip tone-accent"><yukilog-icon name="media" size="14"></yukilog-icon></span>
                 <span class="kpi-label">${c.cardDisk}</span>
-                <yukilog-badge>${mediaDisk ? mediaDisk.mount_point : '—'}</yukilog-badge>
               </div>
-              <div class="kpi-value">${mediaDisk ? `${diskPct.toFixed(1)}%` : '—'}</div>
-              <div class="meter-track">
-                <div class="meter-fill ${meterTone(diskPct, thresholds.disk_warn_percent, diskCrit)}" style="width:${diskPct}%"></div>
-              </div>
-              <div class="kpi-sub">
-                ${mediaDisk
-                  ? `${formatBytes(mediaDisk.used_bytes)} / ${formatBytes(mediaDisk.total_bytes)} · ${c.availLabel(formatBytes(mediaDisk.available_bytes))}`
-                  : c.diskUnavailable}
-              </div>
-              <div class="kpi-kv-list">
-                <div class="kpi-kv"><span>${c.swapLabel}</span><strong>${h.swap_total_bytes > 0 ? `${formatBytes(h.swap_used_bytes)} / ${formatBytes(h.swap_total_bytes)}` : c.swapNone}</strong></div>
-                <div class="kpi-kv"><span>${rootDisk ? c.rootDiskLabel(rootDisk.mount_point) : c.filesystemLabel}</span><strong>${rootDisk ? `${rootDisk.used_percent.toFixed(1)}% · ${formatBytes(rootDisk.available_bytes)}` : (mediaDisk?.filesystem || '—')}</strong></div>
-              </div>
+              <yukilog-badge>${mediaDisk ? mediaDisk.mount_point : '—'}</yukilog-badge>
             </div>
-          </yukilog-card>
+            <div class="kpi-value">${mediaDisk ? `${diskPct.toFixed(1)}%` : '—'}</div>
+            <div class="meter-track">
+              <div class="meter-fill ${meterTone(diskPct, thresholds.disk_warn_percent, diskCrit, 'tone-accent')}" style="width:${diskPct}%"></div>
+            </div>
+            <div class="kpi-sub">
+              ${mediaDisk
+                ? `${formatBytes(mediaDisk.used_bytes)} / ${formatBytes(mediaDisk.total_bytes)} · ${c.availLabel(formatBytes(mediaDisk.available_bytes))}`
+                : c.diskUnavailable}
+            </div>
+            <div class="kpi-kv-list">
+              <div class="kpi-kv"><span>${c.swapLabel}</span><strong>${h.swap_total_bytes > 0 ? `${formatBytes(h.swap_used_bytes)} / ${formatBytes(h.swap_total_bytes)}` : c.swapNone}</strong></div>
+              <div class="kpi-kv"><span>${rootDisk ? c.rootDiskLabel(rootDisk.mount_point) : c.filesystemLabel}</span><strong>${rootDisk ? `${rootDisk.used_percent.toFixed(1)}% · ${formatBytes(rootDisk.available_bytes)}` : (mediaDisk?.filesystem || '—')}</strong></div>
+            </div>
+          </div>
+        </yukilog-card>
 
-          <yukilog-card padding="sm">
-            <div class="kpi-body">
-              <div class="kpi-head">
+        <yukilog-card padding="sm">
+          <div class="kpi-body">
+            <div class="kpi-head">
+              <div class="kpi-title-wrap">
+                <span class="icon-chip tone-ok"><yukilog-icon name="dashboard" size="14"></yukilog-icon></span>
                 <span class="kpi-label">${c.cardDatabase}</span>
-                <yukilog-badge tone="primary">${workload.db_latency_ms} ms</yukilog-badge>
               </div>
-              <div class="kpi-value">${formatBytes(storage.database_bytes)}</div>
-              <div class="kpi-sub">${c.dbSummary(workload.total_comments, workload.pending_comments)}</div>
-              <div class="kpi-kv-list">
-                <div class="kpi-kv"><span>${c.activeSessions}</span><strong>${workload.active_sessions}</strong></div>
-                <div class="kpi-kv"><span>${c.unreadNotis}</span><strong>${workload.unread_notifications}</strong></div>
-              </div>
+              <yukilog-badge tone="${dbBadgeTone}">${dbLatency} ms</yukilog-badge>
             </div>
-          </yukilog-card>
-        </section>
+            <div class="kpi-value">${formatBytes(storage.database_bytes)}</div>
+            <div class="meter-track">
+              <div class="meter-fill ${dbBarCls}" style="width:${dbBarPct}%"></div>
+            </div>
+            <div class="kpi-sub">${c.dbSummary(workload.total_comments, workload.pending_comments)} · ${c.dbHealthNote(dbLatency)}</div>
+            <div class="kpi-kv-list">
+              <div class="kpi-kv"><span>${c.activeSessions}</span><strong>${workload.active_sessions}</strong></div>
+              <div class="kpi-kv"><span>${c.unreadNotis}</span><strong>${workload.unread_notifications}</strong></div>
+            </div>
+          </div>
+        </yukilog-card>
+      `,
+    );
 
-        <!-- 近 15 分钟流量与安全哨兵 -->
-        <yukilog-card padding="sm" class="traffic-wrap">
-          <div class="traffic-bar-head">
-            <h2 class="traffic-title">${c.trafficTitle}</h2>
+    renderInto(
+      mainHost,
+      html`
+        <yukilog-card padding="sm">
+          <div class="traffic-head-row">
+            <div class="traffic-title-wrap">
+              <span class="icon-chip tone-sky"><yukilog-icon name="sliders" size="14"></yukilog-icon></span>
+              <h2 class="traffic-title">${c.trafficTitle}</h2>
+            </div>
             <span class="traffic-sub">${c.trafficSub}</span>
           </div>
-          <div class="traffic-grid">
+          <div class="traffic-strip">
             <div class="traffic-cell">
-              <div class="traffic-head">
+              <div class="traffic-label-row">
                 <span>${c.trafficTotal}</span>
                 <span class="traffic-limit">15 min</span>
               </div>
-              <div class="traffic-num-row">
+              <div class="traffic-val-row">
                 <span class="traffic-num">${traffic?.total_requests ?? 0}</span>
                 <span class="traffic-foot">${c.trafficPeakRpm(traffic?.peak_rpm ?? 0)}</span>
               </div>
             </div>
 
             <div class="traffic-cell ${trafficTone(traffic?.status_429 ?? 0, thresholds.rate_limit_15m_warn, 3)}">
-              <div class="traffic-head">
+              <div class="traffic-label-row">
                 <span>${c.trafficRateLimited}</span>
                 <span class="traffic-limit">${thresholds.rate_limit_15m_warn > 0 ? `≥ ${thresholds.rate_limit_15m_warn}` : c.thresholdOff}</span>
               </div>
-              <div class="traffic-num-row">
+              <div class="traffic-val-row">
                 <span class="traffic-num">${traffic?.status_429 ?? 0}</span>
                 <div class="badge-row">
                   <yukilog-badge>${c.trafficRlComment(rl.comment)}</yukilog-badge>
@@ -438,22 +432,22 @@ export class YukilogAdminStatus extends YukilogElement {
             </div>
 
             <div class="traffic-cell ${trafficTone(traffic?.login_failures ?? 0, thresholds.login_fail_15m_warn, 2)}">
-              <div class="traffic-head">
+              <div class="traffic-label-row">
                 <span>${c.trafficLoginFails}</span>
                 <span class="traffic-limit">${thresholds.login_fail_15m_warn > 0 ? `≥ ${thresholds.login_fail_15m_warn}` : c.thresholdOff}</span>
               </div>
-              <div class="traffic-num-row">
+              <div class="traffic-val-row">
                 <span class="traffic-num">${traffic?.login_failures ?? 0}</span>
                 <span class="traffic-foot">${c.trafficLoginNote}</span>
               </div>
             </div>
 
             <div class="traffic-cell ${trafficTone(traffic?.status_5xx ?? 0, thresholds.server_5xx_15m_warn, 3)}">
-              <div class="traffic-head">
+              <div class="traffic-label-row">
                 <span>${c.traffic5xx}</span>
                 <span class="traffic-limit">${thresholds.server_5xx_15m_warn > 0 ? `≥ ${thresholds.server_5xx_15m_warn}` : c.thresholdOff}</span>
               </div>
-              <div class="traffic-num-row">
+              <div class="traffic-val-row">
                 <span class="traffic-num">${traffic?.status_5xx ?? 0}</span>
                 <span class="traffic-foot">${c.traffic5xxNote}</span>
               </div>
@@ -461,80 +455,90 @@ export class YukilogAdminStatus extends YukilogElement {
           </div>
         </yukilog-card>
 
-        <!-- 下排等高双联面板：存储占用细分 & 核心服务进程 -->
-        <section class="detail-grid">
+        <div class="detail-grid">
           <yukilog-panel title="${c.storageTitle}" subtitle="${c.storageSub}">
-            <div class="rows-stack">
-              <div class="item-row">
-                <div class="item-row-line">
-                  <span class="item-name"><yukilog-icon name="media" size="14"></yukilog-icon>${c.storageMediaLib}</span>
-                  <span class="item-size">${formatBytes(storage.media_library_disk.total_bytes)}</span>
-                </div>
-                <div class="item-row-line">
-                  <span class="item-desc">${c.storageMediaLibDesc(storage.media_library_count, storage.media_library_disk.file_count, formatBytes(storage.media_library_original_bytes))}</span>
-                  <yukilog-button size="sm" tone="ghost" data-go="#/media">
-                    ${c.goMedia}<yukilog-icon name="arrow-up-right" size="12"></yukilog-icon>
-                  </yukilog-button>
-                </div>
-              </div>
-
-              <div class="item-row">
-                <div class="item-row-line">
-                  <span class="item-name"><yukilog-icon name="comment" size="14"></yukilog-icon>${c.storageCommentMedia}</span>
-                  <span class="item-size">${formatBytes(storage.comment_media_disk.total_bytes)}</span>
-                </div>
-                <div class="item-row-line">
-                  <div class="badge-row">
-                    <yukilog-badge tone="success">${c.cmVisibleChip(storage.comment_media.visible_count, formatBytes(storage.comment_media.visible_bytes))}</yukilog-badge>
-                    <yukilog-badge tone="${storage.comment_media.pending_count > 0 ? 'warn' : 'default'}">${c.cmPendingChip(storage.comment_media.pending_count, formatBytes(storage.comment_media.pending_bytes))}</yukilog-badge>
-                    ${storage.comment_media.hidden_count > 0
-                      ? html`<yukilog-badge>${c.cmHiddenChip(storage.comment_media.hidden_count, formatBytes(storage.comment_media.hidden_bytes))}</yukilog-badge>`
-                      : ''}
+            <div class="clean-list">
+              <div class="list-row">
+                <span class="icon-chip tone-sky"><yukilog-icon name="media" size="14"></yukilog-icon></span>
+                <div class="list-row-main">
+                  <div class="list-row-top">
+                    <span class="list-row-name">${c.storageMediaLib}</span>
+                    <span class="list-row-size">${formatBytes(storage.media_library_disk.total_bytes)}</span>
                   </div>
-                  <yukilog-button size="sm" tone="ghost" data-go="#/comments">
-                    ${c.goComments}<yukilog-icon name="arrow-up-right" size="12"></yukilog-icon>
-                  </yukilog-button>
+                  <div class="list-row-bottom">
+                    <span class="list-row-desc">${c.storageMediaLibDesc(storage.media_library_count, storage.media_library_disk.file_count, formatBytes(storage.media_library_original_bytes))}</span>
+                    <yukilog-button size="sm" tone="ghost" data-go="#/media">
+                      ${c.goManageShort}<yukilog-icon name="arrow-up-right" size="12"></yukilog-icon>
+                    </yukilog-button>
+                  </div>
                 </div>
               </div>
 
-              <div class="item-row">
-                <div class="item-row-line">
-                  <span class="item-name"><yukilog-icon name="dashboard" size="14"></yukilog-icon>${c.storageDatabase}</span>
-                  <span class="item-size">${formatBytes(storage.database_bytes)}</span>
+              <div class="list-row">
+                <span class="icon-chip tone-rose"><yukilog-icon name="comment" size="14"></yukilog-icon></span>
+                <div class="list-row-main">
+                  <div class="list-row-top">
+                    <span class="list-row-name">${c.storageCommentMedia}</span>
+                    <span class="list-row-size">${formatBytes(storage.comment_media_disk.total_bytes)}</span>
+                  </div>
+                  <div class="list-row-bottom">
+                    <div class="badge-row">
+                      <yukilog-badge tone="success">${c.cmVisibleChip(storage.comment_media.visible_count, formatBytes(storage.comment_media.visible_bytes))}</yukilog-badge>
+                      <yukilog-badge tone="${storage.comment_media.pending_count > 0 ? 'warn' : 'default'}">${c.cmPendingChip(storage.comment_media.pending_count, formatBytes(storage.comment_media.pending_bytes))}</yukilog-badge>
+                    </div>
+                    <yukilog-button size="sm" tone="ghost" data-go="#/comments">
+                      ${c.goReviewShort}<yukilog-icon name="arrow-up-right" size="12"></yukilog-icon>
+                    </yukilog-button>
+                  </div>
                 </div>
-                <span class="item-desc">${c.storageDatabaseDesc}</span>
               </div>
 
-              <div class="item-row">
-                <div class="item-row-line">
-                  <span class="item-name"><yukilog-icon name="upload" size="14"></yukilog-icon>${c.storageStaging}</span>
-                  <span class="item-size">${formatBytes(storage.staging_dir.total_bytes)}</span>
+              <div class="list-row">
+                <span class="icon-chip tone-accent"><yukilog-icon name="dashboard" size="14"></yukilog-icon></span>
+                <div class="list-row-main">
+                  <div class="list-row-top">
+                    <span class="list-row-name">${c.storageDatabase}</span>
+                    <span class="list-row-size">${formatBytes(storage.database_bytes)}</span>
+                  </div>
+                  <span class="list-row-desc">${c.storageDatabaseDesc}</span>
                 </div>
-                <span class="item-desc">${c.storageStagingDesc(storage.staging_dir.file_count)}</span>
               </div>
+
+              <div class="list-row">
+                <span class="icon-chip tone-muted"><yukilog-icon name="upload" size="14"></yukilog-icon></span>
+                <div class="list-row-main">
+                  <div class="list-row-top">
+                    <span class="list-row-name">${c.storageStaging}</span>
+                    <span class="list-row-size">${formatBytes(storage.staging_dir.total_bytes)}</span>
+                  </div>
+                  <span class="list-row-desc">${c.storageStagingDesc(storage.staging_dir.file_count)}</span>
+                </div>
+              </div>
+            </div>
+            <div class="panel-foot-note">
+              <span>${c.storageFootTotal(formatBytes(totalStorageBytes))}</span>
+              <span>${c.storageFootFiles(totalStorageFiles)}</span>
             </div>
           </yukilog-panel>
 
           <yukilog-panel title="${c.processesTitle}" subtitle="${c.processesSub}">
-            <div class="rows-stack">
+            <div class="clean-list">
               ${processes.map(
                 (proc) => html`
-                  <div class="proc-row">
-                    <div class="proc-left">
-                      <span class="proc-dot ${proc.running ? 'is-up' : proc.visibility_limited ? 'is-limited' : ''}" aria-hidden="true"></span>
-                      <div class="proc-info">
-                        <span class="proc-name">${proc.label}</span>
-                        <span class="proc-pids">
-                          ${proc.running
-                            ? c.procMeta(proc.process_count, proc.pids.join(', '))
-                            : proc.visibility_limited
-                              ? c.procLimited
-                              : c.procOfflineDesc}
-                        </span>
-                      </div>
+                  <div class="list-row">
+                    <span class="proc-dot ${proc.running ? 'is-up' : proc.visibility_limited ? 'is-limited' : ''}" aria-hidden="true"></span>
+                    <div class="list-row-main">
+                      <span class="list-row-name">${proc.label}</span>
+                      <span class="list-row-desc">
+                        ${proc.running
+                          ? c.procMeta(proc.process_count, proc.pids.join(', '))
+                          : proc.visibility_limited
+                            ? c.procLimited
+                            : c.procOfflineDesc}
+                      </span>
                     </div>
                     <div class="proc-right">
-                      ${proc.running ? html`<span>${formatBytes(proc.total_rss_bytes)}</span>` : ''}
+                      ${proc.running ? html`<span class="proc-rss">${formatBytes(proc.total_rss_bytes)}</span>` : ''}
                       <yukilog-badge tone="${proc.running ? 'success' : proc.visibility_limited ? 'warn' : 'default'}">
                         ${proc.running ? c.procRunning : proc.visibility_limited ? c.procHidden : c.procStopped}
                       </yukilog-badge>
@@ -543,25 +547,16 @@ export class YukilogAdminStatus extends YukilogElement {
                 `,
               )}
             </div>
-
-            <div class="mail-summary-bar">
-              <div class="badge-row">
-                <yukilog-badge tone="${workload.mail_enabled ? 'success' : 'default'}">
-                  ${workload.mail_enabled ? c.mailOn : c.mailOff}
-                </yukilog-badge>
-                <span>${c.mailPending} ${totalPendingMail} · ${c.mailFailed} ${totalFailedMail} · ${c.mailSent24h} ${workload.mail_queue.sent_last_24h}</span>
-              </div>
-              <yukilog-button size="sm" tone="ghost" data-go="#/notifications">
-                ${c.configureMailAlerts}<yukilog-icon name="arrow-up-right" size="12"></yukilog-icon>
-              </yukilog-button>
+            <div class="panel-foot-note">
+              <span>${c.procSummary(upProcs, processes.length)}</span>
+              <span>${h.os_kernel}</span>
             </div>
           </yukilog-panel>
-        </section>
+        </div>
       `,
     );
 
-    host.querySelector('[data-switch-alerts]')?.addEventListener('click', () => this.#switchTab('alerts'));
-    for (const btn of host.querySelectorAll('[data-go]')) {
+    for (const btn of mainHost.querySelectorAll('[data-go]')) {
       btn.addEventListener('click', () => {
         const target = btn.dataset.go;
         if (target) navigateHash(target);
@@ -569,8 +564,8 @@ export class YukilogAdminStatus extends YukilogElement {
     }
   }
 
-  #renderAlertsTop() {
-    const host = this.$('#alerts-top-host');
+  #renderAlertsLive() {
+    const host = this.$('#status-alerts-host');
     if (!host) return;
     const c = ADMIN_COPY.status;
     if (!this.#data) {
@@ -587,69 +582,51 @@ export class YukilogAdminStatus extends YukilogElement {
     renderInto(
       host,
       html`
-        <yukilog-panel title="${c.alertsPanelTitle}" subtitle="${c.monitorScheduleNote}">
-          <yukilog-button slot="actions" size="sm" tone="ghost" pill data-go="#/notifications">
-            ${c.configureMailAlerts}
-            <yukilog-icon name="arrow-up-right" size="12"></yukilog-icon>
-          </yukilog-button>
-
-          <div class="mail-kpi-grid">
-            <div class="mail-kpi">
-              <span>${c.mailBoxTitle}</span>
-              <strong>${workload.mail_enabled ? c.mailOn : c.mailOff}</strong>
-            </div>
-            <div class="mail-kpi">
-              <span>${c.mailPending}</span>
-              <strong>${totalPendingMail}</strong>
-            </div>
-            <div class="mail-kpi">
-              <span>${c.mailFailed}</span>
-              <strong class="${totalFailedMail > 0 ? 'is-danger' : ''}">${totalFailedMail}</strong>
-            </div>
-            <div class="mail-kpi">
-              <span>${c.mailSent24h}</span>
-              <strong>${workload.mail_queue.sent_last_24h}</strong>
-            </div>
-          </div>
-
-          <div class="alerts-scroll">
-            ${alerts.length
-              ? alerts.map(
+        ${alerts.length
+          ? html`
+              <div class="alerts-scroll" role="region" aria-label="${c.alertsAria}">
+                ${alerts.map(
                   (a) => html`
-                    <div class="alert-row ${a.severity === 'critical' ? 'is-critical' : ''}">
-                      <div class="alert-main">
-                        <div class="alert-head">
+                    <div class="alert-item ${a.severity === 'critical' ? 'is-critical' : ''}">
+                      <div class="alert-item-main">
+                        <div class="alert-item-head">
                           <yukilog-badge tone="${a.severity === 'critical' ? 'danger' : 'warn'}">
                             ${a.severity === 'critical' ? c.sevCritical : c.sevWarn}
                           </yukilog-badge>
-                          <span class="alert-title">${a.title}</span>
-                          <span class="alert-metric">${a.metric}</span>
+                          <span class="alert-item-title">${a.title}</span>
+                          <span class="alert-item-metric">${a.metric}</span>
                         </div>
-                        <p class="alert-msg">${a.message}</p>
+                        <p class="alert-item-msg">${a.message}</p>
                       </div>
                       ${a.action_hash && a.action_hash !== '#/status'
                         ? html`
                             <yukilog-button size="sm" tone="secondary" pill data-go="${a.action_hash}">
                               ${c.goHandle}
-                              <yukilog-icon name="arrow-up-right" size="12"></yukilog-icon>
                             </yukilog-button>
                           `
                         : ''}
                     </div>
                   `,
-                )
-              : html`
-                  <div class="alerts-ok-row">
-                    <span>${c.allHealthy}</span>
-                    <span class="item-desc">
-                      ${workload.mail_queue.last_sent_at
-                        ? c.lastMailSent(formatDate(workload.mail_queue.last_sent_at, { withTime: true }))
-                        : c.noMailSentYet}
-                    </span>
-                  </div>
-                `}
+                )}
+              </div>
+            `
+          : html`
+              <div class="health-strip">
+                <yukilog-icon name="check" size="14"></yukilog-icon>
+                <span>${c.allHealthy}</span>
+              </div>
+            `}
+
+        <div class="mail-inline-strip">
+          <yukilog-badge tone="${workload.mail_enabled ? 'success' : 'default'}">
+            ${workload.mail_enabled ? c.mailOn : c.mailOff}
+          </yukilog-badge>
+          <div class="mail-inline-nums">
+            <span>${c.mailPending} <strong>${totalPendingMail}</strong></span>
+            <span>${c.mailFailed} <strong class="${totalFailedMail > 0 ? 'is-danger' : ''}">${totalFailedMail}</strong></span>
+            <span>${c.mailSent24h} <strong>${workload.mail_queue.sent_last_24h}</strong></span>
           </div>
-        </yukilog-panel>
+        </div>
       `,
     );
 
@@ -662,7 +639,7 @@ export class YukilogAdminStatus extends YukilogElement {
   }
 
   #mountThresholdsForm() {
-    const host = this.$('#alerts-thresholds-host');
+    const host = this.$('#status-thresholds-host');
     if (!host || this.#thresholdFormMounted) return;
     this.#thresholdFormMounted = true;
     const c = ADMIN_COPY.status;
@@ -670,28 +647,28 @@ export class YukilogAdminStatus extends YukilogElement {
     renderInto(
       host,
       html`
-        <yukilog-panel title="${c.thresholdsTitle}" subtitle="${c.thresholdsSub}">
-          <yukilog-button slot="actions" size="sm" tone="ghost" pill id="btn-reset-thresholds">
-            ${c.thresholdsReset}
-          </yukilog-button>
-          <yukilog-button slot="actions" size="sm" tone="ink" pill id="btn-save-thresholds">
-            ${c.thresholdsSave}
-          </yukilog-button>
-
-          <div class="thresholds-grid">
-            ${THRESHOLD_FIELDS.map(
-              (f) => html`
-                <yukilog-input
-                  type="number"
-                  label="${c[f.labelKey]}"
-                  min="${f.min}"
-                  max="${f.max}"
-                  data-tf="${f.key}"
-                ></yukilog-input>
-              `,
-            )}
+        <div class="thresholds-grid">
+          ${THRESHOLD_FIELDS.map(
+            (f) => html`
+              <yukilog-input
+                type="number"
+                label="${c[f.labelKey]}"
+                data-tf="${f.key}"
+              ></yukilog-input>
+            `,
+          )}
+        </div>
+        <div class="thresholds-foot">
+          <span class="thresholds-note">${c.thresholdsInstantNote}</span>
+          <div class="thresholds-actions">
+            <yukilog-button size="sm" tone="ghost" pill id="btn-reset-thresholds">
+              ${c.thresholdsReset}
+            </yukilog-button>
+            <yukilog-button size="sm" tone="ink" pill id="btn-save-thresholds">
+              ${c.thresholdsSave}
+            </yukilog-button>
           </div>
-        </yukilog-panel>
+        </div>
       `,
     );
 
@@ -720,7 +697,7 @@ export class YukilogAdminStatus extends YukilogElement {
   }
 
   #syncThresholdsForm() {
-    const host = this.$('#alerts-thresholds-host');
+    const host = this.$('#status-thresholds-host');
     if (!host || !this.#thresholdDraft) return;
     if (!this.#thresholdFormMounted) this.#mountThresholdsForm();
     for (const f of THRESHOLD_FIELDS) {
@@ -737,8 +714,9 @@ export class YukilogAdminStatus extends YukilogElement {
     return html`
       <header class="status-head">
         <div class="head-left">
-          <yukilog-tabs id="status-tabs" value="${this.#tab}" memory-key="admin:status-tab"></yukilog-tabs>
-          <div class="head-left" id="status-health-slot"></div>
+          <span class="page-emblem"><yukilog-icon name="activity" size="18"></yukilog-icon></span>
+          <h1 class="page-title">${c.title}</h1>
+          <div class="head-meta-slot" id="status-meta-slot"></div>
         </div>
         <div class="head-actions">
           <yukilog-toggle
@@ -757,27 +735,31 @@ export class YukilogAdminStatus extends YukilogElement {
         </div>
       </header>
 
-      <section class="tab-pane" id="pane-overview"></section>
+      <div id="status-state-host"></div>
 
-      <section class="tab-pane is-hidden" id="pane-alerts">
-        <div class="alerts-pane-top" id="alerts-top-host"></div>
-        <div class="alerts-pane-bottom" id="alerts-thresholds-host"></div>
+      <section class="kpi-grid is-hidden" id="status-kpi-host"></section>
+
+      <section class="bento-grid is-hidden" id="status-bento">
+        <div class="bento-main" id="status-main-host"></div>
+        <div class="bento-side">
+          <yukilog-panel title="${c.sentinelPanelTitle}" subtitle="${c.sentinelPanelSub}">
+            <yukilog-button slot="actions" size="sm" tone="ghost" pill id="btn-mail-settings">
+              ${c.mailSettingsShort}
+              <yukilog-icon name="arrow-up-right" size="12"></yukilog-icon>
+            </yukilog-button>
+            <div class="alerts-live-host" id="status-alerts-host"></div>
+            <div class="thresholds-form-host" id="status-thresholds-host"></div>
+          </yukilog-panel>
+        </div>
       </section>
     `;
   }
 
   onRendered() {
     this.#syncHeader();
-    this.#syncTabVisibility();
-    this.#renderOverviewPane();
-    this.#renderAlertsTop();
+    this.#renderTelemetry();
+    this.#renderAlertsLive();
     if (this.#thresholdDraft) this.#syncThresholdsForm();
-
-    this.$('#status-tabs')?.addEventListener(
-      'change',
-      (e) => this.#switchTab(e.detail?.value || 'overview'),
-      { signal: this.signal },
-    );
 
     this.$('#toggle-auto-refresh')?.addEventListener(
       'change',
@@ -797,6 +779,12 @@ export class YukilogAdminStatus extends YukilogElement {
     this.$('#btn-check-alerts')?.addEventListener(
       'click',
       () => void this.#runAlertCheck(),
+      { signal: this.signal },
+    );
+
+    this.$('#btn-mail-settings')?.addEventListener(
+      'click',
+      () => navigateHash('#/notifications'),
       { signal: this.signal },
     );
   }
