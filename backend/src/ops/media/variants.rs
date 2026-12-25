@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use super::storage::{MediaStorage, hex_lower};
+use super::storage::{MediaStorage, hex_lower, random_suffix};
 use crate::error::AppError;
 
 const MAX_IMAGE_BYTES: u64 = 20 * 1024 * 1024;
@@ -160,7 +160,8 @@ pub fn encode_lossy_webp(image: &image::DynamicImage, quality: f32) -> Vec<u8> {
         .to_vec()
 }
 
-/// 将已解码图像写入 `card.webp`（最长边 1200）与 `thumb.webp`（最长边 360），失败时自动清理半成品。
+/// 将已解码图像写入 `card.webp`（最长边 1200）与 `thumb.webp`（最长边 360）：
+/// 先落同目录临时文件再原子 `rename`，失败时仅清临时文件，绝不误删已有线上变体。
 /// 图片上传变体与视频首帧 poster 封面共用。
 pub fn write_variant_pair_from_image(
     public_dir: &Path,
@@ -168,17 +169,30 @@ pub fn write_variant_pair_from_image(
     hash_hex: &str,
 ) -> Result<(String, String), std::io::Error> {
     let (card_key, thumb_key) = variant_keys(hash_hex);
-    for (key, max_edge) in [
-        (&card_key, VARIANT_CARD_EDGE),
-        (&thumb_key, VARIANT_THUMB_EDGE),
-    ] {
-        let result = write_variant(public_dir, key, image, max_edge);
-        if let Err(error) = result {
-            for written in [&card_key, &thumb_key] {
-                let _ = std::fs::remove_file(public_dir.join(written));
-            }
-            return Err(error);
-        }
+    let suffix = random_suffix();
+    let card_tmp = public_dir.join(format!("{card_key}.tmp-{suffix}"));
+    let thumb_tmp = public_dir.join(format!("{thumb_key}.tmp-{suffix}"));
+
+    if let Err(error) = write_variant_to_path(&card_tmp, image, VARIANT_CARD_EDGE) {
+        let _ = std::fs::remove_file(&card_tmp);
+        return Err(error);
+    }
+    if let Err(error) = write_variant_to_path(&thumb_tmp, image, VARIANT_THUMB_EDGE) {
+        let _ = std::fs::remove_file(&card_tmp);
+        let _ = std::fs::remove_file(&thumb_tmp);
+        return Err(error);
+    }
+
+    let card_final = public_dir.join(&card_key);
+    let thumb_final = public_dir.join(&thumb_key);
+    if let Err(error) = std::fs::rename(&card_tmp, &card_final) {
+        let _ = std::fs::remove_file(&card_tmp);
+        let _ = std::fs::remove_file(&thumb_tmp);
+        return Err(error);
+    }
+    if let Err(error) = std::fs::rename(&thumb_tmp, &thumb_final) {
+        let _ = std::fs::remove_file(&thumb_tmp);
+        return Err(error);
     }
     Ok((card_key, thumb_key))
 }
@@ -543,9 +557,8 @@ fn render_variant_files(
     Ok((card, thumb))
 }
 
-fn write_variant(
-    public_dir: &Path,
-    key: &str,
+fn write_variant_to_path(
+    path: &Path,
     image: &image::DynamicImage,
     max_edge: u32,
 ) -> Result<(), std::io::Error> {
@@ -556,11 +569,10 @@ fn write_variant(
         image.clone()
     };
     let bytes = encode_lossy_webp(&variant, VARIANT_WEBP_QUALITY);
-    let path = public_dir.join(key);
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    std::fs::write(&path, &bytes)
+    std::fs::write(path, &bytes)
 }
 
 #[cfg(test)]
@@ -568,7 +580,6 @@ mod tests {
     use std::path::PathBuf;
 
     use super::*;
-    use crate::ops::media::storage::random_suffix;
 
     #[test]
     fn detects_png_and_enforces_image_limit() {

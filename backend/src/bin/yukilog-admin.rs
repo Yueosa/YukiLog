@@ -142,7 +142,7 @@ async fn backfill_variants(force: bool) -> Result<(), Box<dyn std::error::Error>
             }
             Err(error) => {
                 failed += 1;
-                eprintln!("[{}/{}] 失败 {label}：{error}", index + 1, total);
+                eprintln!("[{}/{}] 失败 {label}：{error} ({error:?})", index + 1, total);
             }
         }
     }
