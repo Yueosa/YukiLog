@@ -41,6 +41,7 @@ pub struct DatabaseMetrics {
     pub total_comments: i64,
     pub unread_notifications: i64,
     pub active_sessions: i64,
+    pub alert_mail_configured: bool,
     pub mail_queue: MailQueueStats,
 }
 
@@ -53,6 +54,7 @@ struct CoreDbRow {
     total_comments: i64,
     unread_notifications: i64,
     active_sessions: i64,
+    alert_mail_configured: bool,
 }
 
 #[derive(FromQueryResult)]
@@ -90,7 +92,14 @@ SELECT
     (SELECT COUNT(*)::bigint FROM comments WHERE status = 'pending') AS pending_comments,
     (SELECT COUNT(*)::bigint FROM comments) AS total_comments,
     (SELECT COUNT(*)::bigint FROM admin_notifications WHERE read_at IS NULL) AS unread_notifications,
-    (SELECT COUNT(*)::bigint FROM admin_sessions WHERE expires_at > now()) AS active_sessions
+    (SELECT COUNT(*)::bigint FROM admin_sessions WHERE expires_at > now()) AS active_sessions,
+    EXISTS (
+        SELECT 1 FROM admin_accounts
+        WHERE is_active = TRUE
+          AND email_notifications_enabled = TRUE
+          AND notify_on_system_alerts = TRUE
+          AND COALESCE(TRIM(notification_email), '') <> ''
+    ) AS alert_mail_configured
 "#
         .to_owned(),
     ))
@@ -104,6 +113,7 @@ SELECT
         total_comments: 0,
         unread_notifications: 0,
         active_sessions: 0,
+        alert_mail_configured: false,
     });
 
     let cm = CommentMediaRow::find_by_statement(Statement::from_string(
@@ -182,6 +192,7 @@ SELECT
         total_comments: core.total_comments,
         unread_notifications: core.unread_notifications,
         active_sessions: core.active_sessions,
+        alert_mail_configured: core.alert_mail_configured,
         mail_queue: MailQueueStats {
             pending: mail.pending,
             sending: mail.sending,

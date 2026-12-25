@@ -48,6 +48,7 @@ pub struct StorageBreakdownDto {
 pub struct RuntimeWorkloadDto {
     pub db_latency_ms: u64,
     pub mail_enabled: bool,
+    pub alert_mail_configured: bool,
     pub pending_comments: i64,
     pub total_comments: i64,
     pub unread_notifications: i64,
@@ -249,6 +250,7 @@ pub async fn snapshot(
         workload: RuntimeWorkloadDto {
             db_latency_ms,
             mail_enabled: mail_on,
+            alert_mail_configured: db_metrics.alert_mail_configured,
             pending_comments: db_metrics.pending_comments,
             total_comments: db_metrics.total_comments,
             unread_notifications: db_metrics.unread_notifications,

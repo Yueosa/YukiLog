@@ -549,7 +549,7 @@ export class YukilogAdminStatus extends YukilogElement {
             </div>
             <div class="panel-foot-note">
               <span>${c.procSummary(upProcs, processes.length)}</span>
-              <span>${h.os_kernel}</span>
+              <span>${h.kernel}</span>
             </div>
           </yukilog-panel>
         </div>
@@ -578,6 +578,24 @@ export class YukilogAdminStatus extends YukilogElement {
       (workload.mail_queue?.failed_permanent || 0) + (workload.mail_queue?.admin_mail_failed || 0);
     const totalPendingMail =
       (workload.mail_queue?.pending || 0) + (workload.mail_queue?.admin_mail_pending || 0);
+
+    const transportOn = Boolean(workload.mail_enabled);
+    const alertMailOn = Boolean(workload.alert_mail_configured);
+    const mailBadgeTone = transportOn && alertMailOn ? 'success' : transportOn || alertMailOn ? 'warn' : 'default';
+    const mailBadgeText = transportOn
+      ? alertMailOn
+        ? c.mailOn
+        : c.mailOff
+      : alertMailOn
+        ? c.mailTransportOff
+        : c.mailOff;
+    const mailBadgeTip = transportOn
+      ? alertMailOn
+        ? c.mailTipReady
+        : c.mailTipSettingOff
+      : alertMailOn
+        ? c.mailTipTransportOff
+        : c.mailTipBothOff;
 
     renderInto(
       host,
@@ -618,9 +636,9 @@ export class YukilogAdminStatus extends YukilogElement {
             `}
 
         <div class="mail-inline-strip">
-          <yukilog-badge tone="${workload.mail_enabled ? 'success' : 'default'}">
-            ${workload.mail_enabled ? c.mailOn : c.mailOff}
-          </yukilog-badge>
+          <span data-tip="${mailBadgeTip}" data-tip-align="start">
+            <yukilog-badge tone="${mailBadgeTone}">${mailBadgeText}</yukilog-badge>
+          </span>
           <div class="mail-inline-nums">
             <span>${c.mailPending} <strong>${totalPendingMail}</strong></span>
             <span>${c.mailFailed} <strong class="${totalFailedMail > 0 ? 'is-danger' : ''}">${totalFailedMail}</strong></span>
