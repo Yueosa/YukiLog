@@ -14,17 +14,25 @@ import {
   hostOfUrl,
   renderAvatarImg,
 } from '../../shared/core/avatar.js';
+import {
+  bindCommentImageLightboxes,
+  renderCommentImagesHtml,
+} from '../../shared/core/comment-media.js';
 import { dynamicSharePath } from '../../shared/core/dynamic-share.js';
 import { animateStagger } from '../../shared/core/motion.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
 import { paletteFor } from '../../shared/components/cover.js';
+import { openImageViewer } from '../../shared/components/image-viewer.js';
 import { adminApi } from '../api/client.js';
 import { adminStore } from '../state/store.js';
 
 const PAGE_SIZE = 6;
 
 const sheet = await loadStyleSheet(new URL('./comments.css', import.meta.url));
+const commentMediaSheet = await loadStyleSheet(
+  new URL('../../shared/components/comment-media.css', import.meta.url),
+);
 
 function tsOf(val) {
   if (!val) return 0;
@@ -41,7 +49,7 @@ function cleanSnippet(raw) {
 }
 
 export class YukilogAdminComments extends YukilogElement {
-  static styles = [sheet];
+  static styles = [sheet, commentMediaSheet];
 
   #mounted = false;
   #status = 'all'; // all | pending | visible | hidden
@@ -470,7 +478,8 @@ export class YukilogAdminComments extends YukilogElement {
                     <span class="cm-time">${formatDate(item.created_at, { withTime: true })}</span>
                   </header>
 
-                  <p class="cm-content">${item.content}</p>
+                  ${item.content ? html`<p class="cm-content">${item.content}</p>` : ''}
+                  ${renderCommentImagesHtml(item.images, c.imageAlt)}
 
                   <footer class="cm-foot">
                     <div class="cm-source">
@@ -518,6 +527,7 @@ export class YukilogAdminComments extends YukilogElement {
     );
 
     bindAvatarFallbacks(listHost, { signal: this.signal });
+    bindCommentImageLightboxes(listHost, openImageViewer, { signal: this.signal });
 
     for (const btn of listHost.querySelectorAll('[data-filter-target]')) {
       btn.addEventListener('click', () => {

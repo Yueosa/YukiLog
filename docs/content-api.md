@@ -34,9 +34,9 @@
 - `/api/admin/dynamics`、`/api/admin/dynamics/{id}`：动态 CRUD；创建动态时在事务中生成 RFC 4122 v4 UUID 并校验前 8 位十六进制短 ID 不与现有动态碰撞，响应额外返回 `short_id`；
 - `/api/admin/dynamics/{id}/publish|withdraw`：发布与撤回；
 - `/api/admin/comments`、`/api/admin/comments/{id}`：审核与删除；状态只接受
-  `pending` / `visible` / `hidden`，非法值返回 `400`；列表响应含
-  `parent_id`（楼中楼父评论）、`email`、`website`、`user_agent`（评论表不存
-  IP，无从返回）；
+  `pending` / `visible` / `hidden`，非法值返回 `400`；列表与状态更新响应含
+  `parent_id`（楼中楼父评论）、`email`、`website`、`user_agent` 与可选 `images: [{ url, thumb_url, media_type, width, height }]`（评论表不存
+  IP，无从返回）；删除评论同步清理关联评论附图磁盘文件；
 - `/api/admin/friend-links`、`/api/admin/friend-links/{id}`：友链 CRUD（响应包含健康巡检状态字段 `next_check_at`、`last_checked_at`、`last_check_status`、`last_check_error`、`consecutive_failures`、`auto_hidden`）；
 - `POST /api/admin/friend-links/{id}/check`：立即执行一次单条友链可达性探测（复用公网 IP 防 SSRF 校验，并按连续失败 3 次自动隐藏 / 恢复自动上架规则更新状态与站内通知）；
 - `GET /api/admin/media`：媒体选择列表（含 `origin`（`upload`/`fetched`）、
@@ -145,7 +145,7 @@ UUID 必须存在于媒体库，数组顺序即 `position` 展示顺序，传 `[
 - `GET /api/public/articles/{slug}/comments` → `{ items: [CommentItem], total }`，
   只含 visible、按时间升序；`CommentItem = { id, parentId | null, displayName,
   email | null, avatarUrl, avatarFallbacks?, website | null, isOwner, contentHtml,
-  createdAt }`，`contentHtml` 是转义后的纯文本；`isOwner` 仅由服务端校验管理员会话写入，
+  images?: [{ url, thumbUrl, mediaType, width, height }], createdAt }`，`contentHtml` 是转义后的纯文本（纯图评论可为空串）；`isOwner` 仅由服务端校验管理员会话写入，
   前端不通过昵称字符串判断站长身份，且沉浸版响应不返回 UA；列表保持平铺，前端按 `parentId` 自行组树（最多两层）；
 - `GET /api/public/avatar`：公开站点头像同源二进制流（本地媒体直读磁盘，外链头像走 SSRF 防护下载器并带 5 分钟进程内缓存，无头像返回 204），专供公开站与管理端纯前端海报导出绘制头像零 Canvas 跨域污染；
 - `GET /api/public/dynamics?page=N&pageSize=M&focus=<key>`（分页规则同上；`focus` 支持 8 位短 ID 或完整 UUID）→ `{ items: [{ id,
@@ -179,7 +179,7 @@ UUID 必须存在于媒体库，数组顺序即 `position` 展示顺序，传 `[
 - `GET|POST /api/articles/{id}/comments`
 - `GET|POST /api/dynamics/{id}/comments`
 
-评论 POST 接受可选 `parent_id` 实现楼中楼回复：父评论必须存在、已
+评论 POST 同时兼容 `application/json`（纯文字）与 `multipart/form-data`（带 1–3 张 `image` 图片，单张 ≤ 2 MiB，整包 ≤ 8 MiB，支持 JPG/PNG/WebP/GIF，允许纯图评论，并叠加单 IP 30 秒冷却与 24 小时 20 次带图限流），并接受可选 `parent_id` 实现楼中楼回复：父评论必须存在、已
 `visible`、同属当前文章/动态，且父评论本身不能再有父评论（只支持两层，
 违反返回 422）。
 - `GET /api/articles/{id}/metrics`

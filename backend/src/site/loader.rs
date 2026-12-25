@@ -307,6 +307,8 @@ pub(super) async fn load_moment_comments(
         .order_by_asc(comments::Column::CreatedAt)
         .all(&state.database)
         .await?;
+    let comment_ids: Vec<Uuid> = models.iter().map(|m| m.id).collect();
+    let mut media_map = repo::comment_media::load_for_comments(&state.database, &comment_ids).await?;
     let mut by_dynamic: HashMap<Uuid, Vec<comments::Model>> = HashMap::new();
     for model in models {
         if let Some(dynamic_id) = model.dynamic_id {
@@ -318,7 +320,7 @@ pub(super) async fn load_moment_comments(
         for model in models {
             by_parent.entry(model.parent_id).or_default().push(model);
         }
-        let roots = build_moment_comments(None, &mut by_parent, owner_avatar);
+        let roots = build_moment_comments(None, &mut by_parent, &mut media_map, owner_avatar);
         grouped.insert(dynamic_id, roots);
     }
     Ok(grouped)
@@ -327,6 +329,7 @@ pub(super) async fn load_moment_comments(
 fn build_moment_comments(
     parent: Option<Uuid>,
     by_parent: &mut HashMap<Option<Uuid>, Vec<comments::Model>>,
+    media_map: &mut HashMap<Uuid, Vec<crate::entities::comment_media::Model>>,
     owner_avatar: &str,
 ) -> Vec<MomentComment> {
     by_parent
@@ -343,7 +346,26 @@ fn build_moment_comments(
                     model.email.as_deref(),
                 )
             };
-            let children = build_moment_comments(Some(id), by_parent, owner_avatar);
+            let images = media_map
+                .remove(&id)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|m| {
+                    let url = format!("/media/{}", m.storage_key);
+                    let thumb_url = m
+                        .thumb_key
+                        .as_deref()
+                        .map(|key| format!("/media/{key}"))
+                        .unwrap_or_else(|| url.clone());
+                    super::view::CommentImageCard {
+                        url,
+                        thumb_url,
+                        width: m.width,
+                        height: m.height,
+                    }
+                })
+                .collect();
+            let children = build_moment_comments(Some(id), by_parent, media_map, owner_avatar);
             MomentComment {
                 fallback_svg: avatar_fallback(&model.display_name),
                 is_owner: model.is_owner,
@@ -351,6 +373,7 @@ fn build_moment_comments(
                 website: model.website.unwrap_or_default(),
                 agent_label: markup::agent_label(model.user_agent.as_deref().unwrap_or("")),
                 content: model.content,
+                images,
                 created: model.created_at.format("%Y-%m-%d %H:%M").to_string(),
                 avatar_url,
                 children,

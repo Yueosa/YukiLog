@@ -118,6 +118,14 @@ pub(super) struct DynamicMediaCard {
     pub(super) height: Option<i32>,
 }
 
+#[derive(Clone)]
+pub(super) struct CommentImageCard {
+    pub(super) url: String,
+    pub(super) thumb_url: String,
+    pub(super) width: i32,
+    pub(super) height: i32,
+}
+
 pub(super) struct MomentComment {
     pub(super) avatar_url: String,
     pub(super) fallback_svg: &'static str,
@@ -125,6 +133,7 @@ pub(super) struct MomentComment {
     pub(super) website: String,
     pub(super) agent_label: String,
     pub(super) content: String,
+    pub(super) images: Vec<CommentImageCard>,
     pub(super) created: String,
     pub(super) is_owner: bool,
     pub(super) children: Vec<MomentComment>,
@@ -186,7 +195,22 @@ fn push_moment_comment(out: &mut String, comment: &MomentComment) {
         out.push_str(r#"<span class="comment-badge">站长</span>"#);
     }
     out.push_str(&format!("<time>{}</time></div>", escape_html(&comment.created)));
-    out.push_str(&format!("<p>{}</p>", escape_html(&comment.content)));
+    if !comment.content.trim().is_empty() {
+        out.push_str(&format!("<p>{}</p>", escape_html(&comment.content)));
+    }
+    if !comment.images.is_empty() {
+        out.push_str(r#"<div class="comment-images">"#);
+        for img in &comment.images {
+            out.push_str(&format!(
+                r#"<a class="comment-img-link" href="{}" target="_blank" rel="noopener noreferrer"><img src="{}" width="{}" height="{}" alt="评论附图" loading="lazy"></a>"#,
+                escape_html(&img.url),
+                escape_html(&img.thumb_url),
+                img.width,
+                img.height
+            ));
+        }
+        out.push_str("</div>");
+    }
     if !comment.agent_label.is_empty() {
         out.push_str(&format!(
             r#"<span class="m-comment-agent">{}</span>"#,

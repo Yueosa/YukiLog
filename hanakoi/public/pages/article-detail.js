@@ -33,6 +33,13 @@ import {
   hostOfUrl,
   renderAvatarImg,
 } from '../../shared/core/avatar.js';
+import {
+  COMMENT_IMAGE_ACCEPT,
+  CommentImagePicker,
+  bindCommentImageLightboxes,
+  buildCommentSubmitBody,
+  renderCommentImagesHtml,
+} from '../../shared/core/comment-media.js';
 import { navigatePath, parseQuery } from '../../shared/core/router.js';
 import { paletteFor } from '../../shared/components/cover.js';
 import { openImageViewer } from '../../shared/components/image-viewer.js';
@@ -43,6 +50,9 @@ import { publicApi } from '../api/client.js';
 
 const RAIL_QUERY = '(min-width: 1340px)';
 const sheet = await loadStyleSheet(new URL('./article-detail.css', import.meta.url));
+const commentMediaSheet = await loadStyleSheet(
+  new URL('../../shared/components/comment-media.css', import.meta.url),
+);
 
 function groupNotes(notes) {
   const ordered = [...(notes || [])].sort((a, b) =>
@@ -64,7 +74,7 @@ function noteDisplayLabel(anchor) {
 }
 
 export class YukilogPageArticle extends YukilogElement {
-  static styles = [sheet];
+  static styles = [sheet, commentMediaSheet];
   static observedAttributes = ['slug'];
 
   #site = null;
@@ -93,6 +103,7 @@ export class YukilogPageArticle extends YukilogElement {
   #composeOpen = false;
   #composeBlurTimer = null;
   #replyTo = null;
+  #imagePicker = new CommentImagePicker();
   #submitting = false;
   #form = { display_name: '', email: '', website: '', content: '' };
 
@@ -182,6 +193,7 @@ export class YukilogPageArticle extends YukilogElement {
     this.#resolveMastheadReady();
     this.#resizeObserver?.disconnect();
     this.#resizeObserver = null;
+    this.#imagePicker.clear();
   }
 
   /** 由路由层调用：进入共享封面 FLIP 暂候态，等待封面飞抵再释放文字与白纸入场。 */
@@ -1082,7 +1094,7 @@ export class YukilogPageArticle extends YukilogElement {
     const box = this.$('#compose-box');
     const bar = this.$('#compose-reply-bar');
     const text = this.$('#compose-reply-text');
-    const shouldOpen = this.#composeOpen || Boolean(this.#replyTo);
+    const shouldOpen = this.#composeOpen || Boolean(this.#replyTo) || this.#imagePicker.hasPending;
     box?.classList.toggle('is-open', shouldOpen);
     if (bar && text) {
       bar.classList.toggle('is-hidden', !this.#replyTo);
@@ -1096,7 +1108,7 @@ export class YukilogPageArticle extends YukilogElement {
       const box = this.$('#compose-box');
       if (!box) return;
       const focusedInside = box.matches(':focus-within');
-      const hasContent = Boolean(this.#form.content.trim());
+      const hasContent = Boolean(this.#form.content.trim()) || this.#imagePicker.hasPending;
       if (!focusedInside && !hasContent && !this.#replyTo) {
         this.#composeOpen = false;
         this.#syncComposeState();
@@ -1191,7 +1203,8 @@ export class YukilogPageArticle extends YukilogElement {
                 (item) => html`
                   <li class="comment">
                     ${renderHeader(item, item.id)}
-                    <p>${rawHtml(item.contentHtml)}</p>
+                    ${item.contentHtml ? html`<p>${rawHtml(item.contentHtml)}</p>` : ''}
+                    ${renderCommentImagesHtml(item.images, cm.imageAlt)}
                     ${(childrenByParent.get(item.id) || []).length
                       ? html`
                           <ol class="comment-children">
@@ -1199,7 +1212,8 @@ export class YukilogPageArticle extends YukilogElement {
                               (child) => html`
                                 <li class="comment">
                                   ${renderHeader(child, item.id)}
-                                  <p>${rawHtml(child.contentHtml)}</p>
+                                  ${child.contentHtml ? html`<p>${rawHtml(child.contentHtml)}</p>` : ''}
+                                  ${renderCommentImagesHtml(child.images, cm.imageAlt)}
                                 </li>
                               `,
                             )}
@@ -1215,6 +1229,7 @@ export class YukilogPageArticle extends YukilogElement {
     );
 
     bindAvatarFallbacks(host, { signal: this.signal });
+    bindCommentImageLightboxes(host, openImageViewer, { signal: this.signal });
     for (const btn of host.querySelectorAll('[data-reply]')) {
       btn.addEventListener('click', () => {
         this.#replyTo = { id: btn.dataset.reply, name: btn.dataset.rname };
@@ -1232,7 +1247,8 @@ export class YukilogPageArticle extends YukilogElement {
   async #submitComment(event) {
     event.preventDefault();
     if (!this.#article || this.#submitting) return;
-    if (!this.#form.display_name.trim() || !this.#form.content.trim()) {
+    const files = this.#imagePicker.files;
+    if (!this.#form.display_name.trim() || (!this.#form.content.trim() && !files.length)) {
       return toast.error(PUBLIC_COPY.articles.commentRequired);
     }
     this.#submitting = true;
@@ -1241,17 +1257,23 @@ export class YukilogPageArticle extends YukilogElement {
     try {
       const prefix = this.#replyTo ? `@${this.#replyTo.name} ` : '';
       const rawContent = this.#form.content.trim();
-      const finalContent = this.#replyTo && !rawContent.startsWith(`@${this.#replyTo.name}`)
-        ? `${prefix}${rawContent}`
-        : rawContent;
-      const submitted = await publicApi.createArticleComment(this.#article.id, {
-        parent_id: this.#replyTo?.id || null,
-        display_name: this.#form.display_name.trim(),
-        email: this.#form.email.trim() || null,
-        website: this.#form.website.trim() || null,
-        content: finalContent,
-      });
+      const finalContent =
+        rawContent && this.#replyTo && !rawContent.startsWith(`@${this.#replyTo.name}`)
+          ? `${prefix}${rawContent}`
+          : rawContent;
+      const body = buildCommentSubmitBody(
+        {
+          parent_id: this.#replyTo?.id || null,
+          display_name: this.#form.display_name.trim(),
+          email: this.#form.email.trim() || null,
+          website: this.#form.website.trim() || null,
+          content: finalContent,
+        },
+        files,
+      );
+      const submitted = await publicApi.createArticleComment(this.#article.id, body);
       this.#form.content = '';
+      this.#imagePicker.clear();
       this.#replyTo = null;
       this.#composeOpen = false;
       const ta = this.$('#compose-textarea');
@@ -1585,9 +1607,9 @@ export class YukilogPageArticle extends YukilogElement {
                       id="compose-textarea"
                       data-cf="content"
                       rows="1"
-                      required
                       placeholder="${c.composePlaceholder}"
                     >${this.#form.content}</textarea>
+                    <div class="cm-attach-strip" id="compose-attach-strip"></div>
                     <div class="compose-drawer">
                       <div class="compose-drawer-inner">
                         <div class="compose-meta-grid">
@@ -1596,7 +1618,27 @@ export class YukilogPageArticle extends YukilogElement {
                           <input type="url" data-cf="website" placeholder="${cm.fieldWebsitePlaceholder}" value="${this.#form.website}">
                         </div>
                         <div class="compose-foot">
-                          <p class="comment-note">${cm.note}</p>
+                          <div class="compose-foot-left">
+                            <input
+                              type="file"
+                              id="compose-file-input"
+                              class="cm-file-input"
+                              accept="${COMMENT_IMAGE_ACCEPT}"
+                              multiple
+                            >
+                            <button
+                              type="button"
+                              class="cm-attach-trigger"
+                              id="compose-attach-btn"
+                              data-tip="${cm.addImageTip}"
+                              aria-label="${cm.addImageTip}"
+                            >
+                              <yukilog-icon name="media" size="14"></yukilog-icon>
+                              <span>${cm.addImageBtn}</span>
+                              <span class="cm-attach-count" id="compose-attach-count"></span>
+                            </button>
+                            <p class="comment-note">${cm.note}</p>
+                          </div>
                           <button type="submit" class="comment-submit" id="comment-submit-btn">${cm.submit}</button>
                         </div>
                       </div>
@@ -1932,6 +1974,22 @@ export class YukilogPageArticle extends YukilogElement {
         this.#syncComposeState();
         this.#scheduleComposeAutoCollapse();
       }, { signal: this.signal });
+      this.#imagePicker.bind({
+        form,
+        textarea: ta,
+        pickBtn: this.$('#compose-attach-btn'),
+        countEl: this.$('#compose-attach-count'),
+        fileInput: this.$('#compose-file-input'),
+        stripHost: this.$('#compose-attach-strip'),
+        signal: this.signal,
+        onExpand: () => {
+          clearTimeout(this.#composeBlurTimer);
+          this.#composeOpen = true;
+          this.#syncComposeState();
+        },
+        onToast: (level, msg) => toast[level]?.(msg),
+        onChange: () => this.#syncComposeState(),
+      });
       form.addEventListener('submit', (e) => void this.#submitComment(e), { signal: this.signal });
     }
 

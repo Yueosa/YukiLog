@@ -183,7 +183,7 @@ Slug 历史表。部分索引 `articles_featured_idx` 只覆盖已发布且带�
 | `display_name` | 访客公开昵称；提交时写，评论区读取。 |
 | `email` | 可选邮箱；提交时写，填了随评论公开展示，并用于派生 QQ 头像 / Cravatar / WeAvatar 候选链。可空；非空时受 `comments_email_shape` 约束（3–254 字符且含非首尾 `@`）。 |
 | `website` | 可选公开网站；提交时写，另作为头像候选链末尾 `https://{host}/favicon.ico` 兜底。 |
-| `content` | 评论正文；提交时写，审核和评论区读取。 |
+| `content` | 评论正文（0–5000 字符）；允许纯图评论存空串，后端校验正文与附图至少填一项。 |
 | `user_agent` | 提交时的 User-Agent 请求头原文（截断 512 字符）；沉浸版 SPA 公开评论区刻意不展示 UA。 |
 | `status` | `pending`、`visible` 或 `hidden`；普通访客默认 `pending`，服务端验证管理员会话后自动 `visible`。 |
 | `is_owner` | 布尔标记，默认 `false`；仅后端校验管理员登录会话通过时写入 `true`，杜绝访客凭同名昵称伪造「站长」身份。 |
@@ -191,6 +191,22 @@ Slug 历史表。部分索引 `articles_featured_idx` 只覆盖已发布且带�
 
 数据库触发器保证回复与父评论属于同一篇文章或同一条动态。后端仍负责 URL
 协议白名单、内容转义、限流和反垃圾。
+
+### `comment_media`
+
+| 字段 | 含义与读写 |
+| --- | --- |
+| `id` | 评论图片 UUID。 |
+| `comment_id` | 所属评论 UUID，`ON DELETE CASCADE` 随评论级联删除。 |
+| `storage_key` | 展示图相对路径（`comments/<yyyy-mm>/<random>.<jpg\|webp\|gif>`），与 `media_assets` 物理和逻辑隔离。 |
+| `thumb_key` | 静图 360px 缩略图相对路径；GIF 动图为 `NULL`（评论区直接播动图）。 |
+| `media_type` | 经魔数探测与重编码后的 MIME：`image/jpeg`、`image/webp` 或 `image/gif`。 |
+| `byte_size` | 展示图与缩略图磁盘总字节数，供运行状态页精确统计。 |
+| `width` / `height` | 展示图实际像素尺寸。 |
+| `sort_order` | 顺序 0–2（单条评论最多 3 张）。 |
+| `created_at` | 创建时间。 |
+
+删除评论（或删除关联文章/动态）时，后端先收集受影响的 `comment_media` 行再执行数据库删除，并同步清理磁盘文件。
 
 ### `article_metrics`
 
@@ -366,7 +382,8 @@ URL 协议与 SSRF、JSON 组件 schema、限流及把约束错误转换为可�
 - `005_comment_owner_flag.sql`：为 `comments` 新增 `is_owner` 服务端鉴权标记，并一次性回填既有已公开且昵称等于站长名的历史评论；
 - `006_media_perceptual_hash.sql`：为 `media_assets` 新增 `perceptual_hash`（64 位 dHash）列与部分索引；
 - `007_media_visual_fingerprint.sql`：为 `media_assets` 新增 `visual_fingerprint`（208 字节双向 H+V dHash + 8×8 RGB 多维视觉指纹），消除同壁纸/同暗色界面截图的误报；
-- 后续所有改动一律追加 `008_xxx.sql`……禁止修改已发布版本 SQL。
+- `008_comment_media.sql`：放宽 `comments.comments_content_length` 约束以允许纯图评论，并新建独立 `comment_media` 评论附图表；
+- 后续所有改动一律追加 `009_xxx.sql`……禁止修改已发布版本 SQL。
 
 版本元数据自标注于 `yukilog_schema_migrations (version, name, checksum, applied_at)`。
 迁移执行器（`yukilog-migration up|status|verify` 与纯 `psql` 入口 `database/scripts/migrate.sh`）

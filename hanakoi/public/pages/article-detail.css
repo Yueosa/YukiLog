@@ -1410,7 +1410,20 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+  flex-wrap: wrap;
   margin-top: 12px;
+}
+
+.compose-foot-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.compose-box .cm-attach-strip {
+  margin-top: 8px;
 }
 
 .comment-note {
@@ -1594,6 +1607,10 @@
   line-height: 1.8;
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+.comment > .comment-images {
+  margin-left: 44px;
 }
 
 .comment-children {
@@ -2028,6 +2045,7 @@
     text-align: left;
   }
   .comment p,
+  .comment > .comment-images,
   .comment-children {
     margin-left: 0;
   }

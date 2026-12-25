@@ -2,6 +2,7 @@
 
 use axum::{
     Router,
+    extract::DefaultBodyLimit,
     routing::{get, post, put},
 };
 
@@ -11,6 +12,7 @@ use crate::{
         health,
         public::{feed, forms, interactions, read, seo, subscriptions},
     },
+    ops::media::MAX_COMMENT_MULTIPART_BYTES,
 };
 
 pub(super) fn routes() -> Router<AppState> {
@@ -62,11 +64,15 @@ pub(super) fn routes() -> Router<AppState> {
         )
         .route(
             "/api/articles/{id}/comments",
-            get(interactions::list_article_comments).post(interactions::create_article_comment),
+            get(interactions::list_article_comments)
+                .post(interactions::create_article_comment)
+                .layer(DefaultBodyLimit::max(MAX_COMMENT_MULTIPART_BYTES)),
         )
         .route(
             "/api/dynamics/{id}/comments",
-            get(interactions::list_dynamic_comments).post(interactions::create_dynamic_comment),
+            get(interactions::list_dynamic_comments)
+                .post(interactions::create_dynamic_comment)
+                .layer(DefaultBodyLimit::max(MAX_COMMENT_MULTIPART_BYTES)),
         )
         .route("/api/articles/{id}/view", post(interactions::record_view))
         .route("/api/articles/{id}/metrics", get(interactions::get_metrics))

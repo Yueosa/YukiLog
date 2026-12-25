@@ -67,7 +67,7 @@ pub async fn delete_article(
     jar: CookieJar,
 ) -> Result<(), AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    articles::delete(&state.database, id).await?;
+    articles::delete(&state.database, &state.media, id).await?;
     notify_content(&state, "articles");
     Ok(())
 }

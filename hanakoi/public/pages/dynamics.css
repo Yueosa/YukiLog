@@ -652,6 +652,15 @@ a.cm-name:hover {
   gap: 8px;
 }
 
+.dyn-attach-btn {
+  height: 38px;
+  padding: 0 10px;
+}
+
+.composer .cm-attach-strip {
+  margin-bottom: 8px;
+}
+
 .composer-row textarea {
   flex: 1;
   min-height: 38px;

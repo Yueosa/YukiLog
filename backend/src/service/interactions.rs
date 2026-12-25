@@ -11,11 +11,15 @@ use crate::{
         settings::validate_http_url,
         status::{CommentStatus, ContentStatus},
     },
-    entities::{articles, comments, dynamics},
+    entities::{articles, comment_media, comments, dynamics},
     error::AppError,
+    ops::media::{
+        MAX_COMMENT_IMAGES, MediaStorage, process_comment_images, remove_processed_files,
+    },
     repo,
     service::{
-        comments as comment_service, normalize_optional_text,
+        comments::{self as comment_service, CommentImageDto, map_comment_images},
+        normalize_optional_text,
         notifications::{self, NewNotification, NotificationKind},
     },
 };
@@ -42,6 +46,8 @@ pub struct PublicCommentDto {
     pub agent_label: String,
     pub website: Option<String>,
     pub content: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<CommentImageDto>,
     pub created_at: DateTime<FixedOffset>,
 }
 
@@ -76,6 +82,12 @@ pub struct DynamicMetricsDto {
 
 impl From<comments::Model> for PublicCommentDto {
     fn from(model: comments::Model) -> Self {
+        Self::with_images(model, Vec::new())
+    }
+}
+
+impl PublicCommentDto {
+    fn with_images(model: comments::Model, images: Vec<CommentImageDto>) -> Self {
         let mut urls = comment_avatar_urls(model.website.as_deref(), model.email.as_deref());
         let avatar_url = if urls.is_empty() {
             String::new()
@@ -94,6 +106,7 @@ impl From<comments::Model> for PublicCommentDto {
             agent_label,
             website: model.website,
             content: model.content,
+            images,
             created_at: model.created_at,
         }
     }
@@ -157,7 +170,7 @@ pub async fn list_article_comments(
 ) -> Result<Vec<PublicCommentDto>, AppError> {
     ensure_article_published(db, article_id, false).await?;
     let models = repo::comments::list_visible_for_article(db, article_id).await?;
-    Ok(models.into_iter().map(PublicCommentDto::from).collect())
+    attach_public_comment_images(db, models).await
 }
 
 pub async fn list_dynamic_comments(
@@ -166,7 +179,26 @@ pub async fn list_dynamic_comments(
 ) -> Result<Vec<PublicCommentDto>, AppError> {
     ensure_dynamic_published(db, dynamic_id, false).await?;
     let models = repo::comments::list_visible_for_dynamic(db, dynamic_id).await?;
-    Ok(models.into_iter().map(PublicCommentDto::from).collect())
+    attach_public_comment_images(db, models).await
+}
+
+async fn attach_public_comment_images(
+    db: &DatabaseConnection,
+    models: Vec<comments::Model>,
+) -> Result<Vec<PublicCommentDto>, AppError> {
+    let ids: Vec<Uuid> = models.iter().map(|c| c.id).collect();
+    let mut media_map: std::collections::HashMap<Uuid, Vec<comment_media::Model>> =
+        repo::comment_media::load_for_comments(db, &ids).await?;
+    Ok(models
+        .into_iter()
+        .map(|model| {
+            let images = media_map
+                .remove(&model.id)
+                .map(|list| map_comment_images(&list))
+                .unwrap_or_default();
+            PublicCommentDto::with_images(model, images)
+        })
+        .collect())
 }
 
 pub async fn find_published_article_by_slug(
@@ -214,12 +246,18 @@ pub async fn ensure_dynamic_published(
     Ok(model)
 }
 
-pub fn validate_comment_input(input: &CommentWrite) -> Result<(), AppError> {
+pub fn validate_comment_input(input: &CommentWrite, image_count: usize) -> Result<(), AppError> {
     if input.display_name.trim().is_empty() {
         return Err(AppError::InvalidRequest("请填写昵称"));
     }
-    if input.content.trim().is_empty() {
-        return Err(AppError::InvalidRequest("请填写评论内容"));
+    if image_count > MAX_COMMENT_IMAGES {
+        return Err(AppError::InvalidRequest("每条评论最多上传 3 张图片"));
+    }
+    if input.content.trim().is_empty() && image_count == 0 {
+        return Err(AppError::InvalidRequest("请填写评论内容或附带图片"));
+    }
+    if input.content.trim().chars().count() > 5000 {
+        return Err(AppError::InvalidRequest("评论内容不能超过 5000 字"));
     }
     let email = normalize_optional_text(input.email.clone());
     let website = normalize_optional_text(input.website.clone());
@@ -228,57 +266,93 @@ pub fn validate_comment_input(input: &CommentWrite) -> Result<(), AppError> {
     Ok(())
 }
 
+fn format_comment_notification_message(content: &str, image_count: usize) -> String {
+    let trimmed = content.trim();
+    if trimmed.is_empty() {
+        return match image_count {
+            0 => "[图片]".to_owned(),
+            1 => "[图片]".to_owned(),
+            n => format!("[含 {n} 张图片]"),
+        };
+    }
+    if image_count == 0 {
+        return excerpt(trimmed, 500);
+    }
+    let suffix = format!(" [含 {image_count} 张图片]");
+    let max_text = 500usize.saturating_sub(suffix.chars().count());
+    format!("{}{}", excerpt(trimmed, max_text), suffix)
+}
+
 pub async fn create_article_comment(
     db: &DatabaseConnection,
+    storage: &MediaStorage,
     article: &articles::Model,
     input: CommentWrite,
+    raw_images: Vec<Vec<u8>>,
     user_agent: Option<String>,
     is_owner: bool,
 ) -> Result<SubmittedCommentDto, AppError> {
+    validate_comment_input(&input, raw_images.len())?;
     let email = normalize_optional_text(input.email);
     let website = normalize_optional_text(input.website);
-    validate_comment_email(email.as_deref())?;
-    validate_website(website.as_deref())?;
     let status = if is_owner {
         CommentStatus::Visible
     } else {
         CommentStatus::Pending
     };
 
-    let tx = db.begin().await?;
-    ensure_visible_parent(&tx, input.parent_id, Some(article.id), None).await?;
-    let model = repo::comments::create(
-        &tx,
-        repo::comments::CreateComment {
-            article_id: Some(article.id),
-            dynamic_id: None,
-            parent_id: input.parent_id,
-            display_name: input.display_name,
-            email,
-            website,
-            content: input.content,
-            user_agent,
-            status,
-            is_owner,
-        },
-    )
-    .await?;
-    if !is_owner {
-        notifications::create(
+    let processed = process_comment_images(storage, raw_images).await?;
+    let image_count = processed.len();
+
+    let result: Result<comments::Model, AppError> = async {
+        let tx = db.begin().await?;
+        ensure_visible_parent(&tx, input.parent_id, Some(article.id), None).await?;
+        let model = repo::comments::create(
             &tx,
-            NewNotification {
-                kind: NotificationKind::Comment,
+            repo::comments::CreateComment {
                 article_id: Some(article.id),
-                comment_id: Some(model.id),
-                friend_link_id: None,
-                title: format!("文章收到新评论：{}", article.title),
-                message: excerpt(&model.content, 500),
-                target_url: format!("/articles/{}#comments", article.slug),
+                dynamic_id: None,
+                parent_id: input.parent_id,
+                display_name: input.display_name,
+                email,
+                website,
+                content: input.content,
+                user_agent,
+                status,
+                is_owner,
             },
         )
         .await?;
+        if !processed.is_empty() {
+            repo::comment_media::insert_batch(&tx, model.id, &processed).await?;
+        }
+        if !is_owner {
+            notifications::create(
+                &tx,
+                NewNotification {
+                    kind: NotificationKind::Comment,
+                    article_id: Some(article.id),
+                    comment_id: Some(model.id),
+                    friend_link_id: None,
+                    title: format!("文章收到新评论：{}", article.title),
+                    message: format_comment_notification_message(&model.content, image_count),
+                    target_url: format!("/articles/{}#comments", article.slug),
+                },
+            )
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(model)
     }
-    tx.commit().await?;
+    .await;
+
+    let model = match result {
+        Ok(model) => model,
+        Err(error) => {
+            remove_processed_files(storage, &processed).await;
+            return Err(error);
+        }
+    };
 
     if is_owner && model.parent_id.is_some() {
         if let Err(error) = comment_service::queue_comment_reply_notification(db, &model).await {
@@ -298,55 +372,74 @@ pub async fn create_article_comment(
 
 pub async fn create_dynamic_comment(
     db: &DatabaseConnection,
+    storage: &MediaStorage,
     dynamic_id: Uuid,
     input: CommentWrite,
+    raw_images: Vec<Vec<u8>>,
     user_agent: Option<String>,
     is_owner: bool,
 ) -> Result<SubmittedCommentDto, AppError> {
+    validate_comment_input(&input, raw_images.len())?;
     let email = normalize_optional_text(input.email);
     let website = normalize_optional_text(input.website);
-    validate_comment_email(email.as_deref())?;
-    validate_website(website.as_deref())?;
     let status = if is_owner {
         CommentStatus::Visible
     } else {
         CommentStatus::Pending
     };
 
-    let tx = db.begin().await?;
-    ensure_visible_parent(&tx, input.parent_id, None, Some(dynamic_id)).await?;
-    let model = repo::comments::create(
-        &tx,
-        repo::comments::CreateComment {
-            article_id: None,
-            dynamic_id: Some(dynamic_id),
-            parent_id: input.parent_id,
-            display_name: input.display_name,
-            email,
-            website,
-            content: input.content,
-            user_agent,
-            status,
-            is_owner,
-        },
-    )
-    .await?;
-    if !is_owner {
-        notifications::create(
+    let processed = process_comment_images(storage, raw_images).await?;
+    let image_count = processed.len();
+
+    let result: Result<comments::Model, AppError> = async {
+        let tx = db.begin().await?;
+        ensure_visible_parent(&tx, input.parent_id, None, Some(dynamic_id)).await?;
+        let model = repo::comments::create(
             &tx,
-            NewNotification {
-                kind: NotificationKind::Comment,
+            repo::comments::CreateComment {
                 article_id: None,
-                comment_id: Some(model.id),
-                friend_link_id: None,
-                title: "动态收到新评论".to_owned(),
-                message: excerpt(&model.content, 500),
-                target_url: format!("/dynamics/{}", crate::service::dynamics::short_id(dynamic_id)),
+                dynamic_id: Some(dynamic_id),
+                parent_id: input.parent_id,
+                display_name: input.display_name,
+                email,
+                website,
+                content: input.content,
+                user_agent,
+                status,
+                is_owner,
             },
         )
         .await?;
+        if !processed.is_empty() {
+            repo::comment_media::insert_batch(&tx, model.id, &processed).await?;
+        }
+        if !is_owner {
+            notifications::create(
+                &tx,
+                NewNotification {
+                    kind: NotificationKind::Comment,
+                    article_id: None,
+                    comment_id: Some(model.id),
+                    friend_link_id: None,
+                    title: "动态收到新评论".to_owned(),
+                    message: format_comment_notification_message(&model.content, image_count),
+                    target_url: format!("/dynamics/{}", crate::service::dynamics::short_id(dynamic_id)),
+                },
+            )
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(model)
     }
-    tx.commit().await?;
+    .await;
+
+    let model = match result {
+        Ok(model) => model,
+        Err(error) => {
+            remove_processed_files(storage, &processed).await;
+            return Err(error);
+        }
+    };
 
     if is_owner && model.parent_id.is_some() {
         if let Err(error) = comment_service::queue_comment_reply_notification(db, &model).await {

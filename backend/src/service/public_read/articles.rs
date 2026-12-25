@@ -4,11 +4,11 @@ use sea_orm::{DatabaseConnection, prelude::Uuid};
 
 use super::{
     ArticleDetailResponse, ArticleItem, ArticleLink, ArticleListResponse, CategoryCountRef,
-    CategoryRef, CommentItem, CommentListResponse, Page, TagRef, cover_media_url, escape_html,
-    parse_sort, require, series::series_nav,
+    CategoryRef, CommentImageItem, CommentItem, CommentListResponse, Page, TagRef, cover_media_url,
+    escape_html, parse_sort, require, series::series_nav,
 };
 use crate::{
-    entities::{articles as article_entity, comments},
+    entities::{articles as article_entity, comment_media, comments},
     error::AppError,
     markup, repo,
     service::interactions::comment_avatar_urls,
@@ -133,9 +133,17 @@ pub async fn article_comments(
 ) -> Result<CommentListResponse, AppError> {
     let article = require(repo::public_query::find_published_article_by_slug(db, slug).await?)?;
     let models = repo::comments::list_visible_for_article(db, article.id).await?;
+    let ids: Vec<Uuid> = models.iter().map(|c| c.id).collect();
+    let mut media_map = repo::comment_media::load_for_comments(db, &ids).await?;
     let total = models.len() as u64;
     Ok(CommentListResponse {
-        items: models.into_iter().map(comment_item).collect(),
+        items: models
+            .into_iter()
+            .map(|model| {
+                let media = media_map.remove(&model.id).unwrap_or_default();
+                comment_item(model, &media)
+            })
+            .collect(),
         total,
     })
 }
@@ -180,13 +188,34 @@ pub(super) async fn article_item(
     })
 }
 
-pub(super) fn comment_item(model: comments::Model) -> CommentItem {
+pub(super) fn comment_item(
+    model: comments::Model,
+    media: &[comment_media::Model],
+) -> CommentItem {
     let mut urls = comment_avatar_urls(model.website.as_deref(), model.email.as_deref());
     let avatar_url = if urls.is_empty() {
         String::new()
     } else {
         urls.remove(0)
     };
+    let images = media
+        .iter()
+        .map(|item| {
+            let url = format!("/media/{}", item.storage_key);
+            let thumb_url = item
+                .thumb_key
+                .as_deref()
+                .map(|key| format!("/media/{key}"))
+                .unwrap_or_else(|| url.clone());
+            CommentImageItem {
+                url,
+                thumb_url,
+                media_type: item.media_type.clone(),
+                width: item.width,
+                height: item.height,
+            }
+        })
+        .collect();
     CommentItem {
         id: model.id,
         parent_id: model.parent_id,
@@ -197,6 +226,7 @@ pub(super) fn comment_item(model: comments::Model) -> CommentItem {
         website: model.website,
         is_owner: model.is_owner,
         content_html: escape_html(&model.content),
+        images,
         created_at: model.created_at.to_rfc3339(),
     }
 }
@@ -223,7 +253,7 @@ mod tests {
             is_owner: false,
             created_at: Utc::now().fixed_offset(),
         };
-        let item = comment_item(comment);
+        let item = comment_item(comment, &[]);
         assert_eq!(
             item.content_html,
             "&lt;script&gt;alert(&#39;x&#39;)&lt;/script&gt;"

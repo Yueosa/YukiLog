@@ -488,6 +488,7 @@ export const ADMIN_COPY = Object.freeze({
     emptyFiltered: '当前筛选条件下没有匹配的评论。',
     deleteTitle: '确认删除评论',
     deleteConfirm: '确定彻底删除这条评论及其全部回复？此操作不可撤销。',
+    imageAlt: '评论附图',
   }),
   media: Object.freeze({
     tabLibrary: '媒体库',

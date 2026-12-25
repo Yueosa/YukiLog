@@ -15,6 +15,7 @@ database/
     005_comment_owner_flag.sql     # 评论站长本人鉴权标记与历史公开评论回填
     006_media_perceptual_hash.sql  # 媒体资产 64 位梯度感知哈希（dHash）列与索引
     007_media_visual_fingerprint.sql # 媒体资产 208 字节多维视觉指纹（双向 H+V dHash + 8×8 RGB）
+    008_comment_media.sql          # 评论区独立图片附件表 comment_media 与纯图评论约束放宽
   scripts/
     migrate.sh                     # 纯 psql 按序执行脚本（无需 Rust 也可直接运行）
   src/

@@ -6,6 +6,7 @@ use crate::{
     domain::status::ContentStatus,
     entities::articles,
     error::AppError,
+    ops::media::{MediaStorage, remove_comment_media_files},
     repo,
     service::{ensure_image_media, normalize_optional_text},
 };
@@ -148,9 +149,17 @@ pub async fn update(
     Ok(dto_from(updated, tag_ids))
 }
 
-pub async fn delete(db: &DatabaseConnection, id: Uuid) -> Result<(), AppError> {
+pub async fn delete(
+    db: &DatabaseConnection,
+    storage: &MediaStorage,
+    id: Uuid,
+) -> Result<(), AppError> {
+    let comment_images = repo::comment_media::list_for_article(db, id).await?;
     if repo::articles::delete_by_id(db, id).await? == 0 {
         return Err(AppError::NotFound);
+    }
+    if !comment_images.is_empty() {
+        remove_comment_media_files(storage, &comment_images).await;
     }
     Ok(())
 }

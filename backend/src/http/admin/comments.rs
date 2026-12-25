@@ -43,7 +43,7 @@ pub async fn delete_comment(
     jar: CookieJar,
 ) -> Result<(), AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    comments::delete(&state.database, id).await?;
+    comments::delete(&state.database, &state.media, id).await?;
     notify_content(&state, "comments");
     Ok(())
 }

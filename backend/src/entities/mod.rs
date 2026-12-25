@@ -11,6 +11,7 @@ pub mod article_metrics;
 pub mod article_tags;
 pub mod articles;
 pub mod categories;
+pub mod comment_media;
 pub mod comments;
 pub mod dynamic_likes;
 pub mod dynamic_media;

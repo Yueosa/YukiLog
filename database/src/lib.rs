@@ -82,6 +82,11 @@ pub const MIGRATIONS: &[MigrationSpec] = &[
         name: "007_media_visual_fingerprint",
         sql: include_str!("../migrations/007_media_visual_fingerprint.sql"),
     },
+    MigrationSpec {
+        version: "008",
+        name: "008_comment_media",
+        sql: include_str!("../migrations/008_comment_media.sql"),
+    },
 ];
 
 #[derive(Clone, Debug)]
@@ -469,6 +474,17 @@ mod tests {
     fn media_visual_fingerprint_migration_adds_bytea_column() {
         let sql = MIGRATIONS[7].sql;
         assert!(sql.contains("ADD COLUMN IF NOT EXISTS visual_fingerprint bytea"));
+        assert!(!sql.contains("BEGIN;"));
+        assert!(!sql.contains("COMMIT;"));
+    }
+
+    #[test]
+    fn comment_media_migration_creates_table_and_relaxes_content_length() {
+        let sql = MIGRATIONS[8].sql;
+        assert!(sql.contains("DROP CONSTRAINT IF EXISTS comments_content_length"));
+        assert!(sql.contains("CHECK (char_length(btrim(content)) <= 5000)"));
+        assert!(sql.contains("CREATE TABLE IF NOT EXISTS comment_media"));
+        assert!(sql.contains("CHECK (sort_order BETWEEN 0 AND 2)"));
         assert!(!sql.contains("BEGIN;"));
         assert!(!sql.contains("COMMIT;"));
     }

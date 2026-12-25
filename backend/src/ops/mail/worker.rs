@@ -475,11 +475,21 @@ impl MailWorker {
         } else {
             return Ok(None);
         };
+        let parent_excerpt = if parent.content.trim().is_empty() {
+            "[图片]"
+        } else {
+            &parent.content
+        };
+        let reply_excerpt = if reply.content.trim().is_empty() {
+            "[图片]"
+        } else {
+            &reply.content
+        };
         Ok(Some(comment_reply_content(
             &parent.display_name,
-            &parent.content,
+            parent_excerpt,
             &reply.display_name,
-            &reply.content,
+            reply_excerpt,
             &title,
             &link,
         )))

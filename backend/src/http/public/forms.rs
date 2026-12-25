@@ -58,7 +58,7 @@ pub async fn article_comment_form(
         website: input.website,
         content: input.content,
     };
-    interactions::validate_comment_input(&write)?;
+    interactions::validate_comment_input(&write, 0)?;
     let article =
         interactions::find_published_article_by_slug(&state.database, &slug, true).await?;
     let is_owner = guard::authenticate(&state, &jar).await.is_ok();
@@ -68,8 +68,10 @@ pub async fn article_comment_form(
     let author = write.display_name.trim().to_owned();
     interactions::create_article_comment(
         &state.database,
+        &state.media,
         &article,
         write,
+        Vec::new(),
         capture_user_agent(&headers),
         is_owner,
     )
@@ -104,7 +106,7 @@ pub async fn dynamic_comment_form(
         website: input.website,
         content: input.content,
     };
-    interactions::validate_comment_input(&write)?;
+    interactions::validate_comment_input(&write, 0)?;
     interactions::ensure_dynamic_published(&state.database, dynamic_id, true).await?;
     let is_owner = guard::authenticate(&state, &jar).await.is_ok();
     if !is_owner {
@@ -113,8 +115,10 @@ pub async fn dynamic_comment_form(
     let author = write.display_name.trim().to_owned();
     interactions::create_dynamic_comment(
         &state.database,
+        &state.media,
         dynamic_id,
         write,
+        Vec::new(),
         capture_user_agent(&headers),
         is_owner,
     )

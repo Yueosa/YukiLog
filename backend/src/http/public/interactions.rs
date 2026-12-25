@@ -4,8 +4,11 @@ use std::{net::SocketAddr, time::Duration};
 
 use axum::{
     Json,
-    extract::{ConnectInfo, Path, State},
-    http::{HeaderMap, header::USER_AGENT},
+    extract::{ConnectInfo, FromRequest, Multipart, Path, Request, State},
+    http::{
+        HeaderMap,
+        header::{CONTENT_TYPE, USER_AGENT},
+    },
 };
 use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -19,7 +22,10 @@ use crate::{
     AppState,
     error::AppError,
     http::{guard, rate_limit::client_ip},
-    ops::events::AdminEvent,
+    ops::{
+        events::AdminEvent,
+        media::{MAX_COMMENT_IMAGE_BYTES, MAX_COMMENT_IMAGES},
+    },
     service::interactions::{
         self, CommentWrite, DynamicMetricsDto, FriendLinkApplication, MetricsDto,
         PublicCommentDto, SubmittedCommentDto,
@@ -29,6 +35,9 @@ use crate::{
 const VIEW_COOLDOWN: Duration = Duration::from_secs(30);
 const COMMENT_WINDOW: Duration = Duration::from_secs(60);
 const COMMENT_MAX_PER_WINDOW: usize = 6;
+const COMMENT_IMAGE_COOLDOWN: Duration = Duration::from_secs(30);
+const COMMENT_IMAGE_DAILY_WINDOW: Duration = Duration::from_secs(24 * 3600);
+const COMMENT_IMAGE_MAX_PER_DAY: usize = 20;
 const FRIEND_LINK_COOLDOWN: Duration = Duration::from_secs(10 * 60);
 const LIKE_COOLDOWN: Duration = Duration::from_secs(30);
 const VISITOR_COOKIE_DAYS: i64 = 365;
@@ -70,20 +79,26 @@ pub async fn create_article_comment(
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     jar: CookieJar,
-    Json(input): Json<CommentWrite>,
+    request: Request,
 ) -> Result<Json<SubmittedCommentDto>, AppError> {
     guard::verify_public_origin(&state.auth, &headers)?;
-    interactions::validate_comment_input(&input)?;
+    let (input, images) = extract_comment_submission(&headers, request).await?;
+    interactions::validate_comment_input(&input, images.len())?;
     let article = interactions::ensure_article_published(&state.database, article_id, true).await?;
     let is_owner = guard::authorize_write(&state, &headers, &jar).await.is_ok();
     if !is_owner {
         enforce_comment_limit(&state, &headers, peer, article_id).await?;
+        if !images.is_empty() {
+            enforce_comment_image_limit(&state, &headers, peer).await?;
+        }
     }
     let author = input.display_name.trim().to_owned();
     let submitted = interactions::create_article_comment(
         &state.database,
+        &state.media,
         &article,
         input,
+        images,
         capture_user_agent(&headers),
         is_owner,
     )
@@ -114,20 +129,26 @@ pub async fn create_dynamic_comment(
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     jar: CookieJar,
-    Json(input): Json<CommentWrite>,
+    request: Request,
 ) -> Result<Json<SubmittedCommentDto>, AppError> {
     guard::verify_public_origin(&state.auth, &headers)?;
-    interactions::validate_comment_input(&input)?;
+    let (input, images) = extract_comment_submission(&headers, request).await?;
+    interactions::validate_comment_input(&input, images.len())?;
     interactions::ensure_dynamic_published(&state.database, dynamic_id, true).await?;
     let is_owner = guard::authorize_write(&state, &headers, &jar).await.is_ok();
     if !is_owner {
         enforce_comment_limit(&state, &headers, peer, dynamic_id).await?;
+        if !images.is_empty() {
+            enforce_comment_image_limit(&state, &headers, peer).await?;
+        }
     }
     let author = input.display_name.trim().to_owned();
     let submitted = interactions::create_dynamic_comment(
         &state.database,
+        &state.media,
         dynamic_id,
         input,
+        images,
         capture_user_agent(&headers),
         is_owner,
     )
@@ -140,6 +161,119 @@ pub async fn create_dynamic_comment(
             .publish(AdminEvent::comment_created(format!("动态收到来自 {author} 的新评论")));
     }
     Ok(Json(submitted))
+}
+
+/// 同时兼容纯 JSON 评论与带图片的 `multipart/form-data` 评论提交。
+async fn extract_comment_submission(
+    headers: &HeaderMap,
+    request: Request,
+) -> Result<(CommentWrite, Vec<Vec<u8>>), AppError> {
+    let is_multipart = headers
+        .get(CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|ct| ct.to_ascii_lowercase().starts_with("multipart/form-data"));
+
+    if !is_multipart {
+        let Json(input) = Json::<CommentWrite>::from_request(request, &())
+            .await
+            .map_err(|_| AppError::InvalidRequest("评论请求格式无效"))?;
+        return Ok((input, Vec::new()));
+    }
+
+    let mut multipart = Multipart::from_request(request, &())
+        .await
+        .map_err(|_| AppError::InvalidRequest("表单数据格式无效"))?;
+
+    let mut display_name = String::new();
+    let mut email: Option<String> = None;
+    let mut website: Option<String> = None;
+    let mut content = String::new();
+    let mut parent_id: Option<Uuid> = None;
+    let mut images: Vec<Vec<u8>> = Vec::new();
+
+    while let Some(mut field) = multipart
+        .next_field()
+        .await
+        .map_err(|_| AppError::InvalidRequest("表单字段读取失败或超出大小限制"))?
+    {
+        let name = field.name().unwrap_or_default().to_owned();
+        match name.as_str() {
+            "display_name" => {
+                display_name = field
+                    .text()
+                    .await
+                    .map_err(|_| AppError::InvalidRequest("昵称字段无效"))?;
+            }
+            "email" => {
+                let raw = field
+                    .text()
+                    .await
+                    .map_err(|_| AppError::InvalidRequest("邮箱字段无效"))?;
+                if !raw.trim().is_empty() {
+                    email = Some(raw);
+                }
+            }
+            "website" => {
+                let raw = field
+                    .text()
+                    .await
+                    .map_err(|_| AppError::InvalidRequest("网站字段无效"))?;
+                if !raw.trim().is_empty() {
+                    website = Some(raw);
+                }
+            }
+            "content" => {
+                content = field
+                    .text()
+                    .await
+                    .map_err(|_| AppError::InvalidRequest("评论正文无效"))?;
+            }
+            "parent_id" => {
+                let raw = field
+                    .text()
+                    .await
+                    .map_err(|_| AppError::InvalidRequest("回复目标无效"))?;
+                let trimmed = raw.trim();
+                if !trimmed.is_empty() {
+                    parent_id = Some(
+                        Uuid::parse_str(trimmed)
+                            .map_err(|_| AppError::InvalidRequest("回复目标格式无效"))?,
+                    );
+                }
+            }
+            "image" | "images" => {
+                if images.len() >= MAX_COMMENT_IMAGES {
+                    return Err(AppError::InvalidRequest("每条评论最多上传 3 张图片"));
+                }
+                let mut buf = Vec::new();
+                while let Some(chunk) = field
+                    .chunk()
+                    .await
+                    .map_err(|_| AppError::InvalidRequest("图片读取失败或超出大小限制"))?
+                {
+                    if buf.len().saturating_add(chunk.len()) > MAX_COMMENT_IMAGE_BYTES {
+                        return Err(AppError::InvalidRequest("单张评论图片不能超过 2 MB"));
+                    }
+                    buf.extend_from_slice(&chunk);
+                }
+                if !buf.is_empty() {
+                    images.push(buf);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    Ok((
+        CommentWrite {
+            parent_id,
+            display_name,
+            email,
+            website,
+            content,
+        },
+        images,
+    ))
 }
 
 pub async fn record_view(
@@ -265,6 +399,35 @@ pub(super) async fn enforce_comment_limit(
     } else {
         Err(AppError::RateLimited)
     }
+}
+
+async fn enforce_comment_image_limit(
+    state: &AppState,
+    headers: &HeaderMap,
+    peer: SocketAddr,
+) -> Result<(), AppError> {
+    let ip = client_ip(headers, peer);
+    let cooldown_ok = state
+        .rate_limit
+        .allow(ip, Uuid::nil(), "comment-image-cooldown", COMMENT_IMAGE_COOLDOWN)
+        .await;
+    if !cooldown_ok {
+        return Err(AppError::RateLimited);
+    }
+    let daily_ok = state
+        .rate_limit
+        .allow_in_window(
+            ip,
+            Uuid::nil(),
+            "comment-image-daily",
+            COMMENT_IMAGE_DAILY_WINDOW,
+            COMMENT_IMAGE_MAX_PER_DAY,
+        )
+        .await;
+    if !daily_ok {
+        return Err(AppError::RateLimited);
+    }
+    Ok(())
 }
 
 pub(super) async fn enforce_like_limit(

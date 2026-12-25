@@ -67,7 +67,7 @@ pub async fn delete_dynamic(
     jar: CookieJar,
 ) -> Result<(), AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    dynamics::delete(&state.database, id).await?;
+    dynamics::delete(&state.database, &state.media, id).await?;
     notify_content(&state, "dynamics");
     Ok(())
 }

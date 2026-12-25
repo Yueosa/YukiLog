@@ -18,6 +18,13 @@ import {
   renderAvatarImg,
 } from '../../shared/core/avatar.js';
 import {
+  COMMENT_IMAGE_ACCEPT,
+  CommentImagePicker,
+  bindCommentImageLightboxes,
+  buildCommentSubmitBody,
+  renderCommentImagesHtml,
+} from '../../shared/core/comment-media.js';
+import {
   DYNAMIC_SHARE_ITEMS,
   handleDynamicShareAction,
   shortDynamicId,
@@ -32,9 +39,12 @@ import { openSubscribeModal } from '../components/subscribe-loader.js';
 import { publicApi } from '../api/client.js';
 
 const sheet = await loadStyleSheet(new URL('./dynamics.css', import.meta.url));
+const commentMediaSheet = await loadStyleSheet(
+  new URL('../../shared/components/comment-media.css', import.meta.url),
+);
 
 export class YukilogPageDynamics extends YukilogElement {
-  static styles = [sheet];
+  static styles = [sheet, commentMediaSheet];
   static observedAttributes = ['focus'];
 
   #site = null;
@@ -60,6 +70,8 @@ export class YukilogPageDynamics extends YukilogElement {
   #replyTo = null;
   #draft = { display_name: '', email: '', website: '', content: '' };
   #submitting = false;
+  #imagePicker = new CommentImagePicker();
+  #composerAbort = null;
 
   set site(val) {
     if (val === this.#site) return;
@@ -82,6 +94,8 @@ export class YukilogPageDynamics extends YukilogElement {
 
   onDisconnect() {
     clearTimeout(this.#focusHighlightTimer);
+    this.#composerAbort?.abort();
+    this.#imagePicker.clear();
   }
 
   attributeChangedCallback(name, oldVal, newVal) {
@@ -371,13 +385,14 @@ export class YukilogPageDynamics extends YukilogElement {
   async #submitComment(event) {
     event?.preventDefault();
     if (!this.#selectedId || this.#submitting) return;
+    const files = this.#imagePicker.files;
     if (!this.#draft.display_name.trim()) {
       this.#composerExpanded = true;
       this.#renderComposer();
       requestAnimationFrame(() => this.$('[data-cf="display_name"]')?.focus());
       return toast.error(PUBLIC_COPY.dynamics.nameRequired);
     }
-    if (!this.#draft.content.trim()) {
+    if (!this.#draft.content.trim() && !files.length) {
       return toast.error(PUBLIC_COPY.dynamics.contentRequired);
     }
 
@@ -385,14 +400,19 @@ export class YukilogPageDynamics extends YukilogElement {
     this.#renderComposer();
     const targetId = this.#selectedId;
     try {
-      const submitted = await publicApi.createDynamicComment(targetId, {
-        parent_id: this.#replyTo?.id || null,
-        display_name: this.#draft.display_name.trim(),
-        email: this.#draft.email.trim() || null,
-        website: this.#draft.website.trim() || null,
-        content: this.#draft.content.trim(),
-      });
+      const body = buildCommentSubmitBody(
+        {
+          parent_id: this.#replyTo?.id || null,
+          display_name: this.#draft.display_name.trim(),
+          email: this.#draft.email.trim() || null,
+          website: this.#draft.website.trim() || null,
+          content: this.#draft.content.trim(),
+        },
+        files,
+      );
+      const submitted = await publicApi.createDynamicComment(targetId, body);
       this.#draft.content = '';
+      this.#imagePicker.clear();
       this.#replyTo = null;
       this.#composerExpanded = false;
       if (submitted?.status === 'visible') {
@@ -614,6 +634,7 @@ export class YukilogPageDynamics extends YukilogElement {
       );
 
       bindAvatarFallbacks(scrollHost, { signal: this.signal });
+      bindCommentImageLightboxes(scrollHost, openImageViewer, { signal: this.signal });
       for (const btn of scrollHost.querySelectorAll('[data-reply]')) {
         btn.addEventListener('click', () => {
           const rootId = btn.dataset.reply;
@@ -701,7 +722,8 @@ export class YukilogPageDynamics extends YukilogElement {
                   </div>
                 `
               : ''}
-            <p class="cm-text">${rawHtml(cm.contentHtml)}</p>
+            ${cm.contentHtml ? html`<p class="cm-text">${rawHtml(cm.contentHtml)}</p>` : ''}
+            ${renderCommentImagesHtml(cm.images, PUBLIC_COPY.comments.imageAlt)}
           </div>
         </div>
       `;
@@ -733,21 +755,25 @@ export class YukilogPageDynamics extends YukilogElement {
       !this.#draft.content.trim() &&
       !this.#draft.display_name.trim() &&
       !this.#draft.email.trim() &&
-      !this.#draft.website.trim()
+      !this.#draft.website.trim() &&
+      !this.#imagePicker.hasPending
     );
   }
 
   #renderComposer() {
     const host = this.$('#cm-composer-host');
     if (!host) return;
+    this.#composerAbort?.abort();
     const selected = this.#items.find((d) => d.id === this.#selectedId) || null;
     if (!selected) {
       host.replaceChildren();
       return;
     }
+    this.#composerAbort = new AbortController();
+    const cSignal = this.#composerAbort.signal;
     const c = PUBLIC_COPY.dynamics;
     const cmCopy = PUBLIC_COPY.comments;
-    const expanded = this.#composerExpanded || Boolean(this.#replyTo);
+    const expanded = this.#composerExpanded || Boolean(this.#replyTo) || this.#imagePicker.hasPending;
 
     renderInto(
       host,
@@ -770,7 +796,25 @@ export class YukilogPageDynamics extends YukilogElement {
               </div>
             </div>
           </div>
+          <div class="cm-attach-strip" id="dyn-cm-attach-strip"></div>
           <div class="composer-row">
+            <input
+              type="file"
+              id="dyn-cm-file-input"
+              class="cm-file-input"
+              accept="${COMMENT_IMAGE_ACCEPT}"
+              multiple
+            >
+            <button
+              type="button"
+              class="cm-attach-trigger dyn-attach-btn"
+              id="dyn-cm-attach-btn"
+              data-tip="${cmCopy.addImageTip}"
+              aria-label="${cmCopy.addImageTip}"
+            >
+              <yukilog-icon name="media" size="15"></yukilog-icon>
+              <span class="cm-attach-count" id="dyn-cm-attach-count"></span>
+            </button>
             <textarea
               id="cm-textarea"
               rows="1"
@@ -793,7 +837,7 @@ export class YukilogPageDynamics extends YukilogElement {
 
     const setExpanded = (next) => {
       this.#composerExpanded = next;
-      form.classList.toggle('is-expanded', next || Boolean(this.#replyTo));
+      form.classList.toggle('is-expanded', next || Boolean(this.#replyTo) || this.#imagePicker.hasPending);
     };
 
     form.querySelector('[data-act="cancel-reply"]')?.addEventListener('click', () => {
@@ -803,12 +847,12 @@ export class YukilogPageDynamics extends YukilogElement {
       this.#replyTo = null;
       if (this.#isDraftEmpty()) this.#composerExpanded = false;
       this.#renderComposer();
-    }, { signal: this.signal });
+    }, { signal: cSignal });
 
     // 聚焦任意输入框丝滑展开（只切 class，绝不销毁 DOM 导致丢焦点！）
     form.addEventListener('focusin', () => {
       setExpanded(true);
-    }, { signal: this.signal });
+    }, { signal: cSignal });
 
     // 焦点真正离开整个表单且全空时平滑收起
     form.addEventListener('focusout', (e) => {
@@ -821,7 +865,7 @@ export class YukilogPageDynamics extends YukilogElement {
           setExpanded(false);
         }
       });
-    }, { signal: this.signal });
+    }, { signal: cSignal });
 
     const textarea = form.querySelector('#cm-textarea');
     textarea?.addEventListener('keydown', (e) => {
@@ -829,14 +873,27 @@ export class YukilogPageDynamics extends YukilogElement {
         e.preventDefault();
         void this.#submitComment();
       }
-    }, { signal: this.signal });
+    }, { signal: cSignal });
+
+    this.#imagePicker.bind({
+      form,
+      textarea,
+      pickBtn: form.querySelector('#dyn-cm-attach-btn'),
+      countEl: form.querySelector('#dyn-cm-attach-count'),
+      fileInput: form.querySelector('#dyn-cm-file-input'),
+      stripHost: form.querySelector('#dyn-cm-attach-strip'),
+      signal: cSignal,
+      onExpand: () => setExpanded(true),
+      onToast: (level, msg) => toast[level]?.(msg),
+      onChange: () => setExpanded(this.#composerExpanded || this.#imagePicker.hasPending),
+    });
 
     for (const key of ['display_name', 'email', 'website', 'content']) {
       form.querySelector(`[data-cf="${key}"]`)?.addEventListener('input', (e) => {
         this.#draft[key] = e.target.value;
-      }, { signal: this.signal });
+      }, { signal: cSignal });
     }
-    form.addEventListener('submit', (e) => void this.#submitComment(e), { signal: this.signal });
+    form.addEventListener('submit', (e) => void this.#submitComment(e), { signal: cSignal });
   }
 
   template() {

@@ -1,14 +1,48 @@
+use std::collections::HashMap;
+
 use chrono::{DateTime, FixedOffset};
 use sea_orm::{DatabaseConnection, prelude::Uuid};
 use serde::{Deserialize, Serialize};
 
 use crate::{
     domain::status::CommentStatus,
-    entities::comments,
+    entities::{comment_media, comments},
     error::AppError,
+    ops::media::{MediaStorage, remove_comment_media_files},
     repo,
     service::interactions::comment_avatar_urls,
 };
+
+#[derive(Clone, Debug, Serialize)]
+pub struct CommentImageDto {
+    pub url: String,
+    pub thumb_url: String,
+    pub media_type: String,
+    pub width: i32,
+    pub height: i32,
+}
+
+impl From<&comment_media::Model> for CommentImageDto {
+    fn from(model: &comment_media::Model) -> Self {
+        let url = format!("/media/{}", model.storage_key);
+        let thumb_url = model
+            .thumb_key
+            .as_deref()
+            .map(|key| format!("/media/{key}"))
+            .unwrap_or_else(|| url.clone());
+        Self {
+            url,
+            thumb_url,
+            media_type: model.media_type.clone(),
+            width: model.width,
+            height: model.height,
+        }
+    }
+}
+
+pub(crate) fn map_comment_images(items: &[comment_media::Model]) -> Vec<CommentImageDto> {
+    items.iter().map(CommentImageDto::from).collect()
+}
 
 #[derive(Debug, Deserialize)]
 pub struct CommentStatusWrite {
@@ -29,6 +63,8 @@ pub struct CommentDto {
     pub avatar_fallbacks: Vec<String>,
     pub is_owner: bool,
     pub content: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<CommentImageDto>,
     pub user_agent: Option<String>,
     pub status: String,
     pub created_at: DateTime<FixedOffset>,
@@ -36,6 +72,12 @@ pub struct CommentDto {
 
 impl From<comments::Model> for CommentDto {
     fn from(model: comments::Model) -> Self {
+        Self::with_images(model, Vec::new())
+    }
+}
+
+impl CommentDto {
+    fn with_images(model: comments::Model, images: Vec<CommentImageDto>) -> Self {
         let mut urls = comment_avatar_urls(model.website.as_deref(), model.email.as_deref());
         let avatar_url = if urls.is_empty() {
             String::new()
@@ -54,6 +96,7 @@ impl From<comments::Model> for CommentDto {
             avatar_fallbacks: urls,
             is_owner: model.is_owner,
             content: model.content,
+            images,
             user_agent: model.user_agent,
             status: model.status,
             created_at: model.created_at,
@@ -63,7 +106,19 @@ impl From<comments::Model> for CommentDto {
 
 pub async fn list_all(db: &DatabaseConnection) -> Result<Vec<CommentDto>, AppError> {
     let models = repo::comments::list_all(db).await?;
-    Ok(models.into_iter().map(CommentDto::from).collect())
+    let ids: Vec<Uuid> = models.iter().map(|c| c.id).collect();
+    let mut media_map: HashMap<Uuid, Vec<comment_media::Model>> =
+        repo::comment_media::load_for_comments(db, &ids).await?;
+    Ok(models
+        .into_iter()
+        .map(|model| {
+            let images = media_map
+                .remove(&model.id)
+                .map(|list| map_comment_images(&list))
+                .unwrap_or_default();
+            CommentDto::with_images(model, images)
+        })
+        .collect())
 }
 
 pub async fn update_status(
@@ -89,7 +144,8 @@ pub async fn update_status(
             );
         }
     }
-    Ok(updated.into())
+    let media = repo::comment_media::list_for_comment(db, updated.id).await?;
+    Ok(CommentDto::with_images(updated, map_comment_images(&media)))
 }
 
 /// 审核通过或站长本人直接发布一条“回复别人的评论”时调用：被回复者留了邮箱且不是自答，
@@ -131,9 +187,17 @@ pub(crate) async fn queue_comment_reply_notification(
     .await
 }
 
-pub async fn delete(db: &DatabaseConnection, id: Uuid) -> Result<(), AppError> {
+pub async fn delete(
+    db: &DatabaseConnection,
+    storage: &MediaStorage,
+    id: Uuid,
+) -> Result<(), AppError> {
+    let media = repo::comment_media::list_for_comment(db, id).await?;
     if repo::comments::delete_by_id(db, id).await? == 0 {
         return Err(AppError::NotFound);
+    }
+    if !media.is_empty() {
+        remove_comment_media_files(storage, &media).await;
     }
     Ok(())
 }

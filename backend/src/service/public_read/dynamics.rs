@@ -44,9 +44,17 @@ pub async fn dynamic_comments(
 ) -> Result<CommentListResponse, AppError> {
     let dynamic = require(repo::public_query::find_published_dynamic_by_id(db, id).await?)?;
     let models = repo::comments::list_visible_for_dynamic(db, dynamic.id).await?;
+    let ids: Vec<Uuid> = models.iter().map(|c| c.id).collect();
+    let mut media_map = repo::comment_media::load_for_comments(db, &ids).await?;
     let total = models.len() as u64;
     Ok(CommentListResponse {
-        items: models.into_iter().map(comment_item).collect(),
+        items: models
+            .into_iter()
+            .map(|model| {
+                let media = media_map.remove(&model.id).unwrap_or_default();
+                comment_item(model, &media)
+            })
+            .collect(),
         total,
     })
 }

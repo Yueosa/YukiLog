@@ -177,6 +177,16 @@ pub struct ArticleDetailResponse {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct CommentImageItem {
+    pub url: String,
+    pub thumb_url: String,
+    pub media_type: String,
+    pub width: i32,
+    pub height: i32,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CommentItem {
     pub id: Uuid,
     pub parent_id: Option<Uuid>,
@@ -188,6 +198,8 @@ pub struct CommentItem {
     pub website: Option<String>,
     pub is_owner: bool,
     pub content_html: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<CommentImageItem>,
     pub created_at: String,
 }
 

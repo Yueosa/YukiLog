@@ -1014,6 +1014,34 @@ textarea {
   word-break: break-word;
 }
 
+.comment-images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0 0 42px;
+}
+
+.m-comment-body .comment-images {
+  margin-left: 0;
+}
+
+.comment-img-link {
+  display: block;
+  width: 92px;
+  height: 92px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--surface);
+}
+
+.comment-img-link img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
 /* ---------- 动态时间线 ---------- */
 
 .timeline {

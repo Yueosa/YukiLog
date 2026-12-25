@@ -8,6 +8,7 @@ pub use super::article_metrics::Entity as ArticleMetrics;
 pub use super::article_tags::Entity as ArticleTags;
 pub use super::articles::Entity as Articles;
 pub use super::categories::Entity as Categories;
+pub use super::comment_media::Entity as CommentMedia;
 pub use super::comments::Entity as Comments;
 pub use super::dynamic_likes::Entity as DynamicLikes;
 pub use super::dynamic_media::Entity as DynamicMedia;

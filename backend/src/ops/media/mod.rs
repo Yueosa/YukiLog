@@ -1,11 +1,17 @@
 //! 媒体基础设施（磁盘存储、魔数校验与图片变体、防 SSRF 远端拉取、正文外链扫描）。
 //! 零 HTTP / 零数据库依赖；业务编排位于 `service::media`，HTTP 边界位于 `http::admin::media`。
 
+pub mod comment;
 pub mod fetch;
 pub mod scan;
 pub mod storage;
 pub mod variants;
 
+pub use comment::{
+    MAX_COMMENT_IMAGE_BYTES, MAX_COMMENT_IMAGES, MAX_COMMENT_MULTIPART_BYTES,
+    ProcessedCommentImage, process_comment_images, remove_comment_media_files,
+    remove_processed_files,
+};
 pub use fetch::{MAX_FETCH_BYTES, download_remote, remote_file_name};
 pub(crate) use fetch::{assert_public_url, validate_fetch_url};
 pub use scan::scan_external_images;
