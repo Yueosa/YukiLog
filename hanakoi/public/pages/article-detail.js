@@ -1253,7 +1253,10 @@ export class YukilogPageArticle extends YukilogElement {
     }
     this.#submitting = true;
     const submitBtn = this.$('#comment-submit-btn');
-    if (submitBtn) submitBtn.disabled = true;
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.textContent = PUBLIC_COPY.comments.submitting;
+    }
     try {
       const prefix = this.#replyTo ? `@${this.#replyTo.name} ` : '';
       const rawContent = this.#form.content.trim();
@@ -1295,7 +1298,10 @@ export class YukilogPageArticle extends YukilogElement {
       toast.error(err?.message || COMMON_COPY.status.unknownError);
     } finally {
       this.#submitting = false;
-      if (submitBtn) submitBtn.disabled = false;
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = PUBLIC_COPY.comments.submit;
+      }
     }
   }
 
@@ -1631,6 +1637,7 @@ export class YukilogPageArticle extends YukilogElement {
                               class="cm-attach-trigger"
                               id="compose-attach-btn"
                               data-tip="${cm.addImageTip}"
+                              data-tip-align="start"
                               aria-label="${cm.addImageTip}"
                             >
                               <yukilog-icon name="media" size="14"></yukilog-icon>

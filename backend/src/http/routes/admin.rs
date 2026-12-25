@@ -173,12 +173,13 @@ pub(super) fn routes() -> Router<AppState> {
             "/api/admin/notification-settings",
             get(notifications::get_settings).put(notifications::put_settings),
         )
-        // 系统运行状态与预警体检
+        // 系统运行状态、预警体检与阈值配置
         .route("/api/admin/system/status", get(system::get_status))
         .route(
             "/api/admin/system/check-alerts",
             post(system::check_alerts),
         )
+        .route("/api/admin/system/thresholds", put(system::put_thresholds))
         // 管理台 SSE 事件流
         .route("/api/admin/events", get(events::stream))
 }

@@ -1,7 +1,8 @@
 /**
  * 管理端运行状态页：<yukilog-admin-status>
- * - 实时查看宿主机内存/负载、Web 主进程占用、核心守护进程状态、磁盘分区与媒体/评论图片存储细分；
- * - 展示当前命中的系统预警与阈值说明，支持手动触发预警体检并接入邮件提醒（跳转 #/notifications 配置）。
+ * - 上半区（#status-metrics-host）：宿主机内存/负载、Web 主进程占用、磁盘分区、PostgreSQL、
+ *   近 15 分钟流量与异常哨兵、存储占用细分与核心服务进程（支持 30s 自动刷新）；
+ * - 底部区（#status-thresholds-host）：持久化可配置预警阈值表单，30s 刷新绝不打断输入或丢失草稿。
  */
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
@@ -15,6 +16,28 @@ import { adminApi } from '../api/client.js';
 import { adminStore } from '../state/store.js';
 
 const AUTO_REFRESH_MS = 30_000;
+
+const DEFAULT_THRESHOLDS = Object.freeze({
+  mem_warn_percent: 82,
+  app_rss_warn_mb: 384,
+  disk_warn_percent: 80,
+  pending_cm_images_warn: 50,
+  pending_cm_mb_warn: 30,
+  rate_limit_15m_warn: 30,
+  login_fail_15m_warn: 5,
+  server_5xx_15m_warn: 5,
+});
+
+const THRESHOLD_FIELDS = Object.freeze([
+  { key: 'mem_warn_percent', labelKey: 'fieldMemPct', min: 0, max: 99 },
+  { key: 'app_rss_warn_mb', labelKey: 'fieldAppRssMb', min: 0, max: 65536 },
+  { key: 'disk_warn_percent', labelKey: 'fieldDiskPct', min: 0, max: 99 },
+  { key: 'pending_cm_images_warn', labelKey: 'fieldPendingCmCnt', min: 0, max: 100000 },
+  { key: 'pending_cm_mb_warn', labelKey: 'fieldPendingCmMb', min: 0, max: 102400 },
+  { key: 'rate_limit_15m_warn', labelKey: 'fieldRl15m', min: 0, max: 100000 },
+  { key: 'login_fail_15m_warn', labelKey: 'fieldLoginFail15m', min: 0, max: 10000 },
+  { key: 'server_5xx_15m_warn', labelKey: 'field5xx15m', min: 0, max: 100000 },
+]);
 
 const sheet = await loadStyleSheet(new URL('./status.css', import.meta.url));
 
@@ -30,8 +53,16 @@ function formatDuration(totalSecs) {
 }
 
 function meterTone(pct, warn, crit) {
+  if (!warn || warn <= 0) return '';
   if (pct >= crit) return 'is-critical';
   if (pct >= warn) return 'is-warn';
+  return '';
+}
+
+function trafficTone(val, warn, critMult = 3) {
+  if (!warn || warn <= 0) return '';
+  if (val >= warn * critMult) return 'is-critical';
+  if (val >= warn) return 'is-warn';
   return '';
 }
 
@@ -42,9 +73,14 @@ export class YukilogAdminStatus extends YukilogElement {
   #data = null;
   #loading = true;
   #checking = false;
+  #savingThresholds = false;
   #error = '';
   #autoRefresh = true;
   #timer = 0;
+
+  #thresholdDraft = null;
+  #thresholdDirty = false;
+  #thresholdFormMounted = false;
 
   onConnect() {
     void this.#fetchStatus(true);
@@ -81,16 +117,20 @@ export class YukilogAdminStatus extends YukilogElement {
   async #fetchStatus(showLoading = false) {
     if (showLoading) {
       this.#loading = true;
-      this.#renderBody();
+      this.#renderMetrics();
     }
     try {
       this.#data = await adminApi.getSystemStatus();
       this.#error = '';
+      if (!this.#thresholdDirty && this.#data?.thresholds) {
+        this.#thresholdDraft = { ...this.#data.thresholds };
+        this.#syncThresholdsForm();
+      }
     } catch (err) {
       this.#error = err?.message || COMMON_COPY.status.unknownError;
     } finally {
       this.#loading = false;
-      this.#renderBody();
+      this.#renderMetrics();
     }
   }
 
@@ -98,7 +138,7 @@ export class YukilogAdminStatus extends YukilogElement {
     if (this.#checking) return;
     const c = ADMIN_COPY.status;
     this.#checking = true;
-    this.#renderBody();
+    this.#renderMetrics();
     try {
       const res = await adminApi.checkSystemAlerts();
       if (res?.status) this.#data = res.status;
@@ -113,12 +153,126 @@ export class YukilogAdminStatus extends YukilogElement {
       toast.error(err?.message || COMMON_COPY.status.unknownError);
     } finally {
       this.#checking = false;
-      this.#renderBody();
+      this.#renderMetrics();
     }
   }
 
-  #renderBody() {
-    const host = this.$('#status-host');
+  async #saveThresholds() {
+    if (this.#savingThresholds || !this.#thresholdDraft) return;
+    const c = ADMIN_COPY.status;
+    const payload = {};
+    for (const f of THRESHOLD_FIELDS) {
+      const raw = String(this.#thresholdDraft[f.key] ?? '').trim();
+      const num = Number(raw);
+      if (raw === '' || !Number.isInteger(num) || num < f.min || num > f.max) {
+        toast.error(`${c[f.labelKey]}：${c.thresholdsInvalid}（${f.min}–${f.max}）`);
+        return;
+      }
+      payload[f.key] = num;
+    }
+
+    const saveBtn = this.$('#btn-save-thresholds');
+    this.#savingThresholds = true;
+    saveBtn?.setAttribute('loading', '');
+    try {
+      const saved = await adminApi.putSystemThresholds(payload);
+      this.#thresholdDraft = { ...saved };
+      this.#thresholdDirty = false;
+      this.#syncThresholdsForm();
+      toast.success(c.thresholdsSaved);
+      await this.#fetchStatus(false);
+    } catch (err) {
+      toast.error(err?.message || COMMON_COPY.status.unknownError);
+    } finally {
+      this.#savingThresholds = false;
+      saveBtn?.removeAttribute('loading');
+    }
+  }
+
+  #resetThresholdsDefault() {
+    this.#thresholdDraft = { ...DEFAULT_THRESHOLDS };
+    this.#thresholdDirty = true;
+    this.#syncThresholdsForm();
+  }
+
+  #mountThresholdsForm() {
+    const host = this.$('#status-thresholds-host');
+    if (!host || this.#thresholdFormMounted) return;
+    this.#thresholdFormMounted = true;
+    const c = ADMIN_COPY.status;
+
+    renderInto(
+      host,
+      html`
+        <section class="panel-card thresholds-wrap">
+          <header class="panel-head">
+            <div>
+              <h2>${c.thresholdsTitle}</h2>
+              <span class="panel-sub">${c.thresholdsSub}</span>
+            </div>
+            <div class="thresholds-actions">
+              <yukilog-button size="sm" tone="ghost" pill id="btn-reset-thresholds">
+                ${c.thresholdsReset}
+              </yukilog-button>
+              <yukilog-button size="sm" tone="ink" pill id="btn-save-thresholds">
+                ${c.thresholdsSave}
+              </yukilog-button>
+            </div>
+          </header>
+
+          <div class="thresholds-grid">
+            ${THRESHOLD_FIELDS.map(
+              (f) => html`
+                <yukilog-input
+                  type="number"
+                  label="${c[f.labelKey]}"
+                  min="${f.min}"
+                  max="${f.max}"
+                  data-tf="${f.key}"
+                ></yukilog-input>
+              `,
+            )}
+          </div>
+        </section>
+      `,
+    );
+
+    for (const f of THRESHOLD_FIELDS) {
+      host.querySelector(`[data-tf="${f.key}"]`)?.addEventListener(
+        'input',
+        (e) => {
+          if (!this.#thresholdDraft) this.#thresholdDraft = { ...DEFAULT_THRESHOLDS };
+          this.#thresholdDraft[f.key] = e.detail?.value ?? '';
+          this.#thresholdDirty = true;
+        },
+        { signal: this.signal },
+      );
+    }
+
+    host.querySelector('#btn-reset-thresholds')?.addEventListener(
+      'click',
+      () => this.#resetThresholdsDefault(),
+      { signal: this.signal },
+    );
+    host.querySelector('#btn-save-thresholds')?.addEventListener(
+      'click',
+      () => void this.#saveThresholds(),
+      { signal: this.signal },
+    );
+  }
+
+  #syncThresholdsForm() {
+    const host = this.$('#status-thresholds-host');
+    if (!host || !this.#thresholdDraft) return;
+    if (!this.#thresholdFormMounted) this.#mountThresholdsForm();
+    for (const f of THRESHOLD_FIELDS) {
+      const el = host.querySelector(`[data-tf="${f.key}"]`);
+      if (el) el.value = String(this.#thresholdDraft[f.key] ?? '');
+    }
+  }
+
+  #renderMetrics() {
+    const host = this.$('#status-metrics-host');
     if (!host) return;
     const c = ADMIN_COPY.status;
 
@@ -145,15 +299,28 @@ export class YukilogAdminStatus extends YukilogElement {
     }
 
     const d = this.#data;
-    const { host: h, app, processes, storage, workload, alerts, thresholds } = d;
+    const { host: h, app, processes, storage, workload, traffic, alerts, thresholds } = d;
     const health = d.overall_health || 'healthy';
     const healthLabel = c.healthLabels[health] || health;
     const mediaDisk = storage.media_disk;
     const rootDisk = storage.root_disk;
     const diskPct = mediaDisk ? Math.min(100, Math.max(0, Number(mediaDisk.used_percent) || 0)) : 0;
     const memPct = Math.min(100, Math.max(0, Number(h.mem_used_percent) || 0));
-    const totalFailedMail = (workload.mail_queue?.failed_permanent || 0) + (workload.mail_queue?.admin_mail_failed || 0);
-    const totalPendingMail = (workload.mail_queue?.pending || 0) + (workload.mail_queue?.admin_mail_pending || 0);
+    const memCrit = Math.min(98, (thresholds.mem_warn_percent || 0) + 10);
+    const diskCrit = Math.min(98, (thresholds.disk_warn_percent || 0) + 10);
+
+    const appLimitBytes = (thresholds.app_rss_warn_mb || 0) * 1024 * 1024;
+    const appPct = appLimitBytes > 0 ? Math.min(100, (app.rss_bytes / appLimitBytes) * 100) : 0;
+    const appMeterCls = appLimitBytes > 0
+      ? (app.rss_bytes >= appLimitBytes * 1.5 ? 'is-critical' : app.rss_bytes >= appLimitBytes ? 'is-warn' : '')
+      : '';
+
+    const totalFailedMail =
+      (workload.mail_queue?.failed_permanent || 0) + (workload.mail_queue?.admin_mail_failed || 0);
+    const totalPendingMail =
+      (workload.mail_queue?.pending || 0) + (workload.mail_queue?.admin_mail_pending || 0);
+
+    const rl = traffic?.rate_limits || { login: 0, comment: 0, search_read: 0, other: 0 };
 
     renderInto(
       host,
@@ -252,14 +419,17 @@ export class YukilogAdminStatus extends YukilogElement {
 
           <!-- 4 列核心指标卡 -->
           <section class="kpi-grid">
-            <!-- 1) 应用进程 -->
+            <!-- 1) Web 主进程内存 -->
             <article class="kpi-card">
               <div class="kpi-head">
                 <span class="kpi-label">${c.cardApp}</span>
                 <span class="kpi-badge">v${app.version} · PID ${app.pid}</span>
               </div>
               <div class="kpi-value">${formatBytes(app.rss_bytes)}</div>
-              <div class="kpi-sub">${c.appRssNote(formatBytes(app.peak_rss_bytes))}</div>
+              ${appLimitBytes > 0
+                ? html`<div class="meter-track"><div class="meter-fill ${appMeterCls}" style="width:${appPct.toFixed(1)}%"></div></div>`
+                : ''}
+              <div class="kpi-sub">${c.appRssNote(formatBytes(app.peak_rss_bytes))} · ${c.appThresholdLabel(thresholds.app_rss_warn_mb)}</div>
               <div class="kpi-kv-list">
                 <div class="kpi-kv">
                   <span>${c.appUptime}</span>
@@ -281,7 +451,7 @@ export class YukilogAdminStatus extends YukilogElement {
               <div class="kpi-value">${memPct.toFixed(1)}%</div>
               <div class="meter-track">
                 <div
-                  class="meter-fill ${meterTone(memPct, thresholds.mem_warn_percent, thresholds.mem_crit_percent)}"
+                  class="meter-fill ${meterTone(memPct, thresholds.mem_warn_percent, memCrit)}"
                   style="width:${memPct}%"
                 ></div>
               </div>
@@ -309,7 +479,7 @@ export class YukilogAdminStatus extends YukilogElement {
               <div class="kpi-value">${mediaDisk ? `${diskPct.toFixed(1)}%` : '—'}</div>
               <div class="meter-track">
                 <div
-                  class="meter-fill ${meterTone(diskPct, thresholds.disk_warn_percent, thresholds.disk_crit_percent)}"
+                  class="meter-fill ${meterTone(diskPct, thresholds.disk_warn_percent, diskCrit)}"
                   style="width:${diskPct}%"
                 ></div>
               </div>
@@ -351,7 +521,57 @@ export class YukilogAdminStatus extends YukilogElement {
             </article>
           </section>
 
-          <!-- 下排双联详情区 -->
+          <!-- 近 15 分钟流量与安全哨兵 -->
+          <section class="panel-card">
+            <header class="panel-head">
+              <h2>${c.trafficTitle}</h2>
+              <span class="panel-sub">${c.trafficSub}</span>
+            </header>
+            <div class="traffic-grid">
+              <div class="traffic-cell">
+                <div class="traffic-head">
+                  <span>${c.trafficTotal}</span>
+                  <span class="traffic-limit">15 min</span>
+                </div>
+                <div class="traffic-num">${traffic?.total_requests ?? 0}</div>
+                <div class="traffic-foot">${c.trafficPeakRpm(traffic?.peak_rpm ?? 0)}</div>
+              </div>
+
+              <div class="traffic-cell ${trafficTone(traffic?.status_429 ?? 0, thresholds.rate_limit_15m_warn, 3)}">
+                <div class="traffic-head">
+                  <span>${c.trafficRateLimited}</span>
+                  <span class="traffic-limit">${thresholds.rate_limit_15m_warn > 0 ? `≥ ${thresholds.rate_limit_15m_warn}` : c.thresholdOff}</span>
+                </div>
+                <div class="traffic-num">${traffic?.status_429 ?? 0}</div>
+                <div class="cm-chip-row">
+                  <span class="cm-chip">${c.trafficRlComment(rl.comment)}</span>
+                  <span class="cm-chip">${c.trafficRlRead(rl.search_read)}</span>
+                  <span class="cm-chip">${c.trafficRlLogin(rl.login)}</span>
+                  ${rl.other > 0 ? html`<span class="cm-chip">${c.trafficRlOther(rl.other)}</span>` : ''}
+                </div>
+              </div>
+
+              <div class="traffic-cell ${trafficTone(traffic?.login_failures ?? 0, thresholds.login_fail_15m_warn, 2)}">
+                <div class="traffic-head">
+                  <span>${c.trafficLoginFails}</span>
+                  <span class="traffic-limit">${thresholds.login_fail_15m_warn > 0 ? `≥ ${thresholds.login_fail_15m_warn}` : c.thresholdOff}</span>
+                </div>
+                <div class="traffic-num">${traffic?.login_failures ?? 0}</div>
+                <div class="traffic-foot">${c.trafficLoginNote}</div>
+              </div>
+
+              <div class="traffic-cell ${trafficTone(traffic?.status_5xx ?? 0, thresholds.server_5xx_15m_warn, 3)}">
+                <div class="traffic-head">
+                  <span>${c.traffic5xx}</span>
+                  <span class="traffic-limit">${thresholds.server_5xx_15m_warn > 0 ? `≥ ${thresholds.server_5xx_15m_warn}` : c.thresholdOff}</span>
+                </div>
+                <div class="traffic-num">${traffic?.status_5xx ?? 0}</div>
+                <div class="traffic-foot">${c.traffic5xxNote}</div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 下排双联等高详情区 -->
           <section class="detail-grid">
             <!-- 左：存储占用细分 -->
             <div class="panel-card">
@@ -488,13 +708,6 @@ export class YukilogAdminStatus extends YukilogElement {
                   ${workload.mail_queue.last_sent_at
                     ? c.lastMailSent(formatDate(workload.mail_queue.last_sent_at, { withTime: true }))
                     : c.noMailSentYet}
-                  <br>
-                  ${c.thresholdSummary(
-                    thresholds.disk_warn_percent,
-                    thresholds.mem_warn_percent,
-                    thresholds.pending_comment_images_warn,
-                    formatBytes(thresholds.pending_comment_bytes_warn),
-                  )}
                 </p>
               </div>
             </div>
@@ -508,7 +721,7 @@ export class YukilogAdminStatus extends YukilogElement {
     host.querySelector('[data-act="toggle-auto"]')?.addEventListener('click', () => {
       this.#autoRefresh = !this.#autoRefresh;
       this.#syncAutoTimer();
-      this.#renderBody();
+      this.#renderMetrics();
     });
     for (const btn of host.querySelectorAll('[data-go]')) {
       btn.addEventListener('click', () => {
@@ -521,11 +734,15 @@ export class YukilogAdminStatus extends YukilogElement {
   template() {
     if (this.#mounted) return null;
     this.#mounted = true;
-    return html`<div id="status-host"></div>`;
+    return html`
+      <div id="status-metrics-host"></div>
+      <div id="status-thresholds-host"></div>
+    `;
   }
 
   onRendered() {
-    this.#renderBody();
+    this.#renderMetrics();
+    if (this.#thresholdDraft) this.#syncThresholdsForm();
   }
 }
 

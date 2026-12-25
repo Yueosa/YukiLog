@@ -810,6 +810,7 @@ export class YukilogPageDynamics extends YukilogElement {
               class="cm-attach-trigger dyn-attach-btn"
               id="dyn-cm-attach-btn"
               data-tip="${cmCopy.addImageTip}"
+              data-tip-align="start"
               aria-label="${cmCopy.addImageTip}"
             >
               <yukilog-icon name="media" size="15"></yukilog-icon>
@@ -821,7 +822,7 @@ export class YukilogPageDynamics extends YukilogElement {
               data-cf="content"
               placeholder="${this.#replyTo ? c.replyPlaceholder(this.#replyTo.name) : c.commentPlaceholder}"
             >${this.#draft.content}</textarea>
-            <button type="submit" class="send-btn" ${this.#submitting ? 'disabled' : ''}>${c.sendButton}</button>
+            <button type="submit" class="send-btn" ${this.#submitting ? 'disabled' : ''}>${this.#submitting ? cmCopy.submitting : c.sendButton}</button>
           </div>
           <div class="composer-drawer composer-drawer-bottom">
             <div class="composer-drawer-inner">

@@ -12,10 +12,23 @@ use axum::http::HeaderMap;
 use sea_orm::prelude::Uuid;
 use tokio::sync::Mutex;
 
+use crate::ops::traffic::TrafficTelemetry;
+
 #[derive(Clone, Default)]
 pub struct RateLimitState {
     limiter: Arc<InteractionLimiter>,
     window_limiter: Arc<SlidingWindowLimiter>,
+    traffic: Option<TrafficTelemetry>,
+}
+
+impl RateLimitState {
+    pub fn with_traffic(traffic: TrafficTelemetry) -> Self {
+        Self {
+            limiter: Arc::default(),
+            window_limiter: Arc::default(),
+            traffic: Some(traffic),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -78,6 +91,9 @@ impl RateLimitState {
             .get(&key)
             .is_some_and(|seen| now.duration_since(*seen) < cooldown)
         {
+            if let Some(traffic) = &self.traffic {
+                traffic.record_rate_limit(action);
+            }
             return false;
         }
         entries.insert(key, now);
@@ -112,6 +128,9 @@ impl RateLimitState {
         let history = entries.entry(key).or_default();
         history.retain(|seen| now.duration_since(*seen) < window);
         if history.len() >= max_requests {
+            if let Some(traffic) = &self.traffic {
+                traffic.record_rate_limit(action);
+            }
             return false;
         }
         history.push(now);

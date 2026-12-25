@@ -23,6 +23,7 @@ pub struct AppState {
     pub(crate) subscriptions: service::subscriptions::SubscriptionSigner,
     pub(crate) shell: site::gateway::ShellState,
     pub(crate) events: ops::events::AdminEventBus,
+    pub(crate) traffic: ops::traffic::TrafficTelemetry,
     pub(crate) started_at: DateTime<FixedOffset>,
 }
 
@@ -36,14 +37,16 @@ impl AppState {
         let auth = http::guard::AuthState::new(public_origin).await?;
         let media = ops::media::MediaStorage::new(media_dir).await?;
         let subscriptions = service::subscriptions::SubscriptionSigner::new(subscription_secret)?;
+        let traffic = ops::traffic::TrafficTelemetry::default();
         Ok(Self {
             database,
             auth,
-            rate_limit: http::rate_limit::RateLimitState::default(),
+            rate_limit: http::rate_limit::RateLimitState::with_traffic(traffic.clone()),
             media,
             subscriptions,
             shell: site::gateway::ShellState::from_env(),
             events: ops::events::AdminEventBus::default(),
+            traffic,
             started_at: Utc::now().fixed_offset(),
         })
     }
@@ -56,16 +59,21 @@ impl AppState {
         self.media.clone()
     }
 
+    pub fn traffic(&self) -> ops::traffic::TrafficTelemetry {
+        self.traffic.clone()
+    }
+
     pub fn started_at(&self) -> DateTime<FixedOffset> {
         self.started_at
     }
 
     #[cfg(test)]
     pub(crate) fn for_test() -> Self {
+        let traffic = ops::traffic::TrafficTelemetry::default();
         Self {
             database: DatabaseConnection::Disconnected,
             auth: http::guard::AuthState::for_test(),
-            rate_limit: http::rate_limit::RateLimitState::default(),
+            rate_limit: http::rate_limit::RateLimitState::with_traffic(traffic.clone()),
             media: ops::media::MediaStorage::for_test(),
             subscriptions: service::subscriptions::SubscriptionSigner::new(
                 "test subscription signing secret with more than 32 bytes".into(),
@@ -73,6 +81,7 @@ impl AppState {
             .unwrap(),
             shell: site::gateway::ShellState::from_env(),
             events: ops::events::AdminEventBus::default(),
+            traffic,
             started_at: Utc::now().fixed_offset(),
         }
     }

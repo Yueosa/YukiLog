@@ -44,6 +44,10 @@
   opacity: 0.85;
 }
 
+.cm-attach-count:empty {
+  display: none;
+}
+
 .cm-file-input {
   display: none;
 }

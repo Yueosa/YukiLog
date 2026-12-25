@@ -21,4 +21,5 @@ pub use super::series::Entity as Series;
 pub use super::series_chapters::Entity as SeriesChapters;
 pub use super::site_settings::Entity as SiteSettings;
 pub use super::subscribers::Entity as Subscribers;
+pub use super::system_alert_thresholds::Entity as SystemAlertThresholds;
 pub use super::tags::Entity as Tags;

@@ -9,17 +9,37 @@ mod routes;
 
 use axum::{
     Router,
-    extract::DefaultBodyLimit,
+    extract::{DefaultBodyLimit, Request, State},
     http::{HeaderName, HeaderValue},
+    middleware::{self, Next},
+    response::Response,
 };
 use tower_http::{
     compression::CompressionLayer, set_header::SetResponseHeaderLayer, trace::TraceLayer,
 };
 
-use crate::AppState;
+use crate::{AppState, ops::traffic::TrafficTelemetry};
+
+async fn observe_traffic(
+    State(traffic): State<TrafficTelemetry>,
+    req: Request,
+    next: Next,
+) -> Response {
+    let path = req.uri().path();
+    let track = !path.starts_with("/static/")
+        && !path.starts_with("/media/")
+        && !path.starts_with("/health/");
+    let response = next.run(req).await;
+    if track {
+        traffic.record_response(response.status().as_u16());
+    }
+    response
+}
 
 pub fn router(state: AppState) -> Router {
+    let traffic = state.traffic.clone();
     routes::build(&state)
+        .layer(middleware::from_fn_with_state(traffic, observe_traffic))
         .layer(DefaultBodyLimit::max(256 * 1024))
         .layer(CompressionLayer::new())
         .layer(SetResponseHeaderLayer::if_not_present(

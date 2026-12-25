@@ -117,6 +117,17 @@ img {
   transform: translate(-50%, 0) rotate(45deg);
 }
 
+/* 贴左对齐变体（用于容器最左侧按钮，防止气泡越过父级左边界被裁切） */
+[data-tip][data-tip-align='start']::after {
+  left: 0;
+  transform: translate(0, 4px);
+}
+
+[data-tip][data-tip-align='start']:hover::after,
+[data-tip][data-tip-align='start']:focus-visible::after {
+  transform: translate(0, 0);
+}
+
 /* 向下弹出变体（用于页面顶部胶囊元素，防止被视口顶边裁切） */
 [data-tip][data-tip-pos='bottom']::after {
   bottom: auto;

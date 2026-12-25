@@ -114,7 +114,8 @@ export const adminApi = Object.freeze({
   getSettings: () => apiRequest('/api/admin/settings'),
   putSettings: (body) => apiRequest('/api/admin/settings', { method: 'PUT', body }),
 
-  /* 系统运行状态与预警体检 */
+  /* 系统运行状态、预警体检与阈值配置 */
   getSystemStatus: () => apiRequest('/api/admin/system/status'),
   checkSystemAlerts: () => apiRequest('/api/admin/system/check-alerts', { method: 'POST' }),
+  putSystemThresholds: (body) => apiRequest('/api/admin/system/thresholds', { method: 'PUT', body }),
 });

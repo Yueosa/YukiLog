@@ -1448,12 +1448,17 @@
   transition: background 180ms ease, transform 140ms ease;
 }
 
-.comment-submit:hover {
+.comment-submit:hover:not(:disabled) {
   background: var(--yk-color-primary-strong);
 }
 
-.comment-submit:active {
+.comment-submit:active:not(:disabled) {
   transform: scale(0.97);
+}
+
+.comment-submit:disabled {
+  opacity: 0.62;
+  cursor: wait;
 }
 
 .comment-list {

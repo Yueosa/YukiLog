@@ -1,8 +1,11 @@
 use chrono::{DateTime, FixedOffset};
-use sea_orm::{ConnectionTrait, DatabaseBackend, FromQueryResult, Statement};
+use sea_orm::{
+    ActiveModelTrait, ActiveValue::NotSet, ConnectionTrait, DatabaseBackend, EntityTrait,
+    FromQueryResult, IntoActiveModel, Set, Statement,
+};
 use serde::Serialize;
 
-use crate::error::AppError;
+use crate::{entities::system_alert_thresholds, error::AppError};
 
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct CommentMediaStats {
@@ -190,4 +193,56 @@ SELECT
             admin_mail_failed: mail.admin_mail_failed,
         },
     })
+}
+
+pub struct SaveAlertThresholds {
+    pub mem_warn_percent: i16,
+    pub app_rss_warn_mb: i32,
+    pub disk_warn_percent: i16,
+    pub pending_cm_images_warn: i32,
+    pub pending_cm_mb_warn: i32,
+    pub rate_limit_15m_warn: i32,
+    pub login_fail_15m_warn: i32,
+    pub server_5xx_15m_warn: i32,
+}
+
+pub async fn load_alert_thresholds(
+    db: &impl ConnectionTrait,
+) -> Result<Option<system_alert_thresholds::Model>, AppError> {
+    Ok(system_alert_thresholds::Entity::find_by_id(true)
+        .one(db)
+        .await?)
+}
+
+pub async fn save_alert_thresholds(
+    db: &impl ConnectionTrait,
+    input: SaveAlertThresholds,
+) -> Result<system_alert_thresholds::Model, AppError> {
+    if let Some(existing) = load_alert_thresholds(db).await? {
+        let mut active = existing.into_active_model();
+        active.mem_warn_percent = Set(input.mem_warn_percent);
+        active.app_rss_warn_mb = Set(input.app_rss_warn_mb);
+        active.disk_warn_percent = Set(input.disk_warn_percent);
+        active.pending_cm_images_warn = Set(input.pending_cm_images_warn);
+        active.pending_cm_mb_warn = Set(input.pending_cm_mb_warn);
+        active.rate_limit_15m_warn = Set(input.rate_limit_15m_warn);
+        active.login_fail_15m_warn = Set(input.login_fail_15m_warn);
+        active.server_5xx_15m_warn = Set(input.server_5xx_15m_warn);
+        Ok(active.update(db).await?)
+    } else {
+        Ok(system_alert_thresholds::ActiveModel {
+            singleton: Set(true),
+            mem_warn_percent: Set(input.mem_warn_percent),
+            app_rss_warn_mb: Set(input.app_rss_warn_mb),
+            disk_warn_percent: Set(input.disk_warn_percent),
+            pending_cm_images_warn: Set(input.pending_cm_images_warn),
+            pending_cm_mb_warn: Set(input.pending_cm_mb_warn),
+            rate_limit_15m_warn: Set(input.rate_limit_15m_warn),
+            login_fail_15m_warn: Set(input.login_fail_15m_warn),
+            server_5xx_15m_warn: Set(input.server_5xx_15m_warn),
+            updated_at: NotSet,
+        }
+        .insert(db)
+        .await?)
+    }
 }

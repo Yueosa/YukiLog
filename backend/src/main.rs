@@ -31,6 +31,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     yukilog_server::service::system::spawn_background_monitor(
         database.clone(),
         state.media_storage(),
+        state.traffic(),
         state.started_at(),
         state.events(),
     );

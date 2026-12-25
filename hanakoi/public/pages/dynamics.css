@@ -653,8 +653,10 @@ a.cm-name:hover {
 }
 
 .dyn-attach-btn {
+  min-width: 38px;
   height: 38px;
   padding: 0 10px;
+  justify-content: center;
 }
 
 .composer .cm-attach-strip {
@@ -694,8 +696,13 @@ a.cm-name:hover {
   background: var(--yk-color-primary-strong);
 }
 
-.send-btn:active {
+.send-btn:active:not(:disabled) {
   transform: scale(0.95);
+}
+
+.send-btn:disabled {
+  opacity: 0.62;
+  cursor: wait;
 }
 
 .composer-hint {

@@ -92,6 +92,11 @@ pub const MIGRATIONS: &[MigrationSpec] = &[
         name: "009_system_alert_notifications",
         sql: include_str!("../migrations/009_system_alert_notifications.sql"),
     },
+    MigrationSpec {
+        version: "010",
+        name: "010_system_alert_thresholds",
+        sql: include_str!("../migrations/010_system_alert_thresholds.sql"),
+    },
 ];
 
 #[derive(Clone, Debug)]
@@ -499,6 +504,17 @@ mod tests {
         let sql = MIGRATIONS[9].sql;
         assert!(sql.contains("ADD COLUMN IF NOT EXISTS notify_on_system_alerts boolean NOT NULL DEFAULT true"));
         assert!(sql.contains("'system_alert'"));
+        assert!(!sql.contains("BEGIN;"));
+        assert!(!sql.contains("COMMIT;"));
+    }
+
+    #[test]
+    fn system_alert_thresholds_migration_creates_singleton_table() {
+        let sql = MIGRATIONS[10].sql;
+        assert!(sql.contains("CREATE TABLE IF NOT EXISTS system_alert_thresholds"));
+        assert!(sql.contains("singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton)"));
+        assert!(sql.contains("rate_limit_15m_warn"));
+        assert!(sql.contains("login_fail_15m_warn"));
         assert!(!sql.contains("BEGIN;"));
         assert!(!sql.contains("COMMIT;"));
     }

@@ -329,7 +329,8 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px 10px;
-  padding-top: 6px;
+  margin-top: auto;
+  padding-top: 8px;
   border-top: 1px dashed var(--yk-color-border);
   font-size: 11.5px;
 }
@@ -359,13 +360,15 @@
   display: grid;
   grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
   gap: 16px;
-  align-items: start;
+  align-items: stretch;
 }
 
 .panel-card {
   display: flex;
   flex-direction: column;
   gap: 14px;
+  height: 100%;
+  box-sizing: border-box;
   padding: 18px 20px;
   border: 1px solid var(--yk-color-border);
   border-radius: var(--yk-radius-xl);
@@ -400,12 +403,15 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
+  flex: 1;
 }
 
 .storage-row {
   display: flex;
   flex-direction: column;
+  justify-content: center;
   gap: 6px;
+  flex: 1;
   padding: 12px 14px;
   border: 1px solid var(--yk-color-border);
   border-radius: var(--yk-radius-lg);
@@ -646,8 +652,94 @@
   padding: 28px 0;
 }
 
+/* ===== 15 分钟流量与异常哨兵通栏卡 ===== */
+.traffic-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.traffic-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 13px 15px;
+  border: 1px solid var(--yk-color-border);
+  border-radius: var(--yk-radius-lg);
+  background: var(--yk-color-surface-subtle);
+}
+
+.traffic-cell.is-warn {
+  border-color: color-mix(in srgb, var(--yk-color-warn) 48%, var(--yk-color-border));
+  background: color-mix(in srgb, var(--yk-color-warn-soft) 72%, #ffffff);
+}
+
+.traffic-cell.is-critical {
+  border-color: color-mix(in srgb, var(--yk-color-danger) 50%, var(--yk-color-border));
+  background: color-mix(in srgb, var(--yk-color-danger-soft) 75%, #ffffff);
+}
+
+.traffic-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--yk-color-ink-muted);
+}
+
+.traffic-limit {
+  font-family: var(--yk-font-mono);
+  font-size: 10.5px;
+  color: var(--yk-color-ink-faint);
+}
+
+.traffic-num {
+  font-family: var(--yk-font-mono);
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--yk-color-ink);
+  line-height: 1.15;
+}
+
+.traffic-cell.is-warn .traffic-num {
+  color: var(--yk-color-warn);
+}
+
+.traffic-cell.is-critical .traffic-num {
+  color: var(--yk-color-danger);
+}
+
+.traffic-foot {
+  margin-top: auto;
+  font-size: 11.5px;
+  color: var(--yk-color-ink-muted);
+  line-height: 1.45;
+}
+
+/* ===== 底部预警阈值配置卡（持久化容器，不受 30s 自动刷新影响） ===== */
+.thresholds-wrap {
+  margin-top: 16px;
+}
+
+.thresholds-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.thresholds-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px 14px;
+}
+
 @media (max-width: 1120px) {
-  .kpi-grid {
+  .kpi-grid,
+  .traffic-grid,
+  .thresholds-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .detail-grid {
@@ -656,7 +748,9 @@
 }
 
 @media (max-width: 640px) {
-  .kpi-grid {
+  .kpi-grid,
+  .traffic-grid,
+  .thresholds-grid {
     grid-template-columns: 1fr;
   }
   .mail-grid {

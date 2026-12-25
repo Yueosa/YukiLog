@@ -57,16 +57,25 @@ pub async fn login(
 ) -> Result<(CookieJar, Json<AdminResponse>), AppError> {
     let client = client_ip(&headers, peer);
     if !state.auth.register_login_attempt(client).await {
+        state.traffic.record_rate_limit("admin-login");
+        state.traffic.record_login_failure();
         return Err(AppError::RateLimited);
     }
 
-    let result = auth_service::login(
+    let result = match auth_service::login(
         &state.database,
         &request.username,
         request.password,
         state.auth.dummy_password_hash(),
     )
-    .await?;
+    .await
+    {
+        Ok(res) => res,
+        Err(error) => {
+            state.traffic.record_login_failure();
+            return Err(error);
+        }
+    };
     state.auth.clear_login_attempts(client).await;
 
     let jar = jar

@@ -24,4 +24,5 @@ pub mod series;
 pub mod series_chapters;
 pub mod site_settings;
 pub mod subscribers;
+pub mod system_alert_thresholds;
 pub mod tags;
