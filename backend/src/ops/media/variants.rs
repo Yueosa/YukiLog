@@ -140,44 +140,76 @@ pub fn variant_keys(hash_hex: &str) -> (String, String) {
 }
 
 /// 使用 Google libwebp 编码真有损 WebP（自动识别是否含真实透明通道，不透明图走 RGB 体积更小）。
+/// 选用 method=2 兼顾压缩率与 2 vCPU 编码耗时（比默认 method=4 快约 2.5–3 倍，体积差异 <3%）。
 pub fn encode_lossy_webp(image: &image::DynamicImage, quality: f32) -> Vec<u8> {
-    let needs_alpha = if image.color().has_alpha() {
-        let rgba = image.to_rgba8();
-        let has_transparency = rgba.pixels().any(|p| p[3] < 255);
-        if has_transparency {
-            return webp::Encoder::from_rgba(rgba.as_raw(), rgba.width(), rgba.height())
-                .encode(quality)
-                .to_vec();
+    let encode_with = |encoder: webp::Encoder<'_>| -> Vec<u8> {
+        if let Ok(mut config) = webp::WebPConfig::new() {
+            config.lossless = 0;
+            config.alpha_compression = 1;
+            config.quality = quality;
+            config.method = 2;
+            if let Ok(mem) = encoder.encode_advanced(&config) {
+                return mem.to_vec();
+            }
         }
-        false
-    } else {
-        false
+        encoder.encode(quality).to_vec()
     };
-    debug_assert!(!needs_alpha);
+
+    if image.color().has_alpha() {
+        let rgba = image.to_rgba8();
+        if rgba.pixels().any(|p| p[3] < 255) {
+            return encode_with(webp::Encoder::from_rgba(
+                rgba.as_raw(),
+                rgba.width(),
+                rgba.height(),
+            ));
+        }
+    }
     let rgb = image.to_rgb8();
-    webp::Encoder::from_rgb(rgb.as_raw(), rgb.width(), rgb.height())
-        .encode(quality)
-        .to_vec()
+    encode_with(webp::Encoder::from_rgb(
+        rgb.as_raw(),
+        rgb.width(),
+        rgb.height(),
+    ))
 }
 
-/// 将已解码图像写入 `card.webp`（最长边 1200）与 `thumb.webp`（最长边 360）：
+fn downscale_if_larger(image: &image::DynamicImage, max_edge: u32) -> image::DynamicImage {
+    // thumbnail 保持宽高比但会放大小图，这里手动保证只缩不放
+    if image.width() > max_edge || image.height() > max_edge {
+        image.thumbnail(max_edge, max_edge)
+    } else {
+        image.clone()
+    }
+}
+
+fn write_webp_bytes(path: &Path, image: &image::DynamicImage) -> Result<(), std::io::Error> {
+    let bytes = encode_lossy_webp(image, VARIANT_WEBP_QUALITY);
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(path, &bytes)
+}
+
+/// 级联缩图写盘：`原图 → card(≤1200) → thumb(≤360)`，同时返回 `thumb` 供调用方直接计算视觉指纹。
 /// 先落同目录临时文件再原子 `rename`，失败时仅清临时文件，绝不误删已有线上变体。
-/// 图片上传变体与视频首帧 poster 封面共用。
-pub fn write_variant_pair_from_image(
+fn write_variant_pair_returning_thumb(
     public_dir: &Path,
     image: &image::DynamicImage,
     hash_hex: &str,
-) -> Result<(String, String), std::io::Error> {
+) -> Result<(String, String, image::DynamicImage), std::io::Error> {
     let (card_key, thumb_key) = variant_keys(hash_hex);
     let suffix = random_suffix();
     let card_tmp = public_dir.join(format!("{card_key}.tmp-{suffix}"));
     let thumb_tmp = public_dir.join(format!("{thumb_key}.tmp-{suffix}"));
 
-    if let Err(error) = write_variant_to_path(&card_tmp, image, VARIANT_CARD_EDGE) {
+    let card = downscale_if_larger(image, VARIANT_CARD_EDGE);
+    let thumb = downscale_if_larger(&card, VARIANT_THUMB_EDGE);
+
+    if let Err(error) = write_webp_bytes(&card_tmp, &card) {
         let _ = std::fs::remove_file(&card_tmp);
         return Err(error);
     }
-    if let Err(error) = write_variant_to_path(&thumb_tmp, image, VARIANT_THUMB_EDGE) {
+    if let Err(error) = write_webp_bytes(&thumb_tmp, &thumb) {
         let _ = std::fs::remove_file(&card_tmp);
         let _ = std::fs::remove_file(&thumb_tmp);
         return Err(error);
@@ -194,6 +226,18 @@ pub fn write_variant_pair_from_image(
         let _ = std::fs::remove_file(&thumb_tmp);
         return Err(error);
     }
+    Ok((card_key, thumb_key, thumb))
+}
+
+/// 将已解码图像写入 `card.webp`（最长边 1200）与 `thumb.webp`（最长边 360）：
+/// 先落同目录临时文件再原子 `rename`，失败时仅清临时文件，绝不误删已有线上变体。
+/// 图片上传变体与视频首帧 poster 封面共用。
+pub fn write_variant_pair_from_image(
+    public_dir: &Path,
+    image: &image::DynamicImage,
+    hash_hex: &str,
+) -> Result<(String, String), std::io::Error> {
+    let (card_key, thumb_key, _) = write_variant_pair_returning_thumb(public_dir, image, hash_hex)?;
     Ok((card_key, thumb_key))
 }
 
@@ -531,8 +575,9 @@ pub async fn generate_variants(
     Ok((card, thumb))
 }
 
-/// 同步核心（可单测）：解码原图（GIF 取首帧）→ 计算视觉指纹 → 最长边等比缩到目标边长（只缩
-/// 不放）→ 有损 WebP 编码写盘；失败时清掉已写出的半成品，保证两档全有或全无。
+/// 同步核心（可单测）：解码原图（GIF 取首帧）→ 级联缩图写盘（`原图 → card → thumb`）→
+/// 基于已缩好的 360px `thumb` 计算视觉指纹（避免在 4K/5K 原图上重复全分辨率灰度化与重采样，
+/// 且与历史回填路径口径完全一致）。
 fn render_variant_files_with_hash(
     public_dir: &Path,
     source: &Path,
@@ -542,8 +587,9 @@ fn render_variant_files_with_hash(
         .with_guessed_format()?
         .decode()
         .map_err(std::io::Error::other)?;
-    let (dhash, fingerprint) = compute_visual_fingerprint(&image);
-    let (card_key, thumb_key) = write_variant_pair_from_image(public_dir, &image, hash_hex)?;
+    let (card_key, thumb_key, thumb) =
+        write_variant_pair_returning_thumb(public_dir, &image, hash_hex)?;
+    let (dhash, fingerprint) = compute_visual_fingerprint(&thumb);
     Ok((card_key, thumb_key, dhash, fingerprint))
 }
 
@@ -555,24 +601,6 @@ fn render_variant_files(
 ) -> Result<(String, String), std::io::Error> {
     let (card, thumb, _, _) = render_variant_files_with_hash(public_dir, source, hash_hex)?;
     Ok((card, thumb))
-}
-
-fn write_variant_to_path(
-    path: &Path,
-    image: &image::DynamicImage,
-    max_edge: u32,
-) -> Result<(), std::io::Error> {
-    // thumbnail 保持宽高比但会放大小图，这里手动保证只缩不放
-    let variant = if image.width() > max_edge || image.height() > max_edge {
-        image.thumbnail(max_edge, max_edge)
-    } else {
-        image.clone()
-    };
-    let bytes = encode_lossy_webp(&variant, VARIANT_WEBP_QUALITY);
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    std::fs::write(path, &bytes)
 }
 
 #[cfg(test)]

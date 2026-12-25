@@ -94,3 +94,128 @@ export async function apiRequest(path, options = {}) {
 
   return payload;
 }
+
+/**
+ * 发起带实时上传字节进度的 FormData 请求（通过 XMLHttpRequest 暴露 upload.onprogress）。
+ * @param {string} path
+ * @param {FormData} formData
+ * @param {{
+ *   method?: string,
+ *   headers?: Record<string, string>,
+ *   onProgress?: (info: { loaded: number, total: number, percent: number, phase: 'uploading' | 'processing' }) => void,
+ *   signal?: AbortSignal,
+ * }} [options]
+ */
+export function apiUpload(path, formData, options = {}) {
+  const { method = 'POST', headers = {}, onProgress, signal } = options;
+
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException('The operation was aborted.', 'AbortError'));
+      return;
+    }
+
+    const xhr = new XMLHttpRequest();
+    let settled = false;
+    let lastTotal = 0;
+
+    const cleanup = () => {
+      signal?.removeEventListener('abort', handleAbort);
+    };
+
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(err);
+    };
+
+    const succeed = (value) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(value);
+    };
+
+    const handleAbort = () => {
+      xhr.abort();
+      fail(new DOMException('The operation was aborted.', 'AbortError'));
+    };
+
+    signal?.addEventListener('abort', handleAbort, { once: true });
+
+    xhr.open(method, path, true);
+
+    const isMutating = !['GET', 'HEAD', 'OPTIONS'].includes(method.toUpperCase());
+    if (isMutating) {
+      const csrf = csrfToken();
+      if (csrf) xhr.setRequestHeader('x-csrf-token', csrf);
+    }
+    for (const [k, v] of Object.entries(headers)) {
+      if (v !== undefined && v !== null) xhr.setRequestHeader(k, String(v));
+    }
+
+    xhr.upload.addEventListener('progress', (event) => {
+      if (!event.lengthComputable || event.total <= 0) return;
+      lastTotal = event.total;
+      const loaded = Math.min(event.loaded, event.total);
+      const percent = Math.min(100, Math.round((loaded / event.total) * 100));
+      onProgress?.({
+        loaded,
+        total: event.total,
+        percent,
+        phase: loaded >= event.total ? 'processing' : 'uploading',
+      });
+    });
+
+    xhr.upload.addEventListener('load', () => {
+      onProgress?.({
+        loaded: lastTotal,
+        total: lastTotal,
+        percent: 100,
+        phase: 'processing',
+      });
+    });
+
+    xhr.addEventListener('load', () => {
+      if (xhr.status === 204) {
+        succeed(null);
+        return;
+      }
+      const contentType = xhr.getResponseHeader('content-type') || '';
+      const isJson = contentType.includes('application/json');
+      let payload = xhr.responseText || '';
+      if (isJson) {
+        try {
+          payload = JSON.parse(payload);
+        } catch {
+          payload = null;
+        }
+      }
+      if (xhr.status >= 200 && xhr.status < 300) {
+        succeed(payload);
+        return;
+      }
+      const code = payload && typeof payload === 'object' ? payload.code : `http_${xhr.status}`;
+      const message =
+        (payload && typeof payload === 'object' && payload.message) ||
+        (typeof payload === 'string' && payload.trim()) ||
+        COMMON_COPY.status.unknownError;
+      fail(new ApiError(xhr.status, code, message, payload));
+    });
+
+    xhr.addEventListener('error', () => {
+      fail(new ApiError(0, 'network_error', COMMON_COPY.status.networkError));
+    });
+
+    xhr.addEventListener('timeout', () => {
+      fail(new ApiError(0, 'network_error', COMMON_COPY.status.networkError));
+    });
+
+    xhr.addEventListener('abort', () => {
+      fail(new DOMException('The operation was aborted.', 'AbortError'));
+    });
+
+    xhr.send(formData);
+  });
+}

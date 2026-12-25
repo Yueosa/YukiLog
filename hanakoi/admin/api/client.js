@@ -1,6 +1,6 @@
 /** 管理端 API 客户端：严格封装全部 /api/admin/* 端点。 */
 
-import { apiRequest } from '../../shared/core/http.js';
+import { apiRequest, apiUpload } from '../../shared/core/http.js';
 
 export const adminApi = Object.freeze({
   /* 认证 */
@@ -74,10 +74,10 @@ export const adminApi = Object.freeze({
 
   /* 媒体 */
   listMedia: () => apiRequest('/api/admin/media'),
-  uploadMedia: (file) => {
+  uploadMedia: (file, options = {}) => {
     const form = new FormData();
     form.append('file', file);
-    return apiRequest('/api/admin/media', { method: 'POST', body: form });
+    return apiUpload('/api/admin/media', form, options);
   },
   fetchMediaUrl: (url) => apiRequest('/api/admin/media/fetch-url', { method: 'POST', body: { url } }),
   reviewMediaDuplicate: (media_a_id, media_b_id, decision) =>

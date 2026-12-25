@@ -179,16 +179,16 @@ pub async fn enrich_video_media(
         result.height = Some(h);
     }
 
-    let png_bytes = match extract_poster_png(video_path, "0.5").await {
+    let frame_bytes = match extract_poster_frame(video_path, "0.5", result.width.is_some()).await {
         Some(bytes) if !bytes.is_empty() => Some(bytes),
-        _ => extract_poster_png(video_path, "0.0").await,
+        _ => extract_poster_frame(video_path, "0.0", result.width.is_some()).await,
     };
 
-    if let Some(png_bytes) = png_bytes {
+    if let Some(frame_bytes) = frame_bytes {
         let public_dir = media.public_dir().to_owned();
         let hash_hex = hex_lower(sha256);
         let written = tokio::task::spawn_blocking(move || {
-            let decoded = image::load_from_memory(&png_bytes).map_err(std::io::Error::other)?;
+            let decoded = image::load_from_memory(&frame_bytes).map_err(std::io::Error::other)?;
             let dims = (
                 i32::try_from(decoded.width()).ok(),
                 i32::try_from(decoded.height()).ok(),
@@ -246,27 +246,32 @@ async fn probe_video_dimensions(video_path: &Path) -> Option<(i32, i32)> {
     (w > 0 && h > 0).then_some((w, h))
 }
 
-async fn extract_poster_png(video_path: &Path, seek_sec: &str) -> Option<Vec<u8>> {
-    let output = timeout(
-        FFMPEG_TIMEOUT,
-        Command::new("ffmpeg")
-            .kill_on_drop(true)
-            .args(["-v", "error", "-ss", seek_sec, "-i"])
-            .arg(video_path)
-            .args([
-                "-frames:v",
-                "1",
-                "-f",
-                "image2pipe",
-                "-vcodec",
-                "png",
-                "pipe:1",
-            ])
-            .output(),
-    )
-    .await
-    .ok()?
-    .ok()?;
+async fn extract_poster_frame(
+    video_path: &Path,
+    seek_sec: &str,
+    downscale_in_ffmpeg: bool,
+) -> Option<Vec<u8>> {
+    let mut cmd = Command::new("ffmpeg");
+    cmd.kill_on_drop(true)
+        .args(["-v", "error", "-ss", seek_sec, "-i"])
+        .arg(video_path)
+        .args(["-frames:v", "1"]);
+    if downscale_in_ffmpeg {
+        cmd.args([
+            "-vf",
+            "scale=min(1200\\,iw):min(1200\\,ih):force_original_aspect_ratio=decrease",
+        ]);
+    }
+    cmd.args([
+        "-f",
+        "image2pipe",
+        "-vcodec",
+        "mjpeg",
+        "-q:v",
+        "2",
+        "pipe:1",
+    ]);
+    let output = timeout(FFMPEG_TIMEOUT, cmd.output()).await.ok()?.ok()?;
     if !output.status.success() || output.stdout.is_empty() {
         return None;
     }

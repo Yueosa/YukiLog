@@ -17,6 +17,7 @@ import { toast } from '../../shared/components/toast.js';
 import { openImageViewer } from '../../shared/components/image-viewer.js';
 import { adminApi } from '../api/client.js';
 import { adminStore } from '../state/store.js';
+import { uploadMediaBatch } from '../state/upload-batch.js';
 import {
   MEDIA_GROUP_ORDER,
   buildMediaCategoryOptions,
@@ -121,7 +122,8 @@ export class YukilogAdminMedia extends YukilogElement {
   #fetchUrl = '';
   #fetchPreviewOpen = false;
   #fetching = false;
-  #uploadingText = '';
+  #uploadState = null;
+  #uploadAbort = null;
   #freshIds = new Set();
   #externalRefs = null;
   #loadingExternal = false;
@@ -216,6 +218,8 @@ export class YukilogAdminMedia extends YukilogElement {
 
   onDisconnect() {
     if (this.#previewTimer) clearTimeout(this.#previewTimer);
+    this.#uploadAbort?.abort();
+    this.#uploadAbort = null;
   }
 
   attributeChangedCallback(name, _old, next) {
@@ -460,37 +464,47 @@ export class YukilogAdminMedia extends YukilogElement {
   }
 
   async #uploadFiles(files) {
-    if (!files.length || this.#uploadingText) return;
+    if (!files.length || this.#uploadState) return;
     const c = ADMIN_COPY.media;
-    let done = 0;
     let freshCount = 0;
     let dupCount = 0;
     let singleDupItem = null;
     let firstSimilar = null;
-    this.#uploadingText = c.uploadingProgress(0, files.length);
-    this.#syncDropStatus();
+
+    this.#uploadAbort = new AbortController();
+    const signal = this.#uploadAbort.signal;
+
     try {
-      for (const file of files) {
-        const res = await adminApi.uploadMedia(file);
-        const media = this.#stripUploadMeta(res);
-        done += 1;
-        if (res.duplicated) {
-          dupCount += 1;
-          singleDupItem = media;
-        } else {
-          freshCount += 1;
-          if (!firstSimilar && res.similar_media?.length) {
-            firstSimilar = { uploaded: media, similar: res.similar_media };
+      const summary = await uploadMediaBatch(files, {
+        signal,
+        onProgress: (snapshot) => {
+          this.#uploadState = snapshot;
+          this.#syncDropStatus();
+        },
+        onItemDone: (res) => {
+          const media = this.#stripUploadMeta(res);
+          if (res.duplicated) {
+            dupCount += 1;
+            singleDupItem = media;
+          } else {
+            freshCount += 1;
+            if (!firstSimilar && res.similar_media?.length) {
+              firstSimilar = { uploaded: media, similar: res.similar_media };
+            }
           }
-        }
-        this.#markFresh(media.id);
-        this.#category = 'all';
-        this.#page = 1;
-        adminStore.addMedia(media);
-        this.#uploadingText = c.uploadingProgress(done, files.length);
-        this.#syncDropStatus();
-      }
-      if (files.length === 1 && dupCount === 1 && singleDupItem) {
+          this.#markFresh(media.id);
+          this.#category = 'all';
+          this.#page = 1;
+          adminStore.addMedia(media, { skipOverview: true });
+        },
+      });
+
+      if (summary.aborted) {
+        toast.info(c.uploadingCancelled(summary.succeeded));
+      } else if (summary.failed > 0) {
+        const firstErr = summary.errors[0]?.error?.message || '';
+        toast.error(c.uploadPartialFailed(summary.succeeded, summary.failed, firstErr));
+      } else if (files.length === 1 && dupCount === 1 && singleDupItem) {
         const refsText = describeMediaRefs(this.#findClassifiedById(singleDupItem.id));
         toast.info(c.duplicatedToast(refsText));
       } else {
@@ -498,13 +512,15 @@ export class YukilogAdminMedia extends YukilogElement {
         if (dupCount > 0) toast.info(msg);
         else toast.success(msg);
       }
-      if (firstSimilar) {
+
+      if (firstSimilar && !summary.aborted) {
         this.#openSimilarModal(firstSimilar.uploaded, firstSimilar.similar);
       }
     } catch (error) {
       toast.error(error?.message || c.uploadFailed);
     } finally {
-      this.#uploadingText = '';
+      this.#uploadState = null;
+      this.#uploadAbort = null;
       this.#syncDropStatus();
       const input = this.$('#file-input');
       if (input) input.value = '';
@@ -609,12 +625,53 @@ export class YukilogAdminMedia extends YukilogElement {
   }
 
   #syncDropStatus() {
-    const titleEl = this.$('#drop-title');
+    const c = ADMIN_COPY.media;
     const zone = this.$('#drop-zone');
-    if (titleEl) {
-      titleEl.textContent = this.#uploadingText || ADMIN_COPY.media.dropTitle;
+    const titleEl = this.$('#drop-title');
+    const hintEl = this.$('#drop-hint');
+    const statsEl = this.$('#drop-stats');
+    const bar = this.$('#drop-progress');
+    const cancelBtn = this.$('#drop-cancel-btn');
+    const st = this.#uploadState;
+
+    zone?.classList.toggle('is-uploading', Boolean(st));
+    if (!st) {
+      if (titleEl) titleEl.textContent = c.dropTitle;
+      if (hintEl) hintEl.textContent = c.dropHint;
+      if (statsEl) statsEl.textContent = '';
+      if (bar) {
+        bar.value = 0;
+        bar.removeAttribute('processing');
+      }
+      cancelBtn?.classList.add('is-hidden');
+      return;
     }
-    zone?.classList.toggle('is-busy', Boolean(this.#uploadingText));
+
+    if (titleEl) {
+      titleEl.textContent = st.processing
+        ? c.uploadingProcessing(st.done, st.total)
+        : c.uploadingPercent(st.done, st.total, st.percent);
+    }
+    if (statsEl) {
+      const speedText = st.bytesPerSec >= 1024 ? `${formatBytes(st.bytesPerSec)}/s` : '';
+      statsEl.textContent = c.uploadingTransferMeta(
+        formatBytes(st.loadedBytes),
+        formatBytes(st.totalBytes),
+        speedText,
+      );
+    }
+    if (hintEl) {
+      hintEl.textContent = st.processing
+        ? c.uploadingProcessingHint
+        : st.activeNames.length
+          ? c.uploadingActiveFiles(st.activeNames)
+          : c.dropHint;
+    }
+    if (bar) {
+      bar.value = st.percent;
+      bar.toggleAttribute('processing', Boolean(st.processing));
+    }
+    cancelBtn?.classList.remove('is-hidden');
   }
 
   #syncFetchButton() {
@@ -1315,8 +1372,15 @@ export class YukilogAdminMedia extends YukilogElement {
             <input type="file" id="file-input" multiple accept="image/*,video/mp4,video/webm">
             <span class="drop-icon"><yukilog-icon name="upload" size="20"></yukilog-icon></span>
             <div class="drop-text">
-              <strong id="drop-title">${c.dropTitle}</strong>
-              <span>${c.dropHint}</span>
+              <div class="drop-head-row">
+                <strong id="drop-title">${c.dropTitle}</strong>
+                <span class="drop-stats" id="drop-stats"></span>
+                <yukilog-button class="drop-cancel is-hidden" id="drop-cancel-btn" tone="ghost" size="sm" pill>
+                  ${COMMON_COPY.actions.cancel}
+                </yukilog-button>
+              </div>
+              <yukilog-progress class="drop-progress" id="drop-progress" size="sm" value="0"></yukilog-progress>
+              <span class="drop-hint" id="drop-hint">${c.dropHint}</span>
             </div>
           </div>
 
@@ -1407,10 +1471,26 @@ export class YukilogAdminMedia extends YukilogElement {
     // 拖拽 & 点击上传舱
     const dropZone = this.$('#drop-zone');
     const fileInput = this.$('#file-input');
-    dropZone?.addEventListener('click', () => fileInput?.click(), { signal: this.signal });
+    this.$('#drop-cancel-btn')?.addEventListener(
+      'click',
+      (e) => {
+        e.stopPropagation();
+        this.#uploadAbort?.abort();
+      },
+      { signal: this.signal },
+    );
+    dropZone?.addEventListener(
+      'click',
+      (e) => {
+        if (this.#uploadState || e.target?.closest?.('#drop-cancel-btn')) return;
+        fileInput?.click();
+      },
+      { signal: this.signal },
+    );
     dropZone?.addEventListener(
       'keydown',
       (e) => {
+        if (this.#uploadState) return;
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
           fileInput?.click();
@@ -1422,7 +1502,7 @@ export class YukilogAdminMedia extends YukilogElement {
       'dragover',
       (e) => {
         e.preventDefault();
-        dropZone.classList.add('is-dragover');
+        if (!this.#uploadState) dropZone.classList.add('is-dragover');
       },
       { signal: this.signal },
     );
@@ -1438,6 +1518,7 @@ export class YukilogAdminMedia extends YukilogElement {
       (e) => {
         e.preventDefault();
         dropZone.classList.remove('is-dragover');
+        if (this.#uploadState) return;
         const files = [...(e.dataTransfer?.files || [])];
         if (files.length) void this.#uploadFiles(files);
       },

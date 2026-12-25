@@ -37,6 +37,7 @@ class AdminStore extends EventTarget {
   #pendingScopes = new Set();
   #flushTimer = 0;
   #localMutationAt = new Map();
+  #localMutationLocks = new Map();
   #lastSyncAt = 0;
   #visibilityBound = false;
 
@@ -52,8 +53,28 @@ class AdminStore extends EventTarget {
     this.#localMutationAt.set(scope, Date.now());
   }
 
+  /**
+   * 批量写入（如并发上传多张媒体）期间持有本地写锁，防止服务端 SSE 回声抢跑触发全量拉取风暴。
+   * 返回成对释放函数，释放时仍刷新时间戳以覆盖紧随其后的尾帧回声。
+   */
+  holdLocalMutation(scope) {
+    if (!scope) return () => {};
+    this.#markLocal(scope);
+    this.#localMutationLocks.set(scope, (this.#localMutationLocks.get(scope) || 0) + 1);
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      const next = Math.max(0, (this.#localMutationLocks.get(scope) || 1) - 1);
+      if (next === 0) this.#localMutationLocks.delete(scope);
+      else this.#localMutationLocks.set(scope, next);
+      this.#markLocal(scope);
+    };
+  }
+
   #isRecentLocal(scope) {
     if (!scope) return false;
+    if ((this.#localMutationLocks.get(scope) || 0) > 0) return true;
     const at = this.#localMutationAt.get(scope) || 0;
     return Date.now() - at < LOCAL_ECHO_WINDOW_MS;
   }
@@ -113,13 +134,13 @@ class AdminStore extends EventTarget {
     void this.refreshOverviewQuiet();
   }
 
-  addMedia(item) {
+  addMedia(item, { skipOverview = false } = {}) {
     if (!item?.id) return;
     this.#markLocal('media');
     const exists = this.media.some((m) => m.id === item.id);
     this.media = exists ? this.media.map((m) => (m.id === item.id ? item : m)) : [item, ...this.media];
     this.notify({ kind: 'media-patch', media: item });
-    void this.refreshOverviewQuiet();
+    if (!skipOverview) void this.refreshOverviewQuiet();
   }
 
   removeMedia(id) {

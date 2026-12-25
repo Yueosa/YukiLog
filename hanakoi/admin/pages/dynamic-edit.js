@@ -10,7 +10,7 @@
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html, renderInto } from '../../shared/core/html.js';
-import { formatDate } from '../../shared/core/format.js';
+import { formatBytes, formatDate } from '../../shared/core/format.js';
 import {
   DYNAMIC_SHARE_ITEMS,
   handleDynamicShareAction,
@@ -23,6 +23,7 @@ import { toast } from '../../shared/components/toast.js';
 import { openImageViewer } from '../../shared/components/image-viewer.js';
 import { adminApi } from '../api/client.js';
 import { adminStore } from '../state/store.js';
+import { uploadMediaBatch } from '../state/upload-batch.js';
 import { classifyMediaList, describeMediaRefs } from '../state/media-usage.js';
 
 const MAX_MEDIA = 9;
@@ -42,7 +43,8 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
   #mode = 'write'; // write | preview
   #previewHtml = '';
   #saving = false;
-  #uploadingText = '';
+  #uploadState = null;
+  #uploadAbort = null;
   #draft = this.#blankDraft();
 
   #blankDraft() {
@@ -103,6 +105,11 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
     );
 
     void this.#syncDynamic();
+  }
+
+  onDisconnect() {
+    this.#uploadAbort?.abort();
+    this.#uploadAbort = null;
   }
 
   attributeChangedCallback(name, _old, next) {
@@ -223,12 +230,53 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
   }
 
   #syncDropStatus() {
-    const titleEl = this.$('#upload-title');
+    const c = ADMIN_COPY.dynamics;
     const zone = this.$('#upload-zone');
-    if (titleEl) {
-      titleEl.textContent = this.#uploadingText || ADMIN_COPY.dynamics.dropUploadTitle;
+    const titleEl = this.$('#upload-title');
+    const hintEl = this.$('#upload-hint');
+    const statsEl = this.$('#upload-stats');
+    const bar = this.$('#upload-progress');
+    const cancelBtn = this.$('#upload-cancel-btn');
+    const st = this.#uploadState;
+
+    zone?.classList.toggle('is-uploading', Boolean(st));
+    if (!st) {
+      if (titleEl) titleEl.textContent = c.dropUploadTitle;
+      if (hintEl) hintEl.textContent = c.dropUploadHint;
+      if (statsEl) statsEl.textContent = '';
+      if (bar) {
+        bar.value = 0;
+        bar.removeAttribute('processing');
+      }
+      cancelBtn?.classList.add('is-hidden');
+      return;
     }
-    zone?.classList.toggle('is-busy', Boolean(this.#uploadingText));
+
+    if (titleEl) {
+      titleEl.textContent = st.processing
+        ? c.uploadingProcessing(st.done, st.total)
+        : c.uploadingPercent(st.done, st.total, st.percent);
+    }
+    if (statsEl) {
+      const speedText = st.bytesPerSec >= 1024 ? `${formatBytes(st.bytesPerSec)}/s` : '';
+      statsEl.textContent = c.uploadingTransferMeta(
+        formatBytes(st.loadedBytes),
+        formatBytes(st.totalBytes),
+        speedText,
+      );
+    }
+    if (hintEl) {
+      hintEl.textContent = st.processing
+        ? c.uploadingProcessingHint
+        : st.activeNames.length
+          ? c.uploadingActiveFiles(st.activeNames)
+          : c.dropUploadHint;
+    }
+    if (bar) {
+      bar.value = st.percent;
+      bar.toggleAttribute('processing', Boolean(st.processing));
+    }
+    cancelBtn?.classList.remove('is-hidden');
   }
 
   #renderMoodPresets() {
@@ -424,7 +472,7 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
   async #uploadImages(rawFiles) {
     const c = ADMIN_COPY.dynamics;
     const imageFiles = [...rawFiles].filter((f) => f.type.startsWith('image/'));
-    if (!imageFiles.length || this.#uploadingText) return;
+    if (!imageFiles.length || this.#uploadState) return;
 
     const remaining = MAX_MEDIA - this.#draft.media_ids.length;
     if (remaining <= 0) {
@@ -437,33 +485,43 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
       toast.error(c.mediaLimitToast);
     }
 
-    let done = 0;
     let dupCount = 0;
     let firstSimilar = null;
-    this.#uploadingText = c.uploadingProgress(0, queue.length);
-    this.#syncDropStatus();
+    this.#uploadAbort = new AbortController();
+    const signal = this.#uploadAbort.signal;
+
     try {
-      for (const file of queue) {
-        const res = await adminApi.uploadMedia(file);
-        const { duplicated, similar_media: similarMedia, ...created } = res;
-        done += 1;
-        if (duplicated) dupCount += 1;
-        else if (!firstSimilar && similarMedia?.length) firstSimilar = similarMedia[0];
-        adminStore.addMedia(created);
-        if (!this.#draft.media_ids.includes(created.id) && this.#draft.media_ids.length < MAX_MEDIA) {
-          this.#draft.media_ids = [...this.#draft.media_ids, created.id];
-        }
-        this.#uploadingText = c.uploadingProgress(done, queue.length);
-        this.#syncDropStatus();
-        this.#renderMediaGallery();
-      }
+      const summary = await uploadMediaBatch(queue, {
+        signal,
+        onProgress: (snapshot) => {
+          this.#uploadState = snapshot;
+          this.#syncDropStatus();
+        },
+        onItemDone: (res) => {
+          const { duplicated, similar_media: similarMedia, ...created } = res;
+          if (duplicated) dupCount += 1;
+          else if (!firstSimilar && similarMedia?.length) firstSimilar = similarMedia[0];
+          adminStore.addMedia(created, { skipOverview: true });
+          if (!this.#draft.media_ids.includes(created.id) && this.#draft.media_ids.length < MAX_MEDIA) {
+            this.#draft.media_ids = [...this.#draft.media_ids, created.id];
+          }
+          this.#renderMediaGallery();
+        },
+      });
+
       if (this.#mode === 'preview') this.#renderPreviewCard();
-      if (dupCount > 0) {
-        toast.info(ADMIN_COPY.media.uploadedBatchSummary(done - dupCount, dupCount));
+      if (summary.aborted) {
+        toast.info(c.uploadingCancelled(summary.succeeded));
+      } else if (summary.failed > 0) {
+        const firstErr = summary.errors[0]?.error?.message || '';
+        toast.error(c.uploadPartialFailed(summary.succeeded, summary.failed, firstErr));
+      } else if (dupCount > 0) {
+        toast.info(ADMIN_COPY.media.uploadedBatchSummary(summary.succeeded - dupCount, dupCount));
       } else {
-        toast.success(c.uploadedMediaToast(done));
+        toast.success(c.uploadedMediaToast(summary.succeeded));
       }
-      if (firstSimilar) {
+
+      if (firstSimilar && !summary.aborted) {
         const classified = classifyMediaList(adminStore.media, adminStore);
         const refsText = describeMediaRefs(classified.find((item) => item.id === firstSimilar.id));
         toast.info(ADMIN_COPY.media.similarDynamicToast(firstSimilar.similarity, refsText));
@@ -471,7 +529,8 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
     } catch (error) {
       toast.error(error?.message || c.uploadMediaFailed);
     } finally {
-      this.#uploadingText = '';
+      this.#uploadState = null;
+      this.#uploadAbort = null;
       this.#syncDropStatus();
       const input = this.$('#upload-file-input');
       if (input) input.value = '';
@@ -638,8 +697,15 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
               <input type="file" id="upload-file-input" multiple accept="image/*">
               <span class="upload-icon"><yukilog-icon name="upload" size="18"></yukilog-icon></span>
               <div class="upload-text">
-                <strong id="upload-title">${c.dropUploadTitle}</strong>
-                <span>${c.dropUploadHint}</span>
+                <div class="upload-head-row">
+                  <strong id="upload-title">${c.dropUploadTitle}</strong>
+                  <span class="upload-stats" id="upload-stats"></span>
+                  <yukilog-button class="upload-cancel is-hidden" id="upload-cancel-btn" tone="ghost" size="sm" pill>
+                    ${COMMON_COPY.actions.cancel}
+                  </yukilog-button>
+                </div>
+                <yukilog-progress class="upload-progress" id="upload-progress" size="sm" value="0"></yukilog-progress>
+                <span class="upload-hint" id="upload-hint">${c.dropUploadHint}</span>
               </div>
             </div>
 
@@ -712,10 +778,26 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
     // 拖拽 & 点击上传配图
     const uploadZone = this.$('#upload-zone');
     const fileInput = this.$('#upload-file-input');
-    uploadZone?.addEventListener('click', () => fileInput?.click(), { signal: this.signal });
+    this.$('#upload-cancel-btn')?.addEventListener(
+      'click',
+      (e) => {
+        e.stopPropagation();
+        this.#uploadAbort?.abort();
+      },
+      { signal: this.signal },
+    );
+    uploadZone?.addEventListener(
+      'click',
+      (e) => {
+        if (this.#uploadState || e.target?.closest?.('#upload-cancel-btn')) return;
+        fileInput?.click();
+      },
+      { signal: this.signal },
+    );
     uploadZone?.addEventListener(
       'keydown',
       (e) => {
+        if (this.#uploadState) return;
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
           fileInput?.click();
@@ -727,7 +809,7 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
       'dragover',
       (e) => {
         e.preventDefault();
-        uploadZone.classList.add('is-dragover');
+        if (!this.#uploadState) uploadZone.classList.add('is-dragover');
       },
       { signal: this.signal },
     );
@@ -743,6 +825,7 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
       (e) => {
         e.preventDefault();
         uploadZone.classList.remove('is-dragover');
+        if (this.#uploadState) return;
         if (e.dataTransfer?.files?.length) void this.#uploadImages(e.dataTransfer.files);
       },
       { signal: this.signal },

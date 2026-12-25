@@ -366,6 +366,18 @@ export const ADMIN_COPY = Object.freeze({
     dropUploadTitle: '点击或拖入图片直接上传',
     dropUploadHint: '也可粘贴截图，自动入库并附入本条动态',
     uploadingProgress: (done, total) => `正在上传 ${done} / ${total}…`,
+    uploadingPercent: (done, total, pct) => `正在上传 ${done} / ${total} · ${pct}%`,
+    uploadingProcessing: (done, total) => `服务端处理中 ${done} / ${total}…`,
+    uploadingTransferMeta: (loadedText, totalText, speedText) =>
+      speedText ? `${loadedText} / ${totalText} · ${speedText}` : `${loadedText} / ${totalText}`,
+    uploadingProcessingHint: '文件已传完，正在生成 WebP 变体与查重…',
+    uploadingActiveFiles: (names) =>
+      names.length > 1 ? `正在传输：${names[0]} 等 ${names.length} 个文件` : `正在传输：${names[0]}`,
+    uploadingCancelled: (done) => (done > 0 ? `已取消剩余上传（已完成 ${done} 个）` : '已取消上传'),
+    uploadPartialFailed: (ok, fail, firstErr) =>
+      ok > 0
+        ? `完成 ${ok} 个，${fail} 个失败${firstErr ? `（${firstErr}）` : ''}`
+        : firstErr || `${fail} 个文件上传失败`,
     mediaLimitToast: '每条动态最多配 9 张图片',
     pickFromLibrary: '媒体库选图',
     fieldAllowComments: '允许访客评论',
@@ -521,6 +533,18 @@ export const ADMIN_COPY = Object.freeze({
     dropTitle: '点击选择文件，或拖入 / 粘贴图片到此入库',
     dropHint: '支持 JPG · PNG · WebP · GIF · AVIF · MP4 · WebM（可一次多选）',
     uploadingProgress: (done, total) => `正在上传 ${done} / ${total}…`,
+    uploadingPercent: (done, total, pct) => `正在上传 ${done} / ${total} · ${pct}%`,
+    uploadingProcessing: (done, total) => `服务端处理中 ${done} / ${total}…`,
+    uploadingTransferMeta: (loadedText, totalText, speedText) =>
+      speedText ? `${loadedText} / ${totalText} · ${speedText}` : `${loadedText} / ${totalText}`,
+    uploadingProcessingHint: '文件已传完，正在生成 WebP 变体与查重…',
+    uploadingActiveFiles: (names) =>
+      names.length > 1 ? `正在传输：${names[0]} 等 ${names.length} 个文件` : `正在传输：${names[0]}`,
+    uploadingCancelled: (done) => (done > 0 ? `已取消剩余上传（已完成 ${done} 个）` : '已取消上传'),
+    uploadPartialFailed: (ok, fail, firstErr) =>
+      ok > 0
+        ? `完成 ${ok} 个，${fail} 个失败${firstErr ? `（${firstErr}）` : ''}`
+        : firstErr || `${fail} 个文件上传失败`,
     uploadedToast: (n) => `已上传 ${n} 个媒体文件`,
     uploadedBatchSummary: (fresh, dup) =>
       dup

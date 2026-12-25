@@ -168,6 +168,7 @@ pub async fn list_missing_fingerprint(
 ) -> Result<Vec<media_assets::Model>, AppError> {
     Ok(media_assets::Entity::find()
         .filter(media_assets::Column::MediaType.starts_with("image/"))
+        .filter(media_assets::Column::MediaType.ne("image/avif"))
         .filter(media_assets::Column::VisualFingerprint.is_null())
         .order_by_desc(media_assets::Column::CreatedAt)
         .all(db)

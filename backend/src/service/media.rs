@@ -413,12 +413,9 @@ pub async fn persist_staged(
     match model {
         Ok(model) => {
             let similar_media = match model.visual_fingerprint.as_deref() {
-                Some(_) => {
-                    let _ = backfill_missing_perceptual_hashes(db, storage).await;
-                    find_similar_media(db, storage, &model)
-                        .await
-                        .unwrap_or_default()
-                }
+                Some(_) => find_similar_media(db, storage, &model)
+                    .await
+                    .unwrap_or_default(),
                 None => Vec::new(),
             };
             let peer_refs: Vec<SimilarPeerRef> = similar_media

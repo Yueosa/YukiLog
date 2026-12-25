@@ -206,6 +206,6 @@ async fn write_staging_multipart(
     if byte_size == 0 {
         return Err(AppError::InvalidRequest("上传文件不能为空"));
     }
-    file.sync_all().await?;
+    file.flush().await?;
     Ok((byte_size, hasher.finalize().into(), sniffed))
 }
