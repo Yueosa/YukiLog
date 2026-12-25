@@ -352,6 +352,7 @@ export class YukilogAdmin extends YukilogElement {
         this.#route.name === 'friends' ||
         this.#route.name === 'notifications' ||
         this.#route.name === 'subscriptions' ||
+        this.#route.name === 'status' ||
         this.#route.name === 'settings' ||
         this.#route.name === 'media';
       main.classList.toggle('is-editor', isEditor);

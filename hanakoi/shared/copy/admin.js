@@ -710,6 +710,10 @@ export const ADMIN_COPY = Object.freeze({
   }),
   status: Object.freeze({
     title: '系统运行状态',
+    tabOverview: '运行概览',
+    tabAlerts: '预警与阈值',
+    viewAlerts: (n) => `查看 ${n} 项预警`,
+    alertsPanelTitle: '当前预警与邮件投递',
     alertsAria: '运行预警',
     healthLabels: Object.freeze({
       healthy: '运行健康',
