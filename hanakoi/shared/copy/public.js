@@ -190,6 +190,8 @@ export const PUBLIC_COPY = Object.freeze({
     commentPaneAria: '动态评论区',
     closeDrawerAria: '关闭评论抽屉',
     commentsToggle: (n) => (n > 0 ? `${n} 条评论` : '写评论'),
+    expandBody: '展开全文',
+    collapseBody: '收起正文',
     likeAria: '点赞动态',
     selectToViewComments: '选择左侧一条动态查看回应',
     emptyComments: '还没有回应，来写下第一句吧',

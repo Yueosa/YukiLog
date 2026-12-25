@@ -43,6 +43,9 @@ const commentMediaSheet = await loadStyleSheet(
   new URL('../../shared/components/comment-media.css', import.meta.url),
 );
 
+const BODY_COLLAPSE_HEIGHT = 260;
+const BODY_COLLAPSE_TOLERANCE = 36;
+
 export class YukilogPageDynamics extends YukilogElement {
   static styles = [sheet, commentMediaSheet];
   static observedAttributes = ['focus'];
@@ -64,6 +67,9 @@ export class YukilogPageDynamics extends YukilogElement {
   #commentsCache = new Map();
   #commentsLoading = false;
   #likedIds = new Set();
+  #expandedIds = new Set();
+  #proseResizeObserver = null;
+  #collapseTimers = new Map();
 
   #mobileDrawerOpen = false;
   #composerExpanded = false;
@@ -94,6 +100,10 @@ export class YukilogPageDynamics extends YukilogElement {
 
   onDisconnect() {
     clearTimeout(this.#focusHighlightTimer);
+    for (const timer of this.#collapseTimers.values()) clearTimeout(timer);
+    this.#collapseTimers.clear();
+    this.#proseResizeObserver?.disconnect();
+    this.#proseResizeObserver = null;
     this.#composerAbort?.abort();
     this.#imagePicker.clear();
   }
@@ -104,6 +114,7 @@ export class YukilogPageDynamics extends YukilogElement {
     if (!focusKey) return;
     const localMatch = this.#findItemByKey(focusKey);
     if (localMatch) {
+      this.#setBodyExpanded(localMatch.id, true, { instant: true });
       void this.#selectDynamic(localMatch.id);
       this.#scrollToFocusedCard(localMatch.id, { smooth: true, highlight: true });
       return;
@@ -247,6 +258,10 @@ export class YukilogPageDynamics extends YukilogElement {
         (res.focusId && this.#items.find((d) => d.id === res.focusId)) ||
         (focusKey ? this.#findItemByKey(focusKey) : null);
       const targetId = matched ? matched.id : (this.#items[0]?.id || '');
+
+      if (matched) {
+        this.#expandedIds.add(matched.id);
+      }
 
       this.#selectedId = targetId;
       this.#renderFeed(true);
@@ -440,10 +455,92 @@ export class YukilogPageDynamics extends YukilogElement {
     }
   }
 
+  /** 测量单条动态正文真实自然高度：仅对超限较明显的长文启用折叠与「展开全文」按钮。 */
+  #measureProseWrap(wrap, proseEl) {
+    if (!wrap || !proseEl) return;
+    const naturalHeight = proseEl.offsetHeight || proseEl.scrollHeight || 0;
+    const collapsible = naturalHeight > BODY_COLLAPSE_HEIGHT + BODY_COLLAPSE_TOLERANCE;
+    wrap.classList.toggle('is-collapsible', collapsible);
+  }
+
+  #setBodyExpanded(id, nextExpanded, { instant = false } = {}) {
+    if (!id) return;
+    const escaped = CSS.escape(id);
+    const wrap = this.$(`[data-prose-wrap="${escaped}"]`);
+    const clip = this.$(`[data-prose-clip="${escaped}"]`);
+    const proseEl = wrap?.querySelector('yukilog-prose');
+    const btn = wrap?.querySelector(`[data-toggle-body="${escaped}"]`);
+    const labelEl = btn?.querySelector('[data-expand-label]');
+    const c = PUBLIC_COPY.dynamics;
+
+    if (nextExpanded) this.#expandedIds.add(id);
+    else this.#expandedIds.delete(id);
+
+    if (!wrap || !clip) return;
+    if (btn) btn.setAttribute('aria-expanded', nextExpanded ? 'true' : 'false');
+    if (labelEl) labelEl.textContent = nextExpanded ? c.collapseBody : c.expandBody;
+
+    const prevTimer = this.#collapseTimers.get(id);
+    if (prevTimer) {
+      clearTimeout(prevTimer);
+      this.#collapseTimers.delete(id);
+    }
+
+    if (instant || isReducedMotion() || !proseEl) {
+      wrap.classList.remove('is-animating');
+      wrap.classList.toggle('is-expanded', nextExpanded);
+      clip.style.maxHeight = '';
+      return;
+    }
+
+    const finish = () => {
+      const t = this.#collapseTimers.get(id);
+      if (t) {
+        clearTimeout(t);
+        this.#collapseTimers.delete(id);
+      }
+      wrap.classList.remove('is-animating');
+      clip.style.maxHeight = '';
+    };
+
+    const currentHeight = clip.offsetHeight;
+    wrap.classList.add('is-animating');
+    clip.style.maxHeight = `${currentHeight}px`;
+    void clip.offsetHeight;
+
+    if (nextExpanded) {
+      wrap.classList.add('is-expanded');
+      const targetHeight = Math.max(BODY_COLLAPSE_HEIGHT, proseEl.offsetHeight || proseEl.scrollHeight || currentHeight);
+      clip.style.maxHeight = `${targetHeight}px`;
+    } else {
+      wrap.classList.remove('is-expanded');
+      clip.style.maxHeight = `${BODY_COLLAPSE_HEIGHT}px`;
+      const feedPane = this.$('#feed-pane');
+      const card = this.$(`#dynamic-${escaped}`);
+      if (feedPane && card) {
+        const paneRect = feedPane.getBoundingClientRect();
+        const cardRect = card.getBoundingClientRect();
+        if (cardRect.top < paneRect.top) {
+          card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+      }
+    }
+
+    clip.addEventListener('transitionend', (ev) => {
+      if (ev.target === clip && ev.propertyName === 'max-height') finish();
+    }, { once: true });
+    this.#collapseTimers.set(id, setTimeout(finish, 360));
+  }
+
   /** 仅在首屏加载或翻页时渲染左栏动态流，切换选中或点赞绝不碰左栏 DOM。 */
   #renderFeed(allowAnimate = false) {
     const host = this.$('#feed-pane');
     if (!host) return;
+    this.#proseResizeObserver?.disconnect();
+    this.#proseResizeObserver = null;
+    for (const timer of this.#collapseTimers.values()) clearTimeout(timer);
+    this.#collapseTimers.clear();
+
     const c = PUBLIC_COPY.dynamics;
     const author = this.#site?.ownerName || PUBLIC_COPY.identity.defaultOwner;
     const avatar = this.#site?.avatarUrl || '';
@@ -460,6 +557,7 @@ export class YukilogPageDynamics extends YukilogElement {
                   const gridCls = count === 1 ? 'count-1' : count === 2 ? 'count-2' : count === 4 ? 'count-4' : '';
                   const isSelected = this.#selectedId === item.id;
                   const isLiked = this.#likedIds.has(item.id);
+                  const isExpanded = this.#expandedIds.has(item.id);
                   return html`
                     <article class="moment-card ${isSelected ? 'is-selected' : ''}" id="dynamic-${item.id}" data-select="${item.id}">
                       <header class="moment-head">
@@ -473,8 +571,23 @@ export class YukilogPageDynamics extends YukilogElement {
                         ${item.mood ? html`<span class="mood-pill">${item.mood}</span>` : ''}
                       </header>
 
-                      <div class="moment-prose">
-                        <yukilog-prose data-dyn-prose="${item.id}"></yukilog-prose>
+                      <div class="moment-prose-wrap ${isExpanded ? 'is-expanded' : ''}" data-prose-wrap="${item.id}">
+                        <div class="moment-prose" data-prose-clip="${item.id}">
+                          <yukilog-prose data-dyn-prose="${item.id}"></yukilog-prose>
+                        </div>
+                        <div class="moment-expand-bar">
+                          <yukilog-button
+                            class="moment-expand-btn"
+                            tone="secondary"
+                            size="sm"
+                            pill
+                            data-toggle-body="${item.id}"
+                            aria-expanded="${isExpanded ? 'true' : 'false'}"
+                          >
+                            <span data-expand-label>${isExpanded ? c.collapseBody : c.expandBody}</span>
+                            <yukilog-icon class="expand-chevron" name="chevron-down" size="13"></yukilog-icon>
+                          </yukilog-button>
+                        </div>
                       </div>
 
                       ${count
@@ -528,14 +641,46 @@ export class YukilogPageDynamics extends YukilogElement {
           : html`<yukilog-empty text="${c.empty}"></yukilog-empty>`,
     );
 
+    const proseObserver = typeof ResizeObserver === 'function'
+      ? new ResizeObserver((entries) => {
+          for (const entry of entries) {
+            const proseEl = entry.target;
+            const wrap = proseEl.closest?.('.moment-prose-wrap');
+            if (wrap) this.#measureProseWrap(wrap, proseEl);
+          }
+        })
+      : null;
+    this.#proseResizeObserver = proseObserver;
+
     for (const item of this.#items) {
       const prose = host.querySelector(`yukilog-prose[data-dyn-prose="${item.id}"]`);
-      if (prose) prose.contentHtml = item.contentHtml;
+      const wrap = host.querySelector(`[data-prose-wrap="${CSS.escape(item.id)}"]`);
+      if (prose) {
+        prose.contentHtml = item.contentHtml;
+        if (wrap) {
+          prose.addEventListener('prose-ready', () => this.#measureProseWrap(wrap, prose), { signal: this.signal });
+          proseObserver?.observe(prose);
+          requestAnimationFrame(() => this.#measureProseWrap(wrap, prose));
+        }
+      }
+    }
+
+    for (const btn of host.querySelectorAll('[data-toggle-body]')) {
+      btn.addEventListener(
+        'click',
+        (e) => {
+          e.stopPropagation();
+          const id = btn.dataset.toggleBody;
+          if (!id) return;
+          this.#setBodyExpanded(id, !this.#expandedIds.has(id));
+        },
+        { signal: this.signal },
+      );
     }
 
     for (const card of host.querySelectorAll('.moment-card[data-select]')) {
       card.addEventListener('click', (e) => {
-        if (e.target.closest('img[data-dyn], button, a, yukilog-action-menu')) return;
+        if (e.target.closest('img[data-dyn], button, a, yukilog-button, yukilog-action-menu')) return;
         void this.#selectDynamic(card.dataset.select);
       }, { signal: this.signal });
     }
@@ -589,6 +734,7 @@ export class YukilogPageDynamics extends YukilogElement {
 
     host.querySelector('yukilog-pager')?.addEventListener('page-change', (e) => {
       this.#page = e.detail.page;
+      this.#expandedIds.clear();
       if (this.hasAttribute('focus')) this.removeAttribute('focus');
       const nextUrl = this.#page > 1 ? `/dynamics?page=${this.#page}` : '/dynamics';
       window.history.replaceState(window.history.state, '', nextUrl);

@@ -210,8 +210,77 @@
   font-weight: 600;
 }
 
+.moment-prose-wrap {
+  position: relative;
+}
+
 .moment-prose {
+  position: relative;
   font-size: 14.5px;
+  transition: max-height 280ms var(--yk-ease-out);
+}
+
+.moment-prose::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 76px;
+  pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(
+    180deg,
+    rgb(255 255 255 / 0%) 0%,
+    color-mix(in srgb, var(--yk-color-surface) 88%, transparent) 62%,
+    var(--yk-color-surface) 100%
+  );
+  transition: opacity 220ms ease;
+}
+
+.moment-prose-wrap.is-collapsible:not(.is-expanded) .moment-prose {
+  max-height: 260px;
+  overflow: hidden;
+}
+
+.moment-prose-wrap.is-animating .moment-prose {
+  overflow: hidden;
+}
+
+.moment-prose-wrap.is-collapsible:not(.is-expanded) .moment-prose::after {
+  opacity: 1;
+}
+
+.moment-expand-bar {
+  position: relative;
+  z-index: 2;
+  display: none;
+  justify-content: center;
+  margin-top: -12px;
+}
+
+.moment-prose-wrap.is-collapsible .moment-expand-bar {
+  display: flex;
+}
+
+.moment-prose-wrap.is-expanded .moment-expand-bar {
+  margin-top: 10px;
+}
+
+.expand-chevron {
+  transition: transform 240ms var(--yk-ease-out);
+}
+
+.moment-prose-wrap.is-expanded .expand-chevron {
+  transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .moment-prose,
+  .moment-prose::after,
+  .expand-chevron {
+    transition: none;
+  }
 }
 
 /* 配图网格（单图限宽 / 2·4 双列 / 其余九宫格） */
