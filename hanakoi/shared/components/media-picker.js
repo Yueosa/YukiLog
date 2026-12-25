@@ -34,13 +34,23 @@ const sheet = await loadStyleSheet(new URL('./media-picker.css', import.meta.url
 
 export class YukilogMediaPicker extends YukilogElement {
   static styles = [sheet];
-  static observedAttributes = ['open', 'multiple', 'images-only', 'title'];
+  static observedAttributes = ['open', 'multiple', 'images-only', 'title', 'heading'];
 
   #mounted = false;
+  #title = '';
   #media = [];
   #selected = new Set();
   #query = '';
   #category = 'all';
+
+  onConnect() {
+    if (this.hasAttribute('heading')) {
+      this.#title = this.getAttribute('heading') || '';
+    } else if (this.hasAttribute('title')) {
+      this.#title = this.getAttribute('title') || '';
+      this.removeAttribute('title');
+    }
+  }
 
   get media() {
     return this.#media;
@@ -70,17 +80,21 @@ export class YukilogMediaPicker extends YukilogElement {
   }
 
   attributeChangedCallback(name, _old, next) {
+    if (name === 'title' || name === 'heading') {
+      if (next !== null) {
+        this.#title = next;
+        if (name === 'title') this.removeAttribute('title');
+        const modal = this.$('yukilog-modal');
+        if (modal) modal.heading = this.#title || COMMON_COPY.picker.mediaTitle;
+      }
+      return;
+    }
     if (!this.#mounted) {
       super.attributeChangedCallback(name, _old, next);
       return;
     }
     if (name === 'open') {
       this.#syncModalState();
-      return;
-    }
-    if (name === 'title') {
-      const modal = this.$('yukilog-modal');
-      if (modal) modal.setAttribute('title', this.getAttribute('title') || COMMON_COPY.picker.mediaTitle);
       return;
     }
     this.#syncContent();
@@ -318,10 +332,10 @@ export class YukilogMediaPicker extends YukilogElement {
   template() {
     if (this.#mounted) return null;
     this.#mounted = true;
-    const title = this.getAttribute('title') || COMMON_COPY.picker.mediaTitle;
+    const title = this.#title || COMMON_COPY.picker.mediaTitle;
 
     return html`
-      <yukilog-modal title="${title}" size="xl" ${this.open ? 'open' : ''}>
+      <yukilog-modal heading="${title}" size="xl" ${this.open ? 'open' : ''}>
         <div class="toolbar">
           <yukilog-input
             id="picker-search"

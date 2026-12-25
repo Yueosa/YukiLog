@@ -12,15 +12,35 @@ const sheet = await loadStyleSheet(new URL('./page-head.css', import.meta.url));
 
 export class YukilogPageHead extends YukilogElement {
   static styles = [sheet];
-  static observedAttributes = ['kicker', 'title', 'lead', 'bg', 'center', 'compact', 'staged'];
+  static observedAttributes = ['kicker', 'title', 'heading', 'lead', 'bg', 'center', 'compact', 'staged'];
 
   #enterTimer = 0;
+  #title = '';
+
+  onConnect() {
+    if (this.hasAttribute('heading')) {
+      this.#title = this.getAttribute('heading') || '';
+    } else if (this.hasAttribute('title')) {
+      this.#title = this.getAttribute('title') || '';
+      this.removeAttribute('title');
+    }
+  }
 
   onDisconnect() {
     clearTimeout(this.#enterTimer);
   }
 
   attributeChangedCallback(name, oldVal, newVal) {
+    if (name === 'title' || name === 'heading') {
+      if (newVal !== null) {
+        this.#title = newVal;
+        if (name === 'title') this.removeAttribute('title');
+        const h1 = this.$('h1');
+        if (h1) h1.textContent = this.#title;
+        else if (this.isConnected) this.requestRender();
+      }
+      return;
+    }
     if (oldVal === newVal) return;
     const header = this.$('.page-head');
     if (header) {
@@ -56,7 +76,7 @@ export class YukilogPageHead extends YukilogElement {
 
   template() {
     const kicker = this.getAttribute('kicker') || '';
-    const title = this.getAttribute('title') || '';
+    const title = this.#title;
     const lead = this.getAttribute('lead') || '';
     const bg = this.getAttribute('bg') || '';
     const center = this.hasAttribute('center');

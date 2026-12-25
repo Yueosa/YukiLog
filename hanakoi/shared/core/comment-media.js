@@ -496,12 +496,12 @@ export class CommentImagePicker {
                   ? ''
                   : html`
                       <div class="cm-oversize-actions">
-                        <button type="button" class="cm-oversize-btn is-confirm" data-cm-compress="1">
+                        <yukilog-button size="sm" tone="primary" pill data-cm-compress="1">
                           ${cm.compressAndAdd}
-                        </button>
-                        <button type="button" class="cm-oversize-btn is-cancel" data-cm-cancel="1">
+                        </yukilog-button>
+                        <yukilog-button size="sm" tone="secondary" pill data-cm-cancel="1">
                           ${cm.cancel}
-                        </button>
+                        </yukilog-button>
                       </div>
                     `}
               </div>

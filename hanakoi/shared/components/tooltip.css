@@ -1,0 +1,69 @@
+/* <yukilog-tooltip>：全站统一夜航浮层气泡提示（脱离局部层叠上下文与 overflow 裁切，100% 消费 tokens.css）。 */
+
+:host {
+  display: contents;
+}
+
+.tip-bubble {
+  position: fixed;
+  z-index: calc(var(--yk-z-toast) + 20);
+  inset: auto;
+  margin: 0;
+  padding: var(--yk-space-1) var(--yk-space-3);
+  border: 1px solid var(--yk-color-hero-glass-border);
+  border-radius: var(--yk-radius-md);
+  background: color-mix(in srgb, var(--yk-color-sidebar-bg) 94%, transparent);
+  backdrop-filter: blur(10px);
+  color: var(--yk-color-ink-inverse);
+  font-family: var(--yk-font-sans);
+  font-size: var(--yk-text-xs);
+  font-weight: 500;
+  line-height: 1.45;
+  letter-spacing: 0.02em;
+  width: max-content;
+  max-width: min(320px, calc(100vw - 24px));
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+  box-shadow: var(--yk-shadow-md);
+  pointer-events: none;
+  overflow: visible;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(4px);
+  transition:
+    opacity var(--yk-dur-fast) var(--yk-ease-out),
+    transform var(--yk-dur-fast) var(--yk-ease-out),
+    visibility var(--yk-dur-fast);
+}
+
+.tip-bubble.is-bottom {
+  transform: translateY(-4px);
+}
+
+.tip-bubble.is-open {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+}
+
+.tip-arrow {
+  position: absolute;
+  left: var(--tip-arrow-x, 50%);
+  width: 8px;
+  height: 8px;
+  background: color-mix(in srgb, var(--yk-color-sidebar-bg) 94%, transparent);
+  border-right: 1px solid var(--yk-color-hero-glass-border);
+  border-bottom: 1px solid var(--yk-color-hero-glass-border);
+  pointer-events: none;
+}
+
+.tip-bubble.is-top .tip-arrow {
+  bottom: -4.5px;
+  transform: translateX(-50%) rotate(45deg);
+}
+
+.tip-bubble.is-bottom .tip-arrow {
+  top: -4.5px;
+  transform: translateX(-50%) rotate(225deg);
+}

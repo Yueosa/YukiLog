@@ -9,6 +9,7 @@ import './segmented.js';
 import './pager.js';
 import './back-pill.js';
 import './toast.js';
+import './tooltip.js';
 import './empty.js';
 import './image-viewer.js';
 import './cover.js';

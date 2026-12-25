@@ -165,43 +165,6 @@
   flex: none;
 }
 
-.cm-oversize-btn {
-  height: 26px;
-  padding: 0 11px;
-  border-radius: var(--yk-radius-pill);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: opacity 160ms ease, background 160ms ease, border-color 160ms ease;
-}
-
-.cm-oversize-btn.is-confirm {
-  border: 0;
-  background: var(--yk-color-primary-strong);
-  color: #ffffff;
-}
-
-.cm-oversize-btn.is-confirm:hover:not(:disabled) {
-  opacity: 0.9;
-}
-
-.cm-oversize-btn.is-cancel {
-  border: 1px solid var(--yk-color-border);
-  background: rgb(255 255 255 / 85%);
-  color: var(--yk-color-ink-muted);
-}
-
-.cm-oversize-btn.is-cancel:hover:not(:disabled) {
-  border-color: var(--yk-color-ink-muted);
-  color: var(--yk-color-ink);
-}
-
-.cm-oversize-btn:disabled {
-  opacity: 0.55;
-  cursor: wait;
-}
-
 /* 已发布评论 / 管理审核页的评论附图缩略图横排 */
 .comment-images {
   display: flex;

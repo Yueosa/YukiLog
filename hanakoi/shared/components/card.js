@@ -18,10 +18,34 @@ export class YukilogCard extends YukilogElement {
 
 export class YukilogPanel extends YukilogElement {
   static styles = [sheet];
-  static observedAttributes = ['title', 'subtitle', 'count'];
+  static observedAttributes = ['title', 'heading', 'subtitle', 'count'];
+
+  #title = '';
+
+  onConnect() {
+    if (this.hasAttribute('heading')) {
+      this.#title = this.getAttribute('heading') || '';
+    } else if (this.hasAttribute('title')) {
+      this.#title = this.getAttribute('title') || '';
+      // 清除宿主 HTML 原生 title 属性，防止悬停面板触发浏览器原生灰 tooltip
+      this.removeAttribute('title');
+    }
+  }
+
+  attributeChangedCallback(name, _old, next) {
+    if (name === 'title' || name === 'heading') {
+      if (next !== null) {
+        this.#title = next;
+        if (name === 'title') this.removeAttribute('title');
+        if (this.isConnected) this.requestRender();
+      }
+      return;
+    }
+    super.attributeChangedCallback(name, _old, next);
+  }
 
   template() {
-    const title = this.getAttribute('title') || '';
+    const title = this.#title;
     const subtitle = this.getAttribute('subtitle') || '';
     const count = this.getAttribute('count');
 
