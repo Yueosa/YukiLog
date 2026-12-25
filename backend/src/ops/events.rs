@@ -39,6 +39,14 @@ impl AdminEvent {
         }
     }
 
+    pub fn system_alert(summary: impl Into<String>) -> Self {
+        Self {
+            topic: "system_alert",
+            scope: Some("system"),
+            summary: Some(summary.into()),
+        }
+    }
+
     pub fn like_changed() -> Self {
         Self {
             topic: "like_changed",

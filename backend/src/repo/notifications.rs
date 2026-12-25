@@ -40,7 +40,19 @@ pub struct UpdateNotificationSettings {
     pub notify_on_comments: bool,
     pub notify_on_friend_links: bool,
     pub notify_on_likes: bool,
+    pub notify_on_system_alerts: bool,
     pub notification_frequency: String,
+}
+
+pub struct UpsertSystemAlertNotification {
+    pub account_id: Uuid,
+    pub title: String,
+    pub message: String,
+    pub target_url: String,
+    pub aggregation_key: String,
+    pub email_status: String,
+    pub email_due_at: Option<DateTime<FixedOffset>>,
+    pub rearm_email: bool,
 }
 
 pub async fn list_active_admins(
@@ -120,6 +132,83 @@ DO UPDATE SET
             input.aggregation_key.into(),
             input.email_status.into(),
             input.email_due_at.into(),
+        ],
+    ))
+    .await?;
+    Ok(())
+}
+
+pub async fn has_recent_system_alert_email(
+    db: &impl ConnectionTrait,
+    account_id: Uuid,
+    aggregation_key: &str,
+    since: DateTime<FixedOffset>,
+) -> Result<bool, AppError> {
+    #[derive(FromQueryResult)]
+    struct ExistsRow {
+        found: bool,
+    }
+    let row = ExistsRow::find_by_statement(Statement::from_sql_and_values(
+        DatabaseBackend::Postgres,
+        r#"
+SELECT EXISTS(
+    SELECT 1
+    FROM admin_notifications
+    WHERE account_id = $1
+      AND kind = 'system_alert'
+      AND aggregation_key = $2
+      AND email_status IN ('pending', 'sending', 'sent')
+      AND COALESCE(email_sent_at, updated_at) >= $3
+) AS found
+"#,
+        [account_id.into(), aggregation_key.into(), since.into()],
+    ))
+    .one(db)
+    .await?;
+    Ok(row.is_some_and(|r| r.found))
+}
+
+pub async fn upsert_system_alert(
+    db: &impl ConnectionTrait,
+    input: UpsertSystemAlertNotification,
+) -> Result<(), AppError> {
+    db.execute(Statement::from_sql_and_values(
+        DatabaseBackend::Postgres,
+        r#"
+INSERT INTO admin_notifications (
+    account_id, kind, title, message, target_url,
+    aggregation_key, email_status, email_due_at
+)
+VALUES ($1, 'system_alert', $2, $3, $4, $5, $6, $7)
+ON CONFLICT (account_id, aggregation_key)
+    WHERE read_at IS NULL AND aggregation_key IS NOT NULL
+DO UPDATE SET
+    title = EXCLUDED.title,
+    message = EXCLUDED.message,
+    target_url = EXCLUDED.target_url,
+    event_count = admin_notifications.event_count + 1,
+    email_status = CASE
+        WHEN $8 THEN EXCLUDED.email_status
+        ELSE admin_notifications.email_status
+    END,
+    email_due_at = CASE
+        WHEN $8 THEN EXCLUDED.email_due_at
+        ELSE admin_notifications.email_due_at
+    END,
+    email_attempt_count = CASE WHEN $8 THEN 0 ELSE admin_notifications.email_attempt_count END,
+    email_locked_at = CASE WHEN $8 THEN NULL ELSE admin_notifications.email_locked_at END,
+    email_last_error = CASE WHEN $8 THEN NULL ELSE admin_notifications.email_last_error END,
+    email_sent_at = CASE WHEN $8 THEN NULL ELSE admin_notifications.email_sent_at END
+"#,
+        [
+            input.account_id.into(),
+            input.title.into(),
+            input.message.into(),
+            input.target_url.into(),
+            input.aggregation_key.into(),
+            input.email_status.into(),
+            input.email_due_at.into(),
+            input.rearm_email.into(),
         ],
     ))
     .await?;
@@ -238,6 +327,7 @@ pub async fn update_account_settings(
     active.notify_on_comments = Set(input.notify_on_comments);
     active.notify_on_friend_links = Set(input.notify_on_friend_links);
     active.notify_on_likes = Set(input.notify_on_likes);
+    active.notify_on_system_alerts = Set(input.notify_on_system_alerts);
     active.notification_frequency = Set(input.notification_frequency);
     Ok(active.update(db).await?)
 }

@@ -21,6 +21,7 @@ const KIND_META = Object.freeze({
   comment: { icon: 'comment', tone: 'sky', labelKey: 'kindComment' },
   friend_link_application: { icon: 'link', tone: 'rose', labelKey: 'kindFriend' },
   article_like: { icon: 'heart', tone: 'warm', labelKey: 'kindLike' },
+  system_alert: { icon: 'activity', tone: 'warn', labelKey: 'kindSystem' },
 });
 
 const sheet = await loadStyleSheet(new URL('./notifications.css', import.meta.url));
@@ -28,6 +29,7 @@ const sheet = await loadStyleSheet(new URL('./notifications.css', import.meta.ur
 function resolveTargetHash(item) {
   if (item.kind === 'comment') return '#/comments';
   if (item.kind === 'friend_link_application') return '#/friends';
+  if (item.kind === 'system_alert') return '#/status';
   if (item.kind === 'article_like' && item.article_id) return `#/articles/${item.article_id}`;
   if (item.target_url?.includes('#')) {
     const hash = item.target_url.slice(item.target_url.indexOf('#'));
@@ -203,6 +205,7 @@ export class YukilogAdminNotifications extends YukilogElement {
           count: all.filter((n) => n.kind === 'friend_link_application').length,
         },
         { value: 'article_like', label: c.kindLike, count: all.filter((n) => n.kind === 'article_like').length },
+        { value: 'system_alert', label: c.kindSystem, count: all.filter((n) => n.kind === 'system_alert').length },
       ];
       seg.value = this.#kind;
     }
@@ -434,6 +437,7 @@ export class YukilogAdminNotifications extends YukilogElement {
     syncCheck('[data-sf="comments"]', s.notify_on_comments);
     syncCheck('[data-sf="friends"]', s.notify_on_friend_links);
     syncCheck('[data-sf="likes"]', s.notify_on_likes);
+    syncCheck('[data-sf="systemAlerts"]', s.notify_on_system_alerts !== false);
 
     this.#syncSettingsHeader();
   }
@@ -518,6 +522,7 @@ export class YukilogAdminNotifications extends YukilogElement {
                   <yukilog-checkbox label="${c.fieldOnComments}" data-sf="comments"></yukilog-checkbox>
                   <yukilog-checkbox label="${c.fieldOnFriends}" data-sf="friends"></yukilog-checkbox>
                   <yukilog-checkbox label="${c.fieldOnLikes}" data-sf="likes"></yukilog-checkbox>
+                  <yukilog-checkbox label="${c.fieldOnSystemAlerts}" data-sf="systemAlerts"></yukilog-checkbox>
                 </div>
               </div>
             </div>
@@ -623,6 +628,14 @@ export class YukilogAdminNotifications extends YukilogElement {
       'change',
       (e) => {
         if (this.#settingsDraft) this.#settingsDraft.notify_on_likes = Boolean(e.detail?.checked);
+      },
+      { signal: this.signal },
+    );
+
+    this.$('[data-sf="systemAlerts"]')?.addEventListener(
+      'change',
+      (e) => {
+        if (this.#settingsDraft) this.#settingsDraft.notify_on_system_alerts = Boolean(e.detail?.checked);
       },
       { signal: this.signal },
     );

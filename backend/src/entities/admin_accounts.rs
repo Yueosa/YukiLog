@@ -13,6 +13,7 @@ pub struct Model {
     pub notify_on_comments: bool,
     pub notify_on_friend_links: bool,
     pub notify_on_likes: bool,
+    pub notify_on_system_alerts: bool,
     pub notification_frequency: String,
     pub is_active: bool,
     pub last_login_at: Option<DateTimeWithTimeZone>,

@@ -16,6 +16,7 @@ database/
     006_media_perceptual_hash.sql  # 媒体资产 64 位梯度感知哈希（dHash）列与索引
     007_media_visual_fingerprint.sql # 媒体资产 208 字节多维视觉指纹（双向 H+V dHash + 8×8 RGB）
     008_comment_media.sql          # 评论区独立图片附件表 comment_media 与纯图评论约束放宽
+    009_system_alert_notifications.sql # 系统运行状态预警通知类型与管理员预警邮件开关
   scripts/
     migrate.sh                     # 纯 psql 按序执行脚本（无需 Rust 也可直接运行）
   src/

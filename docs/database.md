@@ -383,7 +383,8 @@ URL 协议与 SSRF、JSON 组件 schema、限流及把约束错误转换为可�
 - `006_media_perceptual_hash.sql`：为 `media_assets` 新增 `perceptual_hash`（64 位 dHash）列与部分索引；
 - `007_media_visual_fingerprint.sql`：为 `media_assets` 新增 `visual_fingerprint`（208 字节双向 H+V dHash + 8×8 RGB 多维视觉指纹），消除同壁纸/同暗色界面截图的误报；
 - `008_comment_media.sql`：放宽 `comments.comments_content_length` 约束以允许纯图评论，并新建独立 `comment_media` 评论附图表；
-- 后续所有改动一律追加 `009_xxx.sql`……禁止修改已发布版本 SQL。
+- `009_system_alert_notifications.sql`：为 `admin_accounts` 新增 `notify_on_system_alerts` 开关，并在 `admin_notifications` 中放行 `kind = 'system_alert'`（指向 `/admin#/status`）；
+- 后续所有改动一律追加 `010_xxx.sql`……禁止修改已发布版本 SQL。
 
 版本元数据自标注于 `yukilog_schema_migrations (version, name, checksum, applied_at)`。
 迁移执行器（`yukilog-migration up|status|verify` 与纯 `psql` 入口 `database/scripts/migrate.sh`）

@@ -311,16 +311,21 @@ pub(super) fn admin_notification_digest_content(
     let mut comment_events = 0_i32;
     let mut friend_events = 0_i32;
     let mut like_events = 0_i32;
+    let mut system_events = 0_i32;
     for item in items {
         let count = item.new_events.max(1);
         match item.kind {
             "comment" => comment_events += count,
             "friend_link_application" => friend_events += count,
             "article_like" => like_events += count,
+            "system_alert" => system_events += count,
             _ => {}
         }
     }
     let mut summary_parts = Vec::new();
+    if system_events > 0 {
+        summary_parts.push(format!("{system_events} 条系统预警"));
+    }
     if comment_events > 0 {
         summary_parts.push(format!("{comment_events} 条新评论"));
     }
@@ -344,7 +349,8 @@ pub(super) fn admin_notification_digest_content(
         escape_html(&summary_text),
     );
 
-    let sections: [(&str, &str, &str); 3] = [
+    let sections: [(&str, &str, &str); 4] = [
+        ("system_alert", "系统运行与存储预警", "#d97706"),
         ("comment", "新评论", "#3278d4"),
         ("friend_link_application", "友链申请与巡检", "#d57f95"),
         ("article_like", "文章点赞", "#469661"),

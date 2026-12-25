@@ -72,8 +72,10 @@
 - `POST /api/admin/deliveries/{id}/retry|cancel`：重试或取消投递。
 - `GET /api/admin/notifications`：当前管理员最近 100 条站内消息；
 - `POST /api/admin/notifications/{id}/read`、`/api/admin/notifications/read-all`：标记已读；
-- `GET|PUT /api/admin/notification-settings`：通知邮箱、类别与频率；
-- `POST /api/admin/notifications/{id}/email-retry|email-cancel`：人工处理通知邮件。
+- `GET|PUT /api/admin/notification-settings`：通知邮箱、类别（含 `notify_on_system_alerts`）与频率；
+- `POST /api/admin/notifications/{id}/email-retry|email-cancel`：人工处理通知邮件；
+- `GET /api/admin/system/status`：系统运行状态实时快照（宿主机 CPU/负载/内存/Swap/磁盘、应用主进程 RSS/峰值/线程/句柄/运行时长、核心进程状态、`media_assets`/`comment_media`/数据库/暂存区存储明细、邮件队列健康度与当前预警列表）；
+- `POST /api/admin/system/check-alerts`：手动触发一次系统预警巡检并将命中项写入站内通知与邮件队列（同项 24h 冷却去重）。
 
 文章保存会在事务中锁定文章行并整体替换标签。首次发布内容时，同一事务为符合
 偏好的活跃订阅者建立 `email_deliveries`；编辑已发布内容不会再次通知。撤回会

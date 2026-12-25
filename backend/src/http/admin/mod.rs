@@ -12,6 +12,7 @@ pub mod overview;
 pub mod series;
 pub mod settings;
 pub mod subscriptions;
+pub mod system;
 pub mod taxonomy;
 
 use crate::{AppState, ops::events::AdminEvent};

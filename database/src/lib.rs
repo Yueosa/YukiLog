@@ -87,6 +87,11 @@ pub const MIGRATIONS: &[MigrationSpec] = &[
         name: "008_comment_media",
         sql: include_str!("../migrations/008_comment_media.sql"),
     },
+    MigrationSpec {
+        version: "009",
+        name: "009_system_alert_notifications",
+        sql: include_str!("../migrations/009_system_alert_notifications.sql"),
+    },
 ];
 
 #[derive(Clone, Debug)]
@@ -485,6 +490,15 @@ mod tests {
         assert!(sql.contains("CHECK (char_length(btrim(content)) <= 5000)"));
         assert!(sql.contains("CREATE TABLE IF NOT EXISTS comment_media"));
         assert!(sql.contains("CHECK (sort_order BETWEEN 0 AND 2)"));
+        assert!(!sql.contains("BEGIN;"));
+        assert!(!sql.contains("COMMIT;"));
+    }
+
+    #[test]
+    fn system_alert_notifications_migration_adds_column_and_kind() {
+        let sql = MIGRATIONS[9].sql;
+        assert!(sql.contains("ADD COLUMN IF NOT EXISTS notify_on_system_alerts boolean NOT NULL DEFAULT true"));
+        assert!(sql.contains("'system_alert'"));
         assert!(!sql.contains("BEGIN;"));
         assert!(!sql.contains("COMMIT;"));
     }

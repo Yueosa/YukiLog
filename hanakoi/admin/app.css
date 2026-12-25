@@ -553,7 +553,7 @@ a.login-pill:hover {
   }
 }
 
-@media (max-width: 1080px) {
+@media (max-width: 1120px) {
   .admin-nav-bar {
     width: calc(100% - 28px);
     gap: 10px;

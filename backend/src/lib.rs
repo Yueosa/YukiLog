@@ -11,6 +11,7 @@ pub mod service;
 pub mod site;
 
 use axum::Router;
+use chrono::{DateTime, FixedOffset, Utc};
 use sea_orm::DatabaseConnection;
 
 #[derive(Clone)]
@@ -22,6 +23,7 @@ pub struct AppState {
     pub(crate) subscriptions: service::subscriptions::SubscriptionSigner,
     pub(crate) shell: site::gateway::ShellState,
     pub(crate) events: ops::events::AdminEventBus,
+    pub(crate) started_at: DateTime<FixedOffset>,
 }
 
 impl AppState {
@@ -42,6 +44,7 @@ impl AppState {
             subscriptions,
             shell: site::gateway::ShellState::from_env(),
             events: ops::events::AdminEventBus::default(),
+            started_at: Utc::now().fixed_offset(),
         })
     }
 
@@ -51,6 +54,10 @@ impl AppState {
 
     pub fn media_storage(&self) -> ops::media::MediaStorage {
         self.media.clone()
+    }
+
+    pub fn started_at(&self) -> DateTime<FixedOffset> {
+        self.started_at
     }
 
     #[cfg(test)]
@@ -66,6 +73,7 @@ impl AppState {
             .unwrap(),
             shell: site::gateway::ShellState::from_env(),
             events: ops::events::AdminEventBus::default(),
+            started_at: Utc::now().fixed_offset(),
         }
     }
 }

@@ -28,6 +28,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         state.events(),
     );
     yukilog_server::service::media::spawn_hash_backfill(database.clone(), state.media_storage());
+    yukilog_server::service::system::spawn_background_monitor(
+        database.clone(),
+        state.media_storage(),
+        state.started_at(),
+        state.events(),
+    );
 
     tracing::info!(address = %listen_addr, "YukiLog server started");
     axum::serve(

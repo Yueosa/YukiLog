@@ -16,4 +16,5 @@ pub mod public_query;
 pub mod series;
 pub mod settings;
 pub mod subscriptions;
+pub mod system;
 pub mod tags;

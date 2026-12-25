@@ -1,0 +1,193 @@
+use chrono::{DateTime, FixedOffset};
+use sea_orm::{ConnectionTrait, DatabaseBackend, FromQueryResult, Statement};
+use serde::Serialize;
+
+use crate::error::AppError;
+
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct CommentMediaStats {
+    pub total_count: i64,
+    pub total_bytes: i64,
+    pub pending_count: i64,
+    pub pending_bytes: i64,
+    pub visible_count: i64,
+    pub visible_bytes: i64,
+    pub hidden_count: i64,
+    pub hidden_bytes: i64,
+}
+
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct MailQueueStats {
+    pub pending: i64,
+    pub sending: i64,
+    pub failed_permanent: i64,
+    pub sent_last_24h: i64,
+    pub last_sent_at: Option<DateTime<FixedOffset>>,
+    pub oldest_pending_at: Option<DateTime<FixedOffset>>,
+    pub admin_mail_pending: i64,
+    pub admin_mail_failed: i64,
+}
+
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct DatabaseMetrics {
+    pub database_bytes: i64,
+    pub media_asset_count: i64,
+    pub media_asset_original_bytes: i64,
+    pub comment_media: CommentMediaStats,
+    pub pending_comments: i64,
+    pub total_comments: i64,
+    pub unread_notifications: i64,
+    pub active_sessions: i64,
+    pub mail_queue: MailQueueStats,
+}
+
+#[derive(FromQueryResult)]
+struct CoreDbRow {
+    database_bytes: i64,
+    media_asset_count: i64,
+    media_asset_original_bytes: i64,
+    pending_comments: i64,
+    total_comments: i64,
+    unread_notifications: i64,
+    active_sessions: i64,
+}
+
+#[derive(FromQueryResult)]
+struct CommentMediaRow {
+    total_count: i64,
+    total_bytes: i64,
+    pending_count: i64,
+    pending_bytes: i64,
+    visible_count: i64,
+    visible_bytes: i64,
+    hidden_count: i64,
+    hidden_bytes: i64,
+}
+
+#[derive(FromQueryResult)]
+struct MailQueueRow {
+    pending: i64,
+    sending: i64,
+    failed_permanent: i64,
+    sent_last_24h: i64,
+    last_sent_at: Option<DateTime<FixedOffset>>,
+    oldest_pending_at: Option<DateTime<FixedOffset>>,
+    admin_mail_pending: i64,
+    admin_mail_failed: i64,
+}
+
+pub async fn fetch_database_metrics(db: &impl ConnectionTrait) -> Result<DatabaseMetrics, AppError> {
+    let core = CoreDbRow::find_by_statement(Statement::from_string(
+        DatabaseBackend::Postgres,
+        r#"
+SELECT
+    pg_database_size(current_database())::bigint AS database_bytes,
+    (SELECT COUNT(*)::bigint FROM media_assets) AS media_asset_count,
+    (SELECT COALESCE(SUM(byte_size), 0)::bigint FROM media_assets) AS media_asset_original_bytes,
+    (SELECT COUNT(*)::bigint FROM comments WHERE status = 'pending') AS pending_comments,
+    (SELECT COUNT(*)::bigint FROM comments) AS total_comments,
+    (SELECT COUNT(*)::bigint FROM admin_notifications WHERE read_at IS NULL) AS unread_notifications,
+    (SELECT COUNT(*)::bigint FROM admin_sessions WHERE expires_at > now()) AS active_sessions
+"#
+        .to_owned(),
+    ))
+    .one(db)
+    .await?
+    .unwrap_or(CoreDbRow {
+        database_bytes: 0,
+        media_asset_count: 0,
+        media_asset_original_bytes: 0,
+        pending_comments: 0,
+        total_comments: 0,
+        unread_notifications: 0,
+        active_sessions: 0,
+    });
+
+    let cm = CommentMediaRow::find_by_statement(Statement::from_string(
+        DatabaseBackend::Postgres,
+        r#"
+SELECT
+    COUNT(*)::bigint AS total_count,
+    COALESCE(SUM(cm.byte_size), 0)::bigint AS total_bytes,
+    COUNT(*) FILTER (WHERE c.status = 'pending')::bigint AS pending_count,
+    COALESCE(SUM(cm.byte_size) FILTER (WHERE c.status = 'pending'), 0)::bigint AS pending_bytes,
+    COUNT(*) FILTER (WHERE c.status = 'visible')::bigint AS visible_count,
+    COALESCE(SUM(cm.byte_size) FILTER (WHERE c.status = 'visible'), 0)::bigint AS visible_bytes,
+    COUNT(*) FILTER (WHERE c.status = 'hidden')::bigint AS hidden_count,
+    COALESCE(SUM(cm.byte_size) FILTER (WHERE c.status = 'hidden'), 0)::bigint AS hidden_bytes
+FROM comment_media cm
+JOIN comments c ON c.id = cm.comment_id
+"#
+        .to_owned(),
+    ))
+    .one(db)
+    .await?
+    .unwrap_or(CommentMediaRow {
+        total_count: 0,
+        total_bytes: 0,
+        pending_count: 0,
+        pending_bytes: 0,
+        visible_count: 0,
+        visible_bytes: 0,
+        hidden_count: 0,
+        hidden_bytes: 0,
+    });
+
+    let mail = MailQueueRow::find_by_statement(Statement::from_string(
+        DatabaseBackend::Postgres,
+        r#"
+SELECT
+    (SELECT COUNT(*)::bigint FROM email_deliveries WHERE status = 'pending') AS pending,
+    (SELECT COUNT(*)::bigint FROM email_deliveries WHERE status = 'sending') AS sending,
+    (SELECT COUNT(*)::bigint FROM email_deliveries WHERE status = 'failed_permanent') AS failed_permanent,
+    (SELECT COUNT(*)::bigint FROM email_deliveries WHERE status = 'sent' AND sent_at >= now() - interval '24 hours') AS sent_last_24h,
+    (SELECT MAX(sent_at) FROM email_deliveries WHERE status = 'sent') AS last_sent_at,
+    (SELECT MIN(created_at) FROM email_deliveries WHERE status = 'pending') AS oldest_pending_at,
+    (SELECT COUNT(*)::bigint FROM admin_notifications WHERE email_status = 'pending') AS admin_mail_pending,
+    (SELECT COUNT(*)::bigint FROM admin_notifications WHERE email_status = 'failed_permanent') AS admin_mail_failed
+"#
+        .to_owned(),
+    ))
+    .one(db)
+    .await?
+    .unwrap_or(MailQueueRow {
+        pending: 0,
+        sending: 0,
+        failed_permanent: 0,
+        sent_last_24h: 0,
+        last_sent_at: None,
+        oldest_pending_at: None,
+        admin_mail_pending: 0,
+        admin_mail_failed: 0,
+    });
+
+    Ok(DatabaseMetrics {
+        database_bytes: core.database_bytes,
+        media_asset_count: core.media_asset_count,
+        media_asset_original_bytes: core.media_asset_original_bytes,
+        comment_media: CommentMediaStats {
+            total_count: cm.total_count,
+            total_bytes: cm.total_bytes,
+            pending_count: cm.pending_count,
+            pending_bytes: cm.pending_bytes,
+            visible_count: cm.visible_count,
+            visible_bytes: cm.visible_bytes,
+            hidden_count: cm.hidden_count,
+            hidden_bytes: cm.hidden_bytes,
+        },
+        pending_comments: core.pending_comments,
+        total_comments: core.total_comments,
+        unread_notifications: core.unread_notifications,
+        active_sessions: core.active_sessions,
+        mail_queue: MailQueueStats {
+            pending: mail.pending,
+            sending: mail.sending,
+            failed_permanent: mail.failed_permanent,
+            sent_last_24h: mail.sent_last_24h,
+            last_sent_at: mail.last_sent_at,
+            oldest_pending_at: mail.oldest_pending_at,
+            admin_mail_pending: mail.admin_mail_pending,
+            admin_mail_failed: mail.admin_mail_failed,
+        },
+    })
+}

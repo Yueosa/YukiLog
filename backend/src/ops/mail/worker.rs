@@ -556,6 +556,7 @@ impl MailWorker {
                 "comment" => account.notify_on_comments,
                 "friend_link_application" => account.notify_on_friend_links,
                 "article_like" => account.notify_on_likes,
+                "system_alert" => account.notify_on_system_alerts,
                 _ => false,
             };
             if !mail_active || !kind_enabled {

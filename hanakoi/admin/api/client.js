@@ -113,4 +113,8 @@ export const adminApi = Object.freeze({
   /* 站点设置（精简版，已移除过时外观机制） */
   getSettings: () => apiRequest('/api/admin/settings'),
   putSettings: (body) => apiRequest('/api/admin/settings', { method: 'PUT', body }),
+
+  /* 系统运行状态与预警体检 */
+  getSystemStatus: () => apiRequest('/api/admin/system/status'),
+  checkSystemAlerts: () => apiRequest('/api/admin/system/check-alerts', { method: 'POST' }),
 });

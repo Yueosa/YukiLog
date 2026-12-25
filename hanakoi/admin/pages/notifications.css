@@ -155,6 +155,11 @@
   color: var(--yk-color-warn);
 }
 
+.noti-icon.tone-warn {
+  background: var(--yk-color-danger-soft);
+  color: var(--yk-color-danger);
+}
+
 .noti-main {
   min-width: 0;
   display: flex;

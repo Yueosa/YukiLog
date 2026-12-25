@@ -19,6 +19,7 @@ pub mod seo;
 pub mod series;
 pub mod settings;
 pub mod subscriptions;
+pub mod system;
 pub mod tags;
 
 use sea_orm::{ConnectionTrait, prelude::Uuid};

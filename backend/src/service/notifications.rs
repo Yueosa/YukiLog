@@ -19,6 +19,7 @@ pub enum NotificationKind {
     Comment,
     FriendLinkApplication,
     ArticleLike,
+    SystemAlert,
 }
 
 impl NotificationKind {
@@ -27,6 +28,7 @@ impl NotificationKind {
             Self::Comment => "comment",
             Self::FriendLinkApplication => "friend_link_application",
             Self::ArticleLike => "article_like",
+            Self::SystemAlert => "system_alert",
         }
     }
 }
@@ -62,6 +64,10 @@ pub struct NotificationDto {
     pub updated_at: DateTime<FixedOffset>,
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Deserialize)]
 pub struct NotificationSettingsWrite {
     pub notification_email: Option<String>,
@@ -69,6 +75,8 @@ pub struct NotificationSettingsWrite {
     pub notify_on_comments: bool,
     pub notify_on_friend_links: bool,
     pub notify_on_likes: bool,
+    #[serde(default = "default_true")]
+    pub notify_on_system_alerts: bool,
     pub notification_frequency: String,
 }
 
@@ -79,6 +87,7 @@ pub struct NotificationSettingsDto {
     pub notify_on_comments: bool,
     pub notify_on_friend_links: bool,
     pub notify_on_likes: bool,
+    pub notify_on_system_alerts: bool,
     pub notification_frequency: String,
 }
 
@@ -114,6 +123,7 @@ impl From<admin_accounts::Model> for NotificationSettingsDto {
             notify_on_comments: model.notify_on_comments,
             notify_on_friend_links: model.notify_on_friend_links,
             notify_on_likes: model.notify_on_likes,
+            notify_on_system_alerts: model.notify_on_system_alerts,
             notification_frequency: model.notification_frequency,
         }
     }
@@ -173,6 +183,55 @@ pub async fn create_article_like<C: ConnectionTrait>(
         .await?;
     }
     Ok(())
+}
+
+/// 写入/更新一条系统运行预警通知：站内实时更新，邮件按同 key 24 小时冷却防刷屏。
+pub async fn upsert_system_alert<C: ConnectionTrait>(
+    connection: &C,
+    alert_key: &str,
+    title: &str,
+    message: &str,
+) -> Result<bool, AppError> {
+    let accounts = repo::notifications::list_active_admins(connection).await?;
+    let now = Utc::now().fixed_offset();
+    let cooldown_since = now - Duration::hours(24);
+    let aggregation_key = format!("system-alert:{alert_key}");
+    let mut queued_any_mail = false;
+
+    for account in accounts {
+        let recently_emailed = repo::notifications::has_recent_system_alert_email(
+            connection,
+            account.id,
+            &aggregation_key,
+            cooldown_since,
+        )
+        .await?;
+        let (email_status, email_due_at, rearm_email) = if recently_emailed {
+            ("suppressed".to_owned(), None, false)
+        } else {
+            let (status, due) = email_plan(&account, NotificationKind::SystemAlert, now);
+            let should_send = status == "pending";
+            if should_send {
+                queued_any_mail = true;
+            }
+            (status, due, should_send)
+        };
+        repo::notifications::upsert_system_alert(
+            connection,
+            repo::notifications::UpsertSystemAlertNotification {
+                account_id: account.id,
+                title: bounded(title, 200),
+                message: bounded(message, 500),
+                target_url: "/admin#/status".to_owned(),
+                aggregation_key: aggregation_key.clone(),
+                email_status,
+                email_due_at,
+                rearm_email,
+            },
+        )
+        .await?;
+    }
+    Ok(queued_any_mail)
 }
 
 pub async fn list(
@@ -273,6 +332,7 @@ pub async fn update_settings(
             notify_on_comments: input.notify_on_comments,
             notify_on_friend_links: input.notify_on_friend_links,
             notify_on_likes: input.notify_on_likes,
+            notify_on_system_alerts: input.notify_on_system_alerts,
             notification_frequency: frequency.as_str().to_owned(),
         },
     )
@@ -290,6 +350,9 @@ pub async fn update_settings(
         }
         if updated.notify_on_likes {
             enabled_kinds.push(NotificationKind::ArticleLike.as_str());
+        }
+        if updated.notify_on_system_alerts {
+            enabled_kinds.push(NotificationKind::SystemAlert.as_str());
         }
     }
     let next_due = if active_for_mail {
@@ -324,6 +387,7 @@ fn email_plan(
         NotificationKind::Comment => account.notify_on_comments,
         NotificationKind::FriendLinkApplication => account.notify_on_friend_links,
         NotificationKind::ArticleLike => account.notify_on_likes,
+        NotificationKind::SystemAlert => account.notify_on_system_alerts,
     };
     email_plan_for(
         mail_enabled(),

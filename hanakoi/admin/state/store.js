@@ -342,6 +342,16 @@ class AdminStore extends EventTarget {
     });
   }
 
+  async refreshNotificationsQuiet() {
+    if (!this.admin) return;
+    try {
+      this.notifications = await adminApi.listNotifications();
+      this.notify({ kind: 'notifications' });
+    } catch {
+      // 忽略静默刷新异常
+    }
+  }
+
   #handleServerEvent(payload) {
     const topic = payload?.topic || '';
     const scope = payload?.scope || '';
@@ -358,6 +368,11 @@ class AdminStore extends EventTarget {
     }
     if (topic === 'friend_health') {
       this.#queueScopes(['friends', 'notifications', 'overview']);
+      return;
+    }
+    if (topic === 'system_alert') {
+      if (payload.summary) toast.info(payload.summary);
+      this.#queueScopes(['notifications', 'overview', 'system']);
       return;
     }
     if (topic === 'like_changed') {

@@ -10,8 +10,8 @@ use yukilog_server::{
 
 enum Command {
     CreateAdmin {
-        username: String,
-        display_name: String,
+        username:       String,
+        display_name:   String,
     },
     BackfillVariants,
 }
@@ -53,6 +53,7 @@ async fn create_admin(
         notify_on_comments: Set(true),
         notify_on_friend_links: Set(true),
         notify_on_likes: Set(false),
+        notify_on_system_alerts: Set(true),
         notification_frequency: Set("hourly".to_owned()),
         is_active: Set(true),
         last_login_at: Set(None),

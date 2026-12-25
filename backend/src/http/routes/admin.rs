@@ -10,7 +10,7 @@ use crate::{
     AppState,
     http::admin::{
         articles, auth, comments, dynamics, events, friend_links, media, notifications, overview,
-        series, settings, subscriptions, taxonomy,
+        series, settings, subscriptions, system, taxonomy,
     },
 };
 
@@ -172,6 +172,12 @@ pub(super) fn routes() -> Router<AppState> {
         .route(
             "/api/admin/notification-settings",
             get(notifications::get_settings).put(notifications::put_settings),
+        )
+        // 系统运行状态与预警体检
+        .route("/api/admin/system/status", get(system::get_status))
+        .route(
+            "/api/admin/system/check-alerts",
+            post(system::check_alerts),
         )
         // 管理台 SSE 事件流
         .route("/api/admin/events", get(events::stream))

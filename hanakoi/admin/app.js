@@ -20,6 +20,7 @@ import './pages/media.js';
 import './pages/friends.js';
 import './pages/notifications.js';
 import './pages/subscriptions.js';
+import './pages/status.js';
 import './pages/settings.js';
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../shared/core/element.js';
@@ -45,6 +46,7 @@ const NAV_ITEMS = Object.freeze([
   { key: 'friends', label: ADMIN_COPY.navShort.friends, fullLabel: ADMIN_COPY.nav.friends, href: '#/friends', icon: 'link' },
   { key: 'notifications', label: ADMIN_COPY.navShort.notifications, fullLabel: ADMIN_COPY.nav.notifications, href: '#/notifications', icon: 'bell' },
   { key: 'subscriptions', label: ADMIN_COPY.navShort.subscriptions, fullLabel: ADMIN_COPY.nav.subscriptions, href: '#/subscriptions', icon: 'mail' },
+  { key: 'status', label: ADMIN_COPY.navShort.status, fullLabel: ADMIN_COPY.nav.status, href: '#/status', icon: 'activity' },
   { key: 'settings', label: ADMIN_COPY.navShort.settings, fullLabel: ADMIN_COPY.nav.settings, href: '#/settings', icon: 'settings' },
 ]);
 
@@ -88,6 +90,8 @@ function parseHash() {
       return { name: 'notifications' };
     case 'subscriptions':
       return { name: 'subscriptions' };
+    case 'status':
+      return { name: 'status' };
     case 'settings':
     case 'appearance': // 旧书签平滑落入站点设置页
       return { name: 'settings' };
@@ -314,6 +318,7 @@ export class YukilogAdmin extends YukilogElement {
       case 'friends': return ['yukilog-admin-friends', null];
       case 'notifications': return ['yukilog-admin-notifications', null];
       case 'subscriptions': return ['yukilog-admin-subscriptions', null];
+      case 'status': return ['yukilog-admin-status', null];
       case 'settings': return ['yukilog-admin-settings', null];
       default: return ['yukilog-admin-dashboard', null];
     }
