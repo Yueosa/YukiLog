@@ -80,6 +80,11 @@ export const adminApi = Object.freeze({
     return apiRequest('/api/admin/media', { method: 'POST', body: form });
   },
   fetchMediaUrl: (url) => apiRequest('/api/admin/media/fetch-url', { method: 'POST', body: { url } }),
+  reviewMediaDuplicate: (media_a_id, media_b_id, decision) =>
+    apiRequest('/api/admin/media/duplicate-review', {
+      method: 'PUT',
+      body: { media_a_id, media_b_id, decision },
+    }),
   externalMediaRefs: () => apiRequest('/api/admin/media/external-refs'),
   deleteMedia: (id) => apiRequest(`/api/admin/media/${id}`, { method: 'DELETE' }),
 

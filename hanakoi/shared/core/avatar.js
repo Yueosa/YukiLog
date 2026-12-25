@@ -1,7 +1,7 @@
 /**
  * 评论/脉搏头像多级回退链与站点域名解析工具（零外部依赖）。
  * - 站长已鉴权评论（`isOwner` / `is_owner`）优先使用站点配置的站点头像，杜绝凭昵称冒用；
- * - 按后端提供的多级候选链（QQ 头像 → Cravatar → WeAvatar → 站点 favicon）依次尝试，
+ * - 按后端提供的多级候选链（QQ 头像 → Cravatar → WeAvatar → Gravatar → GitHub 头像 → 站点 favicon .ico/.png/.svg）依次尝试，
  *   全部失败后自动移除 `<img>` 以露出底层首字母渐变圆牌；
  * - 所有外链头像统一携带 `referrerpolicy="no-referrer"`，避免防盗链误伤。
  */

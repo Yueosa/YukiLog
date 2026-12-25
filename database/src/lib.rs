@@ -97,6 +97,11 @@ pub const MIGRATIONS: &[MigrationSpec] = &[
         name: "010_system_alert_thresholds",
         sql: include_str!("../migrations/010_system_alert_thresholds.sql"),
     },
+    MigrationSpec {
+        version: "011",
+        name: "011_media_visual_pairs",
+        sql: include_str!("../migrations/011_media_visual_pairs.sql"),
+    },
 ];
 
 #[derive(Clone, Debug)]
@@ -515,6 +520,17 @@ mod tests {
         assert!(sql.contains("singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton)"));
         assert!(sql.contains("rate_limit_15m_warn"));
         assert!(sql.contains("login_fail_15m_warn"));
+        assert!(!sql.contains("BEGIN;"));
+        assert!(!sql.contains("COMMIT;"));
+    }
+
+    #[test]
+    fn media_visual_pairs_migration_creates_pair_table_and_constraints() {
+        let sql = MIGRATIONS[11].sql;
+        assert!(sql.contains("CREATE TABLE IF NOT EXISTS media_visual_pairs"));
+        assert!(sql.contains("CHECK (media_a_id < media_b_id)"));
+        assert!(sql.contains("IN ('ignored', 'confirmed')"));
+        assert!(sql.contains("ON DELETE CASCADE"));
         assert!(!sql.contains("BEGIN;"));
         assert!(!sql.contains("COMMIT;"));
     }

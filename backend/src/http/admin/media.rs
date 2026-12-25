@@ -23,14 +23,21 @@ use crate::{
     http::{admin::notify_content, guard},
     ops::media::{MAX_UPLOAD_BYTES, SNIFF_BYTES},
     service::media::{
-        self, ExternalRefDto, MediaDeleteOutcome, MediaDto, MediaReference, MediaUploadDto,
-        StagedMedia,
+        self, DuplicateReviewDto, ExternalRefDto, MediaDeleteOutcome, MediaDto, MediaReference,
+        MediaUploadDto, StagedMedia,
     },
 };
 
 #[derive(Debug, Deserialize)]
 pub struct FetchUrlInput {
     url: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct DuplicateReviewInput {
+    media_a_id: Uuid,
+    media_b_id: Uuid,
+    decision: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -45,7 +52,25 @@ pub async fn list_media(
     jar: CookieJar,
 ) -> Result<Json<Vec<MediaDto>>, AppError> {
     guard::authorize_read(&state, &jar).await?;
-    Ok(Json(media::list_all(&state.database).await?))
+    Ok(Json(media::list_all(&state.database, &state.media).await?))
+}
+
+pub async fn review_duplicate(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    jar: CookieJar,
+    Json(input): Json<DuplicateReviewInput>,
+) -> Result<Json<DuplicateReviewDto>, AppError> {
+    guard::authorize_write(&state, &headers, &jar).await?;
+    let res = media::review_duplicate_pair(
+        &state.database,
+        input.media_a_id,
+        input.media_b_id,
+        &input.decision,
+    )
+    .await?;
+    notify_content(&state, "media");
+    Ok(Json(res))
 }
 
 pub async fn upload(

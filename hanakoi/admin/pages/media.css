@@ -310,6 +310,12 @@ input[type='file'] {
   color: var(--yk-color-warn);
 }
 
+.cat-pill.is-confirmed {
+  border-color: color-mix(in srgb, var(--yk-color-accent) 44%, var(--yk-color-border));
+  background: color-mix(in srgb, var(--yk-color-accent-soft) 78%, #ffffff);
+  color: var(--yk-color-accent-strong);
+}
+
 .cat-pill.is-active {
   border-color: var(--yk-color-ink);
   background: var(--yk-color-ink);
@@ -417,6 +423,10 @@ input[type='file'] {
   pointer-events: none;
 }
 
+.media-card.is-confirmed-group {
+  border-color: color-mix(in srgb, var(--yk-color-accent) 44%, var(--yk-color-border));
+}
+
 .gif-pill {
   padding: 2px 6px;
   border-radius: var(--yk-radius-pill);
@@ -426,6 +436,73 @@ input[type='file'] {
   font-size: 9.5px;
   font-weight: 700;
   letter-spacing: 0.06em;
+}
+
+.video-pill {
+  padding: 2px 7px;
+  border-radius: var(--yk-radius-pill);
+  background: color-mix(in srgb, var(--yk-color-ink) 84%, transparent);
+  backdrop-filter: blur(8px);
+  color: #ffffff;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.group-pill {
+  padding: 2px 7px;
+  border: 0;
+  border-radius: var(--yk-radius-pill);
+  background: color-mix(in srgb, var(--yk-color-accent-strong) 92%, #000000);
+  color: #ffffff;
+  font-family: var(--yk-font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  pointer-events: auto;
+  cursor: pointer;
+  box-shadow: 0 3px 10px rgb(16 24 34 / 20%);
+  transition: transform 140ms ease, filter 140ms ease;
+}
+
+.group-pill:hover {
+  transform: scale(1.05);
+  filter: brightness(1.08);
+}
+
+.video-play-chip {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: rgb(18 28 40 / 68%);
+  backdrop-filter: blur(8px);
+  color: #ffffff;
+  font-size: 14px;
+  padding-left: 2px;
+  box-shadow: 0 6px 18px rgb(16 24 34 / 28%);
+  pointer-events: none;
+  transition: transform 160ms var(--yk-ease-out), background 160ms ease;
+}
+
+.thumb-box.is-video-poster {
+  cursor: pointer;
+}
+
+.thumb-box.is-video-poster:hover .video-play-chip {
+  transform: scale(1.08);
+  background: var(--yk-color-primary-strong);
+}
+
+.video-preview-player {
+  display: block;
+  width: 100%;
+  max-height: 70vh;
+  border-radius: var(--yk-radius-md);
+  background: var(--yk-color-ink);
 }
 
 .origin-pill {

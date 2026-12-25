@@ -10,10 +10,12 @@ use yukilog_server::{
 
 enum Command {
     CreateAdmin {
-        username:       String,
-        display_name:   String,
+        username: String,
+        display_name: String,
     },
-    BackfillVariants,
+    BackfillVariants {
+        force: bool,
+    },
 }
 
 #[tokio::main]
@@ -23,7 +25,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             username,
             display_name,
         } => create_admin(username, display_name).await,
-        Command::BackfillVariants => backfill_variants().await,
+        Command::BackfillVariants { force } => backfill_variants(force).await,
     }
 }
 
@@ -68,8 +70,8 @@ async fn create_admin(
     Ok(())
 }
 
-/// 扫描缺变体的图片资产，从 assets 读原图生成 card/thumb 并回写列。
-async fn backfill_variants() -> Result<(), Box<dyn std::error::Error>> {
+/// 扫描图片与视频资产生成有损 WebP 变体 / 视频首帧封面（传 `--force` 可强制重压存量无损变体）。
+async fn backfill_variants(force: bool) -> Result<(), Box<dyn std::error::Error>> {
     let database_url =
         env::var("DATABASE_URL").map_err(|_| io::Error::other("请先设置 DATABASE_URL"))?;
     let media_dir = env::var("YUKILOG_MEDIA_DIR")
@@ -77,27 +79,58 @@ async fn backfill_variants() -> Result<(), Box<dyn std::error::Error>> {
     let media = MediaStorage::new(PathBuf::from(media_dir)).await?;
     let connection = database::connect(&database_url).await?;
 
-    let pending = media_assets::Entity::find()
-        .filter(media_assets::Column::MediaType.is_in([
-            "image/jpeg",
-            "image/png",
-            "image/webp",
-            "image/gif",
-        ]))
-        .filter(
+    let mut query = media_assets::Entity::find().filter(media_assets::Column::MediaType.is_in([
+        "image/jpeg",
+        "image/png",
+        "image/webp",
+        "image/gif",
+        "video/mp4",
+        "video/webm",
+    ]));
+    if !force {
+        query = query.filter(
             media_assets::Column::CardKey
                 .is_null()
                 .or(media_assets::Column::ThumbKey.is_null()),
-        )
-        .all(&connection)
-        .await?;
+        );
+    }
+    let pending = query.all(&connection).await?;
     let total = pending.len();
-    println!("待回填媒体：{total}");
+    println!(
+        "待{}媒体：{total}",
+        if force { "强制重压/回填" } else { "回填" }
+    );
 
     let mut succeeded = 0_usize;
     let mut failed = 0_usize;
     for (index, row) in pending.into_iter().enumerate() {
         let label = format!("{} ({})", row.storage_key, row.original_name);
+        if row.media_type.starts_with("video/") {
+            let path = media.public_dir().join(&row.storage_key);
+            let enriched = media::enrich_video_media(&media, &path, &row.sha256).await;
+            if enriched.card_key.is_some() || enriched.width.is_some() {
+                let mut active: media_assets::ActiveModel = row.into();
+                if let Some(card) = enriched.card_key {
+                    active.card_key = Set(Some(card));
+                }
+                if let Some(thumb) = enriched.thumb_key {
+                    active.thumb_key = Set(Some(thumb));
+                }
+                if let Some(w) = enriched.width {
+                    active.width = Set(Some(w));
+                }
+                if let Some(h) = enriched.height {
+                    active.height = Set(Some(h));
+                }
+                active.update(&connection).await?;
+                succeeded += 1;
+                println!("[{}/{}] 完成视频封面 {label}", index + 1, total);
+            } else {
+                failed += 1;
+                eprintln!("[{}/{}] 跳过视频（缺少 ffmpeg 或无法抽帧）{label}", index + 1, total);
+            }
+            continue;
+        }
         match media::generate_variants(&media, &row.sha256, &row.storage_key).await {
             Ok((card_key, thumb_key)) => {
                 let mut active: media_assets::ActiveModel = row.into();
@@ -120,7 +153,7 @@ async fn backfill_variants() -> Result<(), Box<dyn std::error::Error>> {
 
 fn parse_args() -> Result<Command, io::Error> {
     let mut args = env::args().skip(1);
-    let usage = "用法：yukilog-admin create-admin <username> <display-name>\n       yukilog-admin media-backfill-variants";
+    let usage = "用法：yukilog-admin create-admin <username> <display-name>\n       yukilog-admin media-backfill-variants [--force]";
     match args.next().as_deref() {
         Some("create-admin") => {
             let username = args.next();
@@ -136,7 +169,11 @@ fn parse_args() -> Result<Command, io::Error> {
                 display_name: display_name.unwrap(),
             })
         }
-        Some("media-backfill-variants") if args.next().is_none() => Ok(Command::BackfillVariants),
+        Some("media-backfill-variants") => match args.next().as_deref() {
+            None => Ok(Command::BackfillVariants { force: false }),
+            Some("--force") if args.next().is_none() => Ok(Command::BackfillVariants { force: true }),
+            _ => Err(io::Error::other(usage)),
+        },
         _ => Err(io::Error::other(usage)),
     }
 }

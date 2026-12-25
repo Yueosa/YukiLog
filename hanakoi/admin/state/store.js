@@ -129,6 +129,13 @@ class AdminStore extends EventTarget {
     void this.refreshOverviewQuiet();
   }
 
+  setMedia(list) {
+    if (!Array.isArray(list)) return;
+    this.#markLocal('media');
+    this.media = list;
+    this.notify({ kind: 'media-sync' });
+  }
+
   patchSeries(updated) {
     if (!updated?.id) return;
     this.#markLocal('series');

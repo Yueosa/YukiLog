@@ -1,3 +1,9 @@
 :host {
   display: block;
 }
+
+/* 后端注入原图/视频宽高以消除 CLS 跳动时，确保响应式缩放严格锁定原始纵横比 */
+.lm-prose img,
+.lm-prose video {
+  height: auto;
+}

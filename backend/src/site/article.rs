@@ -165,6 +165,8 @@ pub async fn article_detail(
         })
         .collect::<Vec<_>>();
     let rendered = markup::render(&article.body_markdown);
+    let optimized_html =
+        crate::service::media::optimize_prose_html(&state.database, rendered.html).await;
     let published = date(
         article
             .published_at
@@ -181,7 +183,7 @@ pub async fn article_detail(
         cover_url: &cover_url,
         cover_class: &cover_class,
         cover_style: &cover_style,
-        body_html: &rendered.html,
+        body_html: &optimized_html,
         notes: &notes,
         toc: &rendered.headings,
         comments: &comment_cards,

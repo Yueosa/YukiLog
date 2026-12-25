@@ -129,6 +129,10 @@ pub(super) fn routes() -> Router<AppState> {
         )
         .route("/api/admin/media/fetch-url", post(media::fetch_url))
         .route(
+            "/api/admin/media/duplicate-review",
+            put(media::review_duplicate),
+        )
+        .route(
             "/api/admin/media/external-refs",
             get(media::external_media_refs),
         )

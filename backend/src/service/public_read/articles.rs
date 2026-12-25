@@ -86,6 +86,7 @@ pub async fn article_detail(
 ) -> Result<ArticleDetailResponse, AppError> {
     let article = require(repo::public_query::find_published_article_by_slug(db, slug).await?)?;
     let rendered = markup::render(&article.body_markdown);
+    let optimized_html = crate::service::media::optimize_prose_html(db, rendered.html).await;
     let published_at = article
         .published_at
         .expect("published article has timestamp");
@@ -116,7 +117,7 @@ pub async fn article_detail(
     let item = article_item(db, article).await?;
     Ok(ArticleDetailResponse {
         item,
-        html: rendered.html,
+        html: optimized_html,
         headings: rendered.headings,
         notes: rendered.notes,
         updated_at,
@@ -261,6 +262,8 @@ mod tests {
         assert_eq!(item.email.as_deref(), Some("guest@example.com"));
         assert!(!item.is_owner);
         assert!(item.avatar_url.starts_with("https://cravatar.com/avatar/"));
-        assert_eq!(item.avatar_fallbacks.len(), 2);
+        assert_eq!(item.avatar_fallbacks.len(), 5);
+        assert!(item.avatar_fallbacks.iter().any(|u| u.starts_with("https://gravatar.com/avatar/")));
+        assert!(item.avatar_fallbacks.iter().any(|u| u == "https://guest.example/favicon.png"));
     }
 }

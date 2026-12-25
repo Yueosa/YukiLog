@@ -607,8 +607,9 @@ async fn load_dynamic_metrics(
 
 /// 评论头像多级候选链（按命中率与国内可达性排序）：
 /// 1. 纯数字 QQ 邮箱 → QQ 头像 CDN
-/// 2. 任意邮箱 → Cravatar (SHA-256) → WeAvatar (SHA-256)（均支持 `d=404` 以便自动回退）
-/// 3. 个人站点 → `https://{host}/favicon.ico`
+/// 2. 任意邮箱 → Cravatar → WeAvatar → Gravatar 原站（均使用 SHA-256 + `d=404` 自动回退）
+/// 3. GitHub 站点（`<user>.github.io` 或 `github.com/<user>`）→ `https://github.com/<user>.png?size=128`
+/// 4. 个人站点图标 → `https://{host}/favicon.ico` → `/favicon.png` → `/favicon.svg`
 pub fn comment_avatar_urls(website: Option<&str>, email: Option<&str>) -> Vec<String> {
     let mut urls = Vec::new();
     if let Some(normalized_email) = email
@@ -631,12 +632,23 @@ pub fn comment_avatar_urls(website: Option<&str>, email: Option<&str>) -> Vec<St
             &mut urls,
             format!("https://weavatar.com/avatar/{digest:x}?d=404&s=128"),
         );
+        push_unique(
+            &mut urls,
+            format!("https://gravatar.com/avatar/{digest:x}?d=404&s=128"),
+        );
     }
-    if let Some(host) = website
-        .and_then(|value| value.parse::<Uri>().ok())
-        .and_then(|uri| uri.host().map(str::to_owned))
-    {
-        push_unique(&mut urls, format!("https://{host}/favicon.ico"));
+    if let Some(uri) = website.and_then(|value| value.trim().parse::<Uri>().ok()) {
+        if let Some(gh_user) = extract_github_username(&uri) {
+            push_unique(
+                &mut urls,
+                format!("https://github.com/{gh_user}.png?size=128"),
+            );
+        }
+        if let Some(host) = uri.host() {
+            push_unique(&mut urls, format!("https://{host}/favicon.ico"));
+            push_unique(&mut urls, format!("https://{host}/favicon.png"));
+            push_unique(&mut urls, format!("https://{host}/favicon.svg"));
+        }
     }
     urls
 }
@@ -646,6 +658,68 @@ pub fn comment_avatar_url(website: Option<&str>, email: Option<&str>) -> String 
         .into_iter()
         .next()
         .unwrap_or_default()
+}
+
+fn extract_github_username(uri: &Uri) -> Option<String> {
+    let host = uri.host()?.to_ascii_lowercase();
+    if let Some(sub) = host.strip_suffix(".github.io") {
+        if !sub.contains('.') && is_valid_github_username(sub) && !matches!(sub, "www" | "pages") {
+            return Some(sub.to_owned());
+        }
+        return None;
+    }
+    if host == "github.com" || host == "www.github.com" {
+        let seg = uri
+            .path()
+            .trim_start_matches('/')
+            .split('/')
+            .next()
+            .unwrap_or("");
+        let lower = seg.to_ascii_lowercase();
+        const RESERVED: &[&str] = &[
+            "about",
+            "apps",
+            "collections",
+            "contact",
+            "customer-stories",
+            "enterprise",
+            "events",
+            "explore",
+            "features",
+            "issues",
+            "join",
+            "login",
+            "marketplace",
+            "new",
+            "notifications",
+            "orgs",
+            "pricing",
+            "pulls",
+            "search",
+            "security",
+            "settings",
+            "signup",
+            "sponsors",
+            "team",
+            "topics",
+            "trending",
+        ];
+        if is_valid_github_username(seg) && !RESERVED.contains(&lower.as_str()) {
+            return Some(seg.to_owned());
+        }
+    }
+    None
+}
+
+fn is_valid_github_username(value: &str) -> bool {
+    let len = value.len();
+    if len == 0 || len > 39 || value.starts_with('-') || value.ends_with('-') || value.contains("--")
+    {
+        return false;
+    }
+    value
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
 
 fn extract_qq_number(normalized_email: &str) -> Option<&str> {
@@ -737,21 +811,42 @@ mod tests {
             Some("https://example.com/blog"),
             Some(" 12345678@QQ.COM "),
         );
-        assert_eq!(qq_and_site.len(), 4);
+        assert_eq!(qq_and_site.len(), 7);
         assert_eq!(qq_and_site[0], "https://q1.qlogo.cn/g?b=qq&nk=12345678&s=100");
         assert!(qq_and_site[1].starts_with("https://cravatar.com/avatar/"));
         assert!(qq_and_site[1].ends_with("?d=404&s=128"));
         assert!(qq_and_site[2].starts_with("https://weavatar.com/avatar/"));
-        assert_eq!(qq_and_site[3], "https://example.com/favicon.ico");
+        assert!(qq_and_site[3].starts_with("https://gravatar.com/avatar/"));
+        assert_eq!(qq_and_site[4], "https://example.com/favicon.ico");
+        assert_eq!(qq_and_site[5], "https://example.com/favicon.png");
+        assert_eq!(qq_and_site[6], "https://example.com/favicon.svg");
 
         let normal_email = comment_avatar_urls(None, Some(" A@B.co "));
-        assert_eq!(normal_email.len(), 2);
+        assert_eq!(normal_email.len(), 3);
         assert!(normal_email[0].starts_with("https://cravatar.com/avatar/"));
         assert!(normal_email[1].starts_with("https://weavatar.com/avatar/"));
+        assert!(normal_email[2].starts_with("https://gravatar.com/avatar/"));
 
-        // 非纯数字 @qq.com 别名不拼 QQ 头像，直接走 Cravatar/WeAvatar
+        // GitHub Pages 与 GitHub 主页自动提取官方头像，排在站点 favicon 之前
+        let gh_pages = comment_avatar_urls(
+            Some("https://igugyj.github.io/"),
+            Some("hello@pg25-lsae.eu.org"),
+        );
+        assert_eq!(gh_pages[3], "https://github.com/igugyj.png?size=128");
+        assert_eq!(gh_pages[4], "https://igugyj.github.io/favicon.ico");
+        assert_eq!(gh_pages[5], "https://igugyj.github.io/favicon.png");
+        assert_eq!(gh_pages[6], "https://igugyj.github.io/favicon.svg");
+
+        let gh_profile = comment_avatar_urls(Some("https://github.com/octocat/repo"), None);
+        assert_eq!(gh_profile[0], "https://github.com/octocat.png?size=128");
+
+        // GitHub 保留路径不误识别为用户名
+        let gh_reserved = comment_avatar_urls(Some("https://github.com/explore"), None);
+        assert_eq!(gh_reserved[0], "https://github.com/favicon.ico");
+
+        // 非纯数字 @qq.com 别名不拼 QQ 头像，直接走 Cravatar/WeAvatar/Gravatar
         let qq_alias = comment_avatar_urls(None, Some("alice@qq.com"));
-        assert_eq!(qq_alias.len(), 2);
+        assert_eq!(qq_alias.len(), 3);
         assert!(qq_alias[0].starts_with("https://cravatar.com/avatar/"));
 
         assert_eq!(

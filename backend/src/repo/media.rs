@@ -1,3 +1,4 @@
+use chrono::Utc;
 use sea_orm::{
     ActiveModelTrait, ActiveValue::NotSet, ColumnTrait, ConnectionTrait, EntityTrait,
     IntoActiveModel, QueryFilter, QueryOrder, Set, prelude::Uuid,
@@ -6,7 +7,10 @@ use serde::Serialize;
 
 use crate::{
     domain::settings::HeroBackground,
-    entities::{articles, dynamic_media, dynamics, friend_links, media_assets, series, site_settings},
+    entities::{
+        articles, dynamic_media, dynamics, friend_links, media_assets, media_visual_pairs, series,
+        site_settings,
+    },
     error::AppError,
 };
 
@@ -58,6 +62,95 @@ pub async fn find_by_ids(
         .filter(media_assets::Column::Id.is_in(ids.iter().copied()))
         .all(db)
         .await?)
+}
+
+pub async fn find_by_storage_keys(
+    db: &impl ConnectionTrait,
+    keys: &[String],
+) -> Result<Vec<media_assets::Model>, AppError> {
+    if keys.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(media_assets::Entity::find()
+        .filter(media_assets::Column::StorageKey.is_in(keys.iter().cloned()))
+        .all(db)
+        .await?)
+}
+
+pub fn canonical_pair(a: Uuid, b: Uuid) -> (Uuid, Uuid) {
+    if a < b { (a, b) } else { (b, a) }
+}
+
+pub async fn list_visual_pairs(
+    db: &impl ConnectionTrait,
+) -> Result<Vec<media_visual_pairs::Model>, AppError> {
+    Ok(media_visual_pairs::Entity::find().all(db).await?)
+}
+
+/// 写入或更新 Level 2/3 自动复核缓存，保留已有的人工裁决 `decision`。
+pub async fn upsert_visual_pair_cache(
+    db: &impl ConnectionTrait,
+    a: Uuid,
+    b: Uuid,
+    is_match: bool,
+    similarity: u8,
+    refine_level: i16,
+) -> Result<media_visual_pairs::Model, AppError> {
+    let (lo, hi) = canonical_pair(a, b);
+    let now = Utc::now().fixed_offset();
+    if let Some(existing) = media_visual_pairs::Entity::find_by_id((lo, hi))
+        .one(db)
+        .await?
+    {
+        let mut active = existing.into_active_model();
+        active.refined_is_match = Set(Some(is_match));
+        active.refined_similarity = Set(Some(i16::from(similarity)));
+        active.refine_level = Set(refine_level);
+        active.updated_at = Set(now);
+        return Ok(active.update(db).await?);
+    }
+    Ok(media_visual_pairs::ActiveModel {
+        media_a_id: Set(lo),
+        media_b_id: Set(hi),
+        decision: Set(None),
+        refined_is_match: Set(Some(is_match)),
+        refined_similarity: Set(Some(i16::from(similarity))),
+        refine_level: Set(refine_level),
+        updated_at: Set(now),
+    }
+    .insert(db)
+    .await?)
+}
+
+/// 设置或清除人工视觉重复裁决（`Some("confirmed")` / `Some("ignored")` / `None`）。
+pub async fn set_visual_pair_decision(
+    db: &impl ConnectionTrait,
+    a: Uuid,
+    b: Uuid,
+    decision: Option<&str>,
+) -> Result<media_visual_pairs::Model, AppError> {
+    let (lo, hi) = canonical_pair(a, b);
+    let now = Utc::now().fixed_offset();
+    if let Some(existing) = media_visual_pairs::Entity::find_by_id((lo, hi))
+        .one(db)
+        .await?
+    {
+        let mut active = existing.into_active_model();
+        active.decision = Set(decision.map(str::to_owned));
+        active.updated_at = Set(now);
+        return Ok(active.update(db).await?);
+    }
+    Ok(media_visual_pairs::ActiveModel {
+        media_a_id: Set(lo),
+        media_b_id: Set(hi),
+        decision: Set(decision.map(str::to_owned)),
+        refined_is_match: Set(None),
+        refined_similarity: Set(None),
+        refine_level: Set(1),
+        updated_at: Set(now),
+    }
+    .insert(db)
+    .await?)
 }
 
 pub async fn find_by_sha256(

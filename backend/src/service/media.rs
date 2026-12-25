@@ -1,6 +1,6 @@
 //! 媒体资产业务 Service：入库去重、变体协调、引用保护删除、外链扫描与首屏背景解析（零 HTTP 依赖）。
 
-use std::{io::ErrorKind, path::PathBuf};
+use std::{collections::HashMap, io::ErrorKind, path::PathBuf};
 
 use sea_orm::{ConnectionTrait, DatabaseConnection, prelude::Uuid};
 use serde::Serialize;
@@ -10,13 +10,14 @@ pub use crate::repo::media::MediaReference;
 
 use crate::{
     domain::settings::HeroBackground,
-    entities::media_assets,
+    entities::{media_assets, media_visual_pairs},
     error::AppError,
     ops::media::{
         MAX_FETCH_BYTES, MediaStorage, compute_fingerprint_file, detect_media, download_remote,
-        format_dhash_hex, generate_variants_and_hash, hex_lower, image_dimensions,
-        match_visual_fingerprints, remote_file_name, remove_media_file, scan_external_images,
-        supports_variants, write_staging_bytes,
+        enrich_video_media, format_dhash_hex, generate_variants_and_hash, hex_lower,
+        image_dimensions, match_visual_fingerprints, maybe_faststart_mp4, refine_visual_pair_files,
+        remote_file_name, remove_media_file, scan_external_images, supports_variants,
+        write_staging_bytes,
     },
     repo,
 };
@@ -28,6 +29,14 @@ pub struct SimilarPeerRef {
     pub id: Uuid,
     pub distance: u32,
     pub similarity: u8,
+    pub refine_level: i16,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct DuplicateReviewDto {
+    pub media_a_id: Uuid,
+    pub media_b_id: Uuid,
+    pub decision: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -47,6 +56,8 @@ pub struct MediaDto {
     pub perceptual_hash: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub similar_peers: Vec<SimilarPeerRef>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub confirmed_peers: Vec<Uuid>,
 }
 
 #[derive(Debug, Serialize)]
@@ -82,6 +93,7 @@ impl From<media_assets::Model> for MediaDto {
             source_url: media.source_url,
             perceptual_hash: media.perceptual_hash.map(format_dhash_hex),
             similar_peers: Vec::new(),
+            confirmed_peers: Vec::new(),
         }
     }
 }
@@ -114,37 +126,91 @@ pub struct ExternalRefDto {
     pub usages: Vec<ExternalRefUsage>,
 }
 
-pub async fn list_all(db: &DatabaseConnection) -> Result<Vec<MediaDto>, AppError> {
+pub async fn list_all(
+    db: &DatabaseConnection,
+    storage: &MediaStorage,
+) -> Result<Vec<MediaDto>, AppError> {
     let models = repo::media::list_all(db).await?;
-    let mut peers: Vec<Vec<SimilarPeerRef>> = vec![Vec::new(); models.len()];
+    let pairs = repo::media::list_visual_pairs(db).await?;
+    let mut pair_map: HashMap<(Uuid, Uuid), media_visual_pairs::Model> = pairs
+        .into_iter()
+        .map(|row| ((row.media_a_id, row.media_b_id), row))
+        .collect();
+
+    let mut similar_peers: Vec<Vec<SimilarPeerRef>> = vec![Vec::new(); models.len()];
+    let mut confirmed_peers: Vec<Vec<Uuid>> = vec![Vec::new(); models.len()];
+
     for i in 0..models.len() {
-        let Some(fp_a) = models[i].visual_fingerprint.as_deref() else {
-            continue;
-        };
+        let fp_a = models[i].visual_fingerprint.as_deref();
         let dims_a = model_dims(&models[i]);
         for j in (i + 1)..models.len() {
-            let Some(fp_b) = models[j].visual_fingerprint.as_deref() else {
+            let key = repo::media::canonical_pair(models[i].id, models[j].id);
+            if let Some(record) = pair_map.get(&key) {
+                match record.decision.as_deref() {
+                    Some("confirmed") => {
+                        confirmed_peers[i].push(models[j].id);
+                        confirmed_peers[j].push(models[i].id);
+                        continue;
+                    }
+                    Some("ignored") => continue,
+                    _ => {}
+                }
+            }
+
+            let (Some(fp_a), Some(fp_b)) = (fp_a, models[j].visual_fingerprint.as_deref()) else {
                 continue;
             };
-            let dims_b = model_dims(&models[j]);
-            if let Some(matched) = match_visual_fingerprints(fp_a, dims_a, fp_b, dims_b) {
-                peers[i].push(SimilarPeerRef {
+            let Some(l1) = match_visual_fingerprints(fp_a, dims_a, fp_b, model_dims(&models[j]))
+            else {
+                continue;
+            };
+
+            // 命中 Level 1 粗筛 → 优先读缓存，否则对缩略图执行 Level 2 / Level 3 精查并落库缓存
+            let (is_match, similarity, refine_level) = if let Some(cached) = pair_map
+                .get(&key)
+                .filter(|row| row.refine_level >= 2 && row.refined_is_match.is_some())
+            {
+                (
+                    cached.refined_is_match.unwrap_or(false),
+                    cached
+                        .refined_similarity
+                        .map(|v| v.clamp(0, 100) as u8)
+                        .unwrap_or(l1.similarity),
+                    cached.refine_level,
+                )
+            } else {
+                match refine_pair_and_cache(db, storage, &models[i], &models[j], l1.similarity)
+                    .await
+                {
+                    Ok((res, saved)) => {
+                        pair_map.insert(key, saved);
+                        (res.is_match, res.similarity, res.refine_level)
+                    }
+                    Err(_) => (true, l1.similarity, 1),
+                }
+            };
+
+            if is_match {
+                similar_peers[i].push(SimilarPeerRef {
                     id: models[j].id,
-                    distance: matched.distance,
-                    similarity: matched.similarity,
+                    distance: l1.distance,
+                    similarity,
+                    refine_level,
                 });
-                peers[j].push(SimilarPeerRef {
+                similar_peers[j].push(SimilarPeerRef {
                     id: models[i].id,
-                    distance: matched.distance,
-                    similarity: matched.similarity,
+                    distance: l1.distance,
+                    similarity,
+                    refine_level,
                 });
             }
         }
     }
+
     Ok(models
         .into_iter()
-        .zip(peers)
-        .map(|(model, mut peer_list)| {
+        .zip(similar_peers.into_iter().zip(confirmed_peers))
+        .map(|(model, (mut peer_list, confirmed_list))| {
             peer_list.sort_by(|a, b| {
                 b.similarity
                     .cmp(&a.similarity)
@@ -152,9 +218,37 @@ pub async fn list_all(db: &DatabaseConnection) -> Result<Vec<MediaDto>, AppError
             });
             let mut dto = MediaDto::from(model);
             dto.similar_peers = peer_list;
+            dto.confirmed_peers = confirmed_list;
             dto
         })
         .collect())
+}
+
+pub async fn review_duplicate_pair(
+    db: &DatabaseConnection,
+    media_a_id: Uuid,
+    media_b_id: Uuid,
+    decision: &str,
+) -> Result<DuplicateReviewDto, AppError> {
+    if media_a_id == media_b_id {
+        return Err(AppError::InvalidRequest("不能对同一张媒体设置重复关系"));
+    }
+    let normalized = match decision.trim() {
+        "confirmed" => Some("confirmed"),
+        "ignored" => Some("ignored"),
+        "clear" | "" => None,
+        _ => return Err(AppError::InvalidRequest("无效的重复裁决类型")),
+    };
+    let found = repo::media::find_by_ids(db, &[media_a_id, media_b_id]).await?;
+    if found.len() < 2 {
+        return Err(AppError::NotFound);
+    }
+    let saved = repo::media::set_visual_pair_decision(db, media_a_id, media_b_id, normalized).await?;
+    Ok(DuplicateReviewDto {
+        media_a_id: saved.media_a_id,
+        media_b_id: saved.media_b_id,
+        decision: saved.decision,
+    })
 }
 
 pub async fn delete(
@@ -188,8 +282,8 @@ pub async fn persist_staged(
 ) -> Result<(MediaUploadDto, bool), AppError> {
     let StagedMedia {
         staging_path,
-        byte_size,
-        sha256,
+        mut byte_size,
+        mut sha256,
         sniffed,
         original_name,
         origin,
@@ -203,7 +297,13 @@ pub async fn persist_staged(
             return Err(error);
         }
     };
-    let dimensions = if kind.image {
+    if kind.mime == "video/mp4" {
+        if let Some((new_size, new_sha)) = maybe_faststart_mp4(&staging_path).await {
+            byte_size = new_size;
+            sha256 = new_sha;
+        }
+    }
+    let mut dimensions = if kind.image {
         match image_dimensions(&staging_path).await {
             Ok(dimensions) => Some(dimensions),
             Err(error) => {
@@ -278,7 +378,12 @@ pub async fn persist_staged(
                 Err(_) => (None, None, None, None),
             }
         } else {
-            (None, None, None, None)
+            // 视频（MP4 / WebM）：软依赖 ffmpeg/ffprobe 提取首帧有损 WebP 封面与分辨率
+            let enriched = enrich_video_media(storage, &final_path, &sha256).await;
+            if let (Some(w), Some(h)) = (enriched.width, enriched.height) {
+                dimensions = Some((w, h));
+            }
+            (enriched.card_key, enriched.thumb_key, None, None)
         };
 
     let (width, height) = dimensions
@@ -308,9 +413,9 @@ pub async fn persist_staged(
     match model {
         Ok(model) => {
             let similar_media = match model.visual_fingerprint.as_deref() {
-                Some(fp) => {
+                Some(_) => {
                     let _ = backfill_missing_perceptual_hashes(db, storage).await;
-                    find_similar_media(db, model.id, fp, model_dims(&model))
+                    find_similar_media(db, storage, &model)
                         .await
                         .unwrap_or_default()
                 }
@@ -322,6 +427,7 @@ pub async fn persist_staged(
                     id: item.media.id,
                     distance: item.distance,
                     similarity: item.similarity,
+                    refine_level: 2,
                 })
                 .collect();
             let mut dto = MediaDto::from(model);
@@ -444,26 +550,79 @@ fn model_dims(model: &media_assets::Model) -> Option<(i32, i32)> {
     }
 }
 
+fn preferred_image_path(storage: &MediaStorage, model: &media_assets::Model) -> PathBuf {
+    let key = model
+        .thumb_key
+        .as_deref()
+        .or(model.card_key.as_deref())
+        .unwrap_or(&model.storage_key);
+    storage.public_dir().join(key)
+}
+
+async fn refine_pair_and_cache(
+    db: &DatabaseConnection,
+    storage: &MediaStorage,
+    a: &media_assets::Model,
+    b: &media_assets::Model,
+    fallback_similarity: u8,
+) -> Result<(crate::ops::media::RefinedVisualResult, media_visual_pairs::Model), AppError> {
+    let path_a = preferred_image_path(storage, a);
+    let path_b = preferred_image_path(storage, b);
+    let res = match refine_visual_pair_files(path_a, path_b).await {
+        Ok(res) => res,
+        Err(_) => crate::ops::media::RefinedVisualResult {
+            is_match: true,
+            similarity: fallback_similarity,
+            refine_level: 1,
+        },
+    };
+    let saved = repo::media::upsert_visual_pair_cache(
+        db,
+        a.id,
+        b.id,
+        res.is_match,
+        res.similarity,
+        res.refine_level,
+    )
+    .await?;
+    Ok((res, saved))
+}
+
 async fn find_similar_media(
     db: &DatabaseConnection,
-    exclude_id: Uuid,
-    target_fp: &[u8],
-    target_dims: Option<(i32, i32)>,
+    storage: &MediaStorage,
+    target: &media_assets::Model,
 ) -> Result<Vec<SimilarMediaDto>, AppError> {
+    let Some(target_fp) = target.visual_fingerprint.as_deref() else {
+        return Ok(Vec::new());
+    };
+    let target_dims = model_dims(target);
     let candidates = repo::media::list_with_fingerprint(db).await?;
-    let mut matches: Vec<SimilarMediaDto> = candidates
-        .into_iter()
-        .filter(|row| row.id != exclude_id)
-        .filter_map(|row| {
-            let fp = row.visual_fingerprint.as_deref()?;
-            let matched = match_visual_fingerprints(target_fp, target_dims, fp, model_dims(&row))?;
-            Some(SimilarMediaDto {
+    let mut matches = Vec::new();
+    for row in candidates {
+        if row.id == target.id {
+            continue;
+        }
+        let Some(fp) = row.visual_fingerprint.as_deref() else {
+            continue;
+        };
+        let Some(l1) = match_visual_fingerprints(target_fp, target_dims, fp, model_dims(&row))
+        else {
+            continue;
+        };
+        let (is_match, similarity) =
+            match refine_pair_and_cache(db, storage, target, &row, l1.similarity).await {
+                Ok((res, _)) => (res.is_match, res.similarity),
+                Err(_) => (true, l1.similarity),
+            };
+        if is_match {
+            matches.push(SimilarMediaDto {
                 media: MediaDto::from(row),
-                distance: matched.distance,
-                similarity: matched.similarity,
-            })
-        })
-        .collect();
+                distance: l1.distance,
+                similarity,
+            });
+        }
+    }
     matches.sort_by(|a, b| {
         b.similarity
             .cmp(&a.similarity)
@@ -524,6 +683,58 @@ fn push_external_ref(refs: &mut Vec<ExternalRefDto>, url: String, usage: Externa
             usages: vec![usage],
         });
     }
+}
+
+/// 批量优化多段正文 HTML 中的图片与视频标签（单次 SQL `IN (...)` 批量查表，零 N+1）。
+pub async fn optimize_prose_html_batch<C: ConnectionTrait>(
+    db: &C,
+    html_list: Vec<String>,
+) -> Vec<String> {
+    if html_list.is_empty() {
+        return html_list;
+    }
+    let mut keys = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for item in &html_list {
+        for key in crate::markup::extract_local_media_keys(item) {
+            if seen.insert(key.clone()) {
+                keys.push(key);
+            }
+        }
+    }
+    let lookup: HashMap<String, crate::markup::ProseMediaInfo> = if keys.is_empty() {
+        HashMap::new()
+    } else {
+        repo::media::find_by_storage_keys(db, &keys)
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .map(|asset| {
+                (
+                    asset.storage_key,
+                    crate::markup::ProseMediaInfo {
+                        media_type: asset.media_type,
+                        card_key: asset.card_key,
+                        width: asset.width,
+                        height: asset.height,
+                    },
+                )
+            })
+            .collect()
+    };
+    html_list
+        .into_iter()
+        .map(|html| crate::markup::rewrite_prose_media(&html, &lookup))
+        .collect()
+}
+
+/// 单篇正文 HTML 媒体优化入口（图片懒加载 + card.webp 预览/灯箱原图 + 视频 poster/preload="none"）。
+pub async fn optimize_prose_html<C: ConnectionTrait>(db: &C, html: String) -> String {
+    optimize_prose_html_batch(db, vec![html])
+        .await
+        .into_iter()
+        .next()
+        .unwrap_or_default()
 }
 
 /// 解析首屏背景 `(url, focal position, zoom size)` 三元组，保持列表顺序并跳过缺失或非图片项。

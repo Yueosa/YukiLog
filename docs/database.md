@@ -93,6 +93,17 @@ outbox 或邮件供应商 webhook。
 
 文件本体保存在发布目录之外的媒体目录，数据库不保存 Base64。删除媒体前必须没有外键引用。
 
+### `media_visual_pairs`（迁移 `011_media_visual_pairs.sql`）
+
+| 字段 | 含义与读写 |
+| --- | --- |
+| `media_a_id`, `media_b_id` | 联合主键（强制 `media_a_id < media_b_id`），外键引用 `media_assets(id) ON DELETE CASCADE`。 |
+| `decision` | 人工裁决：`NULL`（仅自动缓存）、`'ignored'`（标为非重复永久忽略）、`'confirmed'`（确认同图归入多版本分组）。 |
+| `refined_is_match` | Level 2/3 高精度复核缓存结论（可选布尔）。 |
+| `refined_similarity` | 精查相似度百分比（`0–100`）。 |
+| `refine_level` | 复核深度（`1` / `2` / `3`）。 |
+| `updated_at` | 最近更新时间戳。 |
+
 ### `series`
 
 | 字段 | 含义与读写 |

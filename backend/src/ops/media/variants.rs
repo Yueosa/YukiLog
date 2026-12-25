@@ -1,4 +1,4 @@
-//! 媒体魔数探测、像素炸弹防护与图片变体（card / thumb WebP）生成。
+//! 媒体魔数探测、像素炸弹防护、有损 WebP 变体生成与三级渐进视觉查重（Level 1→2→3）。
 
 use std::path::Path;
 
@@ -11,7 +11,9 @@ const MAX_IMAGE_PIXELS: usize = 100_000_000;
 
 pub const VARIANT_CARD_EDGE: u32 = 1200;
 pub const VARIANT_THUMB_EDGE: u32 = 360;
-/// 208 字节多维视觉指纹布局：8B 水平 dHash + 8B 垂直 dHash + 192B (8×8×3) RGB 色彩网格。
+pub const VARIANT_WEBP_QUALITY: f32 = 82.0;
+
+/// 208 字节 Level 1 多维视觉指纹布局：8B 水平 dHash + 8B 垂直 dHash + 192B (8×8×3) RGB 色彩网格。
 pub const VISUAL_FINGERPRINT_LEN: usize = 16 + 8 * 8 * 3;
 const MAX_AXIS_HASH_DISTANCE: u32 = 6;
 const MAX_COMBINED_HASH_DISTANCE: u32 = 10;
@@ -19,10 +21,31 @@ const MAX_RGB_MAE: f32 = 16.0;
 const MAX_RGB_P90: f32 = 30.0;
 const MAX_ASPECT_RATIO_DIFF: f64 = 0.08;
 
+// Level 2（32×32 中频色彩分布 + 归一化互相关）阈值
+const L2_REJECT_NCC: f32 = 0.92;
+const L2_REJECT_MAE: f32 = 14.0;
+const L2_REJECT_P98: f32 = 42.0;
+const L2_REJECT_TOP5_MEAN: f32 = 34.0;
+const L2_ACCEPT_NCC: f32 = 0.975;
+const L2_ACCEPT_MAE: f32 = 6.5;
+const L2_ACCEPT_P98: f32 = 20.0;
+const L2_ACCEPT_TOP5_MEAN: f32 = 16.0;
+
+// Level 3（64×64 分块局部 8×8 SSIM）阈值
+const L3_ACCEPT_MEAN_SSIM: f32 = 0.88;
+const L3_ACCEPT_P05_SSIM: f32 = 0.62;
+
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct VisualMatch {
     pub distance: u32,
     pub similarity: u8,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct RefinedVisualResult {
+    pub is_match: bool,
+    pub similarity: u8,
+    pub refine_level: i16,
 }
 
 #[derive(Copy, Clone)]
@@ -100,7 +123,7 @@ pub async fn image_dimensions(path: &Path) -> Result<(i32, i32), AppError> {
     ))
 }
 
-/// 变体仅面向可直接解码的位图格式；AVIF 与视频不生成变体。
+/// 位图变体仅面向可直接解码的图片格式；AVIF 跳过，视频由 `video.rs` 单独抽帧生成 poster 变体。
 pub fn supports_variants(media_type: &str) -> bool {
     matches!(
         media_type,
@@ -116,12 +139,54 @@ pub fn variant_keys(hash_hex: &str) -> (String, String) {
     )
 }
 
-/// 计算 208 字节多维视觉指纹 `(h_dhash_i64, fingerprint_bytes)`：
+/// 使用 Google libwebp 编码真有损 WebP（自动识别是否含真实透明通道，不透明图走 RGB 体积更小）。
+pub fn encode_lossy_webp(image: &image::DynamicImage, quality: f32) -> Vec<u8> {
+    let needs_alpha = if image.color().has_alpha() {
+        let rgba = image.to_rgba8();
+        let has_transparency = rgba.pixels().any(|p| p[3] < 255);
+        if has_transparency {
+            return webp::Encoder::from_rgba(rgba.as_raw(), rgba.width(), rgba.height())
+                .encode(quality)
+                .to_vec();
+        }
+        false
+    } else {
+        false
+    };
+    debug_assert!(!needs_alpha);
+    let rgb = image.to_rgb8();
+    webp::Encoder::from_rgb(rgb.as_raw(), rgb.width(), rgb.height())
+        .encode(quality)
+        .to_vec()
+}
+
+/// 将已解码图像写入 `card.webp`（最长边 1200）与 `thumb.webp`（最长边 360），失败时自动清理半成品。
+/// 图片上传变体与视频首帧 poster 封面共用。
+pub fn write_variant_pair_from_image(
+    public_dir: &Path,
+    image: &image::DynamicImage,
+    hash_hex: &str,
+) -> Result<(String, String), std::io::Error> {
+    let (card_key, thumb_key) = variant_keys(hash_hex);
+    for (key, max_edge) in [
+        (&card_key, VARIANT_CARD_EDGE),
+        (&thumb_key, VARIANT_THUMB_EDGE),
+    ] {
+        let result = write_variant(public_dir, key, image, max_edge);
+        if let Err(error) = result {
+            for written in [&card_key, &thumb_key] {
+                let _ = std::fs::remove_file(public_dir.join(written));
+            }
+            return Err(error);
+        }
+    }
+    Ok((card_key, thumb_key))
+}
+
+/// 计算 208 字节 Level 1 多维视觉指纹 `(h_dhash_i64, fingerprint_bytes)`：
 /// - 前 8 字节：水平 64 位 dHash（9×8 灰度 `left > right`）
 /// - 次 8 字节：垂直 64 位 dHash（8×9 灰度 `top > bottom`）
 /// - 后 192 字节：8×8 RGB 色彩均值网格
-/// 同时覆盖结构梯度与局部色彩分布，能准确捕获格式/分辨率/压缩不同的同图，
-/// 并有效过滤同壁纸或同暗色主题的不同界面截图。
 pub fn compute_visual_fingerprint(image: &image::DynamicImage) -> (i64, Vec<u8>) {
     let gray = image.grayscale();
     let horiz = gray
@@ -156,8 +221,7 @@ pub fn compute_visual_fingerprint(image: &image::DynamicImage) -> (i64, Vec<u8>)
     (h_bits as i64, fp)
 }
 
-/// 比较两张图片的多维视觉指纹与宽高比，仅在双向梯度、全局色彩均值、局部 90 分位色差
-/// 与宽高比全部满足严格阈值时才判定为高度相似重复图。
+/// Level 1 全库高速粗筛：比较 208 字节指纹与宽高比。
 pub fn match_visual_fingerprints(
     a: &[u8],
     a_dims: Option<(i32, i32)>,
@@ -186,7 +250,10 @@ pub fn match_visual_fingerprints(
     let dh = (ah ^ bh).count_ones();
     let dv = (av ^ bv).count_ones();
     let combined = dh + dv;
-    if dh > MAX_AXIS_HASH_DISTANCE || dv > MAX_AXIS_HASH_DISTANCE || combined > MAX_COMBINED_HASH_DISTANCE {
+    if dh > MAX_AXIS_HASH_DISTANCE
+        || dv > MAX_AXIS_HASH_DISTANCE
+        || combined > MAX_COMBINED_HASH_DISTANCE
+    {
         return None;
     }
 
@@ -206,7 +273,7 @@ pub fn match_visual_fingerprints(
         return None;
     }
     cell_diffs.sort_by(|x, y| x.total_cmp(y));
-    let p90 = cell_diffs[57]; // 64 * 0.90 ≈ 57.6
+    let p90 = cell_diffs[57];
     if p90 > MAX_RGB_P90 {
         return None;
     }
@@ -220,6 +287,187 @@ pub fn match_visual_fingerprints(
         distance: combined,
         similarity,
     })
+}
+
+/// Level 2（32×32 中频色差 + NCC）→ Level 3（64×64 8×8 分块局部 SSIM）高精度渐进复核。
+/// 仅针对通过 Level 1 粗筛的极少数候选对运行，且优先读取磁盘 360px 缩略图。
+pub fn refine_visual_pair_images(
+    img_a: &image::DynamicImage,
+    img_b: &image::DynamicImage,
+) -> RefinedVisualResult {
+    // ===== Level 2: 32×32 中频 RGB 分布与灰度归一化互相关 =====
+    let rgb_a = img_a
+        .resize_exact(32, 32, image::imageops::FilterType::Triangle)
+        .to_rgb8();
+    let rgb_b = img_b
+        .resize_exact(32, 32, image::imageops::FilterType::Triangle)
+        .to_rgb8();
+
+    let mut diffs = [0.0_f32; 1024];
+    let mut gray_a = [0.0_f32; 1024];
+    let mut gray_b = [0.0_f32; 1024];
+    let mut diff_sum = 0.0_f32;
+    let mut mean_a = 0.0_f32;
+    let mut mean_b = 0.0_f32;
+
+    for i in 0..1024 {
+        let o = i * 3;
+        let ra = rgb_a.as_raw()[o] as f32;
+        let ga = rgb_a.as_raw()[o + 1] as f32;
+        let ba = rgb_a.as_raw()[o + 2] as f32;
+        let rb = rgb_b.as_raw()[o] as f32;
+        let gb = rgb_b.as_raw()[o + 1] as f32;
+        let bb = rgb_b.as_raw()[o + 2] as f32;
+
+        let d = ((ra - rb).abs() + (ga - gb).abs() + (ba - bb).abs()) / 3.0;
+        diffs[i] = d;
+        diff_sum += d;
+
+        let la = 0.299 * ra + 0.587 * ga + 0.114 * ba;
+        let lb = 0.299 * rb + 0.587 * gb + 0.114 * bb;
+        gray_a[i] = la;
+        gray_b[i] = lb;
+        mean_a += la;
+        mean_b += lb;
+    }
+
+    let mae32 = diff_sum / 1024.0;
+    mean_a /= 1024.0;
+    mean_b /= 1024.0;
+
+    let mut cov = 0.0_f32;
+    let mut var_a = 0.0_f32;
+    let mut var_b = 0.0_f32;
+    for i in 0..1024 {
+        let da = gray_a[i] - mean_a;
+        let db = gray_b[i] - mean_b;
+        cov += da * db;
+        var_a += da * da;
+        var_b += db * db;
+    }
+    let ncc32 = if var_a < 1e-4 && var_b < 1e-4 {
+        if mae32 <= 4.0 { 1.0 } else { 0.0 }
+    } else if var_a < 1e-4 || var_b < 1e-4 {
+        0.0
+    } else {
+        (cov / (var_a.sqrt() * var_b.sqrt())).clamp(-1.0, 1.0)
+    };
+
+    diffs.sort_by(|x, y| x.total_cmp(y));
+    let p98 = diffs[1003]; // 1024 * 0.98 ≈ 1003.5
+    let top5_count = 51_usize; // 最差异的 Top 5% 区域
+    let top5_mean = diffs[1024 - top5_count..].iter().sum::<f32>() / top5_count as f32;
+
+    let l2_sim = ((ncc32.max(0.0) * 0.6 + (1.0 - (mae32 / 255.0).min(1.0)) * 0.4) * 100.0)
+        .round()
+        .clamp(0.0, 100.0) as u8;
+
+    if ncc32 < L2_REJECT_NCC
+        || mae32 > L2_REJECT_MAE
+        || p98 > L2_REJECT_P98
+        || top5_mean > L2_REJECT_TOP5_MEAN
+    {
+        return RefinedVisualResult {
+            is_match: false,
+            similarity: l2_sim,
+            refine_level: 2,
+        };
+    }
+
+    if ncc32 >= L2_ACCEPT_NCC
+        && mae32 <= L2_ACCEPT_MAE
+        && p98 <= L2_ACCEPT_P98
+        && top5_mean <= L2_ACCEPT_TOP5_MEAN
+    {
+        return RefinedVisualResult {
+            is_match: true,
+            similarity: l2_sim,
+            refine_level: 2,
+        };
+    }
+
+    // ===== Level 3: 64×64 划分为 8×8 个 8×8 子块逐块计算局部 SSIM =====
+    let luma_a = img_a
+        .grayscale()
+        .resize_exact(64, 64, image::imageops::FilterType::Triangle)
+        .to_luma8();
+    let luma_b = img_b
+        .grayscale()
+        .resize_exact(64, 64, image::imageops::FilterType::Triangle)
+        .to_luma8();
+
+    const C1: f32 = 6.5025; // (0.01 * 255)^2
+    const C2: f32 = 58.5225; // (0.03 * 255)^2
+    let mut block_ssims = [0.0_f32; 64];
+    let mut ssim_sum = 0.0_f32;
+
+    for by in 0..8_u32 {
+        for bx in 0..8_u32 {
+            let mut sum_a = 0.0_f32;
+            let mut sum_b = 0.0_f32;
+            let mut sum_aa = 0.0_f32;
+            let mut sum_bb = 0.0_f32;
+            let mut sum_ab = 0.0_f32;
+            for dy in 0..8_u32 {
+                for dx in 0..8_u32 {
+                    let a = luma_a.get_pixel(bx * 8 + dx, by * 8 + dy)[0] as f32;
+                    let b = luma_b.get_pixel(bx * 8 + dx, by * 8 + dy)[0] as f32;
+                    sum_a += a;
+                    sum_b += b;
+                    sum_aa += a * a;
+                    sum_bb += b * b;
+                    sum_ab += a * b;
+                }
+            }
+            let mu_a = sum_a / 64.0;
+            let mu_b = sum_b / 64.0;
+            let var_a = (sum_aa / 64.0 - mu_a * mu_a).max(0.0);
+            let var_b = (sum_bb / 64.0 - mu_b * mu_b).max(0.0);
+            let cov_ab = sum_ab / 64.0 - mu_a * mu_b;
+            let numerator = (2.0 * mu_a * mu_b + C1) * (2.0 * cov_ab + C2);
+            let denominator = (mu_a * mu_a + mu_b * mu_b + C1) * (var_a + var_b + C2);
+            let ssim = (numerator / denominator).clamp(-1.0, 1.0);
+            let idx = (by * 8 + bx) as usize;
+            block_ssims[idx] = ssim;
+            ssim_sum += ssim;
+        }
+    }
+
+    let mean_ssim = ssim_sum / 64.0;
+    block_ssims.sort_by(|x, y| x.total_cmp(y));
+    let p05_ssim = block_ssims[3]; // 64 块里第 4 差（过滤极端单格压缩噪点，捕获局部弹窗/内容变更）
+
+    let l3_sim = ((mean_ssim.max(0.0) * 0.7 + ncc32.max(0.0) * 0.3) * 100.0)
+        .round()
+        .clamp(0.0, 100.0) as u8;
+    let is_match = mean_ssim >= L3_ACCEPT_MEAN_SSIM && p05_ssim >= L3_ACCEPT_P05_SSIM;
+
+    RefinedVisualResult {
+        is_match,
+        similarity: l3_sim,
+        refine_level: 3,
+    }
+}
+
+/// 异步从磁盘加载两张图片（优先 360px `thumb.webp`）并在阻塞线程池执行 Level 2/3 复核。
+pub async fn refine_visual_pair_files(
+    path_a: std::path::PathBuf,
+    path_b: std::path::PathBuf,
+) -> Result<RefinedVisualResult, AppError> {
+    tokio::task::spawn_blocking(move || -> Result<RefinedVisualResult, std::io::Error> {
+        let img_a = image::ImageReader::open(&path_a)?
+            .with_guessed_format()?
+            .decode()
+            .map_err(std::io::Error::other)?;
+        let img_b = image::ImageReader::open(&path_b)?
+            .with_guessed_format()?
+            .decode()
+            .map_err(std::io::Error::other)?;
+        Ok(refine_visual_pair_images(&img_a, &img_b))
+    })
+    .await
+    .map_err(|_| AppError::Internal("media refine task"))?
+    .map_err(AppError::from)
 }
 
 /// 将带符号 `i64` dHash 编码为定长 16 位小写十六进制字符串。
@@ -241,7 +489,7 @@ pub async fn compute_fingerprint_file(path: std::path::PathBuf) -> Result<(i64, 
     .map_err(AppError::from)
 }
 
-/// 异步入口：单次解码同时产出 `card.webp`、`thumb.webp`、64 位 dHash 与 208 字节多维视觉指纹。
+/// 异步入口：单次解码同时产出有损 WebP `card.webp`/`thumb.webp`、64 位 dHash 与 208 字节视觉指纹。
 pub async fn generate_variants_and_hash(
     media: &MediaStorage,
     sha256: &[u8],
@@ -258,8 +506,8 @@ pub async fn generate_variants_and_hash(
     .map_err(AppError::from)
 }
 
-/// 异步入口：解码/缩放/编码全部放进阻塞线程池，不占 async runtime。
-/// `yukilog-admin backfill-variants` 回填命令共用。
+/// 异步入口：解码/缩放/有损 WebP 编码全部放进阻塞线程池，不占 async runtime。
+/// `yukilog-admin media-backfill-variants` 回填命令共用。
 pub async fn generate_variants(
     media: &MediaStorage,
     sha256: &[u8],
@@ -270,7 +518,7 @@ pub async fn generate_variants(
 }
 
 /// 同步核心（可单测）：解码原图（GIF 取首帧）→ 计算视觉指纹 → 最长边等比缩到目标边长（只缩
-/// 不放）→ webp 编码写盘；失败时清掉已写出的半成品，保证两档全有或全无。
+/// 不放）→ 有损 WebP 编码写盘；失败时清掉已写出的半成品，保证两档全有或全无。
 fn render_variant_files_with_hash(
     public_dir: &Path,
     source: &Path,
@@ -281,19 +529,7 @@ fn render_variant_files_with_hash(
         .decode()
         .map_err(std::io::Error::other)?;
     let (dhash, fingerprint) = compute_visual_fingerprint(&image);
-    let (card_key, thumb_key) = variant_keys(hash_hex);
-    for (key, max_edge) in [
-        (&card_key, VARIANT_CARD_EDGE),
-        (&thumb_key, VARIANT_THUMB_EDGE),
-    ] {
-        let result = write_variant(public_dir, key, &image, max_edge);
-        if let Err(error) = result {
-            for written in [&card_key, &thumb_key] {
-                let _ = std::fs::remove_file(public_dir.join(written));
-            }
-            return Err(error);
-        }
-    }
+    let (card_key, thumb_key) = write_variant_pair_from_image(public_dir, &image, hash_hex)?;
     Ok((card_key, thumb_key, dhash, fingerprint))
 }
 
@@ -319,13 +555,7 @@ fn write_variant(
     } else {
         image.clone()
     };
-    let mut bytes = Vec::new();
-    variant
-        .write_to(
-            &mut std::io::Cursor::new(&mut bytes),
-            image::ImageFormat::WebP,
-        )
-        .map_err(std::io::Error::other)?;
+    let bytes = encode_lossy_webp(&variant, VARIANT_WEBP_QUALITY);
     let path = public_dir.join(key);
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
@@ -364,7 +594,6 @@ mod tests {
         format!("ab{}", "cd".repeat(31))
     }
 
-    /// 生成渐变图，避免纯色把编码结果压成玩具尺寸
     fn gradient_rgb(width: u32, height: u32) -> image::RgbImage {
         let mut image = image::RgbImage::new(width, height);
         for (x, y, pixel) in image.enumerate_pixels_mut() {
@@ -384,7 +613,7 @@ mod tests {
     }
 
     #[test]
-    fn variants_shrink_large_png() {
+    fn variants_shrink_large_png_with_lossy_webp() {
         let dir = temp_dir("png");
         let source = dir.join("source.png");
         gradient_rgb(2400, 1800).save(&source).unwrap();
@@ -395,6 +624,10 @@ mod tests {
         assert_eq!(thumb_key, format!("ab/{hash}.thumb.webp"));
         assert_eq!(decode_dimensions(&dir.join(&card_key)), (1200, 900));
         assert_eq!(decode_dimensions(&dir.join(&thumb_key)), (360, 270));
+        // 有损 WebP 应显著小于原始大图
+        let src_len = std::fs::metadata(&source).unwrap().len();
+        let card_len = std::fs::metadata(dir.join(&card_key)).unwrap().len();
+        assert!(card_len < src_len / 2, "card={card_len}, src={src_len}");
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -447,59 +680,58 @@ mod tests {
     }
 
     #[test]
-    fn visual_fingerprint_matches_resized_copies_and_rejects_shared_bg_ui_screenshots() {
-        let dir = temp_dir("vfp");
-        let base_fn = |x: u32, y: u32| {
-            let rx = (x as f32 / 1200.0 * std::f32::consts::TAU).sin();
-            let ry = (y as f32 / 900.0 * std::f32::consts::PI).cos();
-            let v = (((rx * 0.5 + 0.5) * 180.0 + (ry * 0.5 + 0.5) * 75.0) as u8).clamp(0, 255);
-            image::Rgb([v, v.saturating_sub(20), 255 - v / 2])
+    fn refine_cascade_accepts_reencoded_copy_and_rejects_same_wallpaper_different_modals() {
+        // 构造带复杂斜向渐变背景的 360×200 壁纸
+        let make_wallpaper = || {
+            image::RgbImage::from_fn(360, 200, |x, y| {
+                let r = ((x as f32 * 0.45 + y as f32 * 0.3).sin().abs() * 140.0 + 35.0) as u8;
+                let g = ((x as f32 * 0.25 + 40.0).min(200.0)) as u8;
+                let b = ((y as f32 * 0.9 + 50.0).min(230.0)) as u8;
+                image::Rgb([r, g, b])
+            })
         };
-        let original_img = image::DynamicImage::ImageRgb8(image::RgbImage::from_fn(1200, 900, base_fn));
-        let png_path = dir.join("orig.png");
-        let jpg_path = dir.join("resized.jpg");
-        original_img.save(&png_path).unwrap();
-        original_img.thumbnail(360, 360).save(&jpg_path).unwrap();
 
-        let (h_png, fp_png) =
-            compute_visual_fingerprint(&image::ImageReader::open(&png_path).unwrap().decode().unwrap());
-        let (_, fp_jpg) =
-            compute_visual_fingerprint(&image::ImageReader::open(&jpg_path).unwrap().decode().unwrap());
-        assert_eq!(format_dhash_hex(h_png).len(), 16);
-        assert_eq!(fp_png.len(), VISUAL_FINGERPRINT_LEN);
-
-        let dup = match_visual_fingerprints(&fp_png, Some((1200, 900)), &fp_jpg, Some((360, 270)))
-            .expect("resized JPEG copy of same image must match");
-        assert!(dup.similarity >= 95, "expected >=95% similarity, got {}", dup.similarity);
-
-        // 同壁纸但中间叠加不同对话框/表格的界面截图必须被拒绝（防止误报）
-        let ui_dialog = image::DynamicImage::ImageRgb8(image::RgbImage::from_fn(1200, 900, |x, y| {
-            if (300..900).contains(&x) && (220..680).contains(&y) {
-                image::Rgb([240, 240, 246])
-            } else {
-                base_fn(x, y)
-            }
-        }));
-        let ui_table = image::DynamicImage::ImageRgb8(image::RgbImage::from_fn(1200, 900, |x, y| {
-            if (80..1120).contains(&x) && (420..820).contains(&y) {
-                image::Rgb([245, 246, 250])
-            } else {
-                base_fn(x, y)
-            }
-        }));
-        let (_, fp_dialog) = compute_visual_fingerprint(&ui_dialog);
-        let (_, fp_table) = compute_visual_fingerprint(&ui_table);
+        // 场景 A：原图 vs 缩放后有损 WebP 再解码（模拟 18.8MB PNG vs 407KB WebP）
+        let orig = image::DynamicImage::ImageRgb8(make_wallpaper());
+        let resized = orig.thumbnail(240, 133);
+        let webp_bytes = encode_lossy_webp(&resized, 75.0);
+        let copy = image::load_from_memory(&webp_bytes).unwrap();
+        let res_same = refine_visual_pair_images(&orig, &copy);
         assert!(
-            match_visual_fingerprints(&fp_dialog, Some((1200, 900)), &fp_table, Some((1200, 900)))
-                .is_none(),
-            "different UI screens sharing the same wallpaper must NOT be flagged as duplicates"
+            res_same.is_match && res_same.similarity >= 95,
+            "expected re-encoded copy to match, got {res_same:?}"
         );
 
-        // 宽高比差异过大时直接排除
-        assert!(
-            match_visual_fingerprints(&fp_png, Some((1200, 900)), &fp_jpg, Some((900, 900)))
-                .is_none()
+        // 场景 B：相同壁纸 + 中央近似位置但尺寸与内容不同的半透明白色 UI 弹窗
+        let blend_box = |img: &mut image::RgbImage, x0: u32, y0: u32, x1: u32, y1: u32, accent: [u8; 3]| {
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    let p = img.get_pixel_mut(x, y);
+                    p[0] = ((p[0] as u16 * 3 + 245 * 7) / 10) as u8;
+                    p[1] = ((p[1] as u16 * 3 + 245 * 7) / 10) as u8;
+                    p[2] = ((p[2] as u16 * 3 + 248 * 7) / 10) as u8;
+                }
+            }
+            // 按钮色块
+            for y in (y0 + 18)..(y0 + 34).min(y1) {
+                for x in (x0 + 16)..(x0 + 78).min(x1) {
+                    *img.get_pixel_mut(x, y) = image::Rgb(accent);
+                }
+            }
+        };
+
+        let mut ui_a = make_wallpaper();
+        blend_box(&mut ui_a, 18, 56, 342, 148, [180, 60, 210]); // 宽扁弹窗 + 左上紫按钮
+        let mut ui_b = make_wallpaper();
+        blend_box(&mut ui_b, 56, 36, 304, 166, [55, 135, 220]); // 窄高弹窗 + 蓝按钮
+
+        let res_ui = refine_visual_pair_images(
+            &image::DynamicImage::ImageRgb8(ui_a),
+            &image::DynamicImage::ImageRgb8(ui_b),
         );
-        std::fs::remove_dir_all(&dir).ok();
+        assert!(
+            !res_ui.is_match,
+            "expected same-wallpaper different UI modals to be rejected, got {res_ui:?}"
+        );
     }
 }

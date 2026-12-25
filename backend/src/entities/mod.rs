@@ -20,6 +20,7 @@ pub mod dynamics;
 pub mod email_deliveries;
 pub mod friend_links;
 pub mod media_assets;
+pub mod media_visual_pairs;
 pub mod series;
 pub mod series_chapters;
 pub mod site_settings;

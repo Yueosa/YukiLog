@@ -201,8 +201,25 @@ fn sanitize_with_source_map(html: &str, source_map: bool) -> String {
         .add_tag_attributes("details", ["open"])
         .add_tag_attributes("pre", ["style", "data-lang"])
         .add_tag_attributes("span", ["style"])
-        .add_tag_attributes("img", ["data-width", "data-group"])
-        .add_tag_attributes("video", ["src", "controls", "preload", "aria-label", "data-width", "data-group"])
+        .add_tag_attributes(
+            "img",
+            ["data-width", "data-group", "data-zoom-src", "loading", "decoding", "width", "height"],
+        )
+        .add_tag_attributes(
+            "video",
+            [
+                "src",
+                "controls",
+                "preload",
+                "poster",
+                "playsinline",
+                "width",
+                "height",
+                "aria-label",
+                "data-width",
+                "data-group",
+            ],
+        )
         .add_tag_attributes("audio", ["src", "controls", "preload", "aria-label", "data-width", "data-group"])
         .add_tag_attributes("div", ["data-kind", "data-autoplay"])
         .add_generic_attributes(["id", "class"])

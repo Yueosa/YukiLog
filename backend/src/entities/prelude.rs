@@ -17,6 +17,7 @@ pub use super::dynamics::Entity as Dynamics;
 pub use super::email_deliveries::Entity as EmailDeliveries;
 pub use super::friend_links::Entity as FriendLinks;
 pub use super::media_assets::Entity as MediaAssets;
+pub use super::media_visual_pairs::Entity as MediaVisualPairs;
 pub use super::series::Entity as Series;
 pub use super::series_chapters::Entity as SeriesChapters;
 pub use super::site_settings::Entity as SiteSettings;

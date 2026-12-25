@@ -257,10 +257,17 @@ async fn build_dynamic_cards(
     let ids: Vec<Uuid> = models.iter().map(|model| model.id).collect();
     let likes = repo::public_query::dynamic_like_counts_batch(&state.database, &ids).await?;
     let mut media_map = repo::dynamics::load_media_batch(&state.database, &ids).await?;
+    let raw_htmls: Vec<String> = models
+        .iter()
+        .map(|item| markup::render(&item.content_markdown).html)
+        .collect();
+    let optimized_htmls =
+        crate::service::media::optimize_prose_html_batch(&state.database, raw_htmls).await;
     let now = Utc::now().fixed_offset();
     Ok(models
         .into_iter()
-        .map(|item| {
+        .zip(optimized_htmls)
+        .map(|(item, content_html)| {
             let published_at = item.published_at.expect("published dynamic has timestamp");
             let media = media_map
                 .remove(&item.id)
@@ -276,7 +283,7 @@ async fn build_dynamic_cards(
             DynamicCard {
                 id: item.id,
                 short_id: crate::service::dynamics::short_id(item.id),
-                content_html: markup::render(&item.content_markdown).html,
+                content_html,
                 mood: item.mood,
                 published: date(published_at),
                 time_iso: published_at.to_rfc3339(),

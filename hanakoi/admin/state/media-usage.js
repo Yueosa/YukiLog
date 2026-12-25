@@ -11,6 +11,7 @@ export const MEDIA_CATEGORY_ORDER = Object.freeze([
   'unused',
   'used',
   'similar',
+  'confirmed',
   'hero',
   'masthead',
   'article_cover',
@@ -43,6 +44,7 @@ export function matchesMediaCategory(item, category) {
   if (category === 'unused') return !item._isUsed;
   if (category === 'used') return Boolean(item._isUsed);
   if (category === 'similar') return Boolean(item._similarPeers?.length);
+  if (category === 'confirmed') return Boolean(item._confirmedPeers?.length);
   return Array.isArray(item._usages) && item._usages.includes(category);
 }
 
@@ -197,6 +199,49 @@ export function classifyMediaList(mediaList, store) {
   const clusterOrder = new Map();
   let nextCluster = 1;
 
+  // 同步构建人工「确认同图」多版本连通分组（confirmed_peers）
+  const confirmedByIdx = new Map();
+  const cParent = new Map();
+  const findCRoot = (x) => {
+    let r = x;
+    while (cParent.has(r) && cParent.get(r) !== r) r = cParent.get(r);
+    let cur = x;
+    while (cParent.has(cur) && cParent.get(cur) !== r) {
+      const next = cParent.get(cur);
+      cParent.set(cur, r);
+      cur = next;
+    }
+    return r;
+  };
+  const unionC = (a, b) => {
+    const ra = findCRoot(a);
+    const rb = findCRoot(b);
+    if (ra !== rb) cParent.set(rb, ra);
+  };
+  const addConfirmedEdge = (fromIdx, toId) => {
+    let arr = confirmedByIdx.get(fromIdx);
+    if (!arr) {
+      arr = [];
+      confirmedByIdx.set(fromIdx, arr);
+    }
+    if (!arr.includes(toId)) arr.push(toId);
+  };
+
+  for (let i = 0; i < list.length; i += 1) {
+    const rawConfirmed = Array.isArray(list[i].confirmed_peers) ? list[i].confirmed_peers : [];
+    for (const peerId of rawConfirmed) {
+      const j = idxById.get(peerId);
+      if (j === undefined || j === i) continue;
+      if (!cParent.has(i)) cParent.set(i, i);
+      if (!cParent.has(j)) cParent.set(j, j);
+      unionC(i, j);
+      addConfirmedEdge(i, list[j].id);
+      addConfirmedEdge(j, list[i].id);
+    }
+  }
+  const confirmedGroupOrder = new Map();
+  let nextConfirmedGroup = 1;
+
   return list.map((item, idx) => {
     const found = usageMap.get(item.id);
     const ordered = found
@@ -214,6 +259,13 @@ export function classifyMediaList(mediaList, store) {
       if (!clusterOrder.has(root)) clusterOrder.set(root, nextCluster++);
       cluster = clusterOrder.get(root);
     }
+    const confirmedPeers = confirmedByIdx.get(idx) || [];
+    let confirmedGroup = 0;
+    if (confirmedPeers.length) {
+      const root = findCRoot(idx);
+      if (!confirmedGroupOrder.has(root)) confirmedGroupOrder.set(root, nextConfirmedGroup++);
+      confirmedGroup = confirmedGroupOrder.get(root);
+    }
     return {
       ...item,
       _usages: ordered,
@@ -224,6 +276,8 @@ export function classifyMediaList(mediaList, store) {
       _similarPeers: peers,
       _similarCluster: cluster,
       _bestSimilarity: peers.length ? peers[0].similarity : 0,
+      _confirmedPeers: confirmedPeers,
+      _confirmedGroup: confirmedGroup,
     };
   });
 }
@@ -238,6 +292,7 @@ export function buildMediaCategoryOptions(classified) {
   for (const item of list) {
     if (item._isUsed) counts.set('used', (counts.get('used') || 0) + 1);
     if (item._similarPeers?.length) counts.set('similar', (counts.get('similar') || 0) + 1);
+    if (item._confirmedPeers?.length) counts.set('confirmed', (counts.get('confirmed') || 0) + 1);
     const usages = Array.isArray(item._usages) && item._usages.length ? item._usages : ['unused'];
     for (const u of usages) {
       counts.set(u, (counts.get(u) || 0) + 1);

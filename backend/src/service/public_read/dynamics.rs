@@ -68,9 +68,16 @@ pub(super) async fn dynamic_items(
     let comment_counts = repo::public_query::visible_comment_counts_for_dynamics(db, &ids).await?;
     let mut media_map = repo::dynamics::load_media_batch(db, &ids).await?;
 
+    let raw_htmls: Vec<String> = models
+        .iter()
+        .map(|model| markup::render(&model.content_markdown).html)
+        .collect();
+    let optimized_htmls = crate::service::media::optimize_prose_html_batch(db, raw_htmls).await;
+
     Ok(models
         .into_iter()
-        .map(|model| {
+        .zip(optimized_htmls)
+        .map(|(model, content_html)| {
             let published_at = model.published_at.expect("published dynamic has timestamp");
             let assets = media_map.remove(&model.id).unwrap_or_default();
             let media_urls: Vec<String> = assets
@@ -84,7 +91,7 @@ pub(super) async fn dynamic_items(
             DynamicItem {
                 id: model.id,
                 short_id: crate::service::dynamics::short_id(model.id),
-                content_html: markup::render(&model.content_markdown).html,
+                content_html,
                 mood: model.mood,
                 media_urls,
                 media_card_urls,

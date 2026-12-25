@@ -48,6 +48,7 @@
   外链拉取带完整 SSRF 防护（仅 `http(s)`、禁止 URL 凭据、逐跳解析并拒绝内网/保留 IP、最多 3 跳、15MB 上限、魔数探测）；
 - `GET /api/admin/media/external-refs`：实时扫描文章/动态正文的
   `![alt](http...)` 外链图片，按 URL 归组返回 `usages`（kind/id/label）；
+- `PUT /api/admin/media/duplicate-review`：对一对媒体设置或清除人工重复裁决（`{ media_a_id, media_b_id, decision: "confirmed" | "ignored" | "clear" }`），用于标记「非重复」永久忽略或「确认同图」归入同图多版本分组；
 - `DELETE /api/admin/media/{id}`：删除媒体记录并尝试删除磁盘文件。仍被引用时
   返回 `409` 与 `references` 引用清单（文章封面 `article_cover`、系列封面
   `series_cover`、动态配图 `dynamic_media`、站点头像 `site_avatar`、刊头背景

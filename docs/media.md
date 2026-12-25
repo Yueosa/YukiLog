@@ -23,39 +23,31 @@ YUKILOG_MEDIA_DIR/
 - 最终路径为 `<hash-prefix>/<sha256>.<trusted-extension>`；
 - 相同内容复用已有文件和 `media_assets` 记录。
 
-## 图片变体
+## 图片与视频变体
 
-JPEG、PNG、WebP、GIF 图片落盘原图后，在阻塞线程池生成两档 webp 变体，
-与原图同目录、同哈希前缀：
+JPEG、PNG、WebP、GIF 图片落盘原图后，在阻塞线程池使用 Google `libwebp` 生成两档**真有损 WebP（Quality 82，自动保留透明通道）**变体，与原图同目录、同哈希前缀：
 
 | 变体 | 文件 | 最长边 | 用途 |
 | --- | --- | --- | --- |
-| `card` | `<hash>.card.webp` | 1200 | 封面、列表卡片 |
-| `thumb` | `<hash>.thumb.webp` | 360 | 缩略图、九宫格 |
+| `card` | `<hash>.card.webp` | 1200 | 封面、列表卡片、正文静图预览、视频首帧 poster |
+| `thumb` | `<hash>.thumb.webp` | 360 | 缩略图、媒体库卡片、三级视觉复核输入 |
 
-- 等比缩放、只缩不放；GIF 取首帧；AVIF 与视频不生成变体；
-- 变体使用 webp 无损编码（image-webp 目前只提供 VP8L 无损，没有纯 Rust
-  有损实现）；尺寸先砍到 1200/360 后体积仍远小于原图；
-- 生成失败不致命：记 warning，变体列留 `NULL`，原图照常入库；
-- 变体的 storage key 记录在 `media_assets.card_key` / `thumb_key`，
-  响应字段为 `card_url` / `thumb_url`（`/media/{key}`，无变体时为 `null`）；
-- 消费口径：文章封面（公开 API、SSR、邮件）与 SSR 动态九宫格、邮件动态附图
-  一律用 card 变体（无变体回退原图）；公开动态 API 同时给 `mediaUrls`（原图，
-  灯箱用）与 `mediaCardUrls`（card）；hero 首屏背景保持原图；
+- 图片等比缩放、只缩不放；GIF 取首帧生成变体，但正文与灯箱仍直出原图以保留动效；AVIF 跳过变体；
+- **视频增强（软依赖 `ffmpeg` / `ffprobe`）**：上传 MP4 时纯 Rust 检测 `moov`/`mdat` 顺序，若 `moov` 位于尾部且宿主机装有 `ffmpeg`，自动执行无损 `-c copy -movflags +faststart` 重封装以秒级拖动；同时抽取首帧（0.5s 回退 0.0s）生成有损 WebP `card.webp` / `thumb.webp` 封面并写入视频分辨率 `width`/`height`；未装 `ffmpeg` 时静默降级不阻断上传；
+- **文章/动态正文媒体优化**：公开 API 与 SSR 渲染正文时批量查表注入 `loading="lazy" decoding="async"` 与原图 `width`/`height`（消除 CLS）；非 GIF 本站静图自动改写 `src` 为 `card.webp` 并将原图挂在 `data-zoom-src` 供 `<yukilog-prose>` 灯箱查看原画；命中封面的 `<video>` 自动注入 `poster`、`playsinline`、`width`/`height` 并将 `preload` 降为 `none`（开页 0 字节视频流量，点播放再走 Nginx 206 Range 分片）；
 - 删除媒体时变体文件一并删除；
-- 存量图片用 `yukilog-admin media-backfill-variants` 回填（需要
-  `DATABASE_URL` 与 `YUKILOG_MEDIA_DIR`），扫描变体列为 `NULL` 的图片资产，
-  生成变体并回写，打印进度与汇总。
+- 存量媒体用 `yukilog-admin media-backfill-variants` 回填缺失变体/视频封面，传入 `--force` 可强制将历史无损 WebP 变体原地重压为有损 WebP 并刷新视频封面。
 
 公开文件由 `/media/` 提供，使用一年 immutable 缓存。`ServeDir` 负责流式响应、
 Range、HEAD、路径规范化和正确的 Content-Length，因此视频可以拖动和断点读取。
 
-## 多维视觉指纹与重复图检测
+## 三级渐进视觉查重与人工分组（`media_visual_pairs`）
 
-- 图片入库时复用同一解码结果计算 208 字节多维视觉指纹（`visual_fingerprint`：8B 水平 dHash + 8B 垂直 dHash + 192B 8×8 RGB 色彩网格，同时写入 `perceptual_hash`），由后端统一完成两两比对；
-- 判定视觉重复须同时满足四项条件：单轴汉明距离 `<= 6`、双向总距离 `<= 10/128`、8×8 RGB 全局平均色差 `<= 16` 且 90 分位局部色差 `<= 30`、宽高比差异 `<= 8%`——对改格式/缩分辨率/重压缩的同图稳定命中，同时有效排除共享壁纸或同暗色主题的不同 UI 截图误报；
-- 服务启动后在后台静默补算所有 `visual_fingerprint IS NULL` 的历史图片（优先读取 360px 缩略图），新上传前若仍有缺失亦会自动补全；
-- `GET /api/admin/media` 直接返回每张图命中的 `similar_peers`；字节完全相同（SHA-256 命中）时复用原记录并返回 `duplicated: true`；新图命中视觉重复时随 `similar_media` 返回，供管理端弹出左右对比窗选择「删除新图，复用旧图」或「保留新图」，同时媒体库支持「疑似重复」成簇筛选。
+- **Level 1（全库粗筛）**：图片入库时复用同一解码结果计算 208 字节多维视觉指纹（`visual_fingerprint`：8B 水平 dHash + 8B 垂直 dHash + 192B 8×8 RGB 色彩网格），全库 `O(N²)` 内存筛出满足单轴距离 `<= 6`、总距离 `<= 10/128`、MAE `<= 16`、P90 `<= 30`、宽高比差 `<= 8%` 的极少数候选对；
+- **Level 2（32×32 中频色差 + 归一化互相关 NCC）**：仅对穿过 Level 1 的候选对读取 360px `thumb.webp`，评估 1,024 格均值色差、P98、Top-5% 差异均值与灰度 NCC，直接筛掉「同壁纸不同弹窗/UI 截图」类假阳性，明确放行高相似重压/改格式副本；
+- **Level 3（64×64 分块局部 8×8 SSIM 终审）**：仅对 Level 2 灰区图对拆分为 64 个 8×8 子块逐块计算 SSIM，要求全局均值 `>= 0.88` 且第 5 百分位最差块 `>= 0.62`；
+- **结果持久化缓存 + 人工裁决**：复核结果按无序对 `(media_a_id < media_b_id)` 缓存在 `media_visual_pairs`（外键 `ON DELETE CASCADE`），支持管理端通过 `PUT /api/admin/media/duplicate-review` 手动标记为 **`ignored`（非重复，永久忽略）**、**`confirmed`（确认同图，归入「同图分组」分类）** 或 **`clear`（移出分组）**，人工裁决永远优先于算法；
+- 服务启动后在后台静默补算 `visual_fingerprint IS NULL` 的历史图片；`GET /api/admin/media` 返回 `similar_peers`（待复核疑似重复）与 `confirmed_peers`（人工确认的同图多版本组）。
 
 媒体删除前先检查全部引用（文章封面、系列封面、动态配图、站点头像、刊头背景、首屏背景、友链头像以及文章/动态正文内的本地 `/media/...` 内联引用），
 仍被引用时返回 `409` 与引用清单；未被引用才删除记录并清理磁盘上的原图与

@@ -54,6 +54,11 @@ img {
   max-width: 100%;
 }
 
+.prose img,
+.prose video {
+  height: auto;
+}
+
 button,
 input,
 textarea {
