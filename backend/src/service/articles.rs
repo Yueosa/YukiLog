@@ -150,6 +150,7 @@ pub async fn update(
         },
     )
     .await?;
+    crate::service::dispatch::sync_pending_article_series(&tx, id, updated.series_id).await?;
     let mut tag_ids = input.tag_ids;
     tag_ids.sort_unstable();
     tag_ids.dedup();
@@ -196,7 +197,14 @@ pub async fn publish(
         PublishAction::PublishAndQueue(publish_at) => {
             let updated = repo::articles::set_published(&tx, model, publish_at).await?;
             if crate::service::subscriptions::mail_enabled() {
-                repo::deliveries::queue_article_published(&tx, id, publish_at).await?;
+                crate::service::dispatch::enqueue_article_created(
+                    &tx,
+                    id,
+                    updated.series_id,
+                    &updated.title,
+                    publish_at,
+                )
+                .await?;
             }
             updated
         }
@@ -211,6 +219,7 @@ pub async fn withdraw(db: &DatabaseConnection, id: Uuid) -> Result<ArticleDto, A
         .await?
         .ok_or(AppError::NotFound)?;
     let updated = repo::articles::set_draft(&tx, model).await?;
+    crate::service::dispatch::cancel_pending_for_article(&tx, id).await?;
     repo::deliveries::cancel_for_article(&tx, id).await?;
     tx.commit().await?;
     to_dto(db, updated).await

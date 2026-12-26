@@ -12,6 +12,7 @@ use crate::{
     AppState,
     error::AppError,
     http::{admin::notify_content, guard},
+    ops::events::AdminEvent,
     service::{
         articles::{self, ArticleDto, ArticleWrite, FeaturedWrite, PublishWrite},
         markup::{self, PreviewRequest, PreviewResponse},
@@ -82,6 +83,7 @@ pub async fn publish_article(
     guard::authorize_write(&state, &headers, &jar).await?;
     let published = articles::publish(&state.database, id, input.map(|Json(v)| v)).await?;
     notify_content(&state, "articles");
+    state.events.publish(AdminEvent::subscriber_changed());
     Ok(Json(published))
 }
 
@@ -94,6 +96,7 @@ pub async fn withdraw_article(
     guard::authorize_write(&state, &headers, &jar).await?;
     let withdrawn = articles::withdraw(&state.database, id).await?;
     notify_content(&state, "articles");
+    state.events.publish(AdminEvent::subscriber_changed());
     Ok(Json(withdrawn))
 }
 

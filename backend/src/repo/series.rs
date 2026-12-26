@@ -9,6 +9,7 @@ use sea_orm::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    domain::status::ContentStatus,
     entities::{articles, series},
     error::AppError,
 };
@@ -134,6 +135,17 @@ pub async fn delete_by_id(db: &impl ConnectionTrait, id: Uuid) -> Result<u64, Ap
 pub async fn count_articles(db: &impl ConnectionTrait, series_id: Uuid) -> Result<i64, AppError> {
     Ok(articles::Entity::find()
         .filter(articles::Column::SeriesId.eq(series_id))
+        .count(db)
+        .await? as i64)
+}
+
+pub async fn count_published_articles(
+    db: &impl ConnectionTrait,
+    series_id: Uuid,
+) -> Result<i64, AppError> {
+    Ok(articles::Entity::find()
+        .filter(articles::Column::SeriesId.eq(series_id))
+        .filter(articles::Column::Status.eq(ContentStatus::Published.as_str()))
         .count(db)
         .await? as i64)
 }

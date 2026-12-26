@@ -74,6 +74,47 @@ fn paragraph_html(text: &str) -> String {
     )
 }
 
+fn normalize_note(note: Option<&str>) -> Option<&str> {
+    note.map(str::trim).filter(|value| !value.is_empty())
+}
+
+fn update_note_callout_html(note: Option<&str>) -> String {
+    let Some(text) = normalize_note(note) else {
+        return String::new();
+    };
+    format!(
+        r#"<div style="margin:0 0 16px;padding:12px 16px;background-color:#f4f8fe;border-left:4px solid {BRAND_COLOR};border-radius:0 8px 8px 0;"><div style="font-size:12px;font-weight:700;color:{BRAND_COLOR};margin-bottom:4px;">更新附言</div><div style="font-size:14px;color:#20232a;line-height:1.65;">{}</div></div>"#,
+        escape_html(text).replace('\n', "<br>")
+    )
+}
+
+fn digest_note_callout_html(note: Option<&str>) -> String {
+    let Some(text) = normalize_note(note) else {
+        return String::new();
+    };
+    format!(
+        r#"<div style="margin:8px 0 0;padding:8px 12px;background-color:#f4f8fe;border-left:3px solid {BRAND_COLOR};border-radius:0 6px 6px 0;font-size:13px;color:#20232a;line-height:1.6;"><strong style="color:{BRAND_COLOR};">更新附言：</strong>{}</div>"#,
+        escape_html(text).replace('\n', "<br>")
+    )
+}
+
+fn digest_action_badge_html(is_update: bool) -> &'static str {
+    if is_update {
+        r#"<span style="display:inline-block;padding:1px 7px;margin-right:6px;border-radius:999px;background-color:#fff4e5;color:#b45309;font-size:11px;font-weight:700;vertical-align:middle;">内容更新</span>"#
+    } else {
+        r#"<span style="display:inline-block;padding:1px 7px;margin-right:6px;border-radius:999px;background-color:#eaf2fd;color:#2563eb;font-size:11px;font-weight:700;vertical-align:middle;">新发布</span>"#
+    }
+}
+
+pub(super) struct DigestItem {
+    pub(super) title: String,
+    pub(super) url: String,
+    pub(super) summary: String,
+    pub(super) series_name: Option<String>,
+    pub(super) is_update: bool,
+    pub(super) update_note: Option<String>,
+}
+
 /// comment_reply 模板：被回复者收到的事务性单次通知（无退订链接，不是订阅）。
 pub(super) fn comment_reply_content(
     parent_author: &str,
@@ -128,12 +169,61 @@ pub(super) fn confirm_subscription_content(origin: &str, token: &str) -> MailCon
     }
 }
 
+pub(super) fn confirm_preference_change_content(
+    origin: &str,
+    token: &str,
+    subscribe_articles: bool,
+    subscribe_series: bool,
+    subscribe_dynamics: bool,
+) -> MailContent {
+    let url = format!("{origin}/subscriptions/confirm/{token}");
+    let escaped_url = escape_html(&url);
+    let mut channels = Vec::new();
+    if subscribe_articles {
+        channels.push("新文章");
+    }
+    if subscribe_series {
+        channels.push("系列更新");
+    }
+    if subscribe_dynamics {
+        channels.push("新动态");
+    }
+    let channel_summary = if channels.is_empty() {
+        "未选择频道".to_owned()
+    } else {
+        channels.join("、")
+    };
+    let body = format!(
+        r#"<h1 style="margin:0 0 14px;font-size:20px;">确认变更你的 YukiLog 订阅偏好</h1>{}<div style="margin:0 0 16px;padding:12px 16px;background-color:#f4f8fe;border-left:4px solid {BRAND_COLOR};border-radius:0 8px 8px 0;"><div style="font-size:12px;font-weight:700;color:{BRAND_COLOR};margin-bottom:4px;">变更后的订阅频道</div><div style="font-size:15px;font-weight:700;color:#20232a;">{}</div></div>{}<p style="margin:0;font-size:13px;color:#667085;">按钮打不开？复制这个链接到浏览器：<br><a href="{escaped_url}" style="color:{BRAND_COLOR};word-break:break-all;">{escaped_url}</a></p>"#,
+        paragraph_html(
+            "我们收到你的订阅频道变更申请。点击下面的按钮确认后新设置将立即生效；在确认之前，你原有的订阅偏好不会改变。"
+        ),
+        escape_html(&channel_summary),
+        button_html(&url, "确认变更订阅"),
+    );
+    MailContent {
+        subject: "确认变更 YukiLog 订阅偏好".to_owned(),
+        text: format!(
+            "你申请将 YukiLog 的订阅频道调整为：{channel_summary}。\n\n请打开以下链接确认变更（未确认前原设置保持不变）：\n\n{url}\n"
+        ),
+        html: brand_html(
+            "订阅偏好确认",
+            &body,
+            "这是一封订阅偏好变更确认邮件；如果你没有提交过变更请求，忽略即可，原有订阅不会受影响。",
+        ),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 pub(super) fn article_published_content(
     unsubscribe_url: &str,
     title: &str,
     article_url: &str,
     summary: &str,
     cover_url: Option<&str>,
+    is_update: bool,
+    series_name: Option<&str>,
+    update_note: Option<&str>,
 ) -> MailContent {
     let cover_html = cover_url
         .map(|url| {
@@ -144,73 +234,231 @@ pub(super) fn article_published_content(
             )
         })
         .unwrap_or_default();
+    let trimmed_series = series_name.map(str::trim).filter(|s| !s.is_empty());
+    let series_badge_html = trimmed_series
+        .map(|name| {
+            format!(
+                r#"<div style="margin:0 0 8px;"><span style="display:inline-block;padding:3px 10px;border-radius:999px;background-color:#eef2ff;color:#4f46e5;font-size:12px;font-weight:700;">系列 · {}</span></div>"#,
+                escape_html(name)
+            )
+        })
+        .unwrap_or_default();
+    let note_html = update_note_callout_html(update_note);
     let escaped_url = escape_html(article_url);
     let body = format!(
-        r#"{cover_html}<h1 style="margin:0 0 14px;font-size:20px;"><a href="{escaped_url}" style="color:#20232a;text-decoration:none;">{}</a></h1>{}{}<p style="margin:0;font-size:13px;color:#667085;">链接：<a href="{escaped_url}" style="color:{BRAND_COLOR};word-break:break-all;">{escaped_url}</a></p>"#,
+        r#"{cover_html}{series_badge_html}<h1 style="margin:0 0 14px;font-size:20px;"><a href="{escaped_url}" style="color:#20232a;text-decoration:none;">{}</a></h1>{note_html}{}{}<p style="margin:0;font-size:13px;color:#667085;">链接：<a href="{escaped_url}" style="color:{BRAND_COLOR};word-break:break-all;">{escaped_url}</a></p>"#,
         escape_html(title),
         paragraph_html(summary),
         button_html(article_url, "阅读全文"),
     );
+
+    let (kicker, subject, footer_prefix) = match (trimmed_series, is_update) {
+        (Some(sname), true) => (
+            "系列文章更新",
+            format!("YukiLog 系列更新（{sname}）：{title}"),
+            "你订阅了 YukiLog 的文章或系列更新提醒。",
+        ),
+        (Some(sname), false) => (
+            "系列新章",
+            format!("YukiLog 系列新章（{sname}）：{title}"),
+            "你订阅了 YukiLog 的文章或系列更新提醒。",
+        ),
+        (None, true) => (
+            "文章更新",
+            format!("YukiLog 文章更新：{title}"),
+            "你订阅了 YukiLog 的文章更新提醒。",
+        ),
+        (None, false) => (
+            "新文章",
+            format!("YukiLog 新文章：{title}"),
+            "你订阅了 YukiLog 的新文章提醒。",
+        ),
+    };
+
     let footer = format!(
-        r#"你订阅了 YukiLog 的新文章提醒。<a href="{}" style="color:{BRAND_COLOR};">不再接收邮件</a>"#,
+        r#"{footer_prefix}<a href="{}" style="color:{BRAND_COLOR};">不再接收邮件</a>"#,
         escape_html(unsubscribe_url)
     );
+    let mut text = String::new();
+    if let Some(sname) = trimmed_series {
+        text.push_str(&format!("系列：{sname}\n\n"));
+    }
+    if let Some(note) = normalize_note(update_note) {
+        text.push_str(&format!("更新附言：\n{note}\n\n"));
+    }
+    text.push_str(&format!(
+        "{summary}\n\n阅读：{article_url}\n\n不再接收邮件：{unsubscribe_url}"
+    ));
+
     MailContent {
-        subject: format!("YukiLog 新文章：{title}"),
-        text: format!("{summary}\n\n阅读：{article_url}\n\n不再接收邮件：{unsubscribe_url}"),
-        html: brand_html("新文章", &body, &footer),
+        subject,
+        text,
+        html: brand_html(kicker, &body, &footer),
     }
 }
 
-/// 批量发布防风暴汇总邮件：将静默窗口内的多篇文章/动态整合进同一封邮件。
+pub(super) fn series_update_content(
+    unsubscribe_url: &str,
+    series_name: &str,
+    series_url: &str,
+    description: Option<&str>,
+    cover_url: Option<&str>,
+    update_note: Option<&str>,
+) -> MailContent {
+    let cover_html = cover_url
+        .map(|url| {
+            format!(
+                r#"<img src="{}" alt="{}" width="544" style="display:block;width:100%;max-width:544px;height:auto;border-radius:8px;margin:0 0 18px;">"#,
+                escape_html(url),
+                escape_html(series_name)
+            )
+        })
+        .unwrap_or_default();
+    let note_html = update_note_callout_html(update_note);
+    let desc = description
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or("该系列有新的内容整理与更新，欢迎前往浏览。");
+    let escaped_url = escape_html(series_url);
+    let body = format!(
+        r#"{cover_html}<div style="margin:0 0 8px;"><span style="display:inline-block;padding:3px 10px;border-radius:999px;background-color:#eef2ff;color:#4f46e5;font-size:12px;font-weight:700;">系列专栏</span></div><h1 style="margin:0 0 14px;font-size:20px;"><a href="{escaped_url}" style="color:#20232a;text-decoration:none;">{}</a></h1>{note_html}{}{}<p style="margin:0;font-size:13px;color:#667085;">链接：<a href="{escaped_url}" style="color:{BRAND_COLOR};word-break:break-all;">{escaped_url}</a></p>"#,
+        escape_html(series_name),
+        paragraph_html(desc),
+        button_html(series_url, "查看系列"),
+    );
+    let footer = format!(
+        r#"你订阅了 YukiLog 的系列更新提醒。<a href="{}" style="color:{BRAND_COLOR};">不再接收邮件</a>"#,
+        escape_html(unsubscribe_url)
+    );
+    let mut text = format!("系列：{series_name}\n\n");
+    if let Some(note) = normalize_note(update_note) {
+        text.push_str(&format!("更新附言：\n{note}\n\n"));
+    }
+    text.push_str(&format!(
+        "{desc}\n\n查看系列：{series_url}\n\n不再接收邮件：{unsubscribe_url}"
+    ));
+
+    MailContent {
+        subject: format!("YukiLog 系列更新：{series_name}"),
+        text,
+        html: brand_html("系列更新", &body, &footer),
+    }
+}
+
+/// 批量发布防风暴汇总邮件：将静默窗口内的多条系列/文章/动态整合进同一封邮件。
 pub(super) fn digest_published_content(
     unsubscribe_url: &str,
     origin: &str,
-    article_items: &[(String, String, String)],
-    dynamic_items: &[(String, String)],
+    series_items: &[DigestItem],
+    article_items: &[DigestItem],
+    dynamic_items: &[DigestItem],
 ) -> MailContent {
     let mut subject_parts = Vec::new();
+    if !series_items.is_empty() {
+        subject_parts.push(format!("{} 项系列更新", series_items.len()));
+    }
     if !article_items.is_empty() {
-        subject_parts.push(format!("{} 篇新文章", article_items.len()));
+        subject_parts.push(format!("{} 篇文章更新", article_items.len()));
     }
     if !dynamic_items.is_empty() {
-        subject_parts.push(format!("{} 条新动态", dynamic_items.len()));
+        subject_parts.push(format!("{} 条动态更新", dynamic_items.len()));
     }
     let subject = format!("YukiLog 更新合集：{}", subject_parts.join(" · "));
 
-    let mut text = format!("YukiLog 近期发布了 {}：\n\n", subject_parts.join("、"));
+    let mut text = format!("YukiLog 近期为你整理了 {}：\n\n", subject_parts.join("、"));
     let mut body = format!(
         r#"<h1 style="margin:0 0 16px;font-size:20px;color:#20232a;">近期更新合集</h1><p style="margin:0 0 18px;font-size:14px;color:#667085;">本次为你合并整理了 {}，减少打扰。</p>"#,
         escape_html(&subject_parts.join("与"))
     );
 
-    if !article_items.is_empty() {
-        text.push_str("【新文章】\n");
+    if !series_items.is_empty() {
+        text.push_str("【系列更新】\n");
         body.push_str(
-            r#"<h2 style="margin:18px 0 10px;font-size:15px;color:#3278d4;">新文章</h2>"#,
+            r#"<h2 style="margin:18px 0 10px;font-size:15px;color:#4f46e5;">系列更新</h2>"#,
         );
-        for (title, url, summary) in article_items {
-            text.push_str(&format!("- {title}\n  {summary}\n  {url}\n\n"));
+        for item in series_items {
+            let tag_text = if item.is_update { "内容更新" } else { "新发布" };
+            let series_prefix = item
+                .series_name
+                .as_deref()
+                .filter(|s| !s.is_empty() && *s != item.title)
+                .map(|s| format!("（{s}）"))
+                .unwrap_or_default();
+            text.push_str(&format!(
+                "- [{tag_text}] {}{series_prefix}\n",
+                item.title
+            ));
+            if let Some(note) = normalize_note(item.update_note.as_deref()) {
+                text.push_str(&format!("  更新附言：{note}\n"));
+            }
+            text.push_str(&format!("  {}\n  {}\n\n", item.summary, item.url));
+
+            let series_chip = item
+                .series_name
+                .as_deref()
+                .filter(|s| !s.is_empty() && *s != item.title)
+                .map(|s| {
+                    format!(
+                        r#"<span style="display:inline-block;padding:1px 7px;margin-right:6px;border-radius:999px;background-color:#eef2ff;color:#4f46e5;font-size:11px;font-weight:700;vertical-align:middle;">{}</span>"#,
+                        escape_html(s)
+                    )
+                })
+                .unwrap_or_default();
+            let note_html = digest_note_callout_html(item.update_note.as_deref());
             body.push_str(&format!(
-                r#"<div style="margin:0 0 14px;padding:12px 14px;border:1px solid #e5eaf0;border-radius:10px;"><div style="font-size:15px;font-weight:700;margin-bottom:4px;"><a href="{}" style="color:#20232a;text-decoration:none;">{}</a></div><p style="margin:0;font-size:13px;color:#667085;line-height:1.65;">{}</p></div>"#,
-                escape_html(url),
-                escape_html(title),
-                escape_html(summary)
+                r#"<div style="margin:0 0 14px;padding:12px 14px;border:1px solid #e0e7ff;border-radius:10px;background-color:#fcfdff;"><div style="font-size:15px;font-weight:700;margin-bottom:4px;">{}{}<a href="{}" style="color:#20232a;text-decoration:none;vertical-align:middle;">{}</a></div><p style="margin:0;font-size:13px;color:#667085;line-height:1.65;">{}</p>{note_html}</div>"#,
+                digest_action_badge_html(item.is_update),
+                series_chip,
+                escape_html(&item.url),
+                escape_html(&item.title),
+                escape_html(&item.summary)
+            ));
+        }
+    }
+
+    if !article_items.is_empty() {
+        text.push_str("【文章更新】\n");
+        body.push_str(
+            r#"<h2 style="margin:18px 0 10px;font-size:15px;color:#3278d4;">文章更新</h2>"#,
+        );
+        for item in article_items {
+            let tag_text = if item.is_update { "内容更新" } else { "新发布" };
+            text.push_str(&format!("- [{tag_text}] {}\n", item.title));
+            if let Some(note) = normalize_note(item.update_note.as_deref()) {
+                text.push_str(&format!("  更新附言：{note}\n"));
+            }
+            text.push_str(&format!("  {}\n  {}\n\n", item.summary, item.url));
+
+            let note_html = digest_note_callout_html(item.update_note.as_deref());
+            body.push_str(&format!(
+                r#"<div style="margin:0 0 14px;padding:12px 14px;border:1px solid #e5eaf0;border-radius:10px;"><div style="font-size:15px;font-weight:700;margin-bottom:4px;">{}<a href="{}" style="color:#20232a;text-decoration:none;vertical-align:middle;">{}</a></div><p style="margin:0;font-size:13px;color:#667085;line-height:1.65;">{}</p>{note_html}</div>"#,
+                digest_action_badge_html(item.is_update),
+                escape_html(&item.url),
+                escape_html(&item.title),
+                escape_html(&item.summary)
             ));
         }
     }
 
     if !dynamic_items.is_empty() {
-        text.push_str("【新动态】\n");
+        text.push_str("【动态更新】\n");
         body.push_str(
-            r#"<h2 style="margin:18px 0 10px;font-size:15px;color:#d57f95;">新动态</h2>"#,
+            r#"<h2 style="margin:18px 0 10px;font-size:15px;color:#d57f95;">动态更新</h2>"#,
         );
-        for (summary, url) in dynamic_items {
-            text.push_str(&format!("- {summary}\n  {url}\n\n"));
+        for item in dynamic_items {
+            let tag_text = if item.is_update { "内容更新" } else { "新发布" };
+            text.push_str(&format!("- [{tag_text}] {}\n", item.summary));
+            if let Some(note) = normalize_note(item.update_note.as_deref()) {
+                text.push_str(&format!("  更新附言：{note}\n"));
+            }
+            text.push_str(&format!("  {}\n\n", item.url));
+
+            let note_html = digest_note_callout_html(item.update_note.as_deref());
             body.push_str(&format!(
-                r#"<div style="margin:0 0 10px;padding:10px 14px;border-left:3px solid #e8a4b4;background:#fafbfd;border-radius:6px;"><p style="margin:0 0 4px;font-size:13px;color:#20232a;line-height:1.65;">{}</p><a href="{}" style="font-size:12px;color:{BRAND_COLOR};">查看动态 →</a></div>"#,
-                escape_html(summary),
-                escape_html(url)
+                r#"<div style="margin:0 0 10px;padding:10px 14px;border-left:3px solid #e8a4b4;background:#fafbfd;border-radius:6px;"><div style="margin-bottom:4px;">{}</div><p style="margin:0 0 4px;font-size:13px;color:#20232a;line-height:1.65;">{}</p>{note_html}<div style="margin-top:6px;"><a href="{}" style="font-size:12px;color:{BRAND_COLOR};">查看动态 →</a></div></div>"#,
+                digest_action_badge_html(item.is_update),
+                escape_html(&item.summary),
+                escape_html(&item.url)
             ));
         }
     }
@@ -231,12 +479,15 @@ pub(super) fn digest_published_content(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn dynamic_published_content(
     unsubscribe_url: &str,
     link: &str,
     text_excerpt: &str,
     body_html: &str,
     image_urls: &[String],
+    is_update: bool,
+    update_note: Option<&str>,
 ) -> MailContent {
     let total_images = image_urls.len();
     let mut images_html = String::new();
@@ -251,19 +502,32 @@ pub(super) fn dynamic_published_content(
             r#"<p style="margin:0 0 14px;font-size:13px;color:#667085;">共 {total_images} 张图，打开动态查看全部。</p>"#
         ));
     }
+    let note_html = update_note_callout_html(update_note);
     let escaped_link = escape_html(link);
     let body = format!(
-        r#"<div style="margin:0 0 14px;">{body_html}</div>{images_html}{}<p style="margin:0;font-size:13px;color:#667085;">链接：<a href="{escaped_link}" style="color:{BRAND_COLOR};word-break:break-all;">{escaped_link}</a></p>"#,
+        r#"{note_html}<div style="margin:0 0 14px;">{body_html}</div>{images_html}{}<p style="margin:0;font-size:13px;color:#667085;">链接：<a href="{escaped_link}" style="color:{BRAND_COLOR};word-break:break-all;">{escaped_link}</a></p>"#,
         button_html(link, "查看动态"),
     );
+    let (kicker, subject) = if is_update {
+        ("动态更新", "YukiLog 动态有内容更新")
+    } else {
+        ("新动态", "YukiLog 发布了新动态")
+    };
     let footer = format!(
-        r#"你订阅了 YukiLog 的新动态提醒。<a href="{}" style="color:{BRAND_COLOR};">不再接收邮件</a>"#,
+        r#"你订阅了 YukiLog 的动态更新提醒。<a href="{}" style="color:{BRAND_COLOR};">不再接收邮件</a>"#,
         escape_html(unsubscribe_url)
     );
+    let mut text = String::new();
+    if let Some(note) = normalize_note(update_note) {
+        text.push_str(&format!("更新附言：\n{note}\n\n"));
+    }
+    text.push_str(&format!(
+        "{text_excerpt}\n\n阅读：{link}\n\n不再接收邮件：{unsubscribe_url}"
+    ));
     MailContent {
-        subject: "YukiLog 发布了新动态".to_owned(),
-        text: format!("{text_excerpt}\n\n阅读：{link}\n\n不再接收邮件：{unsubscribe_url}"),
-        html: brand_html("新动态", &body, &footer),
+        subject: subject.to_owned(),
+        text,
+        html: brand_html(kicker, &body, &footer),
     }
 }
 
@@ -489,13 +753,38 @@ mod tests {
     }
 
     #[test]
-    fn article_content_embeds_absolute_cover_and_unsubscribe_link() {
+    fn confirm_preference_change_lists_selected_channels_and_link() {
+        let content = confirm_preference_change_content(
+            "https://blog.example.com",
+            "tok-pref",
+            true,
+            true,
+            false,
+        );
+        assert_eq!(content.subject, "确认变更 YukiLog 订阅偏好");
+        assert!(content.text.contains("新文章、系列更新"));
+        assert!(
+            content
+                .text
+                .contains("https://blog.example.com/subscriptions/confirm/tok-pref")
+        );
+        assert!(content.html.contains("变更后的订阅频道"));
+        assert!(content.html.contains("新文章、系列更新"));
+        assert!(content.html.contains("确认变更订阅</a>"));
+        assert!(content.html.contains("原有订阅不会受影响"));
+    }
+
+    #[test]
+    fn article_content_embeds_cover_series_update_note_and_unsubscribe_link() {
         let content = article_published_content(
             "https://blog.example.com/subscriptions/unsubscribe/tok",
             "标题 <b>",
             "https://blog.example.com/articles/hello",
             "摘要",
             Some("https://blog.example.com/media/ab/cover.png"),
+            false,
+            None,
+            None,
         );
         assert_eq!(content.subject, "YukiLog 新文章：标题 <b>");
         assert!(
@@ -516,28 +805,60 @@ mod tests {
         assert!(content.html.contains("标题 &lt;b&gt;"));
         assert!(content.html.contains("阅读全文</a>"));
         assert!(content.html.contains("不再接收邮件</a>"));
+        assert!(!content.html.contains("更新附言"));
 
-        let without_cover = article_published_content(
+        let updated = article_published_content(
             "https://blog.example.com/u",
-            "标题",
-            "https://blog.example.com/articles/hello",
+            "第二章",
+            "https://blog.example.com/articles/ch2",
             "摘要",
             None,
+            true,
+            Some("Rust 并发手记"),
+            Some("补充了 <tokio> 案例\n修正了错别字"),
         );
-        assert!(!without_cover.html.contains("<img"));
+        assert_eq!(updated.subject, "YukiLog 系列更新（Rust 并发手记）：第二章");
+        assert!(!updated.html.contains("<img"));
+        assert!(updated.html.contains("系列 · Rust 并发手记"));
+        assert!(updated.html.contains("更新附言"));
+        assert!(updated.html.contains("补充了 &lt;tokio&gt; 案例<br>修正了错别字"));
+        assert!(updated.text.contains("系列：Rust 并发手记"));
+        assert!(updated.text.contains("更新附言：\n补充了 <tokio> 案例"));
     }
 
     #[test]
-    fn dynamic_content_caps_images_and_notes_overflow() {
+    fn series_update_content_renders_cover_description_and_note() {
+        let content = series_update_content(
+            "https://blog.example.com/subscriptions/unsubscribe/tok",
+            "雪原纪行 <2026>",
+            "https://blog.example.com/series/snow",
+            Some("冬季旅行图文志"),
+            Some("https://blog.example.com/media/ab/series.png"),
+            Some("新增第三卷目录与地图"),
+        );
+        assert_eq!(content.subject, "YukiLog 系列更新：雪原纪行 <2026>");
+        assert!(content.html.contains("雪原纪行 &lt;2026&gt;"));
+        assert!(content.html.contains("冬季旅行图文志"));
+        assert!(content.html.contains("新增第三卷目录与地图"));
+        assert!(content.html.contains("查看系列</a>"));
+        assert!(content.html.contains(r#"<img src="https://blog.example.com/media/ab/series.png""#));
+        assert!(content.text.contains("更新附言：\n新增第三卷目录与地图"));
+        assert!(content.text.contains("查看系列：https://blog.example.com/series/snow"));
+    }
+
+    #[test]
+    fn dynamic_content_caps_images_notes_overflow_and_renders_update_note() {
         let images = (0..6)
             .map(|index| format!("https://blog.example.com/media/ab/{index}.png"))
             .collect::<Vec<_>>();
         let content = dynamic_published_content(
             "https://blog.example.com/subscriptions/unsubscribe/tok",
-            "https://blog.example.com/dynamics#dynamic-1",
+            "https://blog.example.com/dynamics/abcd1234",
             "正文节选",
             "<p>正文 <strong>HTML</strong></p>",
             &images,
+            false,
+            None,
         );
         assert_eq!(content.subject, "YukiLog 发布了新动态");
         assert!(content.text.contains("正文节选"));
@@ -545,15 +866,21 @@ mod tests {
         assert_eq!(content.html.matches("<img").count(), MAX_DYNAMIC_IMAGES);
         assert!(content.html.contains("共 6 张图"));
 
-        let few = dynamic_published_content(
+        let updated = dynamic_published_content(
             "https://blog.example.com/u",
-            "https://blog.example.com/dynamics#dynamic-1",
+            "https://blog.example.com/dynamics/abcd1234",
             "正文节选",
             "<p>正文</p>",
             &images[..2],
+            true,
+            Some("补上了高清实拍图"),
         );
-        assert_eq!(few.html.matches("<img").count(), 2);
-        assert!(!few.html.contains("共 "));
+        assert_eq!(updated.subject, "YukiLog 动态有内容更新");
+        assert_eq!(updated.html.matches("<img").count(), 2);
+        assert!(!updated.html.contains("共 "));
+        assert!(updated.html.contains("更新附言"));
+        assert!(updated.html.contains("补上了高清实拍图"));
+        assert!(updated.text.contains("更新附言：\n补上了高清实拍图"));
     }
 
     #[test]
@@ -655,31 +982,62 @@ mod tests {
     }
 
     #[test]
-    fn digest_content_combines_articles_and_dynamics() {
+    fn digest_content_groups_series_articles_dynamics_with_badges_and_notes() {
         let content = digest_published_content(
             "https://blog.example.com/subscriptions/unsubscribe/tok",
             "https://blog.example.com",
+            &[DigestItem {
+                title: "序章".into(),
+                url: "https://blog.example.com/articles/prologue".into(),
+                summary: "系列摘要".into(),
+                series_name: Some("星海手记".into()),
+                is_update: true,
+                update_note: Some("重绘了架构图".into()),
+            }],
             &[
-                (
-                    "第一篇".into(),
-                    "https://blog.example.com/articles/a".into(),
-                    "摘要 A".into(),
-                ),
-                (
-                    "第二篇".into(),
-                    "https://blog.example.com/articles/b".into(),
-                    "摘要 B".into(),
-                ),
+                DigestItem {
+                    title: "第一篇".into(),
+                    url: "https://blog.example.com/articles/a".into(),
+                    summary: "摘要 A".into(),
+                    series_name: None,
+                    is_update: false,
+                    update_note: None,
+                },
+                DigestItem {
+                    title: "第二篇".into(),
+                    url: "https://blog.example.com/articles/b".into(),
+                    summary: "摘要 B".into(),
+                    series_name: None,
+                    is_update: true,
+                    update_note: Some("修正性能测试表格".into()),
+                },
             ],
-            &[(
-                "一条新动态".into(),
-                "https://blog.example.com/dynamics#dynamic-1".into(),
-            )],
+            &[DigestItem {
+                title: String::new(),
+                url: "https://blog.example.com/dynamics/abcd1234".into(),
+                summary: "一条新动态".into(),
+                series_name: None,
+                is_update: false,
+                update_note: Some("附带现场小记".into()),
+            }],
         );
-        assert_eq!(content.subject, "YukiLog 更新合集：2 篇新文章 · 1 条新动态");
-        assert!(content.html.contains("第一篇"));
-        assert!(content.html.contains("第二篇"));
-        assert!(content.html.contains("一条新动态"));
+        assert_eq!(
+            content.subject,
+            "YukiLog 更新合集：1 项系列更新 · 2 篇文章更新 · 1 条动态更新"
+        );
+        assert!(content.html.contains("系列更新"));
+        assert!(content.html.contains("文章更新"));
+        assert!(content.html.contains("动态更新"));
+        assert!(content.html.contains("星海手记"));
+        assert!(content.html.contains("新发布"));
+        assert!(content.html.contains("内容更新"));
+        assert!(content.html.contains("重绘了架构图"));
+        assert!(content.html.contains("修正性能测试表格"));
+        assert!(content.html.contains("附带现场小记"));
+        assert!(content.text.contains("【系列更新】"));
+        assert!(content.text.contains("【文章更新】"));
+        assert!(content.text.contains("【动态更新】"));
+        assert!(content.text.contains("更新附言：重绘了架构图"));
         assert!(content.text.contains("不再接收邮件"));
     }
 

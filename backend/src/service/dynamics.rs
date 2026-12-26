@@ -164,7 +164,13 @@ pub async fn publish(
     } else {
         let updated = repo::dynamics::set_published(&tx, model, publish_at).await?;
         if crate::service::subscriptions::mail_enabled() {
-            repo::deliveries::queue_dynamic_published(&tx, id, publish_at).await?;
+            crate::service::dispatch::enqueue_dynamic_created(
+                &tx,
+                id,
+                &updated.content_markdown,
+                publish_at,
+            )
+            .await?;
         }
         updated
     };
@@ -178,6 +184,7 @@ pub async fn withdraw(db: &DatabaseConnection, id: Uuid) -> Result<DynamicDto, A
         .await?
         .ok_or(AppError::NotFound)?;
     let updated = repo::dynamics::set_draft(&tx, model).await?;
+    crate::service::dispatch::cancel_pending_for_dynamic(&tx, id).await?;
     repo::deliveries::cancel_for_dynamic(&tx, id).await?;
     tx.commit().await?;
     to_dto(db, updated).await

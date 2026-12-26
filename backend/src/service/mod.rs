@@ -4,6 +4,7 @@ pub mod articles;
 pub mod auth;
 pub mod categories;
 pub mod comments;
+pub mod dispatch;
 pub mod dynamics;
 pub mod feed;
 pub mod friend_health;

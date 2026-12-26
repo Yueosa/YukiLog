@@ -1,6 +1,6 @@
 //! 邮件队列消费 Worker（通过 `repo::*` 认领与回写状态，零裸 SQL）。
 
-use std::{env, error::Error, time::Duration};
+use std::{collections::HashMap, env, error::Error, time::Duration};
 
 use lettre::{AsyncSmtpTransport, AsyncTransport, Tokio1Executor, message::Mailbox};
 use sea_orm::{ConnectionTrait, DatabaseConnection, TransactionTrait, prelude::Uuid};
@@ -11,13 +11,15 @@ use super::{
         smtp_transport_from_env,
     },
     templates::{
-        AdminDigestItem, MailContent, admin_notification_content,
+        AdminDigestItem, DigestItem, MailContent, admin_notification_content,
         admin_notification_digest_content, article_published_content, comment_reply_content,
-        confirm_subscription_content, digest_published_content, dynamic_published_content, excerpt,
+        confirm_preference_change_content, confirm_subscription_content, digest_published_content,
+        dynamic_published_content, excerpt, series_update_content,
     },
 };
 use crate::{
-    entities::{admin_notifications, email_deliveries, subscribers},
+    domain::status::{ContentStatus, DeliveryKind},
+    entities::{admin_notifications, dispatch_events, email_deliveries, subscribers},
     markup, ops, repo,
     service::subscriptions::{SubscriptionSigner, TokenPurpose, mail_enabled},
 };
@@ -60,6 +62,7 @@ impl MailWorker {
     pub async fn run_batch(&self) -> Result<usize, WorkerError> {
         repo::deliveries::quarantine_stale(&self.database, STALE_AFTER_MINUTES).await?;
         repo::notifications::quarantine_stale_emails(&self.database, STALE_AFTER_MINUTES).await?;
+        crate::service::dispatch::expand_due_events(&self.database).await?;
 
         let deliveries =
             repo::deliveries::claim_next_batch(&self.database, MAX_ATTEMPTS, BATCH_SIZE).await?;
@@ -112,13 +115,10 @@ impl MailWorker {
             return Ok(());
         }
 
-        // 批量发布防风暴：当同一订阅者下同时有多条已到期的文章/动态待发时，自动合并为一封汇总邮件
+        // 批量发布防风暴：当同一订阅者下同时有多条已到期的系列/文章/动态待发时，自动合并为一封汇总邮件
         let mut extra_deliveries: Vec<email_deliveries::Model> = Vec::new();
         if subscriber.status == "active"
-            && matches!(
-                current.kind.as_str(),
-                "article_published" | "dynamic_published"
-            )
+            && DeliveryKind::try_from(current.kind.as_str()).is_ok_and(DeliveryKind::is_content)
         {
             let siblings = repo::deliveries::find_due_siblings_for_digest(
                 &transaction,
@@ -216,54 +216,182 @@ impl MailWorker {
         current: &email_deliveries::Model,
         extra_deliveries: &[email_deliveries::Model],
     ) -> Result<Option<MailContent>, WorkerError> {
+        let dispatch_ids: Vec<Uuid> = std::iter::once(current)
+            .chain(extra_deliveries.iter())
+            .filter_map(|item| item.dispatch_id)
+            .collect();
+        let dispatch_map: HashMap<Uuid, dispatch_events::Model> = if dispatch_ids.is_empty() {
+            HashMap::new()
+        } else {
+            repo::dispatches::find_by_ids(connection, &dispatch_ids)
+                .await?
+                .into_iter()
+                .map(|event| (event.id, event))
+                .collect()
+        };
+        let update_note_for = |item: &email_deliveries::Model| -> Option<&str> {
+            item.dispatch_id
+                .and_then(|id| dispatch_map.get(&id))
+                .and_then(|event| event.update_note.as_deref())
+                .map(str::trim)
+                .filter(|note| !note.is_empty())
+        };
+
         if !extra_deliveries.is_empty() {
-            let mut digest_articles: Vec<(String, String, String)> = Vec::new();
-            let mut digest_dynamics: Vec<(String, String)> = Vec::new();
+            let mut series_items: Vec<DigestItem> = Vec::new();
+            let mut article_items: Vec<DigestItem> = Vec::new();
+            let mut dynamic_items: Vec<DigestItem> = Vec::new();
+
             for item in std::iter::once(current).chain(extra_deliveries.iter()) {
-                match item.kind.as_str() {
-                    "article_published" => {
-                        if let Some(article_id) = item.article_id
-                            && let Some(article) =
-                                repo::articles::find_by_id(connection, article_id).await?
-                            && (subscriber.subscribe_articles
-                                || (subscriber.subscribe_series && article.series_id.is_some()))
+                let Ok(kind) = DeliveryKind::try_from(item.kind.as_str()) else {
+                    continue;
+                };
+                let is_update = matches!(
+                    kind,
+                    DeliveryKind::ArticleUpdated
+                        | DeliveryKind::SeriesUpdated
+                        | DeliveryKind::DynamicUpdated
+                );
+                let update_note = update_note_for(item).map(str::to_owned);
+
+                match kind {
+                    DeliveryKind::ArticlePublished
+                    | DeliveryKind::ArticleCreated
+                    | DeliveryKind::ArticleUpdated
+                    | DeliveryKind::SeriesCreated
+                    | DeliveryKind::SeriesUpdated
+                        if item.article_id.is_some() =>
+                    {
+                        let Some(article_id) = item.article_id else {
+                            continue;
+                        };
+                        let Some(article) = repo::articles::find_by_id(connection, article_id)
+                            .await?
+                            .filter(|a| a.status == ContentStatus::Published.as_str())
+                        else {
+                            continue;
+                        };
+                        let effective_series_id = item.series_id.or(article.series_id);
+                        let is_series = matches!(
+                            kind,
+                            DeliveryKind::SeriesCreated | DeliveryKind::SeriesUpdated
+                        ) || effective_series_id.is_some();
+                        if !(subscriber.subscribe_articles
+                            || (is_series && subscriber.subscribe_series))
                         {
-                            let link = format!("{}/articles/{}", self.public_origin, article.slug);
-                            let summary = article
-                                .summary
-                                .unwrap_or_else(|| excerpt(&article.body_markdown, 140));
-                            digest_articles.push((article.title, link, summary));
+                            continue;
+                        }
+                        let series_name = match effective_series_id {
+                            Some(sid) => repo::series::find_by_id(connection, sid)
+                                .await?
+                                .map(|s| s.name),
+                            None => None,
+                        };
+                        let link = format!("{}/articles/{}", self.public_origin, article.slug);
+                        let summary = article
+                            .summary
+                            .unwrap_or_else(|| excerpt(&article.body_markdown, 140));
+                        let digest_item = DigestItem {
+                            title: article.title,
+                            url: link,
+                            summary,
+                            series_name,
+                            is_update,
+                            update_note,
+                        };
+                        if is_series {
+                            series_items.push(digest_item);
+                        } else {
+                            article_items.push(digest_item);
                         }
                     }
-                    "dynamic_published" => {
-                        if let Some(dynamic_id) = item.dynamic_id
-                            && let Some(dynamic) =
-                                repo::dynamics::find_by_id(connection, dynamic_id).await?
-                        {
-                            let link = format!(
-                                "{}/dynamics/{}",
-                                self.public_origin,
-                                crate::service::dynamics::short_id(dynamic.id)
-                            );
-                            digest_dynamics.push((excerpt(&dynamic.content_markdown, 160), link));
+                    DeliveryKind::SeriesCreated | DeliveryKind::SeriesUpdated => {
+                        if !subscriber.subscribe_series {
+                            continue;
                         }
+                        let Some(series_id) = item.series_id else {
+                            continue;
+                        };
+                        let Some(series_model) =
+                            repo::series::find_by_id(connection, series_id).await?
+                        else {
+                            continue;
+                        };
+                        let link = format!("{}/series/{}", self.public_origin, series_model.slug);
+                        let summary = series_model
+                            .description
+                            .unwrap_or_else(|| "打开链接查看系列最新内容。".to_owned());
+                        series_items.push(DigestItem {
+                            title: series_model.name.clone(),
+                            url: link,
+                            summary,
+                            series_name: Some(series_model.name),
+                            is_update,
+                            update_note,
+                        });
                     }
-                    _ => {}
+                    DeliveryKind::DynamicPublished
+                    | DeliveryKind::DynamicCreated
+                    | DeliveryKind::DynamicUpdated => {
+                        if !subscriber.subscribe_dynamics {
+                            continue;
+                        }
+                        let Some(dynamic_id) = item.dynamic_id else {
+                            continue;
+                        };
+                        let Some(dynamic) = repo::dynamics::find_by_id(connection, dynamic_id)
+                            .await?
+                            .filter(|d| d.status == ContentStatus::Published.as_str())
+                        else {
+                            continue;
+                        };
+                        let link = format!(
+                            "{}/dynamics/{}",
+                            self.public_origin,
+                            crate::service::dynamics::short_id(dynamic.id)
+                        );
+                        dynamic_items.push(DigestItem {
+                            title: String::new(),
+                            url: link,
+                            summary: excerpt(&dynamic.content_markdown, 160),
+                            series_name: None,
+                            is_update,
+                            update_note,
+                        });
+                    }
+                    DeliveryKind::ArticlePublished
+                    | DeliveryKind::ArticleCreated
+                    | DeliveryKind::ArticleUpdated
+                    | DeliveryKind::ConfirmSubscription
+                    | DeliveryKind::CommentReply => {}
                 }
             }
-            if digest_articles.is_empty() && digest_dynamics.is_empty() {
+
+            if series_items.is_empty() && article_items.is_empty() && dynamic_items.is_empty() {
                 return Ok(None);
             }
             return Ok(Some(digest_published_content(
                 &self.unsubscribe_url(subscriber.id, &subscriber.token_nonce)?,
                 &self.public_origin,
-                &digest_articles,
-                &digest_dynamics,
+                &series_items,
+                &article_items,
+                &dynamic_items,
             )));
         }
 
-        match current.kind.as_str() {
-            "confirm_subscription" if subscriber.status == "pending" => {
+        let Ok(kind) = DeliveryKind::try_from(current.kind.as_str()) else {
+            return Ok(None);
+        };
+        let update_note = update_note_for(current);
+        let is_update = matches!(
+            kind,
+            DeliveryKind::ArticleUpdated
+                | DeliveryKind::SeriesUpdated
+                | DeliveryKind::DynamicUpdated
+        );
+
+        match kind {
+            DeliveryKind::ConfirmSubscription if subscriber.status == "pending" => {
                 let token = self.signer.token(
                     subscriber.id,
                     &subscriber.token_nonce,
@@ -274,45 +402,104 @@ impl MailWorker {
                     &token,
                 )))
             }
-            "article_published" if subscriber.status == "active" => {
+            DeliveryKind::ConfirmSubscription if subscriber.status == "active" => {
+                let (Some(articles), Some(series), Some(dynamics)) = (
+                    subscriber.pending_subscribe_articles,
+                    subscriber.pending_subscribe_series,
+                    subscriber.pending_subscribe_dynamics,
+                ) else {
+                    return Ok(None);
+                };
+                let token = self.signer.token(
+                    subscriber.id,
+                    &subscriber.token_nonce,
+                    TokenPurpose::Confirm,
+                )?;
+                Ok(Some(confirm_preference_change_content(
+                    &self.public_origin,
+                    &token,
+                    articles,
+                    series,
+                    dynamics,
+                )))
+            }
+            DeliveryKind::ArticlePublished
+            | DeliveryKind::ArticleCreated
+            | DeliveryKind::ArticleUpdated
+            | DeliveryKind::SeriesCreated
+            | DeliveryKind::SeriesUpdated
+                if subscriber.status == "active" && current.article_id.is_some() =>
+            {
                 let Some(article_id) = current.article_id else {
                     return Ok(None);
                 };
-                let Some(article) = repo::articles::find_by_id(connection, article_id).await?
+                let Some(article) = repo::articles::find_by_id(connection, article_id)
+                    .await?
+                    .filter(|a| a.status == ContentStatus::Published.as_str())
                 else {
                     return Ok(None);
                 };
-                if !subscriber.subscribe_articles
-                    && !(subscriber.subscribe_series && article.series_id.is_some())
-                {
+                let effective_series_id = current.series_id.or(article.series_id);
+                let is_series = matches!(
+                    kind,
+                    DeliveryKind::SeriesCreated | DeliveryKind::SeriesUpdated
+                ) || effective_series_id.is_some();
+                if !(subscriber.subscribe_articles || (is_series && subscriber.subscribe_series)) {
                     return Ok(None);
                 }
-                let cover_url = match article.cover_media_id {
-                    Some(media_id) => repo::media::find_by_id(connection, media_id)
+                let series_name = match effective_series_id {
+                    Some(sid) => repo::series::find_by_id(connection, sid)
                         .await?
-                        .filter(|media| media.media_type.starts_with("image/"))
-                        .map(|media| {
-                            format!(
-                                "{}{}",
-                                self.public_origin,
-                                ops::media::card_or_original(&media)
-                            )
-                        }),
+                        .map(|s| s.name),
                     None => None,
                 };
+                let cover_url = self
+                    .resolve_image_cover_url(connection, article.cover_media_id)
+                    .await?;
                 Ok(Some(article_published_content(
                     &self.unsubscribe_url(subscriber.id, &subscriber.token_nonce)?,
                     &article.title,
                     &format!("{}/articles/{}", self.public_origin, article.slug),
                     article.summary.as_deref().unwrap_or("打开链接阅读全文。"),
                     cover_url.as_deref(),
+                    is_update,
+                    series_name.as_deref(),
+                    update_note,
                 )))
             }
-            "dynamic_published" if subscriber.status == "active" => {
+            DeliveryKind::SeriesCreated | DeliveryKind::SeriesUpdated
+                if subscriber.status == "active" && subscriber.subscribe_series =>
+            {
+                let Some(series_id) = current.series_id else {
+                    return Ok(None);
+                };
+                let Some(series_model) = repo::series::find_by_id(connection, series_id).await?
+                else {
+                    return Ok(None);
+                };
+                let cover_url = self
+                    .resolve_image_cover_url(connection, series_model.cover_media_id)
+                    .await?;
+                Ok(Some(series_update_content(
+                    &self.unsubscribe_url(subscriber.id, &subscriber.token_nonce)?,
+                    &series_model.name,
+                    &format!("{}/series/{}", self.public_origin, series_model.slug),
+                    series_model.description.as_deref(),
+                    cover_url.as_deref(),
+                    update_note,
+                )))
+            }
+            DeliveryKind::DynamicPublished
+            | DeliveryKind::DynamicCreated
+            | DeliveryKind::DynamicUpdated
+                if subscriber.status == "active" && subscriber.subscribe_dynamics =>
+            {
                 let Some(dynamic_id) = current.dynamic_id else {
                     return Ok(None);
                 };
-                let Some(dynamic) = repo::dynamics::find_by_id(connection, dynamic_id).await?
+                let Some(dynamic) = repo::dynamics::find_by_id(connection, dynamic_id)
+                    .await?
+                    .filter(|d| d.status == ContentStatus::Published.as_str())
                 else {
                     return Ok(None);
                 };
@@ -344,10 +531,32 @@ impl MailWorker {
                     &excerpt(&dynamic.content_markdown, 300),
                     &markup::render(&dynamic.content_markdown).html,
                     &image_urls,
+                    is_update,
+                    update_note,
                 )))
             }
             _ => Ok(None),
         }
+    }
+
+    async fn resolve_image_cover_url<C: ConnectionTrait>(
+        &self,
+        connection: &C,
+        cover_media_id: Option<Uuid>,
+    ) -> Result<Option<String>, WorkerError> {
+        let Some(media_id) = cover_media_id else {
+            return Ok(None);
+        };
+        Ok(repo::media::find_by_id(connection, media_id)
+            .await?
+            .filter(|media| media.media_type.starts_with("image/"))
+            .map(|media| {
+                format!(
+                    "{}{}",
+                    self.public_origin,
+                    ops::media::card_or_original(&media)
+                )
+            }))
     }
 
     /// comment_reply：审核通过的回复 → 通知被回复者（非订阅者，单次事务性邮件，无退订链接）。
@@ -721,14 +930,32 @@ fn delivery_is_allowed(
     delivery: &email_deliveries::Model,
     subscriber: &subscribers::Model,
 ) -> bool {
-    match delivery.kind.as_str() {
-        "confirm_subscription" => subscriber.status == "pending",
-        "article_published" => {
+    let Ok(kind) = DeliveryKind::try_from(delivery.kind.as_str()) else {
+        return false;
+    };
+    match kind {
+        DeliveryKind::ConfirmSubscription => {
+            subscriber.status == "pending"
+                || (subscriber.status == "active"
+                    && subscriber.pending_subscribe_articles.is_some())
+        }
+        DeliveryKind::ArticlePublished
+        | DeliveryKind::ArticleCreated
+        | DeliveryKind::ArticleUpdated => {
             subscriber.status == "active"
                 && (subscriber.subscribe_articles || subscriber.subscribe_series)
         }
-        "dynamic_published" => subscriber.status == "active" && subscriber.subscribe_dynamics,
-        _ => false,
+        DeliveryKind::SeriesCreated | DeliveryKind::SeriesUpdated => {
+            subscriber.status == "active"
+                && (subscriber.subscribe_series
+                    || (delivery.article_id.is_some() && subscriber.subscribe_articles))
+        }
+        DeliveryKind::DynamicPublished
+        | DeliveryKind::DynamicCreated
+        | DeliveryKind::DynamicUpdated => {
+            subscriber.status == "active" && subscriber.subscribe_dynamics
+        }
+        DeliveryKind::CommentReply => false,
     }
 }
 
@@ -764,6 +991,111 @@ mod tests {
 
     use super::*;
     use crate::ops::mail::smtp::test_helpers::{FakeSmtpOutcome, fake_smtp};
+
+    fn sample_subscriber(
+        status: &str,
+        articles: bool,
+        series: bool,
+        dynamics: bool,
+        pending_change: bool,
+    ) -> subscribers::Model {
+        let now = chrono::Utc::now().fixed_offset();
+        subscribers::Model {
+            id: Uuid::from_u128(1),
+            email: "reader@example.com".to_owned(),
+            subscribe_articles: articles,
+            subscribe_dynamics: dynamics,
+            subscribe_series: series,
+            pending_subscribe_articles: pending_change.then_some(true),
+            pending_subscribe_dynamics: pending_change.then_some(false),
+            pending_subscribe_series: pending_change.then_some(true),
+            status: status.to_owned(),
+            token_nonce: vec![1_u8; 16],
+            confirmation_sent_at: None,
+            confirmed_at: None,
+            unsubscribed_at: None,
+            created_at: now,
+            updated_at: now,
+        }
+    }
+
+    fn sample_delivery(kind: &str, article_id: Option<Uuid>) -> email_deliveries::Model {
+        let now = chrono::Utc::now().fixed_offset();
+        email_deliveries::Model {
+            id: Uuid::from_u128(2),
+            subscriber_id: Some(Uuid::from_u128(1)),
+            kind: kind.to_owned(),
+            article_id,
+            series_id: None,
+            dynamic_id: None,
+            dispatch_id: None,
+            comment_id: None,
+            recipient_email: None,
+            status: "sending".to_owned(),
+            attempt_count: 1,
+            next_attempt_at: now,
+            locked_at: Some(now),
+            last_error: None,
+            created_at: now,
+            sent_at: None,
+        }
+    }
+
+    #[test]
+    fn delivery_is_allowed_enforces_rules_across_all_ten_kinds() {
+        let aid = Some(Uuid::from_u128(10));
+        let pending_sub = sample_subscriber("pending", true, false, false, false);
+        let active_articles_only = sample_subscriber("active", true, false, false, false);
+        let active_series_only = sample_subscriber("active", false, true, false, false);
+        let active_dynamics_only = sample_subscriber("active", false, false, true, false);
+        let active_with_pending = sample_subscriber("active", true, false, false, true);
+        let unsubscribed = sample_subscriber("unsubscribed", true, true, true, false);
+
+        // 1. confirm_subscription: pending 或 active+pending变更
+        let confirm = sample_delivery("confirm_subscription", None);
+        assert!(delivery_is_allowed(&confirm, &pending_sub));
+        assert!(delivery_is_allowed(&confirm, &active_with_pending));
+        assert!(!delivery_is_allowed(&confirm, &active_articles_only));
+        assert!(!delivery_is_allowed(&confirm, &unsubscribed));
+
+        // 2-4. article_published / article_created / article_updated
+        for kind in ["article_published", "article_created", "article_updated"] {
+            let d = sample_delivery(kind, aid);
+            assert!(delivery_is_allowed(&d, &active_articles_only), "{kind}");
+            assert!(delivery_is_allowed(&d, &active_series_only), "{kind}");
+            assert!(!delivery_is_allowed(&d, &active_dynamics_only), "{kind}");
+            assert!(!delivery_is_allowed(&d, &pending_sub), "{kind}");
+            assert!(!delivery_is_allowed(&d, &unsubscribed), "{kind}");
+        }
+
+        // 5-6. series_created / series_updated（含文章 vs 纯系列）
+        for kind in ["series_created", "series_updated"] {
+            let with_article = sample_delivery(kind, aid);
+            assert!(delivery_is_allowed(&with_article, &active_series_only), "{kind}");
+            assert!(delivery_is_allowed(&with_article, &active_articles_only), "{kind}");
+            assert!(!delivery_is_allowed(&with_article, &active_dynamics_only), "{kind}");
+
+            let pure_series = sample_delivery(kind, None);
+            assert!(delivery_is_allowed(&pure_series, &active_series_only), "{kind}");
+            assert!(!delivery_is_allowed(&pure_series, &active_articles_only), "{kind}");
+            assert!(!delivery_is_allowed(&pure_series, &active_dynamics_only), "{kind}");
+        }
+
+        // 7-9. dynamic_published / dynamic_created / dynamic_updated
+        for kind in ["dynamic_published", "dynamic_created", "dynamic_updated"] {
+            let d = sample_delivery(kind, None);
+            assert!(delivery_is_allowed(&d, &active_dynamics_only), "{kind}");
+            assert!(!delivery_is_allowed(&d, &active_articles_only), "{kind}");
+            assert!(!delivery_is_allowed(&d, &active_series_only), "{kind}");
+            assert!(!delivery_is_allowed(&d, &unsubscribed), "{kind}");
+        }
+
+        // 10. comment_reply 与未知类型不走订阅者通道
+        let reply = sample_delivery("comment_reply", aid);
+        assert!(!delivery_is_allowed(&reply, &active_articles_only));
+        let unknown = sample_delivery("unknown_kind", aid);
+        assert!(!delivery_is_allowed(&unknown, &active_articles_only));
+    }
 
     #[tokio::test]
     #[ignore = "requires an isolated PostgreSQL database in YUKILOG_TEST_DATABASE_URL"]

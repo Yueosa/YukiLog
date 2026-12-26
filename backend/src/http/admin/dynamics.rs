@@ -12,6 +12,7 @@ use crate::{
     AppState,
     error::AppError,
     http::{admin::notify_content, guard},
+    ops::events::AdminEvent,
     service::{
         articles::PublishWrite,
         dynamics::{self, DynamicDto, DynamicWrite},
@@ -82,6 +83,7 @@ pub async fn publish_dynamic(
     guard::authorize_write(&state, &headers, &jar).await?;
     let published = dynamics::publish(&state.database, id, input.map(|Json(v)| v)).await?;
     notify_content(&state, "dynamics");
+    state.events.publish(AdminEvent::subscriber_changed());
     Ok(Json(published))
 }
 
@@ -94,5 +96,6 @@ pub async fn withdraw_dynamic(
     guard::authorize_write(&state, &headers, &jar).await?;
     let withdrawn = dynamics::withdraw(&state.database, id).await?;
     notify_content(&state, "dynamics");
+    state.events.publish(AdminEvent::subscriber_changed());
     Ok(Json(withdrawn))
 }

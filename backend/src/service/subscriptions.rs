@@ -46,14 +46,18 @@ pub struct AdminSubscriberDto {
     pub confirmed_at: Option<DateTime<FixedOffset>>,
     pub unsubscribed_at: Option<DateTime<FixedOffset>>,
     pub created_at: DateTime<FixedOffset>,
+    pub delivery_count: i64,
+    pub has_pending_change: bool,
 }
 
 #[derive(Debug, Serialize)]
 pub struct AdminDeliveryDto {
     pub id: Uuid,
+    pub dispatch_id: Option<Uuid>,
     pub subscriber_id: Option<Uuid>,
     pub kind: String,
     pub article_id: Option<Uuid>,
+    pub series_id: Option<Uuid>,
     pub dynamic_id: Option<Uuid>,
     pub recipient_email: Option<String>,
     pub status: String,
@@ -64,8 +68,9 @@ pub struct AdminDeliveryDto {
     pub sent_at: Option<DateTime<FixedOffset>>,
 }
 
-impl From<subscribers::Model> for AdminSubscriberDto {
-    fn from(model: subscribers::Model) -> Self {
+impl AdminSubscriberDto {
+    fn from_model(model: subscribers::Model, delivery_count: i64) -> Self {
+        let has_pending_change = model.pending_subscribe_articles.is_some();
         Self {
             id: model.id,
             email: model.email,
@@ -77,7 +82,15 @@ impl From<subscribers::Model> for AdminSubscriberDto {
             confirmed_at: model.confirmed_at,
             unsubscribed_at: model.unsubscribed_at,
             created_at: model.created_at,
+            delivery_count,
+            has_pending_change,
         }
+    }
+}
+
+impl From<subscribers::Model> for AdminSubscriberDto {
+    fn from(model: subscribers::Model) -> Self {
+        Self::from_model(model, 0)
     }
 }
 
@@ -85,9 +98,11 @@ impl From<email_deliveries::Model> for AdminDeliveryDto {
     fn from(model: email_deliveries::Model) -> Self {
         Self {
             id: model.id,
+            dispatch_id: model.dispatch_id,
             subscriber_id: model.subscriber_id,
             kind: model.kind,
             article_id: model.article_id,
+            series_id: model.series_id,
             dynamic_id: model.dynamic_id,
             recipient_email: model.recipient_email,
             status: model.status,
@@ -170,7 +185,7 @@ fn mail_enabled_value(value: Option<&str>) -> bool {
 
 pub fn validate_email(email: &str) -> Result<(), AppError> {
     if !(3..=254).contains(&email.chars().count())
-        || email.find('@').is_none_or(|position| position <= 1)
+        || email.find('@').is_none_or(|position| position == 0)
     {
         return Err(AppError::InvalidRequest("邮箱格式不正确"));
     }
@@ -199,27 +214,52 @@ pub async fn upsert_pending_subscription(
     let existing = repo::subscriptions::lock_subscriber_by_email(&tx, &email).await?;
     let subscriber = if let Some(model) = existing {
         if model.status == SubscriberStatus::Active.as_str() {
-            tx.commit().await?;
-            return Ok(());
+            let unchanged = model.subscribe_articles == subscribe_articles
+                && model.subscribe_dynamics == subscribe_dynamics
+                && model.subscribe_series == subscribe_series;
+            if unchanged {
+                tx.commit().await?;
+                return Ok(());
+            }
+            let confirmation =
+                repo::subscriptions::lock_confirmation_delivery(&tx, model.id).await?;
+            if confirmation_requeue_blocked(
+                confirmation.as_ref().map(|d| d.status.as_str()),
+                model.confirmation_sent_at,
+                Utc::now().fixed_offset(),
+            ) {
+                tx.commit().await?;
+                return Ok(());
+            }
+            repo::subscriptions::set_pending_preferences(
+                &tx,
+                model,
+                subscribe_articles,
+                subscribe_dynamics,
+                subscribe_series,
+            )
+            .await?
+        } else {
+            let confirmation =
+                repo::subscriptions::lock_confirmation_delivery(&tx, model.id).await?;
+            if confirmation_requeue_blocked(
+                confirmation.as_ref().map(|d| d.status.as_str()),
+                model.confirmation_sent_at,
+                Utc::now().fixed_offset(),
+            ) {
+                tx.commit().await?;
+                return Ok(());
+            }
+            repo::subscriptions::reset_subscriber_pending(
+                &tx,
+                model,
+                subscribe_articles,
+                subscribe_dynamics,
+                subscribe_series,
+                random_nonce().to_vec(),
+            )
+            .await?
         }
-        let confirmation = repo::subscriptions::lock_confirmation_delivery(&tx, model.id).await?;
-        if confirmation_requeue_blocked(
-            confirmation.as_ref().map(|d| d.status.as_str()),
-            model.confirmation_sent_at,
-            Utc::now().fixed_offset(),
-        ) {
-            tx.commit().await?;
-            return Ok(());
-        }
-        repo::subscriptions::reset_subscriber_pending(
-            &tx,
-            model,
-            subscribe_articles,
-            subscribe_dynamics,
-            subscribe_series,
-            random_nonce().to_vec(),
-        )
-        .await?
     } else {
         repo::subscriptions::create_pending_subscriber(
             &tx,
@@ -247,8 +287,13 @@ pub async fn confirm(
         .await?
         .ok_or(AppError::InvalidRequest("订阅令牌无效"))?;
     validate_nonce(&model.token_nonce, &nonce)?;
+    let now = Utc::now().fixed_offset();
     if model.status == SubscriberStatus::Pending.as_str() {
-        repo::subscriptions::mark_subscriber_active(&tx, model, Utc::now().fixed_offset()).await?;
+        repo::subscriptions::mark_subscriber_active(&tx, model, now).await?;
+    } else if model.status == SubscriberStatus::Active.as_str()
+        && model.pending_subscribe_articles.is_some()
+    {
+        repo::subscriptions::apply_pending_preferences(&tx, model, now).await?;
     }
     tx.commit().await?;
     Ok(())
@@ -275,8 +320,15 @@ pub async fn unsubscribe(
 }
 
 pub async fn list_subscribers(db: &DatabaseConnection) -> Result<Vec<AdminSubscriberDto>, AppError> {
-    let models = repo::subscriptions::list_subscribers(db, 500).await?;
-    Ok(models.into_iter().map(Into::into).collect())
+    let models = repo::subscriptions::list_all_subscribers(db).await?;
+    let counts = repo::subscriptions::count_deliveries_by_subscriber(db).await?;
+    Ok(models
+        .into_iter()
+        .map(|model| {
+            let delivery_count = counts.get(&model.id).copied().unwrap_or(0);
+            AdminSubscriberDto::from_model(model, delivery_count)
+        })
+        .collect())
 }
 
 pub async fn delete_subscriber(db: &DatabaseConnection, id: Uuid) -> Result<(), AppError> {
@@ -287,7 +339,7 @@ pub async fn delete_subscriber(db: &DatabaseConnection, id: Uuid) -> Result<(), 
 }
 
 pub async fn list_deliveries(db: &DatabaseConnection) -> Result<Vec<AdminDeliveryDto>, AppError> {
-    let models = repo::subscriptions::list_deliveries(db, 500).await?;
+    let models = repo::subscriptions::list_all_deliveries(db).await?;
     Ok(models.into_iter().map(Into::into).collect())
 }
 
@@ -409,7 +461,9 @@ mod tests {
     #[test]
     fn subscription_email_is_checked_before_insert() {
         assert!(validate_email("reader@example.com").is_ok());
-        assert!(validate_email("a@b.co").is_err());
+        assert!(validate_email("i@yeastar.xin").is_ok());
+        assert!(validate_email("a@b.co").is_ok());
+        assert!(validate_email("@bad.com").is_err());
         assert!(validate_email("no-at-sign").is_err());
         assert!(validate_email("x y@z.example").is_err());
         assert!(validate_email(&format!("{}@example.com", "长".repeat(260))).is_err());

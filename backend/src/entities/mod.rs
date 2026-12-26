@@ -13,6 +13,7 @@ pub mod articles;
 pub mod categories;
 pub mod comment_media;
 pub mod comments;
+pub mod dispatch_events;
 pub mod dynamic_likes;
 pub mod dynamic_media;
 pub mod dynamic_metrics;

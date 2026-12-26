@@ -116,6 +116,12 @@ pub enum DeliveryKind {
     ArticlePublished,
     DynamicPublished,
     CommentReply,
+    ArticleCreated,
+    ArticleUpdated,
+    SeriesCreated,
+    SeriesUpdated,
+    DynamicCreated,
+    DynamicUpdated,
 }
 
 impl DeliveryKind {
@@ -125,6 +131,159 @@ impl DeliveryKind {
             Self::ArticlePublished => "article_published",
             Self::DynamicPublished => "dynamic_published",
             Self::CommentReply => "comment_reply",
+            Self::ArticleCreated => "article_created",
+            Self::ArticleUpdated => "article_updated",
+            Self::SeriesCreated => "series_created",
+            Self::SeriesUpdated => "series_updated",
+            Self::DynamicCreated => "dynamic_created",
+            Self::DynamicUpdated => "dynamic_updated",
+        }
+    }
+
+    pub const fn is_content(self) -> bool {
+        matches!(
+            self,
+            Self::ArticlePublished
+                | Self::DynamicPublished
+                | Self::ArticleCreated
+                | Self::ArticleUpdated
+                | Self::SeriesCreated
+                | Self::SeriesUpdated
+                | Self::DynamicCreated
+                | Self::DynamicUpdated
+        )
+    }
+}
+
+impl TryFrom<&str> for DeliveryKind {
+    type Error = InvalidEnumValue;
+
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
+        match value {
+            "confirm_subscription" => Ok(Self::ConfirmSubscription),
+            "article_published" => Ok(Self::ArticlePublished),
+            "dynamic_published" => Ok(Self::DynamicPublished),
+            "comment_reply" => Ok(Self::CommentReply),
+            "article_created" => Ok(Self::ArticleCreated),
+            "article_updated" => Ok(Self::ArticleUpdated),
+            "series_created" => Ok(Self::SeriesCreated),
+            "series_updated" => Ok(Self::SeriesUpdated),
+            "dynamic_created" => Ok(Self::DynamicCreated),
+            "dynamic_updated" => Ok(Self::DynamicUpdated),
+            _ => Err(InvalidEnumValue {
+                kind: "DeliveryKind",
+                value: value.to_owned(),
+            }),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DispatchChannel {
+    Article,
+    Series,
+    Dynamic,
+}
+
+impl DispatchChannel {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Article => "article",
+            Self::Series => "series",
+            Self::Dynamic => "dynamic",
+        }
+    }
+
+    pub const fn delivery_kind(self, action: DispatchAction) -> DeliveryKind {
+        match (self, action) {
+            (Self::Article, DispatchAction::Created) => DeliveryKind::ArticleCreated,
+            (Self::Article, DispatchAction::Updated) => DeliveryKind::ArticleUpdated,
+            (Self::Series, DispatchAction::Created) => DeliveryKind::SeriesCreated,
+            (Self::Series, DispatchAction::Updated) => DeliveryKind::SeriesUpdated,
+            (Self::Dynamic, DispatchAction::Created) => DeliveryKind::DynamicCreated,
+            (Self::Dynamic, DispatchAction::Updated) => DeliveryKind::DynamicUpdated,
+        }
+    }
+}
+
+impl TryFrom<&str> for DispatchChannel {
+    type Error = InvalidEnumValue;
+
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
+        match value {
+            "article" => Ok(Self::Article),
+            "series" => Ok(Self::Series),
+            "dynamic" => Ok(Self::Dynamic),
+            _ => Err(InvalidEnumValue {
+                kind: "DispatchChannel",
+                value: value.to_owned(),
+            }),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DispatchAction {
+    Created,
+    Updated,
+}
+
+impl DispatchAction {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Created => "created",
+            Self::Updated => "updated",
+        }
+    }
+}
+
+impl TryFrom<&str> for DispatchAction {
+    type Error = InvalidEnumValue;
+
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
+        match value {
+            "created" => Ok(Self::Created),
+            "updated" => Ok(Self::Updated),
+            _ => Err(InvalidEnumValue {
+                kind: "DispatchAction",
+                value: value.to_owned(),
+            }),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DispatchStatus {
+    Pending,
+    Dispatched,
+    Cancelled,
+}
+
+impl DispatchStatus {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Pending => "pending",
+            Self::Dispatched => "dispatched",
+            Self::Cancelled => "cancelled",
+        }
+    }
+}
+
+impl TryFrom<&str> for DispatchStatus {
+    type Error = InvalidEnumValue;
+
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
+        match value {
+            "pending" => Ok(Self::Pending),
+            "dispatched" => Ok(Self::Dispatched),
+            "cancelled" => Ok(Self::Cancelled),
+            _ => Err(InvalidEnumValue {
+                kind: "DispatchStatus",
+                value: value.to_owned(),
+            }),
         }
     }
 }
@@ -253,5 +412,122 @@ mod tests {
             Ok(ArticleSort::Popular)
         );
         assert!(ArticleSort::try_from("random").is_err());
+    }
+
+    #[test]
+    fn round_trips_delivery_kind_and_identifies_content_kinds() {
+        let content_kinds = [
+            (DeliveryKind::ArticlePublished, "article_published"),
+            (DeliveryKind::DynamicPublished, "dynamic_published"),
+            (DeliveryKind::ArticleCreated, "article_created"),
+            (DeliveryKind::ArticleUpdated, "article_updated"),
+            (DeliveryKind::SeriesCreated, "series_created"),
+            (DeliveryKind::SeriesUpdated, "series_updated"),
+            (DeliveryKind::DynamicCreated, "dynamic_created"),
+            (DeliveryKind::DynamicUpdated, "dynamic_updated"),
+        ];
+        for (kind, text) in content_kinds {
+            assert_eq!(kind.as_str(), text);
+            assert_eq!(DeliveryKind::try_from(text), Ok(kind));
+            assert!(kind.is_content());
+            assert_eq!(serde_json::to_string(&kind).unwrap(), format!("\"{text}\""));
+            assert_eq!(
+                serde_json::from_str::<DeliveryKind>(&format!("\"{text}\"")).unwrap(),
+                kind
+            );
+        }
+
+        let non_content_kinds = [
+            (DeliveryKind::ConfirmSubscription, "confirm_subscription"),
+            (DeliveryKind::CommentReply, "comment_reply"),
+        ];
+        for (kind, text) in non_content_kinds {
+            assert_eq!(kind.as_str(), text);
+            assert_eq!(DeliveryKind::try_from(text), Ok(kind));
+            assert!(!kind.is_content());
+        }
+
+        assert!(DeliveryKind::try_from("unknown_kind").is_err());
+    }
+
+    #[test]
+    fn round_trips_dispatch_enums_and_maps_channel_action_to_delivery_kind() {
+        for (channel, text) in [
+            (DispatchChannel::Article, "article"),
+            (DispatchChannel::Series, "series"),
+            (DispatchChannel::Dynamic, "dynamic"),
+        ] {
+            assert_eq!(channel.as_str(), text);
+            assert_eq!(DispatchChannel::try_from(text), Ok(channel));
+            assert_eq!(
+                serde_json::to_string(&channel).unwrap(),
+                format!("\"{text}\"")
+            );
+            assert_eq!(
+                serde_json::from_str::<DispatchChannel>(&format!("\"{text}\"")).unwrap(),
+                channel
+            );
+        }
+        assert!(DispatchChannel::try_from("comment").is_err());
+
+        for (action, text) in [
+            (DispatchAction::Created, "created"),
+            (DispatchAction::Updated, "updated"),
+        ] {
+            assert_eq!(action.as_str(), text);
+            assert_eq!(DispatchAction::try_from(text), Ok(action));
+            assert_eq!(
+                serde_json::to_string(&action).unwrap(),
+                format!("\"{text}\"")
+            );
+            assert_eq!(
+                serde_json::from_str::<DispatchAction>(&format!("\"{text}\"")).unwrap(),
+                action
+            );
+        }
+        assert!(DispatchAction::try_from("deleted").is_err());
+
+        for (status, text) in [
+            (DispatchStatus::Pending, "pending"),
+            (DispatchStatus::Dispatched, "dispatched"),
+            (DispatchStatus::Cancelled, "cancelled"),
+        ] {
+            assert_eq!(status.as_str(), text);
+            assert_eq!(DispatchStatus::try_from(text), Ok(status));
+            assert_eq!(
+                serde_json::to_string(&status).unwrap(),
+                format!("\"{text}\"")
+            );
+            assert_eq!(
+                serde_json::from_str::<DispatchStatus>(&format!("\"{text}\"")).unwrap(),
+                status
+            );
+        }
+        assert!(DispatchStatus::try_from("sending").is_err());
+
+        assert_eq!(
+            DispatchChannel::Article.delivery_kind(DispatchAction::Created),
+            DeliveryKind::ArticleCreated
+        );
+        assert_eq!(
+            DispatchChannel::Article.delivery_kind(DispatchAction::Updated),
+            DeliveryKind::ArticleUpdated
+        );
+        assert_eq!(
+            DispatchChannel::Series.delivery_kind(DispatchAction::Created),
+            DeliveryKind::SeriesCreated
+        );
+        assert_eq!(
+            DispatchChannel::Series.delivery_kind(DispatchAction::Updated),
+            DeliveryKind::SeriesUpdated
+        );
+        assert_eq!(
+            DispatchChannel::Dynamic.delivery_kind(DispatchAction::Created),
+            DeliveryKind::DynamicCreated
+        );
+        assert_eq!(
+            DispatchChannel::Dynamic.delivery_kind(DispatchAction::Updated),
+            DeliveryKind::DynamicUpdated
+        );
     }
 }

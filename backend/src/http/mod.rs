@@ -188,6 +188,65 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn milestone3_dispatch_routes_are_registered_and_require_auth() {
+        let app = router(test_state());
+        let id = "00000000-0000-0000-0000-000000000001";
+
+        let get_cases = [
+            "/api/admin/dispatches".to_owned(),
+            format!("/api/admin/dispatches/preview?target_type=article&target_id={id}"),
+            format!("/api/admin/dispatches/deliveries?batch_key=dispatch:{id}"),
+        ];
+        for uri in get_cases {
+            let response = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method("GET")
+                        .uri(&uri)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(
+                response.status(),
+                StatusCode::UNAUTHORIZED,
+                "expected 401 for GET {uri}"
+            );
+        }
+
+        let post_cases = [
+            (
+                "/api/admin/dispatches".to_owned(),
+                Some(format!(r#"{{"target_type":"article","target_id":"{id}"}}"#)),
+            ),
+            (format!("/api/admin/dispatches/{id}/send-now"), None),
+            (format!("/api/admin/dispatches/{id}/cancel"), None),
+            (format!("/api/admin/dispatches/{id}/retry-failed"), None),
+        ];
+        for (uri, payload) in post_cases {
+            let mut builder = Request::builder().method("POST").uri(&uri);
+            let body = if let Some(json) = payload {
+                builder = builder.header(header::CONTENT_TYPE, "application/json");
+                Body::from(json)
+            } else {
+                Body::empty()
+            };
+            let response = app
+                .clone()
+                .oneshot(builder.body(body).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(
+                response.status(),
+                StatusCode::UNAUTHORIZED,
+                "expected 401 for POST {uri}"
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn media_service_supports_byte_ranges() {
         let target_dir =
             PathBuf::from(std::env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| "target".into()));

@@ -7,6 +7,7 @@ pub mod categories;
 pub mod comment_media;
 pub mod comments;
 pub mod deliveries;
+pub mod dispatches;
 pub mod dynamics;
 pub mod friend_links;
 pub mod media;

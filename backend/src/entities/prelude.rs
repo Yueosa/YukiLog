@@ -10,6 +10,7 @@ pub use super::articles::Entity as Articles;
 pub use super::categories::Entity as Categories;
 pub use super::comment_media::Entity as CommentMedia;
 pub use super::comments::Entity as Comments;
+pub use super::dispatch_events::Entity as DispatchEvents;
 pub use super::dynamic_likes::Entity as DynamicLikes;
 pub use super::dynamic_media::Entity as DynamicMedia;
 pub use super::dynamic_metrics::Entity as DynamicMetrics;
