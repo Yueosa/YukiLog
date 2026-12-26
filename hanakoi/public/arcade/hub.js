@@ -224,12 +224,6 @@ export class YukilogArcadeHub extends YukilogElement {
                     <span class="cover-chip is-mono">${game.variantLabel}</span>
                   </span>
                 </span>
-
-                <span class="cover-bottom">
-                  <span class="cover-play-orb" aria-hidden="true">
-                    <yukilog-icon name="play" size="18"></yukilog-icon>
-                  </span>
-                </span>
               </button>
 
               <div class="arcade-info">
@@ -260,15 +254,6 @@ export class YukilogArcadeHub extends YukilogElement {
 
                 <div class="arcade-actions">
                   <yukilog-button
-                    tone="ink"
-                    size="md"
-                    pill
-                    data-play-game="${game.id}"
-                  >
-                    <yukilog-icon name="play" size="14"></yukilog-icon>
-                    <span>${c.playBtn}</span>
-                  </yukilog-button>
-                  <yukilog-button
                     tone="secondary"
                     size="md"
                     pill
@@ -276,6 +261,15 @@ export class YukilogArcadeHub extends YukilogElement {
                   >
                     <yukilog-icon name="trophy" size="14"></yukilog-icon>
                     <span>${c.leaderboardBtn}</span>
+                  </yukilog-button>
+                  <yukilog-button
+                    tone="ink"
+                    size="md"
+                    pill
+                    data-play-game="${game.id}"
+                  >
+                    <yukilog-icon name="play" size="14"></yukilog-icon>
+                    <span>${c.playBtn}</span>
                   </yukilog-button>
                 </div>
               </div>

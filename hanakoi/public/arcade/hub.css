@@ -307,18 +307,13 @@
   opacity: 0.85;
 }
 
-.cover-top,
-.cover-bottom {
+.cover-top {
   position: relative;
   z-index: 2;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--yk-space-2);
-}
-
-.cover-bottom {
-  justify-content: flex-end;
 }
 
 .cover-chips {
@@ -344,31 +339,6 @@
 
 .cover-chip.is-mono {
   font-family: var(--yk-font-mono);
-}
-
-.cover-play-orb {
-  display: inline-grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  border-radius: var(--yk-radius-pill);
-  background: var(--yk-color-white);
-  color: var(--yk-color-ink);
-  box-shadow: var(--yk-shadow-md);
-  transition:
-    background var(--yk-dur-normal) var(--yk-ease-out),
-    color var(--yk-dur-normal) var(--yk-ease-out),
-    transform var(--yk-dur-normal) var(--yk-ease-spring);
-}
-
-.cover-play-orb yukilog-icon {
-  transform: translateX(1px);
-}
-
-.arcade-card:hover .cover-play-orb {
-  background: var(--yk-color-secondary-strong);
-  color: var(--yk-color-white);
-  transform: scale(1.08);
 }
 
 /* ===== 卡片右侧/底部精简信息区 ===== */
@@ -456,6 +426,7 @@
   padding-top: var(--yk-space-1);
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: var(--yk-space-2-5);
   flex-wrap: wrap;
 }

@@ -632,28 +632,43 @@ export class YukilogPageHome extends YukilogElement {
         pulseHost,
         this.#pulse.length
           ? html`${this.#pulse.map((item) => {
-              const chain = buildCommentAvatarChain(item, {
-                ownerAvatarUrl: item.kind === 'comment' ? ownerAvatarUrl : '',
-              });
+              const isArcade = item.kind === 'arcade';
+              const isComment = item.kind === 'comment';
+              const chain = isArcade
+                ? []
+                : buildCommentAvatarChain(item, {
+                    ownerAvatarUrl: isComment ? ownerAvatarUrl : '',
+                  });
+              const tagLabel = isComment
+                ? idCopy.pulseTagComment
+                : isArcade
+                  ? idCopy.pulseTagArcade
+                  : idCopy.pulseTagFriend;
               return html`
                 <a
                   class="pulse-row"
                   href="${item.targetUrl}"
                   ${/^https?:/.test(item.targetUrl) ? 'target="_blank" rel="noopener noreferrer"' : 'data-spa'}
                 >
-                  <span class="pulse-avatar" style="background:${paletteFor(item.author)}">
-                    ${item.author.slice(0, 1)}
-                    ${renderAvatarImg(chain)}
-                  </span>
+                  ${isArcade
+                    ? html`<span class="pulse-avatar is-arcade" aria-hidden="true"><yukilog-icon name="trophy" size="15"></yukilog-icon></span>`
+                    : html`
+                        <span class="pulse-avatar" style="background:${paletteFor(item.author)}">
+                          ${item.author.slice(0, 1)}
+                          ${renderAvatarImg(chain)}
+                        </span>
+                      `}
                   <div class="pulse-body">
                     <div class="pulse-meta">
-                      <span class="pulse-tag is-${item.kind}">${item.kind === 'comment' ? idCopy.pulseTagComment : idCopy.pulseTagFriend}</span>
+                      <span class="pulse-tag is-${item.kind}">${tagLabel}</span>
                       <time>${relTime(item.createdAt)}</time>
                     </div>
                     <span class="pulse-text">
-                      ${item.kind === 'comment'
+                      ${isComment
                         ? html`<strong>${item.author}</strong> ${idCopy.pulseCommentVerb}${item.targetTitle ? html`《${item.targetTitle}》` : idCopy.pulseDynamicTarget}`
-                        : html`<strong>${item.author}</strong> ${idCopy.pulseFriendVerb}`}
+                        : isArcade
+                          ? html`<strong>${item.author}</strong> ${idCopy.pulseArcadeVerb}《${item.targetTitle}》${idCopy.pulseArcadeSuffix}${item.score !== null && item.score !== undefined ? html` · <span class="pulse-score">${idCopy.pulseArcadeScore(item.score)}</span>` : ''}`
+                          : html`<strong>${item.author}</strong> ${idCopy.pulseFriendVerb}`}
                     </span>
                   </div>
                 </a>

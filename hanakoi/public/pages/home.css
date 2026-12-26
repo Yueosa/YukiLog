@@ -325,6 +325,12 @@
   margin-top: 2px;
 }
 
+.pulse-avatar.is-arcade {
+  background: linear-gradient(135deg, var(--yk-color-warn-soft), var(--yk-color-secondary-soft));
+  color: var(--yk-color-warn);
+  border: 1px solid color-mix(in srgb, var(--yk-color-warn) 30%, var(--yk-color-border));
+}
+
 .pulse-avatar img {
   position: absolute;
   inset: 0;
@@ -361,6 +367,18 @@
 .pulse-tag.is-friend {
   background: var(--yk-color-secondary-soft);
   color: var(--yk-color-secondary-strong);
+}
+
+.pulse-tag.is-arcade {
+  background: var(--yk-color-warn-soft);
+  color: var(--yk-color-warn);
+}
+
+.pulse-score {
+  font-family: var(--yk-font-mono);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--yk-color-warn);
 }
 
 .pulse-meta time {
