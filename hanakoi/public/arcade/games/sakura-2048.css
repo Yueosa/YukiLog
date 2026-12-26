@@ -1,0 +1,343 @@
+/* 《夜樱 2048（8×8 扩展版）》纯游戏插件样式（100% 消费 --yk-* 设计 Token，零原始色值） */
+
+:host {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+}
+
+.game-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--yk-space-3);
+  max-width: 100%;
+  max-height: 100%;
+}
+
+/* ===== 8×8 玻璃棋盘（宽裕全屏视口缩放，零纵向滚动条） ===== */
+.board-shell {
+  position: relative;
+  width: min(74dvh, calc(100vw - var(--yk-space-8)), 700px);
+  padding: var(--yk-space-3);
+  border: 1px solid color-mix(in srgb, var(--yk-color-primary) 28%, var(--yk-color-border));
+  border-radius: var(--yk-radius-lg);
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--yk-color-primary-soft) 56%, var(--yk-color-surface-muted)),
+    color-mix(in srgb, var(--yk-color-secondary-soft) 48%, var(--yk-color-surface-muted))
+  );
+  box-shadow:
+    inset 0 1px 0 var(--yk-color-white),
+    var(--yk-shadow-md);
+}
+
+.score-delta-host {
+  position: absolute;
+  inset: 0;
+  z-index: calc(var(--yk-z-base) + 1);
+  pointer-events: none;
+  overflow: visible;
+}
+
+.score-delta {
+  position: absolute;
+  top: var(--yk-space-2);
+  right: var(--yk-space-4);
+  padding: var(--yk-space-1) var(--yk-space-2-5);
+  border-radius: var(--yk-radius-pill);
+  background: var(--yk-color-surface-glass);
+  border: 1px solid color-mix(in srgb, var(--yk-color-secondary) 44%, var(--yk-color-border));
+  box-shadow: var(--yk-shadow-xs);
+  font-family: var(--yk-font-mono);
+  font-size: var(--yk-text-sm);
+  font-weight: 700;
+  color: var(--yk-color-secondary-strong);
+  animation: score-delta-rise calc(var(--yk-dur-slow) * 1.9) var(--yk-ease-out) forwards;
+}
+
+@keyframes score-delta-rise {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.9);
+  }
+  20% {
+    opacity: 1;
+    transform: translateY(-4px) scale(1.06);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-28px) scale(0.98);
+  }
+}
+
+.board-grid {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  grid-template-rows: repeat(8, minmax(0, 1fr));
+  gap: var(--yk-space-2);
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  touch-action: none;
+  user-select: none;
+  container-type: inline-size;
+}
+
+.cell {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  aspect-ratio: 1 / 1;
+  border-radius: var(--yk-radius-sm);
+  background: color-mix(in srgb, var(--yk-color-surface) 60%, var(--yk-color-surface-muted));
+  border: 1px solid color-mix(in srgb, var(--yk-color-border) 58%, transparent);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+
+.tile {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  padding: 0 var(--yk-space-1);
+  border-radius: var(--yk-radius-sm);
+  font-family: var(--yk-font-mono);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  transition:
+    background var(--yk-dur-fast) var(--yk-ease-out),
+    color var(--yk-dur-fast) var(--yk-ease-out);
+}
+
+/* 按数字位数自适应棋盘宽度，确保 8×8 下 4~5 位数清晰可读永不裁切 */
+.tile[data-digits='1'],
+.tile[data-digits='2'] {
+  font-size: clamp(var(--yk-text-xs), 4.1cqi, var(--yk-text-xl));
+}
+
+.tile[data-digits='3'] {
+  font-size: clamp(var(--yk-text-2xs), 3.3cqi, var(--yk-text-lg));
+}
+
+.tile[data-digits='4'] {
+  font-size: clamp(var(--yk-text-2xs), 2.6cqi, var(--yk-text-sm));
+  letter-spacing: -0.04em;
+}
+
+.tile[data-digits='5'] {
+  font-size: clamp(var(--yk-text-2xs), 2.15cqi, var(--yk-text-xs));
+  letter-spacing: -0.06em;
+}
+
+/* 纯 --yk-* Token 夜航樱雪 12 阶方块色盘 */
+.tile[data-tile='2'] {
+  background: var(--yk-color-surface);
+  color: var(--yk-color-ink);
+  box-shadow: var(--yk-shadow-xs);
+}
+
+.tile[data-tile='4'] {
+  background: var(--yk-color-primary-soft);
+  color: var(--yk-color-on-primary);
+}
+
+.tile[data-tile='8'] {
+  background: color-mix(in srgb, var(--yk-color-primary) 42%, var(--yk-color-primary-soft));
+  color: var(--yk-color-on-primary);
+}
+
+.tile[data-tile='16'] {
+  background: var(--yk-color-primary-strong);
+  color: var(--yk-color-white);
+}
+
+.tile[data-tile='32'] {
+  background: var(--yk-color-secondary-soft);
+  color: color-mix(in srgb, var(--yk-color-secondary-strong) 72%, var(--yk-color-ink));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--yk-color-secondary) 44%, transparent);
+}
+
+.tile[data-tile='64'] {
+  background: color-mix(in srgb, var(--yk-color-secondary) 54%, var(--yk-color-secondary-soft));
+  color: var(--yk-color-ink);
+}
+
+.tile[data-tile='128'] {
+  background: color-mix(in srgb, var(--yk-color-secondary-strong) 84%, var(--yk-color-ink));
+  color: var(--yk-color-white);
+  box-shadow: var(--yk-shadow-secondary);
+}
+
+.tile[data-tile='256'] {
+  background: var(--yk-color-accent);
+  color: var(--yk-color-white);
+  box-shadow: var(--yk-shadow-primary);
+}
+
+.tile[data-tile='512'] {
+  background: var(--yk-color-accent-strong);
+  color: var(--yk-color-white);
+  box-shadow: var(--yk-shadow-primary);
+}
+
+.tile[data-tile='1024'] {
+  background: var(--yk-color-warn);
+  color: var(--yk-color-white);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--yk-color-highlight) 58%, transparent),
+    var(--yk-shadow-sm);
+}
+
+.tile[data-tile='2048'] {
+  background: linear-gradient(135deg, var(--yk-color-warn), var(--yk-color-secondary-strong));
+  color: var(--yk-color-white);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--yk-color-highlight) 70%, transparent),
+    var(--yk-shadow-secondary);
+}
+
+.tile[data-tile='super'] {
+  background: linear-gradient(135deg, var(--yk-color-hero-bg-top), var(--yk-color-accent-strong));
+  color: var(--yk-color-hero-accent-glow);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--yk-color-hero-accent-glow) 60%, transparent),
+    var(--yk-shadow-md);
+}
+
+.tile.is-new {
+  animation: tile-pop var(--yk-dur-normal) var(--yk-ease-spring);
+}
+
+.tile.is-merged {
+  animation: tile-merge var(--yk-dur-normal) var(--yk-ease-spring);
+}
+
+@keyframes tile-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.35);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.07);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes tile-merge {
+  0% {
+    transform: scale(0.84);
+  }
+  55% {
+    transform: scale(1.13);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* 棋盘满格结束柔光遮罩 */
+.board-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: calc(var(--yk-z-base) + 2);
+  display: grid;
+  place-items: center;
+  padding: var(--yk-space-5);
+  border-radius: var(--yk-radius-lg);
+  background: color-mix(in srgb, var(--yk-color-surface) 84%, var(--yk-color-primary-soft));
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  animation: overlay-fade var(--yk-dur-normal) var(--yk-ease-out);
+}
+
+.board-overlay[hidden] {
+  display: none;
+}
+
+@keyframes overlay-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.overlay-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--yk-space-3);
+  max-width: 340px;
+  padding: var(--yk-space-5) var(--yk-space-6);
+  border: 1px solid var(--yk-color-border);
+  border-radius: var(--yk-radius-card);
+  background: var(--yk-color-surface-glass);
+  box-shadow: var(--yk-shadow-md);
+  text-align: center;
+}
+
+.overlay-title {
+  margin: 0;
+  font-family: var(--yk-font-serif);
+  font-size: var(--yk-text-xl);
+  font-weight: 700;
+  color: var(--yk-color-ink);
+}
+
+.overlay-desc {
+  margin: 0;
+  font-size: var(--yk-text-sm);
+  color: var(--yk-color-ink-muted);
+  line-height: var(--yk-leading-normal);
+}
+
+.overlay-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--yk-space-2);
+  flex-wrap: wrap;
+}
+
+.board-legend {
+  margin: 0;
+  text-align: center;
+  font-size: var(--yk-text-xs);
+  color: var(--yk-color-ink-muted);
+  line-height: var(--yk-leading-normal);
+}
+
+@media (max-width: 640px) {
+  .board-shell {
+    width: min(68dvh, calc(100vw - var(--yk-space-4)), 560px);
+    padding: var(--yk-space-1-5);
+  }
+
+  .board-grid {
+    gap: var(--yk-space-1);
+  }
+
+  .cell,
+  .tile {
+    border-radius: var(--yk-radius-xs);
+  }
+
+  .tile {
+    padding: 0;
+  }
+}

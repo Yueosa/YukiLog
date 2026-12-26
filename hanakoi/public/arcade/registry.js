@@ -1,0 +1,79 @@
+/**
+ * 夜航电玩厅前端可插拔游戏注册表（Arcade Game Plugin Registry）。
+ *
+ * ===== 游戏插件接入契约（Game Plugin Contract） =====
+ * 未来新增《夜航幸存者》《挂机炮台》等小游戏时，只需：
+ * 1. 在 `hanakoi/public/arcade/games/<game>.js` + `.css` 实现自定义元素 `<yukilog-game-xxx>`；
+ *    - 接收属性 `fullscreen`（全屏沉浸舞台标记）与可选属性/属性器 `paused`（抽屉打开时暂停键盘响应）；
+ *    - 暴露公共方法：`restart()`、`getState()`，若支持撤回则额外暴露 `undo()`；
+ *    - 通过 `this.emit(...)`（bubbles: true, composed: true）派发标准事件：
+ *      * `'arcade-state'`：{ score, canSubmit, canUndo, variant, durationMs, meta, metrics: [{ key, label, value, tone }] }
+ *      * `'arcade-gameover'`：{ score, variant, durationMs, meta }
+ *      * `'arcade-open-leaderboard'`：请求大厅打开全站榜单抽屉并聚焦昵称输入；
+ *    - 严格零排行榜 UI、零 localStorage，一切分数与榜单由 `<yukilog-arcade-hub>` 统一对接后端 `/api/public/arcade/*`。
+ * 2. 在下方 `ARCADE_GAMES` 注册声明式元数据与 `loader: () => import('./games/<game>.js')` 懒加载入口，
+ *    并提供 `formatMetrics(entry)` 与 `formatRunSummary(state)` 供统一榜单渲染该游戏的专属维度。
+ */
+
+import { PUBLIC_COPY } from '../../shared/copy/public.js';
+
+export function formatArcadeNumber(value) {
+  return Number(value || 0).toLocaleString('en-US');
+}
+
+function maxTileBadgeTone(tile) {
+  if (tile >= 2048) return 'warn';
+  if (tile >= 256) return 'secondary';
+  if (tile >= 32) return 'primary';
+  return 'default';
+}
+
+const copy2048 = PUBLIC_COPY.arcade.games.sakura2048;
+
+export const ARCADE_GAMES = Object.freeze([
+  Object.freeze({
+    id: '2048',
+    title: copy2048.title,
+    subtitle: copy2048.subtitle,
+    tag: copy2048.tag,
+    icon: 'grid-2',
+    defaultVariant: '8x8',
+    variantLabel: copy2048.variantLabel,
+    elementTag: 'yukilog-game-2048',
+    supportsUndo: true,
+    loader: () => import('./games/sakura-2048.js'),
+    formatRunSummary(state) {
+      if (!state || Number(state.score) <= 0) {
+        return copy2048.runSummaryIdle;
+      }
+      const maxTile = Number(state.meta?.maxTile || 0);
+      const moves = Number(state.meta?.moves || 0);
+      return copy2048.runSummary(formatArcadeNumber(state.score), maxTile, moves);
+    },
+    formatMetrics(entry) {
+      const maxTile =
+        Number(entry?.meta?.maxTile ?? entry?.meta?.max_tile ?? entry?.maxTile ?? 0) || 0;
+      const rawMoves = entry?.meta?.moves ?? entry?.moves;
+      const movesNum = rawMoves !== null && rawMoves !== undefined ? Number(rawMoves) : null;
+      return {
+        scoreText: copy2048.scoreUnit(formatArcadeNumber(entry?.score)),
+        badgeText: maxTile > 0 ? copy2048.maxTileUnit(maxTile) : '',
+        badgeTone: maxTileBadgeTone(maxTile),
+        detailText: movesNum !== null && Number.isFinite(movesNum) ? copy2048.movesUnit(movesNum) : '',
+      };
+    },
+  }),
+]);
+
+export const ARCADE_UPCOMING = Object.freeze(
+  PUBLIC_COPY.arcade.upcoming.map((item) =>
+    Object.freeze({
+      ...item,
+      badge: PUBLIC_COPY.arcade.upcomingBadge,
+    }),
+  ),
+);
+
+export function findArcadeGame(id) {
+  return ARCADE_GAMES.find((game) => game.id === id) || null;
+}

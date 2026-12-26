@@ -1,0 +1,937 @@
+/**
+ * 夜航电玩厅大厅 + 真·全屏沉浸舞台 + 全站统一榜单抽屉：<yukilog-arcade-hub>
+ * - Mode 1（大厅模式）：展示所有已注册可游玩游戏（合并后端实时榜首/条数统计）与筹备中机台占位；
+ * - Mode 2（真·全屏沉浸舞台 100vw × 100dvh）：派发 `yukilog:arcade-fullscreen` 隐去全站顶栏与回顶按钮，
+ *   锁定页面滚动，顶部仅留细长半透 HUD 栏，中央懒加载挂载游戏插件且打开榜单抽屉时 100% 保持游戏存活；
+ * - 统一全站榜单抽屉：<yukilog-drawer placement="right"> 位于全屏舞台之上，通过 `gameSpec.formatMetrics(entry)` 适配任意游戏。
+ */
+
+import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
+import { html, renderInto } from '../../shared/core/html.js';
+import {
+  animateEntrance,
+  animateExit,
+  isReducedMotion,
+  notifyBootPageReady,
+  onPageReveal,
+} from '../../shared/core/motion.js';
+import { parseQuery } from '../../shared/core/router.js';
+import { PUBLIC_COPY } from '../../shared/copy/public.js';
+import { COMMON_COPY } from '../../shared/copy/common.js';
+import { toast } from '../../shared/components/toast.js';
+import { publicApi } from '../api/client.js';
+import { ARCADE_GAMES, ARCADE_UPCOMING, findArcadeGame, formatArcadeNumber } from './registry.js';
+
+const sheet = await loadStyleSheet(new URL('./hub.css', import.meta.url));
+
+function rankBadgeTone(rank) {
+  if (rank === 1) return 'warn';
+  if (rank === 2) return 'primary';
+  if (rank === 3) return 'secondary';
+  return 'default';
+}
+
+export class YukilogArcadeHub extends YukilogElement {
+  static styles = [sheet];
+
+  #shellMounted = false;
+  #site = null;
+  #revealed = isReducedMotion();
+
+  #catalogLoading = true;
+  #catalogById = new Map();
+
+  #cinemaActive = false;
+  #cinemaSeq = 0;
+  #cinemaTimer = 0;
+  #activeGame = null;
+  #activeGameEl = null;
+  #activeState = null;
+  #renderedMetricKeys = '';
+
+  #lbGame = null;
+  #lbVariant = '';
+  #lbLoading = false;
+  #lbError = false;
+  #lbItems = [];
+  #lbTotalEntries = 0;
+  #lbReqSeq = 0;
+  #nickname = '';
+  #submitting = false;
+  #submittedRuns = new Map();
+
+  set site(val) {
+    if (val === this.#site) return;
+    this.#site = val || null;
+    this.#syncDocumentTitle();
+  }
+  get site() {
+    return this.#site;
+  }
+
+  onConnect() {
+    this.#syncDocumentTitle();
+    window.addEventListener('keydown', this.#onKeyDown, { signal: this.signal });
+    onPageReveal(() => this.#playEntrance(), { signal: this.signal });
+    void this.#loadCatalog();
+    notifyBootPageReady();
+  }
+
+  onDisconnect() {
+    clearTimeout(this.#cinemaTimer);
+    this.#cinemaTimer = 0;
+    this.#cinemaSeq += 1;
+    this.#cinemaActive = false;
+    this.#activeGame = null;
+    this.#activeGameEl = null;
+    this.#activeState = null;
+    document.documentElement.style.overflow = '';
+    window.dispatchEvent(new CustomEvent('yukilog:arcade-fullscreen', { detail: { active: false } }));
+  }
+
+  #syncDocumentTitle() {
+    const siteTitle = this.#site?.siteTitle || COMMON_COPY.brand;
+    const base = PUBLIC_COPY.arcade.pageTitle;
+    document.title = this.#cinemaActive && this.#activeGame
+      ? `${this.#activeGame.title} · ${base} · ${siteTitle}`
+      : `${base} · ${siteTitle}`;
+  }
+
+  #playEntrance() {
+    if (this.#revealed) return;
+    this.#revealed = true;
+    const shell = this.$('.lobby-shell');
+    shell?.classList.remove('is-staging');
+    if (this.#cinemaActive) return;
+
+    const blocks = this.$$('.lobby-shell > .lobby-reveal');
+    if (blocks.length) {
+      animateEntrance(blocks, {
+        dx: 0,
+        dy: 20,
+        stagger: 75,
+        duration: 460,
+        delayBase: 30,
+        scale: 0.985,
+      });
+    }
+  }
+
+  async #loadCatalog() {
+    try {
+      const res = await publicApi.arcadeGames();
+      const map = new Map();
+      for (const item of res?.games || []) {
+        if (item?.id) map.set(item.id, item);
+      }
+      this.#catalogById = map;
+    } catch {
+      // 大厅卡片保留静态元数据兜底，不阻断游戏启动
+    } finally {
+      this.#catalogLoading = false;
+      this.#renderPlayableGrid();
+    }
+  }
+
+  #renderPlayableGrid() {
+    const host = this.$('#playable-grid');
+    if (!host) return;
+    const c = PUBLIC_COPY.arcade;
+
+    renderInto(
+      host,
+      html`
+        ${ARCADE_GAMES.map((game) => {
+          const stats = this.#catalogById.get(game.id) || null;
+          const totalEntries = Number(stats?.totalEntries || 0);
+          const hasTop = stats?.topScore !== null && stats?.topScore !== undefined && stats?.topNickname;
+          return html`
+            <yukilog-card interactive padding="lg">
+              <article class="game-card">
+                <div class="game-card-top">
+                  <span class="game-emblem" aria-hidden="true">
+                    <yukilog-icon name="${game.icon}" size="24"></yukilog-icon>
+                  </span>
+                  <div class="game-badges">
+                    <yukilog-badge tone="primary" size="xs">${game.tag}</yukilog-badge>
+                    <yukilog-badge tone="secondary" size="xs">${game.variantLabel}</yukilog-badge>
+                  </div>
+                </div>
+
+                <div class="game-copy">
+                  <h3 class="game-title">${game.title}</h3>
+                  <p class="game-subtitle">${game.subtitle}</p>
+                </div>
+
+                <div class="game-stats-strip">
+                  ${this.#catalogLoading && !stats
+                    ? html`<yukilog-skeleton lines="1" height="18"></yukilog-skeleton>`
+                    : html`
+                        <span class="game-stat-top">
+                          ${hasTop
+                            ? c.topRecord(stats.topNickname, formatArcadeNumber(stats.topScore))
+                            : c.topRecordEmpty}
+                        </span>
+                        <span class="game-stat-count">${c.entriesStat(totalEntries)}</span>
+                      `}
+                </div>
+
+                <div class="game-actions">
+                  <yukilog-button
+                    tone="primary"
+                    size="md"
+                    pill
+                    data-play-game="${game.id}"
+                  >
+                    <yukilog-icon name="grid-2" size="15"></yukilog-icon>
+                    <span>${c.playBtn}</span>
+                  </yukilog-button>
+                  <yukilog-button
+                    tone="secondary"
+                    size="md"
+                    pill
+                    data-lb-game="${game.id}"
+                  >
+                    <yukilog-icon name="activity" size="15"></yukilog-icon>
+                    <span>${c.leaderboardBtn}</span>
+                  </yukilog-button>
+                </div>
+              </article>
+            </yukilog-card>
+          `;
+        })}
+      `,
+    );
+
+    for (const btn of host.querySelectorAll('[data-play-game]')) {
+      btn.addEventListener(
+        'click',
+        () => {
+          const game = findArcadeGame(btn.dataset.playGame);
+          if (game) void this.#enterCinema(game);
+        },
+        { signal: this.signal },
+      );
+    }
+
+    for (const btn of host.querySelectorAll('[data-lb-game]')) {
+      btn.addEventListener(
+        'click',
+        () => {
+          const game = findArcadeGame(btn.dataset.lbGame);
+          if (game) this.#openLeaderboard(game);
+        },
+        { signal: this.signal },
+      );
+    }
+  }
+
+  async #enterCinema(game, { immediate = false } = {}) {
+    if (!game) return;
+    const seq = ++this.#cinemaSeq;
+    clearTimeout(this.#cinemaTimer);
+
+    const lobby = this.$('.lobby-shell');
+    if (lobby && !immediate && !isReducedMotion()) {
+      animateExit([lobby], { dy: 12, scale: 0.985, duration: 160 });
+      await new Promise((resolve) => {
+        this.#cinemaTimer = setTimeout(resolve, 140);
+      });
+      if (seq !== this.#cinemaSeq || !this.isConnected) return;
+    }
+
+    this.#cinemaActive = true;
+    this.#activeGame = game;
+    this.#activeGameEl = null;
+    this.#activeState = null;
+    this.#renderedMetricKeys = '';
+
+    document.documentElement.style.overflow = 'hidden';
+    window.dispatchEvent(new CustomEvent('yukilog:arcade-fullscreen', { detail: { active: true } }));
+    this.#syncDocumentTitle();
+
+    const stage = this.$('#cinema-stage');
+    const titleEl = this.$('#cinema-title');
+    const variantEl = this.$('#cinema-variant');
+    const undoBtn = this.$('#btn-game-undo');
+    if (titleEl) titleEl.textContent = game.title;
+    if (variantEl) variantEl.textContent = game.variantLabel;
+    if (undoBtn) {
+      undoBtn.hidden = !game.supportsUndo;
+      undoBtn.disabled = true;
+      undoBtn.setAttribute('data-tip', PUBLIC_COPY.arcade.undoEmptyTip);
+    }
+
+    const metricsHost = this.$('#cinema-metrics');
+    metricsHost?.replaceChildren();
+
+    if (stage) {
+      stage.hidden = false;
+      if (!isReducedMotion() && typeof stage.animate === 'function') {
+        stage.animate(
+          [
+            { opacity: 0, transform: 'scale(0.985)' },
+            { opacity: 1, transform: 'scale(1)' },
+          ],
+          { duration: 240, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'backwards' },
+        );
+      }
+    }
+
+    await this.#mountGamePlugin(game, seq);
+  }
+
+  async #mountGamePlugin(game, seq) {
+    const body = this.$('#cinema-body');
+    if (!body) return;
+    renderInto(
+      body,
+      html`
+        <div class="cinema-loading">
+          <yukilog-skeleton lines="4" height="24"></yukilog-skeleton>
+        </div>
+      `,
+    );
+
+    try {
+      await game.loader();
+      if (seq !== this.#cinemaSeq || !this.isConnected || !this.#cinemaActive) return;
+
+      const gameEl = document.createElement(game.elementTag);
+      gameEl.setAttribute('fullscreen', '');
+      body.replaceChildren(gameEl);
+      this.#activeGameEl = gameEl;
+
+      const initial = typeof gameEl.getState === 'function' ? gameEl.getState() : null;
+      if (initial) {
+        this.#applyGameState(initial);
+      }
+    } catch {
+      if (seq !== this.#cinemaSeq || !this.isConnected || !this.#cinemaActive) return;
+      renderInto(
+        body,
+        html`
+          <div class="cinema-error">
+            <yukilog-empty text="${PUBLIC_COPY.arcade.gameLoadFailed}" variant="surface">
+              <div class="retry-slot">
+                <yukilog-button id="btn-plugin-retry" tone="primary" size="sm" pill>
+                  <yukilog-icon name="refresh" size="14"></yukilog-icon>
+                  <span>${PUBLIC_COPY.arcade.leaderboardRetry}</span>
+                </yukilog-button>
+              </div>
+            </yukilog-empty>
+          </div>
+        `,
+      );
+      body.querySelector('#btn-plugin-retry')?.addEventListener(
+        'click',
+        () => void this.#mountGamePlugin(game, seq),
+        { signal: this.signal },
+      );
+    }
+  }
+
+  #exitCinema() {
+    if (!this.#cinemaActive) return;
+    clearTimeout(this.#cinemaTimer);
+    this.#cinemaSeq += 1;
+
+    const drawer = this.$('#arcade-lb-drawer');
+    if (drawer?.open) drawer.close();
+
+    this.#cinemaActive = false;
+    this.#activeGame = null;
+    this.#activeGameEl = null;
+    this.#activeState = null;
+    this.#renderedMetricKeys = '';
+
+    const body = this.$('#cinema-body');
+    body?.replaceChildren();
+
+    const stage = this.$('#cinema-stage');
+    if (stage) stage.hidden = true;
+
+    document.documentElement.style.overflow = '';
+    window.dispatchEvent(new CustomEvent('yukilog:arcade-fullscreen', { detail: { active: false } }));
+    this.#syncDocumentTitle();
+
+    const lobby = this.$('.lobby-shell');
+    if (lobby) {
+      for (const anim of lobby.getAnimations?.() || []) anim.cancel();
+      lobby.classList.remove('is-staging');
+    }
+
+    void this.#loadCatalog();
+  }
+
+  #applyGameState(state) {
+    if (!state) return;
+    this.#activeState = state;
+    this.#syncCinemaHud(state);
+
+    const drawer = this.$('#arcade-lb-drawer');
+    if (drawer?.open && this.#lbGame && this.#activeGame?.id === this.#lbGame.id) {
+      this.#syncSubmitControls();
+    }
+  }
+
+  #syncCinemaHud(state) {
+    const c = PUBLIC_COPY.arcade;
+    const undoBtn = this.$('#btn-game-undo');
+    if (undoBtn && this.#activeGame?.supportsUndo) {
+      const canUndo = Boolean(state.canUndo);
+      undoBtn.disabled = !canUndo;
+      undoBtn.setAttribute('data-tip', canUndo ? c.undoTip : c.undoEmptyTip);
+    }
+
+    const host = this.$('#cinema-metrics');
+    if (!host || !Array.isArray(state.metrics)) return;
+
+    const keySig = state.metrics.map((m) => `${m.key}:${m.tone || 'default'}`).join('|');
+    if (keySig !== this.#renderedMetricKeys) {
+      this.#renderedMetricKeys = keySig;
+      renderInto(
+        host,
+        html`
+          ${state.metrics.map(
+            (metric) => html`
+              <div class="hud-metric tone-${metric.tone || 'default'}" data-metric-key="${metric.key}">
+                <span class="hud-metric-label">${metric.label}</span>
+                <span class="hud-metric-value">${metric.value}</span>
+              </div>
+            `,
+          )}
+        `,
+      );
+      return;
+    }
+
+    for (const metric of state.metrics) {
+      const valEl = host.querySelector(`[data-metric-key="${metric.key}"] .hud-metric-value`);
+      if (valEl) valEl.textContent = String(metric.value ?? '');
+    }
+  }
+
+  #openLeaderboard(game, { focusInput = false } = {}) {
+    if (!game) return;
+    const variant =
+      this.#cinemaActive && this.#activeGame?.id === game.id
+        ? this.#activeState?.variant || game.defaultVariant
+        : game.defaultVariant;
+
+    this.#lbGame = game;
+    this.#lbVariant = variant;
+
+    const drawer = this.$('#arcade-lb-drawer');
+    if (drawer) {
+      drawer.heading = PUBLIC_COPY.arcade.leaderboardDrawerTitle(game.title);
+      drawer.open = true;
+    }
+
+    if (this.#activeGameEl && 'paused' in this.#activeGameEl) {
+      this.#activeGameEl.paused = true;
+    }
+
+    this.#syncSubmitControls();
+    void this.#loadLeaderboard();
+
+    if (focusInput && this.#cinemaActive && this.#activeGame?.id === game.id) {
+      requestAnimationFrame(() => {
+        this.$('#lb-nick')?.focus();
+      });
+    }
+  }
+
+  async #loadLeaderboard() {
+    if (!this.#lbGame) return;
+    const reqId = ++this.#lbReqSeq;
+    this.#lbLoading = true;
+    this.#lbError = false;
+    this.#renderLeaderboardList();
+
+    try {
+      const res = await publicApi.arcadeScores(this.#lbGame.id, this.#lbVariant);
+      if (reqId !== this.#lbReqSeq || !this.isConnected) return;
+      this.#lbItems = Array.isArray(res?.items) ? res.items : [];
+      this.#lbTotalEntries = Number(res?.totalEntries ?? this.#lbItems.length) || 0;
+    } catch {
+      if (reqId !== this.#lbReqSeq || !this.isConnected) return;
+      this.#lbError = true;
+    } finally {
+      if (reqId === this.#lbReqSeq && this.isConnected) {
+        this.#lbLoading = false;
+        this.#syncLeaderboardBadge();
+        this.#renderLeaderboardList();
+      }
+    }
+  }
+
+  #syncLeaderboardBadge() {
+    const badge = this.$('#lb-count-badge');
+    if (badge) {
+      badge.textContent = PUBLIC_COPY.arcade.leaderboardCount(this.#lbTotalEntries);
+    }
+  }
+
+  #syncSubmitControls() {
+    const c = PUBLIC_COPY.arcade;
+    const inActiveGame = Boolean(
+      this.#cinemaActive && this.#activeGame && this.#lbGame && this.#activeGame.id === this.#lbGame.id,
+    );
+
+    const form = this.$('#lb-form');
+    const playPrompt = this.$('#lb-play-prompt');
+    if (form) form.hidden = !inActiveGame;
+    if (playPrompt) playPrompt.hidden = inActiveGame;
+
+    if (!inActiveGame) return;
+
+    const state = this.#activeState;
+    const score = Number(state?.score || 0);
+    const canSubmit = Boolean(state?.canSubmit ?? score > 0);
+    const submitBtn = this.$('#lb-submit');
+    if (submitBtn) {
+      submitBtn.loading = this.#submitting;
+      submitBtn.disabled = this.#submitting || !canSubmit;
+    }
+
+    const helper = this.$('#lb-helper');
+    if (helper) {
+      const submitted = this.#submittedRuns.get(this.#lbGame.id) || null;
+      const matchesCurrent =
+        submitted &&
+        submitted.score === score &&
+        JSON.stringify(submitted.meta || {}) === JSON.stringify(state?.meta || {});
+      helper.classList.toggle('is-success', Boolean(matchesCurrent));
+      if (matchesCurrent) {
+        helper.textContent = c.submittedFeedback(submitted.rank, formatArcadeNumber(submitted.score));
+      } else if (typeof this.#lbGame.formatRunSummary === 'function') {
+        helper.textContent = this.#lbGame.formatRunSummary(state);
+      } else {
+        helper.textContent = c.runSummaryIdle;
+      }
+    }
+  }
+
+  async #submitScore(event) {
+    event.preventDefault();
+    if (this.#submitting || !this.#lbGame || !this.#cinemaActive) return;
+    if (this.#activeGame?.id !== this.#lbGame.id) return;
+
+    const c = PUBLIC_COPY.arcade;
+    const nickInput = this.$('#lb-nick');
+    const rawNick = (nickInput ? nickInput.value : this.#nickname).trim();
+    if (!rawNick) {
+      toast.error(c.nicknameRequiredToast);
+      nickInput?.focus();
+      return;
+    }
+
+    const state = this.#activeGameEl?.getState?.() || this.#activeState;
+    const score = Number(state?.score || 0);
+    if (!state || score <= 0) {
+      toast.error(c.scoreZeroToast);
+      return;
+    }
+
+    const payload = {
+      nickname: rawNick,
+      score,
+      variant: state.variant || this.#lbGame.defaultVariant,
+      meta: state.meta || {},
+    };
+    if (Number.isInteger(state.durationMs) && state.durationMs >= 0) {
+      payload.durationMs = state.durationMs;
+    }
+
+    this.#submitting = true;
+    this.#syncSubmitControls();
+    try {
+      const res = await publicApi.submitArcadeScore(this.#lbGame.id, payload);
+      const entry = res?.entry || null;
+      if (entry) {
+        this.#submittedRuns.set(this.#lbGame.id, entry);
+      }
+      if (Array.isArray(res?.leaderboard)) {
+        this.#lbItems = res.leaderboard;
+      }
+      this.#lbTotalEntries = Math.max(this.#lbTotalEntries + 1, this.#lbItems.length);
+      this.#lbError = false;
+      this.#syncLeaderboardBadge();
+      this.#syncSubmitControls();
+      this.#renderLeaderboardList();
+      if (entry?.rank) {
+        toast.success(c.submittedToast(entry.rank));
+      }
+    } catch (err) {
+      toast.error(err?.message || COMMON_COPY.status.unknownError);
+    } finally {
+      this.#submitting = false;
+      this.#syncSubmitControls();
+    }
+  }
+
+  #renderLeaderboardRow(entry, isMine) {
+    const c = PUBLIC_COPY.arcade;
+    const rank = Number(entry?.rank) || 0;
+    const tone = rankBadgeTone(rank);
+    const variant = rank === 1 ? 'solid' : 'soft';
+    const rowCls = `lb-row${rank === 1 ? ' is-top' : ''}${isMine ? ' is-mine' : ''}`;
+    const formatted = this.#lbGame?.formatMetrics
+      ? this.#lbGame.formatMetrics(entry)
+      : {
+          scoreText: formatArcadeNumber(entry?.score),
+          badgeText: '',
+          badgeTone: 'default',
+          detailText: '',
+        };
+
+    return html`
+      <li class="${rowCls}">
+        <span class="lb-rank">
+          <yukilog-badge size="sm" tone="${tone}" variant="${variant}">${c.rankLabel(rank)}</yukilog-badge>
+        </span>
+        <div class="lb-player">
+          <div class="lb-nick-line">
+            <span class="lb-nick">${entry.nickname}</span>
+            ${isMine ? html`<yukilog-badge size="xs" tone="secondary">${c.mineBadge}</yukilog-badge>` : ''}
+          </div>
+          ${formatted.detailText ? html`<span class="lb-detail">${formatted.detailText}</span>` : ''}
+        </div>
+        <div class="lb-stats">
+          <span class="lb-score">${formatted.scoreText}</span>
+          ${formatted.badgeText
+            ? html`<yukilog-badge size="xs" tone="${formatted.badgeTone || 'default'}">${formatted.badgeText}</yukilog-badge>`
+            : ''}
+        </div>
+      </li>
+    `;
+  }
+
+  #renderLeaderboardList() {
+    const host = this.$('#lb-list-host');
+    if (!host) return;
+    const c = PUBLIC_COPY.arcade;
+
+    if (this.#lbLoading) {
+      renderInto(host, html`<yukilog-skeleton lines="6" height="44"></yukilog-skeleton>`);
+      return;
+    }
+
+    if (this.#lbError) {
+      renderInto(
+        host,
+        html`
+          <yukilog-empty text="${c.leaderboardLoadFailed}" variant="surface">
+            <div class="retry-slot">
+              <yukilog-button id="btn-lb-retry" size="sm" tone="secondary" pill>
+                <yukilog-icon name="refresh" size="13"></yukilog-icon>
+                <span>${c.leaderboardRetry}</span>
+              </yukilog-button>
+            </div>
+          </yukilog-empty>
+        `,
+      );
+      host.querySelector('#btn-lb-retry')?.addEventListener('click', () => void this.#loadLeaderboard(), {
+        signal: this.signal,
+      });
+      return;
+    }
+
+    if (!this.#lbItems.length) {
+      renderInto(host, html`<yukilog-empty text="${c.leaderboardEmpty}" variant="surface"></yukilog-empty>`);
+      return;
+    }
+
+    const mineEntry = this.#lbGame ? this.#submittedRuns.get(this.#lbGame.id) || null : null;
+    const mineId = mineEntry?.id || '';
+    const mineInTop = mineId ? this.#lbItems.some((item) => item.id === mineId) : false;
+
+    renderInto(
+      host,
+      html`
+        <ol class="lb-list">
+          ${this.#lbItems.map((entry) =>
+            this.#renderLeaderboardRow(entry, Boolean(mineId && entry.id === mineId)),
+          )}
+        </ol>
+        ${mineEntry && !mineInTop
+          ? html`
+              <div class="lb-outside-divider"><span>${c.myOutsideHint}</span></div>
+              <ol class="lb-list">
+                ${this.#renderLeaderboardRow(mineEntry, true)}
+              </ol>
+            `
+          : ''}
+      `,
+    );
+  }
+
+  #onKeyDown = (event) => {
+    if (event.key !== 'Escape') return;
+    if (event.defaultPrevented) return;
+
+    const drawer = this.$('#arcade-lb-drawer');
+    if (drawer?.open) {
+      event.preventDefault();
+      drawer.close();
+      return;
+    }
+
+    if (this.#cinemaActive) {
+      event.preventDefault();
+      this.#exitCinema();
+    }
+  };
+
+  template() {
+    if (this.#shellMounted) return null;
+    this.#shellMounted = true;
+    const c = PUBLIC_COPY.arcade;
+
+    return html`
+      <main class="lobby-shell ${this.#revealed ? '' : 'is-staging'}">
+        <header class="lobby-head lobby-reveal">
+          <div class="lobby-back-row">
+            <yukilog-back-pill fallback="/404" fallback-label="${c.backTo404}"></yukilog-back-pill>
+          </div>
+          <div class="lobby-title-block">
+            <yukilog-badge tone="secondary" size="sm">${c.kicker}</yukilog-badge>
+            <h1 class="lobby-title">${c.title}</h1>
+            <p class="lobby-subtitle">${c.subtitle}</p>
+          </div>
+        </header>
+
+        <section class="lobby-section lobby-reveal">
+          <div class="section-head">
+            <h2 class="section-title">${c.playableHeading}</h2>
+            <yukilog-badge tone="primary" size="xs">${c.playableCount(ARCADE_GAMES.length)}</yukilog-badge>
+          </div>
+          <div class="games-grid" id="playable-grid"></div>
+        </section>
+
+        <section class="lobby-section lobby-reveal">
+          <div class="section-head">
+            <h2 class="section-title">${c.upcomingHeading}</h2>
+            <yukilog-badge tone="default" size="xs">${c.upcomingCount(ARCADE_UPCOMING.length)}</yukilog-badge>
+          </div>
+          <div class="upcoming-grid">
+            ${ARCADE_UPCOMING.map(
+              (item) => html`
+                <article class="upcoming-card">
+                  <div class="upcoming-top">
+                    <span class="upcoming-emblem" aria-hidden="true">
+                      <yukilog-icon name="${item.icon}" size="20"></yukilog-icon>
+                    </span>
+                    <div class="upcoming-badges">
+                      <yukilog-badge tone="default" size="xs">${item.tag}</yukilog-badge>
+                      <yukilog-badge tone="default" size="xs">${item.badge}</yukilog-badge>
+                    </div>
+                  </div>
+                  <h3 class="upcoming-title">${item.title}</h3>
+                  <p class="upcoming-subtitle">${item.subtitle}</p>
+                </article>
+              `,
+            )}
+          </div>
+        </section>
+      </main>
+
+      <section class="cinema-stage" id="cinema-stage" hidden aria-label="${c.title}">
+        <header class="cinema-bar">
+          <div class="cinema-left">
+            <yukilog-button size="sm" tone="ghost" pill id="btn-exit-cinema">
+              <yukilog-icon name="chevron-left" size="14"></yukilog-icon>
+              <span>${c.exitLobbyBtn}</span>
+            </yukilog-button>
+            <span class="cinema-divider" aria-hidden="true"></span>
+            <h2 class="cinema-title" id="cinema-title"></h2>
+            <yukilog-badge size="xs" tone="primary" id="cinema-variant"></yukilog-badge>
+          </div>
+
+          <div class="cinema-metrics" id="cinema-metrics" aria-live="polite"></div>
+
+          <div class="cinema-right">
+            <yukilog-button
+              size="sm"
+              tone="secondary"
+              pill
+              id="btn-game-undo"
+              disabled
+              data-tip="${c.undoEmptyTip}"
+              data-tip-pos="bottom"
+            >
+              <span class="kbd-chip" aria-hidden="true">${c.undoKey}</span>
+              <span class="btn-text">${c.undoLabel}</span>
+            </yukilog-button>
+            <yukilog-button
+              size="sm"
+              tone="ghost"
+              pill
+              id="btn-game-restart"
+              data-tip="${c.restartTip}"
+              data-tip-pos="bottom"
+            >
+              <yukilog-icon name="refresh" size="14"></yukilog-icon>
+              <span class="btn-text">${c.restartLabel}</span>
+            </yukilog-button>
+            <yukilog-button size="sm" tone="primary" pill id="btn-open-lb">
+              <yukilog-icon name="activity" size="14"></yukilog-icon>
+              <span class="btn-text">${c.leaderboardOpenLabel}</span>
+            </yukilog-button>
+            <yukilog-button
+              size="sm"
+              tone="ghost"
+              pill
+              id="btn-esc-cinema"
+              data-tip="${c.exitFullscreenTip}"
+              data-tip-pos="bottom"
+              aria-label="${c.exitFullscreenTip}"
+            >
+              <span class="kbd-chip">${c.escKey}</span>
+            </yukilog-button>
+          </div>
+        </header>
+
+        <div class="cinema-body" id="cinema-body"></div>
+      </section>
+
+      <yukilog-drawer id="arcade-lb-drawer" placement="right" heading="${c.leaderboardBtn}">
+        <div slot="header-actions" class="drawer-head-actions">
+          <yukilog-badge id="lb-count-badge" tone="primary" size="sm">
+            ${c.leaderboardCount(0)}
+          </yukilog-badge>
+          <yukilog-button
+            id="btn-lb-refresh"
+            size="xs"
+            tone="ghost"
+            icon
+            pill
+            data-tip="${c.leaderboardRefreshTip}"
+            data-tip-pos="bottom"
+            aria-label="${c.leaderboardRefreshTip}"
+          >
+            <yukilog-icon name="refresh" size="14"></yukilog-icon>
+          </yukilog-button>
+        </div>
+
+        <div class="lb-drawer-content">
+          <div class="submit-box" id="lb-submit-card">
+            <form class="submit-form" id="lb-form" hidden>
+              <div class="submit-row">
+                <yukilog-input
+                  id="lb-nick"
+                  placeholder="${c.nicknamePlaceholder}"
+                  maxlength="24"
+                  autocomplete="nickname"
+                ></yukilog-input>
+                <yukilog-button id="lb-submit" type="submit" tone="primary" size="md" pill disabled>
+                  <span>${c.submitBtn}</span>
+                </yukilog-button>
+              </div>
+              <p class="submit-helper" id="lb-helper" aria-live="polite">${c.runSummaryIdle}</p>
+            </form>
+
+            <div class="submit-play-prompt" id="lb-play-prompt">
+              <p class="submit-helper">${c.submitPlayFirstHint}</p>
+              <yukilog-button id="btn-lb-play-now" size="sm" tone="primary" pill>
+                <yukilog-icon name="grid-2" size="14"></yukilog-icon>
+                <span>${c.submitPlayNowBtn}</span>
+              </yukilog-button>
+            </div>
+          </div>
+
+          <div class="leaderboard-host" id="lb-list-host"></div>
+        </div>
+      </yukilog-drawer>
+    `;
+  }
+
+  onRendered() {
+    this.#renderPlayableGrid();
+
+    const opts = { signal: this.signal };
+    this.$('#btn-exit-cinema')?.addEventListener('click', () => this.#exitCinema(), opts);
+    this.$('#btn-esc-cinema')?.addEventListener('click', () => this.#exitCinema(), opts);
+    this.$('#btn-game-undo')?.addEventListener('click', () => this.#activeGameEl?.undo?.(), opts);
+    this.$('#btn-game-restart')?.addEventListener('click', () => this.#activeGameEl?.restart?.(), opts);
+    this.$('#btn-open-lb')?.addEventListener('click', () => {
+      if (this.#activeGame) this.#openLeaderboard(this.#activeGame);
+    }, opts);
+
+    const cinemaBody = this.$('#cinema-body');
+    if (cinemaBody) {
+      cinemaBody.addEventListener(
+        'arcade-state',
+        (event) => this.#applyGameState(event.detail),
+        opts,
+      );
+      cinemaBody.addEventListener(
+        'arcade-gameover',
+        (event) => {
+          if (this.#activeState && event.detail) {
+            this.#activeState = {
+              ...this.#activeState,
+              score: event.detail.score ?? this.#activeState.score,
+              meta: event.detail.meta ?? this.#activeState.meta,
+              durationMs: event.detail.durationMs ?? this.#activeState.durationMs,
+            };
+          }
+        },
+        opts,
+      );
+      cinemaBody.addEventListener(
+        'arcade-open-leaderboard',
+        (event) => {
+          if (this.#activeGame) {
+            this.#openLeaderboard(this.#activeGame, {
+              focusInput: Boolean(event.detail?.focusInput ?? true),
+            });
+          }
+        },
+        opts,
+      );
+    }
+
+    const drawer = this.$('#arcade-lb-drawer');
+    drawer?.addEventListener(
+      'close',
+      () => {
+        if (this.#activeGameEl && 'paused' in this.#activeGameEl) {
+          this.#activeGameEl.paused = false;
+        }
+      },
+      opts,
+    );
+
+    this.$('#btn-lb-refresh')?.addEventListener('click', () => void this.#loadLeaderboard(), opts);
+    this.$('#btn-lb-play-now')?.addEventListener(
+      'click',
+      () => {
+        const target = this.#lbGame;
+        drawer?.close();
+        if (target) void this.#enterCinema(target);
+      },
+      opts,
+    );
+
+    const nickInput = this.$('#lb-nick');
+    nickInput?.addEventListener(
+      'input',
+      (event) => {
+        this.#nickname = String(event.detail?.value ?? nickInput.value ?? '');
+      },
+      opts,
+    );
+
+    this.$('#lb-form')?.addEventListener('submit', (event) => void this.#submitScore(event), opts);
+
+    // 若通过 /arcade?game=2048 直达，自动进入对应机台全屏沉浸舞台
+    const requestedGame = findArcadeGame(parseQuery().get('game') || '');
+    if (requestedGame && !this.#cinemaActive) {
+      void this.#enterCinema(requestedGame, { immediate: true });
+    }
+  }
+}
+
+defineElement('yukilog-arcade-hub', YukilogArcadeHub);

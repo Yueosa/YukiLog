@@ -12,7 +12,7 @@ YukiLog 纯原生零构建前端（标准 HTML + 独立 CSS + 原生 ES Modules 
   - `lianmarkup/`：由上游 `../LianMarkup` 单向同步的正文渲染样式/增强与 CodeMirror 6 源码编辑器（只同步不直接修改）
   - `ssr/`：书简版（`?ssr=1`）极简纯内容纸面样式表（`paper.css`，与 `tokens.css` / `prose.css` 配合使用）
   - `assets/`：本地自托管字体、静态 SVG 图标与原生硬件光标 SVG（`cursors/blade.svg`、`cursors/blade-pointer.svg`）
-- `public/`：公开站沉浸版（`?ssr=0`）外壳、API 客户端、业务组件（`prelude`、`atmosphere`、`cursor`、`transition-stage`、`hero`、`page-head`、`subscribe-modal`、`article-card`、`series-spot`、`friend-bond`、`arcade-2048`、共享展柜样式 `article-showcase.css`）与各页面（首页、文章、文章详情、系列与双形态系列详情、动态、友链、搜索工作台、治愈系 `/404` 彩蛋页）
+- `public/`：公开站沉浸版（`?ssr=0`）外壳、API 客户端、业务组件（`prelude`、`atmosphere`、`cursor`、`transition-stage`、`hero`、`page-head`、`subscribe-modal`、`article-card`、`series-spot`、`friend-bond`、共享展柜样式 `article-showcase.css`）、可插拔电玩厅模块 `arcade/`（`registry.js`、`hub.{js,css}`、`games/sakura-2048.{js,css}`）与各页面（首页、文章、文章详情、系列与双形态系列详情、动态、友链、搜索工作台、极简治愈 `4 [摸摸头头像] 4` 页）
 - `admin/`：管理后台 SPA 外壳（夜航工作室毛玻璃登录页 + 顶部三胶囊浮动顶栏 + 全链路 100dvh 纵向 Flex 撑高）、管理端专属共享组件 `components/`（`<yukilog-admin-list-page>`、`<yukilog-filter-bar>`、`<yukilog-dispatch-modal>`）、共享编辑器样式 `shared/editor-shell.css` 与全部站务/写作页面
 - `vendor/`：锁死版本的单文件静态引擎（`katex`、`mermaid`、`codemirror/lianmarkup-cm6.esm.js`），全部使用 `.js` 后缀兼容 Nginx 1.18，由上游单向同步
 

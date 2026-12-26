@@ -1,14 +1,13 @@
 /**
- * 公开站治愈系 404「摸摸头」页：<yukilog-page-not-found>
- * - Section 1：交互式「摸摸头」头像舞台（弹跳腮红 + 漂浮星心粒子 + 治愈台词轮播 + 快捷操作）；
- * - Section 2：《夜樱 2048（8×8 + Z 单步撤回）》+ 全站实时数据库排行榜；
- * - Section 3：「迷路传送门」（站内 3 条快捷航道 + 9 个异世界彩蛋传送点）；
- * - 持久化外壳架构，路由更新 missing-path 或异步到达 site 绝不销毁运行中的 2048 棋局。
+ * 公开站标志性「4 [摸摸头头像] 4」治愈彩蛋页：<yukilog-page-not-found>
+ * - 通透居中开放舞台（无双层后台卡片套壳）+ 天蓝 × 樱粉柔光氛围；
+ * - 中央视觉锚点：巨幅渐变「4」+ 可摸头头像圆环「0」+ 巨幅渐变「4」，点击摸头弹跳腮红、飘落星心粒子并依次弹出 6 枚带真实站标的彩蛋胶囊；
+ * - 3 枚主行动胶囊：返回首页 / 全站随机跳转（文章+系列+动态统一随机池）/ 来玩游戏！（直达 /arcade）。
  */
 
-import '../components/arcade-2048.js';
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html, renderInto } from '../../shared/core/html.js';
+import { textFromHtml, truncate } from '../../shared/core/format.js';
 import {
   animateEntrance,
   isReducedMotion,
@@ -16,6 +15,7 @@ import {
   onPageReveal,
 } from '../../shared/core/motion.js';
 import { navigatePath } from '../../shared/core/router.js';
+import { shortDynamicId } from '../../shared/core/yukilog-share.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
 import { toast } from '../../shared/components/toast.js';
@@ -34,8 +34,11 @@ export class YukilogPageNotFound extends YukilogElement {
   #site = null;
   #revealed = isReducedMotion();
   #patCount = 0;
+  #unlockedDrops = 0;
+  #lastPulsedIdx = -1;
   #randomLoading = false;
   #patTimer = 0;
+  #pulseTimers = new Map();
   #particleTimers = new Set();
 
   set site(val) {
@@ -55,6 +58,8 @@ export class YukilogPageNotFound extends YukilogElement {
 
   onDisconnect() {
     clearTimeout(this.#patTimer);
+    for (const timer of this.#pulseTimers.values()) clearTimeout(timer);
+    this.#pulseTimers.clear();
     for (const timer of this.#particleTimers) clearTimeout(timer);
     this.#particleTimers.clear();
   }
@@ -90,11 +95,6 @@ export class YukilogPageNotFound extends YukilogElement {
     if (trigger) {
       trigger.setAttribute('aria-label', PUBLIC_COPY.notFound.patAria(ownerName));
     }
-
-    const arcade = this.$('#arcade-2048');
-    if (arcade) {
-      arcade.site = this.#site;
-    }
   }
 
   #syncMissingPath() {
@@ -120,17 +120,17 @@ export class YukilogPageNotFound extends YukilogElement {
   #playEntrance() {
     if (this.#revealed) return;
     this.#revealed = true;
-    const page = this.$('.not-found-page');
-    page?.classList.remove('is-staging');
+    const stage = this.$('.not-found-stage');
+    stage?.classList.remove('is-staging');
 
-    const sections = this.$$('.not-found-page > section');
-    if (sections.length) {
-      animateEntrance(sections, {
+    const blocks = this.$$('.stage-inner > .reveal-block');
+    if (blocks.length) {
+      animateEntrance(blocks, {
         dx: 0,
-        dy: 20,
-        stagger: 85,
-        duration: 480,
-        delayBase: 40,
+        dy: 18,
+        stagger: 75,
+        duration: 460,
+        delayBase: 30,
         scale: 0.985,
       });
     }
@@ -153,6 +153,7 @@ export class YukilogPageNotFound extends YukilogElement {
 
     const badge = this.$('#pat-count-badge');
     if (badge) {
+      badge.hidden = false;
       badge.textContent = c.patCount(this.#patCount);
     }
 
@@ -162,20 +163,133 @@ export class YukilogPageNotFound extends YukilogElement {
     }
 
     this.#spawnPatParticles();
+    this.#popOrPulseDrop();
+  }
+
+  #popOrPulseDrop() {
+    const c = PUBLIC_COPY.notFound;
+    const sites = c.patSites;
+    const cloud = this.$('#pat-drops-cloud');
+    if (!cloud || !sites.length) return;
+
+    const hint = this.$('#pat-drop-hint');
+    if (hint) hint.hidden = true;
+
+    if (this.#unlockedDrops < sites.length) {
+      const idx = this.#unlockedDrops;
+      const site = sites[idx];
+      this.#unlockedDrops += 1;
+      cloud.hidden = false;
+
+      const tmp = document.createElement('div');
+      renderInto(
+        tmp,
+        html`
+          <a
+            class="pat-drop-pill"
+            href="${site.url}"
+            target="_blank"
+            rel="noopener noreferrer"
+            data-site-index="${idx}"
+            data-tip="${c.offSiteOpenTip(site.name)}"
+          >
+            <span class="drop-icon-box" aria-hidden="true">
+              <yukilog-icon class="drop-fallback-icon" name="${site.fallbackIcon}" size="18"></yukilog-icon>
+              ${site.favicons.length
+                ? html`<img
+                    class="drop-favicon"
+                    src="${site.favicons[0]}"
+                    referrerpolicy="no-referrer"
+                    loading="lazy"
+                    decoding="async"
+                    alt=""
+                  >`
+                : ''}
+            </span>
+            <span class="drop-text">
+              <strong class="drop-name">${site.name}</strong>
+              <span class="drop-desc">${site.desc}</span>
+            </span>
+            <yukilog-icon class="drop-arrow" name="arrow-up-right" size="14"></yukilog-icon>
+          </a>
+        `,
+      );
+      const pill = tmp.firstElementChild;
+      if (pill) {
+        cloud.append(pill);
+        this.#attachFaviconLoader(pill, site.favicons);
+      }
+      return;
+    }
+
+    const pills = [...cloud.querySelectorAll('.pat-drop-pill')];
+    if (!pills.length) return;
+    let pickIdx = Math.floor(Math.random() * pills.length);
+    if (pills.length > 1 && pickIdx === this.#lastPulsedIdx) {
+      pickIdx = (pickIdx + 1) % pills.length;
+    }
+    this.#lastPulsedIdx = pickIdx;
+    const target = pills[pickIdx];
+    const prevTimer = this.#pulseTimers.get(target);
+    if (prevTimer) clearTimeout(prevTimer);
+    target.classList.remove('is-pulsing');
+    void target.offsetWidth;
+    target.classList.add('is-pulsing');
+    const timer = setTimeout(() => {
+      target.classList.remove('is-pulsing');
+      this.#pulseTimers.delete(target);
+    }, 680);
+    this.#pulseTimers.set(target, timer);
+  }
+
+  #attachFaviconLoader(pill, favicons) {
+    const img = pill.querySelector('.drop-favicon');
+    const fallback = pill.querySelector('.drop-fallback-icon');
+    if (!img || !Array.isArray(favicons) || !favicons.length) {
+      img?.remove();
+      return;
+    }
+
+    let idx = 0;
+    const advance = () => {
+      idx += 1;
+      if (idx < favicons.length) {
+        img.src = favicons[idx];
+      } else {
+        img.remove();
+        fallback?.classList.remove('is-hidden');
+      }
+    };
+
+    const markLoaded = () => {
+      if (!img.naturalWidth) {
+        advance();
+        return;
+      }
+      img.classList.add('is-loaded');
+      fallback?.classList.add('is-hidden');
+    };
+
+    img.addEventListener('load', markLoaded, { signal: this.signal });
+    img.addEventListener('error', advance, { signal: this.signal });
+    if (img.complete) {
+      if (img.naturalWidth > 0) markLoaded();
+      else advance();
+    }
   }
 
   #spawnPatParticles() {
     const host = this.$('#pat-particles');
     if (!host) return;
-    const count = 3 + Math.floor(Math.random() * 3);
+    const count = 4 + Math.floor(Math.random() * 3);
     for (let i = 0; i < count; i += 1) {
       const span = document.createElement('span');
       const tone = PARTICLE_TONES[(this.#patCount + i) % PARTICLE_TONES.length];
       const glyph = PARTICLE_GLYPHS[Math.floor(Math.random() * PARTICLE_GLYPHS.length)];
-      const dx = Math.round((Math.random() - 0.5) * 116);
-      const dy = Math.round(-44 - Math.random() * 44);
-      const rot = Math.round((Math.random() - 0.5) * 48);
-      const delay = i * 45;
+      const dx = Math.round((Math.random() - 0.5) * 140);
+      const dy = Math.round(-52 - Math.random() * 48);
+      const rot = Math.round((Math.random() - 0.5) * 52);
+      const delay = i * 42;
 
       span.className = `pat-particle ${tone}`;
       span.textContent = glyph;
@@ -196,30 +310,75 @@ export class YukilogPageNotFound extends YukilogElement {
     }
   }
 
-  async #openRandomArticle() {
+  async #openRandomDestination() {
     if (this.#randomLoading) return;
     this.#randomLoading = true;
-    const heroBtn = this.$('#btn-hero-random');
-    const portalBtn = this.$('#btn-portal-random');
-    if (heroBtn) heroBtn.loading = true;
-    if (portalBtn) portalBtn.disabled = true;
+    const btn = this.$('#btn-random-jump');
+    if (btn) btn.loading = true;
+    const c = PUBLIC_COPY.notFound;
 
     try {
-      const res = await publicApi.articles({ sort: 'recent', pageSize: 50 });
-      const items = (res?.items || []).filter((item) => item && item.slug);
-      if (!items.length) {
-        toast.info(PUBLIC_COPY.notFound.randomEmpty);
+      const [artRes, serRes, dynRes] = await Promise.allSettled([
+        publicApi.articles({ sort: 'recent', pageSize: 50 }),
+        publicApi.seriesList(),
+        publicApi.dynamics({ pageSize: 20 }),
+      ]);
+
+      const pool = [];
+      if (artRes.status === 'fulfilled') {
+        for (const item of artRes.value?.items || []) {
+          if (!item?.slug) continue;
+          pool.push({
+            kindLabel: c.randomKindArticle,
+            title: item.title || item.slug,
+            path: `/articles/${encodeURIComponent(item.slug)}`,
+          });
+        }
+      }
+      if (serRes.status === 'fulfilled') {
+        for (const item of serRes.value?.items || []) {
+          if (!item?.slug) continue;
+          pool.push({
+            kindLabel: c.randomKindSeries,
+            title: item.name || item.title || item.slug,
+            path: `/series/${encodeURIComponent(item.slug)}`,
+          });
+        }
+      }
+      if (dynRes.status === 'fulfilled') {
+        for (const item of dynRes.value?.items || []) {
+          const shortId = shortDynamicId(item);
+          if (!shortId) continue;
+          const preview = truncate(textFromHtml(item.contentHtml || ''), 24);
+          pool.push({
+            kindLabel: c.randomKindDynamic,
+            title: preview || item.mood || c.randomDynamicFallback(shortId),
+            path: `/dynamics/${encodeURIComponent(shortId)}`,
+          });
+        }
+      }
+
+      if (!pool.length) {
+        const firstRejected = [artRes, serRes, dynRes].find((r) => r.status === 'rejected');
+        if (firstRejected) {
+          toast.error(firstRejected.reason?.message || COMMON_COPY.status.networkError);
+        } else {
+          toast.info(c.randomEmpty);
+        }
         return;
       }
-      const pick = items[Math.floor(Math.random() * items.length)];
-      toast.info(PUBLIC_COPY.notFound.randomToast(pick.title || pick.slug));
-      navigatePath(`/articles/${encodeURIComponent(pick.slug)}`);
-    } catch (err) {
-      toast.error(err?.message || COMMON_COPY.status.networkError);
+
+      const pick = pool[Math.floor(Math.random() * pool.length)];
+      toast.info(c.randomToast(pick.kindLabel, pick.title));
+      if (pick.path.startsWith('/dynamics/')) {
+        // 避开公开动态列表接口 300ms 同 IP 限流窗口，确保落页聚焦零 429
+        await new Promise((resolve) => setTimeout(resolve, 340));
+        if (!this.isConnected) return;
+      }
+      navigatePath(pick.path);
     } finally {
       this.#randomLoading = false;
-      if (heroBtn) heroBtn.loading = false;
-      if (portalBtn) portalBtn.disabled = false;
+      if (btn) btn.loading = false;
     }
   }
 
@@ -231,150 +390,68 @@ export class YukilogPageNotFound extends YukilogElement {
     const avatarUrl = this.#site?.avatarUrl || '';
 
     return html`
-      <main class="not-found-page ${this.#revealed ? '' : 'is-staging'}">
-        <section class="hero-section">
-          <yukilog-card padding="lg">
-            <div class="healing-hero">
-              <div class="pat-column">
-                <div class="pat-stage-wrap">
-                  <button
-                    type="button"
-                    class="pat-stage"
-                    id="pat-trigger"
-                    data-tip="${c.patTip}"
-                    aria-label="${c.patAria(ownerName)}"
-                  >
-                    <span class="pat-halo-outer" aria-hidden="true"></span>
-                    <span class="pat-halo-inner" aria-hidden="true"></span>
-                    <span class="pat-blush" aria-hidden="true"></span>
-                    <yukilog-avatar
-                      id="pat-avatar"
-                      size="xl"
-                      name="${ownerName}"
-                      src="${avatarUrl}"
-                      alt="${ownerName}"
-                    ></yukilog-avatar>
-                    <span class="pat-hand-pill" aria-hidden="true">
-                      <yukilog-icon name="heart" size="12"></yukilog-icon>
-                    </span>
-                  </button>
-                  <div class="pat-particles" id="pat-particles" aria-hidden="true"></div>
-                </div>
+      <main class="not-found-stage ${this.#revealed ? '' : 'is-staging'}">
+        <div class="stage-ambient" aria-hidden="true"></div>
 
-                <yukilog-badge id="pat-count-badge" tone="secondary" size="sm">
-                  ${c.patCount(0)}
-                </yukilog-badge>
-                <p class="pat-bubble" id="pat-bubble" aria-live="polite">${c.patLines[0]}</p>
-              </div>
+        <div class="stage-inner">
+          <section class="emblem-404 reveal-block" aria-label="${c.emblemAria}">
+            <span class="digit-4 is-left" aria-hidden="true">4</span>
 
-              <div class="hero-copy">
-                <yukilog-badge tone="primary" size="sm">${c.kicker}</yukilog-badge>
-                <h1 class="hero-title">${c.heading}</h1>
-                <p class="hero-lead">${c.lead}</p>
-                <div class="missing-path-host" id="missing-path-host"></div>
-                <div class="hero-actions">
-                  <yukilog-button tone="ink" size="md" pill href="/" data-spa>
-                    <yukilog-icon name="home" size="15"></yukilog-icon>
-                    <span>${c.actionHome}</span>
-                  </yukilog-button>
-                  <yukilog-button id="btn-hero-random" tone="primary" size="md" pill>
-                    <yukilog-icon name="shuffle" size="15"></yukilog-icon>
-                    <span>${c.actionRandom}</span>
-                  </yukilog-button>
-                  <yukilog-button tone="secondary" size="md" pill href="/search" data-spa>
-                    <yukilog-icon name="search" size="15"></yukilog-icon>
-                    <span>${c.actionSearch}</span>
-                  </yukilog-button>
-                </div>
-              </div>
+            <div class="pat-orb-wrap">
+              <button
+                type="button"
+                class="pat-orb"
+                id="pat-trigger"
+                data-tip="${c.patTip}"
+                aria-label="${c.patAria(ownerName)}"
+              >
+                <span class="pat-halo-ring" aria-hidden="true"></span>
+                <span class="pat-avatar-frame">
+                  <yukilog-avatar
+                    id="pat-avatar"
+                    size="120"
+                    name="${ownerName}"
+                    src="${avatarUrl}"
+                    alt="${ownerName}"
+                  ></yukilog-avatar>
+                </span>
+                <span class="pat-blush" aria-hidden="true"></span>
+                <span class="pat-heart-pill" aria-hidden="true">
+                  <yukilog-icon name="heart" size="13"></yukilog-icon>
+                </span>
+              </button>
+              <div class="pat-particles" id="pat-particles" aria-hidden="true"></div>
             </div>
-          </yukilog-card>
-        </section>
 
-        <section class="arcade-section" id="arcade-section">
-          <yukilog-arcade-2048 id="arcade-2048"></yukilog-arcade-2048>
-        </section>
+            <span class="digit-4 is-right" aria-hidden="true">4</span>
+          </section>
 
-        <section class="portals-section" id="portals-section">
-          <header class="section-head">
-            <div class="section-title-row">
-              <h2 class="section-title">${c.portalsHeading}</h2>
-              <yukilog-badge tone="secondary" size="sm">
-                ${c.portalsInSiteLabel} · ${c.portalsOffSiteLabel}
-              </yukilog-badge>
-            </div>
-            <p class="section-subtitle">${c.portalsSubtitle}</p>
-          </header>
+          <section class="speech-block reveal-block">
+            <p class="pat-bubble" id="pat-bubble" aria-live="polite">${c.patLines[0]}</p>
+            <yukilog-badge id="pat-count-badge" size="xs" tone="secondary" hidden></yukilog-badge>
+            <div class="missing-path-host" id="missing-path-host"></div>
+          </section>
 
-          <div class="portals-insite-grid" aria-label="${c.portalsInSiteAria}">
-            ${c.inSitePortals.map(
-              (item) => html`
-                <yukilog-card interactive padding="md">
-                  ${item.key === 'random'
-                    ? html`
-                        <button type="button" class="portal-link" id="btn-portal-random">
-                          <div class="portal-top">
-                            <span class="portal-icon-box" aria-hidden="true">
-                              <yukilog-icon name="${item.icon}" size="18"></yukilog-icon>
-                            </span>
-                            <div class="portal-meta-head">
-                              <h3 class="portal-name">${item.title}</h3>
-                              <yukilog-badge size="xs" tone="secondary">${item.badge}</yukilog-badge>
-                            </div>
-                            <yukilog-icon class="portal-arrow" name="arrow-up-right" size="14"></yukilog-icon>
-                          </div>
-                          <p class="portal-desc">${item.desc}</p>
-                        </button>
-                      `
-                    : html`
-                        <a class="portal-link" href="${item.href}" data-spa>
-                          <div class="portal-top">
-                            <span class="portal-icon-box" aria-hidden="true">
-                              <yukilog-icon name="${item.icon}" size="18"></yukilog-icon>
-                            </span>
-                            <div class="portal-meta-head">
-                              <h3 class="portal-name">${item.title}</h3>
-                              <yukilog-badge size="xs" tone="primary">${item.badge}</yukilog-badge>
-                            </div>
-                            <yukilog-icon class="portal-arrow" name="arrow-up-right" size="14"></yukilog-icon>
-                          </div>
-                          <p class="portal-desc">${item.desc}</p>
-                        </a>
-                      `}
-                </yukilog-card>
-              `,
-            )}
-          </div>
+          <nav class="action-row reveal-block" aria-label="${c.emblemAria}">
+            <yukilog-button tone="ink" size="lg" pill href="/" data-spa>
+              <yukilog-icon name="home" size="16"></yukilog-icon>
+              <span>${c.actionHome}</span>
+            </yukilog-button>
+            <yukilog-button id="btn-random-jump" tone="primary" size="lg" pill>
+              <yukilog-icon name="shuffle" size="16"></yukilog-icon>
+              <span>${c.actionRandom}</span>
+            </yukilog-button>
+            <yukilog-button tone="secondary" size="lg" pill href="/arcade" data-spa>
+              <yukilog-icon name="grid-2" size="16"></yukilog-icon>
+              <span>${c.actionArcade}</span>
+            </yukilog-button>
+          </nav>
 
-          <div class="portals-offsite-grid" aria-label="${c.portalsOffSiteAria}">
-            ${c.offSitePortals.map(
-              (item) => html`
-                <yukilog-card interactive padding="md">
-                  <a
-                    class="portal-link is-external"
-                    href="${item.url}"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    data-tip="${c.offSiteOpenTip(item.name)}"
-                  >
-                    <div class="portal-top">
-                      <span class="portal-icon-box" aria-hidden="true">
-                        <yukilog-icon name="${item.icon}" size="18"></yukilog-icon>
-                      </span>
-                      <div class="portal-meta-head">
-                        <h3 class="portal-name">${item.name}</h3>
-                        <yukilog-badge size="xs" tone="default">${item.badge}</yukilog-badge>
-                      </div>
-                      <yukilog-icon class="portal-arrow" name="arrow-up-right" size="14"></yukilog-icon>
-                    </div>
-                    <p class="portal-desc">${item.desc}</p>
-                    <span class="portal-host">${item.host}</span>
-                  </a>
-                </yukilog-card>
-              `,
-            )}
-          </div>
-        </section>
+          <section class="pat-drops-zone reveal-block" aria-label="${c.patDropsAria}">
+            <p class="pat-drop-hint" id="pat-drop-hint">${c.patDropHint}</p>
+            <div class="pat-drops-cloud" id="pat-drops-cloud" hidden></div>
+          </section>
+        </div>
       </main>
     `;
   }
@@ -384,24 +461,9 @@ export class YukilogPageNotFound extends YukilogElement {
     this.#syncMissingPath();
 
     this.$('#pat-trigger')?.addEventListener('click', () => this.#handlePat(), { signal: this.signal });
-    this.$('#btn-hero-random')?.addEventListener('click', () => void this.#openRandomArticle(), {
+    this.$('#btn-random-jump')?.addEventListener('click', () => void this.#openRandomDestination(), {
       signal: this.signal,
     });
-    this.$('#btn-portal-random')?.addEventListener('click', () => void this.#openRandomArticle(), {
-      signal: this.signal,
-    });
-
-    for (const a of this.$$('a.portal-link[data-spa]')) {
-      a.addEventListener(
-        'click',
-        (event) => {
-          if (event.metaKey || event.ctrlKey || event.shiftKey) return;
-          event.preventDefault();
-          navigatePath(a.getAttribute('href'));
-        },
-        { signal: this.signal },
-      );
-    }
   }
 }
 
