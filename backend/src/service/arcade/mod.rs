@@ -82,6 +82,33 @@ pub struct ArcadeCatalogResponse {
     pub games: Vec<ArcadeGameCatalogItem>,
 }
 
+/// 各游戏当前全站第 #1 名纪录（供首页「站点脉搏」展示，每款游戏最多 1 条防刷屏）。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ArcadeChampionRecord {
+    pub game_id: &'static str,
+    pub game_name: &'static str,
+    pub nickname: String,
+    pub score: i32,
+    pub created_at: DateTime<FixedOffset>,
+}
+
+/// 将正整数分数格式化为千分位字符串（如 `12480` → `12,480`），供 SSR 与日志复用。
+pub fn format_score_thousands(score: i32) -> String {
+    let negative = score < 0;
+    let digits = score.unsigned_abs().to_string();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3 + usize::from(negative));
+    if negative {
+        out.push('-');
+    }
+    for (idx, ch) in digits.chars().enumerate() {
+        if idx > 0 && (digits.len() - idx) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    out
+}
+
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ArcadeScoreEntry {
@@ -248,6 +275,25 @@ pub async fn list_games(db: &DatabaseConnection) -> Result<ArcadeCatalogResponse
         });
     }
     Ok(ArcadeCatalogResponse { games })
+}
+
+/// 列出全部已注册电玩游戏当前默认模式的榜首（第 #1 名）纪录；无成绩的游戏不输出。
+pub async fn list_top_champions(
+    db: &DatabaseConnection,
+) -> Result<Vec<ArcadeChampionRecord>, AppError> {
+    let mut champions = Vec::with_capacity(PLUGINS.len());
+    for plugin in PLUGINS {
+        if let Some(top) = repo::arcade::find_top_score(db, plugin.id(), plugin.default_variant()).await? {
+            champions.push(ArcadeChampionRecord {
+                game_id: plugin.id(),
+                game_name: plugin.name(),
+                nickname: top.nickname,
+                score: top.score,
+                created_at: top.created_at,
+            });
+        }
+    }
+    Ok(champions)
 }
 
 /// 通用成绩提交校验：检查游戏插件存在性、昵称、对局时长、模式变体并委托对应插件执行反作弊校验。
@@ -712,5 +758,15 @@ mod tests {
         assert_eq!(catalog_json["games"][0]["totalEntries"], 3);
         assert_eq!(catalog_json["games"][0]["topScore"], 24860);
         assert_eq!(catalog_json["games"][0]["topNickname"], "Sakurine");
+    }
+
+    #[test]
+    fn format_score_thousands_formats_cleanly() {
+        assert_eq!(format_score_thousands(0), "0");
+        assert_eq!(format_score_thousands(42), "42");
+        assert_eq!(format_score_thousands(999), "999");
+        assert_eq!(format_score_thousands(1000), "1,000");
+        assert_eq!(format_score_thousands(12480), "12,480");
+        assert_eq!(format_score_thousands(1234567), "1,234,567");
     }
 }

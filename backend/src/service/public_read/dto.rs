@@ -287,6 +287,8 @@ pub struct PulseItem {
     pub is_owner: bool,
     pub target_title: String,
     pub target_url: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub score: Option<i32>,
     pub created_at: DateTime<FixedOffset>,
 }
 

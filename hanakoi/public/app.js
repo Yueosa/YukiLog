@@ -614,6 +614,7 @@ export class YukilogApp extends YukilogElement {
     }
     const ssrBtn = this.$('.nav-pill-ssr');
     if (ssrBtn) ssrBtn.setAttribute('href', this.#ssrHref());
+    this.$('.nav-pill-arcade')?.classList.toggle('is-active', active === 'arcade');
 
     this.$('.nav-corners')?.classList.toggle('hidden', this.#pastHero);
     this.$('.nav-bar')?.classList.toggle('nav-sticky', this.#pastHero);
@@ -723,6 +724,10 @@ export class YukilogApp extends YukilogElement {
               <a class="mobile-nav-item ${active === 'search' ? 'active' : ''}" href="/search" data-spa>
                 <yukilog-icon name="search" size="20"></yukilog-icon>
                 <span>${PUBLIC_COPY.nav.search}</span>
+              </a>
+              <a class="mobile-nav-item ${active === 'arcade' ? 'active' : ''}" href="/arcade" data-spa>
+                <yukilog-icon name="gamepad" size="20"></yukilog-icon>
+                <span>${PUBLIC_COPY.nav.arcade}</span>
               </a>
               <a class="mobile-nav-item" href="${this.#ssrHref()}">
                 <yukilog-icon name="article" size="20"></yukilog-icon>
@@ -854,6 +859,15 @@ export class YukilogApp extends YukilogElement {
             data-tip-pos="bottom"
             aria-label="${navCopy.subscribeUpdates}"
           ><yukilog-icon name="bell" size="18"></yukilog-icon></button>
+
+          <a
+            class="nav-pill nav-pill-arcade ${active === 'arcade' ? 'is-active' : ''}"
+            href="/arcade"
+            data-spa
+            data-tip="${navCopy.arcade}"
+            data-tip-pos="bottom"
+            aria-label="${navCopy.arcade}"
+          ><yukilog-icon name="gamepad" size="18"></yukilog-icon></a>
         </div>
 
         <nav class="nav-pill nav-pill-center" aria-label="${navCopy.ariaMain}">

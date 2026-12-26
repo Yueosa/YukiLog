@@ -204,6 +204,7 @@ pub(super) async fn load_pulse(state: &AppState, limit: usize) -> Result<Vec<Pul
                 author: comment.display_name,
                 target_title: title,
                 target_url: url,
+                score: None,
                 rel_time: rel_time(&comment.created_at),
             },
         ));
@@ -217,7 +218,21 @@ pub(super) async fn load_pulse(state: &AppState, limit: usize) -> Result<Vec<Pul
                 author: friend.name,
                 target_title: String::new(),
                 target_url: friend.url,
+                score: None,
                 rel_time: rel_time(&friend.created_at),
+            },
+        ));
+    }
+    for champ in crate::service::arcade::list_top_champions(&state.database).await? {
+        dated.push((
+            champ.created_at,
+            PulseCard {
+                kind: "arcade",
+                author: champ.nickname,
+                target_title: champ.game_name.to_owned(),
+                target_url: format!("/arcade?game={}", champ.game_id),
+                score: Some(champ.score),
+                rel_time: rel_time(&champ.created_at),
             },
         ));
     }

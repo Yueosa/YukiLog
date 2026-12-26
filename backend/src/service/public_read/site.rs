@@ -192,6 +192,7 @@ pub async fn pulse(db: &DatabaseConnection) -> Result<PulseResponse, AppError> {
             is_owner: comment.is_owner,
             target_title: title,
             target_url: url,
+            score: None,
             created_at: comment.created_at,
         });
     }
@@ -217,7 +218,21 @@ pub async fn pulse(db: &DatabaseConnection) -> Result<PulseResponse, AppError> {
             is_owner: false,
             target_title: String::new(),
             target_url: friend.url,
+            score: None,
             created_at: friend.created_at,
+        });
+    }
+    for champ in crate::service::arcade::list_top_champions(db).await? {
+        items.push(PulseItem {
+            kind: "arcade",
+            author: champ.nickname,
+            avatar_url: String::new(),
+            avatar_fallbacks: Vec::new(),
+            is_owner: false,
+            target_title: champ.game_name.to_owned(),
+            target_url: format!("/arcade?game={}", champ.game_id),
+            score: Some(champ.score),
+            created_at: champ.created_at,
         });
     }
     items.sort_by(|a, b| b.created_at.cmp(&a.created_at));

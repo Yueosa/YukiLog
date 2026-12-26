@@ -133,6 +133,17 @@ pub(super) fn render_home(context: &RenderContext<'_>) -> Result<String, AppErro
                     escape_html(&item.target_title)
                 )
             }
+        } else if item.kind == "arcade" {
+            let score_part = item
+                .score
+                .map(|s| format!(" · {} 分", crate::service::arcade::format_score_thousands(s)))
+                .unwrap_or_default();
+            format!(
+                "<strong>{}</strong> 登顶《{}》榜首{}",
+                escape_html(&item.author),
+                escape_html(&item.target_title),
+                score_part,
+            )
         } else {
             format!("<strong>{}</strong> 加入了友链", escape_html(&item.author))
         };

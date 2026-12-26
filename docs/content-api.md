@@ -178,9 +178,9 @@ UUID 必须存在于媒体库，数组顺序即 `position` 展示顺序，传 `[
 - `GET /api/public/friends` → `{ items: [{ name, url, description, avatarUrl,
   host }] }`，只含 `is_visible` 友链；头像口径与 SSR 相同（外链头像 > 本地媒体 >
   对方站点 `/favicon.ico`）；
-- `GET /api/public/pulse` → `{ items: [{ kind: "comment" | "friend", author,
-  avatarUrl, avatarFallbacks?, isOwner, targetTitle, targetUrl, createdAt }] }`：站点脉搏，最近 8 条可见评论 +
-  最近 6 条可见友链按时间混排取前 12；`avatarUrl` / `avatarFallbacks` 为评论人头像候选链或友链站点头像/favicon；
+- `GET /api/public/pulse` → `{ items: [{ kind: "comment" | "friend" | "arcade", author,
+  avatarUrl, avatarFallbacks?, isOwner, targetTitle, targetUrl, score?, createdAt }] }`：站点脉搏，最近 8 条可见评论 +
+  最近 6 条可见友链 + 各已注册电玩游戏当前默认模式的全站第 #1 名榜首纪录（每款游戏至多 1 条，含 `score` 且 `targetUrl` 直达 `/arcade?game=<id>`，绝不刷屏）按时间混排取前 12；`avatarUrl` / `avatarFallbacks` 为评论人头像候选链或友链站点头像/favicon；
 - `GET /api/public/search/facets` → `{ categories, tags, series, months }`：公开搜索元数据（仅统计已发布公开内容的分类、标签、系列及东八区有序 `YYYY-MM` 月份刻度）；
 - `GET /api/public/search?q=&scope=all|articles|series|dynamics&sort=relevance|recent|popular&category=&tag=&series=&from=YYYY-MM&to=YYYY-MM&page=N&pageSize=M` → `{ query, terms, scope, sort, page, pageSize, articles, series, dynamics }`：
   - 仅检索博主本人的公开文章（标题/摘要/正文/分类/标签/系列）、公开系列（名称/简介）与公开动态（正文/心情），**绝不检索评论与友链以防第三方隐私聚合**；

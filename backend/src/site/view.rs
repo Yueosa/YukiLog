@@ -50,14 +50,15 @@ pub(super) struct TagCard {
     pub(super) slug: String,
 }
 
-/// 站点脉搏条目（最近评论 + 新友链混合时间线）
+/// 站点脉搏条目（最近评论 + 新友链 + 电玩各游戏榜首混合时间线）
 #[derive(Clone)]
 pub(super) struct PulseCard {
-    /// "comment" | "friend"
+    /// "comment" | "friend" | "arcade"
     pub(super) kind: &'static str,
     pub(super) author: String,
     pub(super) target_title: String,
     pub(super) target_url: String,
+    pub(super) score: Option<i32>,
     pub(super) rel_time: String,
 }
 
