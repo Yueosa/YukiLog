@@ -1,5 +1,6 @@
 //! Service 层（细腰核心）：纯业务规则、用例编排与事务边界，不依赖 HTTP / Axum 类型。
 
+pub mod arcade;
 pub mod articles;
 pub mod auth;
 pub mod categories;

@@ -1,6 +1,7 @@
 use askama::Template;
 use axum::{
     extract::{Path as AxumPath, Query, State},
+    http::Uri,
     response::Html,
 };
 use chrono::{TimeZone, Utc};
@@ -32,7 +33,7 @@ struct FriendCard {
 
 #[derive(Template)]
 #[template(
-    source = r#"{% if dynamics.is_empty() %}<p class="empty">这里还没有公开动态。</p>{% else %}<div class="timeline">{% for item in dynamics %}<div class="moment" id="dynamic-{{ item.id }}"><div class="moment-card"><header class="moment-head">{% if owner_avatar != "" %}<span class="comment-avatar moment-avatar has-img"><img src="{{ owner_avatar }}" alt="" loading="lazy" onerror="this.classList.add('is-broken')">{{ owner_fallback|safe }}</span>{% else %}<span class="comment-avatar moment-avatar">{{ owner_fallback|safe }}</span>{% endif %}<div class="moment-who"><span class="moment-author">{{ owner_name }}</span><time datetime="{{ item.time_iso }}" title="{{ item.time_iso }}">{{ item.rel }}</time></div>{% if let Some(mood) = item.mood %}<span class="moment-mood">{{ mood }}</span>{% endif %}</header><div class="prose lm-prose moment-text">{{ item.content_html|safe }}</div>{% if item.media.len() == 1 %}<div class="m-single"><img src="{{ item.media[0].url }}" alt="{{ item.media[0].alt }}"{% if let Some(width) = item.media[0].width %} width="{{ width }}"{% endif %}{% if let Some(height) = item.media[0].height %} height="{{ height }}"{% endif %} loading="lazy"></div>{% else if item.media.len() > 1 %}<div class="m-grid count-{{ item.media.len() }}">{% for media in item.media %}<img src="{{ media.url }}" alt="{{ media.alt }}" loading="lazy">{% endfor %}</div>{% endif %}<div class="mfoot"><form class="m-like" method="post" action="/dynamics/{{ item.id }}/like"><button class="heart-button" type="submit" aria-label="喜欢"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.3C7.2 16.9 3.5 13.6 3.5 9.9 3.5 7.2 5.6 5 8.3 5c1.5 0 2.9.7 3.7 1.9C12.8 5.7 14.2 5 15.7 5c2.7 0 4.8 2.2 4.8 4.9 0 3.7-3.7 7-8.5 10.4Z"/></svg><span class="heart-count">{{ item.likes }}</span></button></form><span class="m-count"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-8 8H4l2.3-2.9A8 8 0 1 1 21 12Z"/></svg>{{ item.comment_count }}</span></div>{% if item.comment_count > 0 || item.allow_comments %}<div class="m-comments">{{ item.comments_html|safe }}{% if item.allow_comments %}<details class="ssr-compose"><summary>写一条评论…</summary><div class="ssr-compose-body"><form class="m-reply" method="post" action="/dynamics/{{ item.id }}/comments"><input name="content" type="text" maxlength="5000" placeholder="说点什么…" aria-label="评论这条动态" autocomplete="off" required><div class="m-reply-more"><input name="display_name" type="text" maxlength="80" placeholder="昵称（必填）" aria-label="昵称" autocomplete="nickname" required><input name="email" type="email" maxlength="254" placeholder="邮箱（选填，会公开）" aria-label="邮箱" autocomplete="email"><input name="website" type="url" maxlength="2048" placeholder="网站（选填）" aria-label="网站" autocomplete="url"></div><button type="submit">发送</button></form></div></details>{% endif %}</div>{% endif %}</div></div>{% endfor %}</div>{% endif %}"#,
+    source = r#"{% if comment_sent %}<p class="comment-submitted">评论已寄出，审核通过后会显示。</p>{% endif %}{% if dynamics.is_empty() %}<p class="empty">这里还没有公开动态。</p>{% else %}<div class="timeline">{% for item in dynamics %}<div class="moment" id="dynamic-{{ item.id }}"><div class="moment-card"><header class="moment-head">{% if owner_avatar != "" %}<span class="comment-avatar moment-avatar has-img"><img src="{{ owner_avatar }}" alt="" loading="lazy" onerror="this.classList.add('is-broken')">{{ owner_fallback|safe }}</span>{% else %}<span class="comment-avatar moment-avatar">{{ owner_fallback|safe }}</span>{% endif %}<div class="moment-who"><span class="moment-author">{{ owner_name }}</span><time datetime="{{ item.time_iso }}" title="{{ item.time_iso }}">{{ item.rel }}</time></div>{% if let Some(mood) = item.mood %}<span class="moment-mood">{{ mood }}</span>{% endif %}</header><div class="prose lm-prose moment-text">{{ item.content_html|safe }}</div>{% if item.media.len() == 1 %}<div class="m-single"><img src="{{ item.media[0].url }}" alt="{{ item.media[0].alt }}"{% if let Some(width) = item.media[0].width %} width="{{ width }}"{% endif %}{% if let Some(height) = item.media[0].height %} height="{{ height }}"{% endif %} loading="lazy"></div>{% else if item.media.len() > 1 %}<div class="m-grid count-{{ item.media.len() }}">{% for media in item.media %}<img src="{{ media.url }}" alt="{{ media.alt }}" loading="lazy">{% endfor %}</div>{% endif %}<div class="mfoot"><form class="m-like" method="post" action="/dynamics/{{ item.id }}/like"><input type="hidden" name="return_to" value="{{ like_return_prefix }}#dynamic-{{ item.id }}"><button class="heart-button" type="submit" aria-label="喜欢"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.3C7.2 16.9 3.5 13.6 3.5 9.9 3.5 7.2 5.6 5 8.3 5c1.5 0 2.9.7 3.7 1.9C12.8 5.7 14.2 5 15.7 5c2.7 0 4.8 2.2 4.8 4.9 0 3.7-3.7 7-8.5 10.4Z"/></svg><span class="heart-count">{{ item.likes }}</span></button></form><span class="m-count"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-8 8H4l2.3-2.9A8 8 0 1 1 21 12Z"/></svg>{{ item.comment_count }}</span></div>{% if item.comment_count > 0 || item.allow_comments %}<div class="m-comments">{{ item.comments_html|safe }}{% if item.allow_comments %}<details class="ssr-compose"><summary>写一条评论…</summary><div class="ssr-compose-body"><form class="m-reply" method="post" action="/dynamics/{{ item.id }}/comments"><input name="content" type="text" maxlength="5000" placeholder="说点什么…" aria-label="评论这条动态" autocomplete="off" required><div class="m-reply-more"><input name="display_name" type="text" maxlength="80" placeholder="昵称（必填）" aria-label="昵称" autocomplete="nickname" required><input name="email" type="email" maxlength="254" placeholder="邮箱（选填，会公开）" aria-label="邮箱" autocomplete="email"><input name="website" type="url" maxlength="2048" placeholder="网站（选填）" aria-label="网站" autocomplete="url"></div><button type="submit">发送</button></form></div></details>{% endif %}</div>{% endif %}</div></div>{% endfor %}</div>{% endif %}"#,
     ext = "html"
 )]
 struct DynamicListTemplate<'a> {
@@ -40,6 +41,8 @@ struct DynamicListTemplate<'a> {
     owner_name: &'a str,
     owner_avatar: &'a str,
     owner_fallback: &'a str,
+    comment_sent: bool,
+    like_return_prefix: &'a str,
 }
 
 #[derive(Template)]
@@ -61,9 +64,14 @@ pub struct ArticleListQuery {
     page: u64,
 }
 
+fn has_query_pair(query: Option<&str>, target: &str) -> bool {
+    query.is_some_and(|q| q.split('&').any(|pair| pair == target))
+}
+
 pub async fn article_list(
     State(state): State<AppState>,
     Query(query): Query<ArticleListQuery>,
+    uri: Uri,
 ) -> Result<Html<String>, AppError> {
     let site = load_site(&state).await?;
     let page_number = query.page.clamp(1, 10_000);
@@ -133,7 +141,7 @@ pub async fn article_list(
     let pagination = pagination_html(&query, page_number, has_next);
     page(
         &site,
-        &PageMeta::new(&site, "文章", "/articles"),
+        &PageMeta::new(&site, "文章", "/articles").with_request_uri(&uri),
         &format!("{content}{pagination}"),
     )
 }
@@ -149,8 +157,15 @@ pub struct DynamicListQuery {
 pub async fn dynamic_list(
     State(state): State<AppState>,
     Query(query): Query<DynamicListQuery>,
+    uri: Uri,
 ) -> Result<Html<String>, AppError> {
     let page_number = query.page.clamp(1, 10_000);
+    let comment_sent = has_query_pair(uri.query(), "comment=sent");
+    let like_return_prefix = if page_number > 1 {
+        format!("/dynamics?page={page_number}")
+    } else {
+        "/dynamics".to_owned()
+    };
     let site = load_site(&state).await?;
     let mut dynamics = load_dynamics(
         &state,
@@ -165,13 +180,15 @@ pub async fn dynamic_list(
     for item in &mut dynamics {
         item.comments = comments.remove(&item.id).unwrap_or_default();
         item.comment_count = moment_comment_count(&item.comments);
-        item.comments_html = moment_comments_html(&item.comments);
+        item.comments_html = moment_comments_html(item.id, &item.comments, item.allow_comments);
     }
     let timeline = DynamicListTemplate {
         dynamics: &dynamics,
         owner_name: &site.owner_name,
         owner_avatar: &site.avatar_url,
         owner_fallback: avatar_fallback(&site.owner_name),
+        comment_sent,
+        like_return_prefix: &like_return_prefix,
     }
     .render()
     .map_err(|_| AppError::Internal("render dynamics"))?;
@@ -204,25 +221,34 @@ pub async fn dynamic_list(
         }
         content.push_str("</nav>");
     }
-    page(&site, &PageMeta::new(&site, "动态", "/dynamics"), &content)
+    page(
+        &site,
+        &PageMeta::new(&site, "动态", "/dynamics").with_request_uri(&uri),
+        &content,
+    )
 }
 
 pub async fn dynamic_detail(
     State(state): State<AppState>,
     AxumPath(key): AxumPath<String>,
+    uri: Uri,
 ) -> Result<Html<String>, AppError> {
     let site = load_site(&state).await?;
     let Some(mut item) = load_dynamic_by_key(&state, &key).await? else {
         return Err(AppError::NotFound);
     };
+    let comment_sent = has_query_pair(uri.query(), "comment=sent");
+    let like_return_prefix = format!("/dynamics/{}", item.short_id);
     let mut comments = load_moment_comments(&state, &[item.id], &site.avatar_url).await?;
     item.comments = comments.remove(&item.id).unwrap_or_default();
     item.comment_count = moment_comment_count(&item.comments);
-    item.comments_html = moment_comments_html(&item.comments);
+    item.comments_html = moment_comments_html(item.id, &item.comments, item.allow_comments);
 
     let excerpt = plain_excerpt(&item.content_html, 160);
     let page_title = format!("动态 · {}", item.published);
-    let mut meta = PageMeta::new(&site, &page_title, &format!("/dynamics/{}", item.short_id));
+    let mut meta =
+        PageMeta::new(&site, &page_title, &format!("/dynamics/{}", item.short_id))
+            .with_request_uri(&uri);
     meta.og_type = "article".to_owned();
     meta.description = if excerpt.is_empty() {
         format!("{} 发布于 {} 的一条动态", site.owner_name, item.published)
@@ -239,6 +265,8 @@ pub async fn dynamic_detail(
         owner_name: &site.owner_name,
         owner_avatar: &site.avatar_url,
         owner_fallback: avatar_fallback(&site.owner_name),
+        comment_sent,
+        like_return_prefix: &like_return_prefix,
     }
     .render()
     .map_err(|_| AppError::Internal("render dynamic detail"))?;
@@ -258,12 +286,10 @@ pub async fn dynamic_detail(
 
 pub async fn friend_list(
     State(state): State<AppState>,
-    axum::extract::RawQuery(query): axum::extract::RawQuery,
+    uri: Uri,
 ) -> Result<Html<String>, AppError> {
     let site = load_site(&state).await?;
-    let friend_applied = query
-        .as_deref()
-        .is_some_and(|q| q.split('&').any(|pair| pair == "applied=1"));
+    let friend_applied = has_query_pair(uri.query(), "applied=1");
     let models = friend_links::Entity::find()
         .filter(friend_links::Column::IsVisible.eq(true))
         .order_by_asc(friend_links::Column::SortOrder)
@@ -299,7 +325,11 @@ pub async fn friend_list(
     }
     .render()
     .map_err(|_| AppError::Internal("render friend links"))?;
-    page(&site, &PageMeta::new(&site, "友链", "/friends"), &content)
+    page(
+        &site,
+        &PageMeta::new(&site, "友链", "/friends").with_request_uri(&uri),
+        &content,
+    )
 }
 
 #[derive(Deserialize)]
@@ -311,6 +341,7 @@ pub struct SearchQuery {
 pub async fn search(
     State(state): State<AppState>,
     Query(query): Query<SearchQuery>,
+    uri: Uri,
 ) -> Result<Html<String>, AppError> {
     let site = load_site(&state).await?;
     let term_owned: String = query.q.trim().chars().take(100).collect();
@@ -371,8 +402,8 @@ pub async fn search(
                         r#"<a class="result" href="/series/{}"><div class="meta"><span class="cat">系列</span><span>{} 篇</span></div><h3>{}</h3><p>{}</p></a>"#,
                         escape_html(&hit.series.slug),
                         hit.series.article_count,
-                        highlight(&hit.series.name, term),
-                        highlight(&hit.snippet, term)
+                        crate::service::search_snippet::highlight_html(&hit.series.name, &resp.terms),
+                        crate::service::search_snippet::highlight_html(&hit.snippet, &resp.terms)
                     ));
                 }
             }
@@ -404,8 +435,8 @@ pub async fn search(
                         hash,
                         escape_html(cat_name),
                         escape_html(published),
-                        highlight(&hit.article.title, term),
-                        highlight(&hit.snippet, term)
+                        crate::service::search_snippet::highlight_html(&hit.article.title, &resp.terms),
+                        crate::service::search_snippet::highlight_html(&hit.snippet, &resp.terms)
                     ));
                 }
             }
@@ -424,14 +455,18 @@ pub async fn search(
                         r#"<a class="result" href="/dynamics/{}"><div class="meta"><span class="cat">动态</span><time>{}</time></div><p>{}</p></a>"#,
                         escape_html(&hit.dynamic.short_id),
                         escape_html(created),
-                        highlight(&hit.snippet, term)
+                        crate::service::search_snippet::highlight_html(&hit.snippet, &resp.terms)
                     ));
                 }
             }
             content.push_str("</div>");
         }
     }
-    page(&site, &PageMeta::new(&site, "搜索", "/search"), &content)
+    page(
+        &site,
+        &PageMeta::new(&site, "搜索", "/search").with_request_uri(&uri),
+        &content,
+    )
 }
 
 fn first_page() -> u64 {
@@ -552,15 +587,6 @@ fn article_list_url(query: &ArticleListQuery, page: u64) -> String {
     }
 }
 
-fn highlight(text: &str, term: &str) -> String {
-    let escaped = escape_html(text);
-    let needle = escape_html(term);
-    if needle.is_empty() {
-        return escaped;
-    }
-    escaped.replace(&needle, &format!("<mark>{needle}</mark>"))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -585,5 +611,39 @@ mod tests {
             article_list_url(&query, 3),
             "/articles?tag=rust&category=technology&year=2026&page=3"
         );
+    }
+
+    #[test]
+    fn dynamic_list_template_renders_comment_sent_and_like_return_to_anchor() {
+        let id = Uuid::from_u128(42);
+        let cards = vec![DynamicCard {
+            id,
+            short_id: "00000000".to_owned(),
+            content_html: "<p>一条动态</p>".to_owned(),
+            mood: Some("晴".to_owned()),
+            published: "2026-10-01".to_owned(),
+            time_iso: "2026-10-01T12:00:00+08:00".to_owned(),
+            rel: "刚刚".to_owned(),
+            likes: 3,
+            allow_comments: true,
+            media: Vec::new(),
+            comments: Vec::new(),
+            comment_count: 0,
+            comments_html: String::new(),
+        }];
+        let html = DynamicListTemplate {
+            dynamics: &cards,
+            owner_name: "Sakurine",
+            owner_avatar: "",
+            owner_fallback: "<svg></svg>",
+            comment_sent: true,
+            like_return_prefix: "/dynamics?page=2",
+        }
+        .render()
+        .unwrap();
+        assert!(html.contains(r#"<p class="comment-submitted">评论已寄出，审核通过后会显示。</p>"#));
+        assert!(html.contains(&format!(
+            r#"<input type="hidden" name="return_to" value="/dynamics?page=2#dynamic-{id}">"#
+        )));
     }
 }

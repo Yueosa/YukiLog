@@ -8,6 +8,7 @@ pub struct Model {
     pub article_id: Option<Uuid>,
     pub dynamic_id: Option<Uuid>,
     pub parent_id: Option<Uuid>,
+    pub reply_to_comment_id: Option<Uuid>,
     pub display_name: String,
     pub email: Option<String>,
     pub website: Option<String>,

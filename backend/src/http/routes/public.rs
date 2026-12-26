@@ -10,7 +10,7 @@ use crate::{
     AppState,
     http::{
         health,
-        public::{feed, forms, interactions, read, seo, subscriptions},
+        public::{arcade, feed, forms, interactions, read, seo, subscriptions},
     },
     ops::media::MAX_COMMENT_MULTIPART_BYTES,
 };
@@ -39,6 +39,7 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/robots.txt", get(seo::robots))
         // 公开只读 JSON API
         .route("/api/public/site", get(read::site))
+        .route("/api/public/viewer", get(read::viewer))
         .route("/api/public/avatar", get(read::avatar))
         .route("/api/public/articles", get(read::articles))
         .route("/api/public/articles/{slug}", get(read::article_detail))
@@ -57,6 +58,11 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/api/public/pulse", get(read::pulse))
         .route("/api/public/search", get(read::search))
         .route("/api/public/search/facets", get(read::search_facets))
+        // 404 彩蛋《夜樱 2048》排行榜
+        .route(
+            "/api/public/arcade/2048/scores",
+            get(arcade::get_2048_scores).post(arcade::submit_2048_score),
+        )
         // 访客互动 JSON API
         .route(
             "/api/friend-link-applications",

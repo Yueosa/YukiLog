@@ -30,7 +30,16 @@ pub struct CommentFormWrite {
     email: Option<String>,
     website: Option<String>,
     content: String,
+    #[serde(default)]
     parent_id: Option<Uuid>,
+    #[serde(default)]
+    reply_to_comment_id: Option<Uuid>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct DynamicLikeFormWrite {
+    #[serde(default)]
+    return_to: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -53,6 +62,7 @@ pub async fn article_comment_form(
     guard::verify_public_origin(&state.auth, &headers)?;
     let write = CommentWrite {
         parent_id: input.parent_id,
+        reply_to_comment_id: input.reply_to_comment_id,
         display_name: input.display_name,
         email: input.email,
         website: input.website,
@@ -101,6 +111,7 @@ pub async fn dynamic_comment_form(
     guard::verify_public_origin(&state.auth, &headers)?;
     let write = CommentWrite {
         parent_id: input.parent_id,
+        reply_to_comment_id: input.reply_to_comment_id,
         display_name: input.display_name,
         email: input.email,
         website: input.website,
@@ -157,19 +168,38 @@ pub async fn dynamic_like_form(
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     jar: CookieJar,
+    form: Result<Form<DynamicLikeFormWrite>, axum::extract::rejection::FormRejection>,
 ) -> Result<(CookieJar, Redirect), AppError> {
     guard::verify_public_origin(&state.auth, &headers)?;
     interactions::ensure_dynamic_published(&state.database, dynamic_id, false).await?;
     enforce_like_limit(&state, &headers, peer, dynamic_id).await?;
     let (jar, visitor_hash) = visitor_identity(&state, jar);
     interactions::like_dynamic(&state.database, dynamic_id, visitor_hash).await?;
-    Ok((
-        jar,
-        Redirect::to(&format!(
-            "/dynamics/{}",
-            crate::service::dynamics::short_id(dynamic_id)
-        )),
-    ))
+    let return_to = form.ok().and_then(|Form(input)| input.return_to);
+    let target = resolve_dynamic_like_return_to(return_to.as_deref(), dynamic_id);
+    Ok((jar, Redirect::to(&target)))
+}
+
+fn resolve_dynamic_like_return_to(raw: Option<&str>, dynamic_id: Uuid) -> String {
+    if let Some(candidate) = raw.map(str::trim) {
+        let valid_prefix = candidate
+            .strip_prefix("/dynamics")
+            .is_some_and(|rest| rest.is_empty() || matches!(rest.as_bytes()[0], b'/' | b'?' | b'#'));
+        if valid_prefix
+            && !candidate.starts_with("//")
+            && candidate.len() <= 256
+            && !candidate.contains('\r')
+            && !candidate.contains('\n')
+            && !candidate.contains('\\')
+            && !candidate.chars().any(char::is_control)
+        {
+            return candidate.to_owned();
+        }
+    }
+    format!(
+        "/dynamics/{}#dynamic-{dynamic_id}",
+        crate::service::dynamics::short_id(dynamic_id)
+    )
 }
 
 pub async fn friend_apply_form(
@@ -197,4 +227,45 @@ pub async fn friend_apply_form(
         "收到来自「{applicant}」的友链申请"
     )));
     Ok(Redirect::to("/friends?applied=1#apply"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolves_and_validates_dynamic_like_return_to() {
+        let id = Uuid::parse_str("14a2a611-2233-4455-6677-8899aabbccdd").unwrap();
+        let fallback = format!("/dynamics/14a2a611#dynamic-{id}");
+
+        assert_eq!(
+            resolve_dynamic_like_return_to(Some("/dynamics#dynamic-1"), id),
+            "/dynamics#dynamic-1"
+        );
+        assert_eq!(
+            resolve_dynamic_like_return_to(Some("/dynamics?page=2#dynamic-1"), id),
+            "/dynamics?page=2#dynamic-1"
+        );
+        assert_eq!(
+            resolve_dynamic_like_return_to(Some("/dynamics/14a2a611#dynamic-1"), id),
+            "/dynamics/14a2a611#dynamic-1"
+        );
+        for invalid in [
+            None,
+            Some(""),
+            Some("//evil.com/dynamics"),
+            Some("https://evil.com/dynamics"),
+            Some("/articles/hello"),
+            Some("/dynamics-evil"),
+            Some("/dynamics\r\nX-Inject: 1"),
+            Some("/dynamics\nSet-Cookie: a=b"),
+            Some("/dynamics\\evil"),
+        ] {
+            assert_eq!(
+                resolve_dynamic_like_return_to(invalid, id),
+                fallback,
+                "expected fallback for {invalid:?}"
+            );
+        }
+    }
 }

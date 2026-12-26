@@ -1,5 +1,6 @@
 use axum::{
     extract::{Query, State},
+    http::Uri,
     response::Html,
 };
 use chrono::Utc;
@@ -21,6 +22,7 @@ pub struct HomeQuery {
 pub async fn home(
     State(state): State<AppState>,
     Query(query): Query<HomeQuery>,
+    uri: Uri,
 ) -> Result<Html<String>, AppError> {
     let site = load_site(&state).await?;
     let sort = match query.sort.as_deref() {
@@ -49,7 +51,11 @@ pub async fn home(
         pulse: &pulse,
         sort,
     })?;
-    page(&site, &PageMeta::new(&site, "首页", "/"), &content)
+    page(
+        &site,
+        &PageMeta::new(&site, "首页", "/").with_request_uri(&uri),
+        &content,
+    )
 }
 
 async fn load_home_stats(state: &AppState) -> Result<HomeStats, AppError> {

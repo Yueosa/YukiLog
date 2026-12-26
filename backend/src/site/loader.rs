@@ -323,11 +323,23 @@ pub(super) async fn load_moment_comments(
         }
     }
     for (dynamic_id, models) in by_dynamic {
+        let name_map: HashMap<Uuid, String> = models
+            .iter()
+            .map(|model| (model.id, model.display_name.clone()))
+            .collect();
         let mut by_parent: HashMap<Option<Uuid>, Vec<comments::Model>> = HashMap::new();
         for model in models {
-            by_parent.entry(model.parent_id).or_default().push(model);
+            let parent_key = model.parent_id.filter(|pid| name_map.contains_key(pid));
+            by_parent.entry(parent_key).or_default().push(model);
         }
-        let roots = build_moment_comments(None, &mut by_parent, &mut media_map, owner_avatar);
+        let roots = build_moment_comments(
+            None,
+            None,
+            &mut by_parent,
+            &mut media_map,
+            &name_map,
+            owner_avatar,
+        );
         grouped.insert(dynamic_id, roots);
     }
     Ok(grouped)
@@ -335,8 +347,10 @@ pub(super) async fn load_moment_comments(
 
 fn build_moment_comments(
     parent: Option<Uuid>,
+    current_root: Option<Uuid>,
     by_parent: &mut HashMap<Option<Uuid>, Vec<comments::Model>>,
     media_map: &mut HashMap<Uuid, Vec<crate::entities::comment_media::Model>>,
+    name_map: &HashMap<Uuid, String>,
     owner_avatar: &str,
 ) -> Vec<MomentComment> {
     by_parent
@@ -345,6 +359,16 @@ fn build_moment_comments(
         .into_iter()
         .map(|model| {
             let id = model.id;
+            let root_id = current_root.unwrap_or(id);
+            let reply_to_name = model
+                .reply_to_comment_id
+                .and_then(|rid| name_map.get(&rid).cloned())
+                .or_else(|| {
+                    parent
+                        .filter(|pid| *pid != root_id)
+                        .and_then(|pid| name_map.get(&pid).cloned())
+                })
+                .unwrap_or_default();
             let avatar_url = if model.is_owner && !owner_avatar.is_empty() {
                 owner_avatar.to_owned()
             } else {
@@ -372,8 +396,18 @@ fn build_moment_comments(
                     }
                 })
                 .collect();
-            let children = build_moment_comments(Some(id), by_parent, media_map, owner_avatar);
+            let children = build_moment_comments(
+                Some(id),
+                Some(root_id),
+                by_parent,
+                media_map,
+                name_map,
+                owner_avatar,
+            );
             MomentComment {
+                id,
+                root_id,
+                reply_to_name,
                 fallback_svg: avatar_fallback(&model.display_name),
                 is_owner: model.is_owner,
                 display_name: model.display_name,

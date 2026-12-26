@@ -1,6 +1,8 @@
+use std::collections::HashSet;
+
 use sea_orm::{
     ActiveModelTrait, ActiveValue::NotSet, ColumnTrait, ConnectionTrait, EntityTrait,
-    IntoActiveModel, QueryFilter, QueryOrder, Set, prelude::Uuid,
+    IntoActiveModel, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, Set, prelude::Uuid,
 };
 
 use crate::{domain::status::CommentStatus, entities::comments, error::AppError};
@@ -9,6 +11,7 @@ pub struct CreateComment {
     pub article_id: Option<Uuid>,
     pub dynamic_id: Option<Uuid>,
     pub parent_id: Option<Uuid>,
+    pub reply_to_comment_id: Option<Uuid>,
     pub display_name: String,
     pub email: Option<String>,
     pub website: Option<String>,
@@ -86,6 +89,7 @@ pub async fn create(
         article_id: Set(input.article_id),
         dynamic_id: Set(input.dynamic_id),
         parent_id: Set(input.parent_id),
+        reply_to_comment_id: Set(input.reply_to_comment_id),
         display_name: Set(input.display_name),
         email: Set(input.email),
         website: Set(input.website),
@@ -106,6 +110,66 @@ pub async fn find_by_id(
     Ok(comments::Entity::find_by_id(id).one(db).await?)
 }
 
+pub async fn find_by_ids(
+    db: &impl ConnectionTrait,
+    ids: &[Uuid],
+) -> Result<Vec<comments::Model>, AppError> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(comments::Entity::find()
+        .filter(comments::Column::Id.is_in(ids.to_vec()))
+        .all(db)
+        .await?)
+}
+
+pub async fn count_children(db: &impl ConnectionTrait, parent_id: Uuid) -> Result<usize, AppError> {
+    let count = comments::Entity::find()
+        .filter(comments::Column::ParentId.eq(parent_id))
+        .count(db)
+        .await?;
+    Ok(count as usize)
+}
+
+/// 返回 `root_ids` 自身以及所有通过 `parent_id` 级联挂接的后代评论 ID（迭代直至不动点，覆盖任意嵌套深度）。
+pub async fn list_descendant_ids(
+    db: &impl ConnectionTrait,
+    root_ids: &[Uuid],
+) -> Result<Vec<Uuid>, AppError> {
+    if root_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut seen: HashSet<Uuid> = HashSet::with_capacity(root_ids.len());
+    let mut result: Vec<Uuid> = Vec::with_capacity(root_ids.len());
+    let mut frontier: Vec<Uuid> = Vec::with_capacity(root_ids.len());
+    for &id in root_ids {
+        if seen.insert(id) {
+            result.push(id);
+            frontier.push(id);
+        }
+    }
+
+    while !frontier.is_empty() {
+        let children: Vec<Uuid> = comments::Entity::find()
+            .select_only()
+            .column(comments::Column::Id)
+            .filter(comments::Column::ParentId.is_in(frontier))
+            .into_tuple()
+            .all(db)
+            .await?;
+        let mut next_frontier = Vec::new();
+        for child_id in children {
+            if seen.insert(child_id) {
+                result.push(child_id);
+                next_frontier.push(child_id);
+            }
+        }
+        frontier = next_frontier;
+    }
+
+    Ok(result)
+}
+
 pub async fn update_status(
     db: &impl ConnectionTrait,
     model: comments::Model,
@@ -118,6 +182,20 @@ pub async fn update_status(
 
 pub async fn delete_by_id(db: &impl ConnectionTrait, id: Uuid) -> Result<u64, AppError> {
     Ok(comments::Entity::delete_by_id(id)
+        .exec(db)
+        .await?
+        .rows_affected)
+}
+
+pub async fn delete_many_by_ids(
+    db: &impl ConnectionTrait,
+    ids: &[Uuid],
+) -> Result<u64, AppError> {
+    if ids.is_empty() {
+        return Ok(0);
+    }
+    Ok(comments::Entity::delete_many()
+        .filter(comments::Column::Id.is_in(ids.to_vec()))
         .exec(db)
         .await?
         .rows_affected)

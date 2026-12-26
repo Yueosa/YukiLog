@@ -1,7 +1,7 @@
-use sea_orm::{DatabaseConnection, prelude::Uuid};
+use sea_orm::{ConnectionTrait, DatabaseConnection, prelude::Uuid};
 
 use crate::{
-    domain::settings::{HeroBackground, SiteSettings, SiteSettingsInput},
+    domain::settings::{HeroBackground, SiteSettings, SiteSettingsInput, SocialLink},
     error::AppError,
     repo,
     service::ensure_image_media,
@@ -75,4 +75,55 @@ async fn validate_hero_background_assets(
         }
     }
     Ok(())
+}
+
+/// 解析站长头像 URL：优先站点配置上传的本地头像媒体，其次外部头像 URL；均未配置返回 `None`。
+pub(crate) async fn resolve_owner_avatar_url(
+    db: &impl ConnectionTrait,
+) -> Result<Option<String>, AppError> {
+    let Some(settings) = repo::settings::get_singleton(db).await? else {
+        return Ok(None);
+    };
+    resolve_owner_avatar_url_from_model(db, &settings).await
+}
+
+pub(crate) async fn resolve_owner_avatar_url_from_model(
+    db: &impl ConnectionTrait,
+    settings: &crate::entities::site_settings::Model,
+) -> Result<Option<String>, AppError> {
+    if let Some(media_id) = settings.avatar_media_id {
+        if let Some(media) = repo::media::find_by_id(db, media_id).await? {
+            return Ok(Some(format!("/media/{}", media.storage_key)));
+        }
+    }
+    Ok(settings
+        .avatar_external_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|url| !url.is_empty())
+        .map(str::to_owned))
+}
+
+/// 从 `site_settings.social_links` JSON 中提取首个合法的 `mailto:` 邮箱地址（若存在）。
+pub(crate) fn extract_mailto_email(social_links: &serde_json::Value) -> Option<String> {
+    let links: Vec<SocialLink> = serde_json::from_value(social_links.clone()).ok()?;
+    for link in links {
+        if let Some(raw) = link.url.trim().strip_prefix("mailto:") {
+            if let Some(valid) = valid_optional_email(Some(raw)) {
+                return Some(valid);
+            }
+        }
+    }
+    None
+}
+
+/// 校验并规整可选邮箱（与数据库 `comments_email_shape` 约束一致）。
+pub(crate) fn valid_optional_email(raw: Option<&str>) -> Option<String> {
+    let trimmed = raw?.trim();
+    let char_len = trimmed.chars().count();
+    let valid = (3..=254).contains(&char_len)
+        && trimmed
+            .find('@')
+            .is_some_and(|at| at > 0 && at + 1 < trimmed.len());
+    valid.then(|| trimmed.to_owned())
 }

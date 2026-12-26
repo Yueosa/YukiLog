@@ -274,4 +274,173 @@ mod tests {
 
         tokio::fs::remove_dir_all(media_dir).await.unwrap();
     }
+
+    #[tokio::test]
+    async fn explicit_404_and_fallback_routes_return_expected_status_and_payloads() {
+        let target_dir =
+            PathBuf::from(std::env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| "target".into()));
+        let web_dir = target_dir.join(format!("yukilog-404-web-{}", std::process::id()));
+        tokio::fs::create_dir_all(web_dir.join("public"))
+            .await
+            .unwrap();
+        tokio::fs::write(web_dir.join("public/app.js"), "// spa entry")
+            .await
+            .unwrap();
+
+        let app = router(test_state().with_shell_dir(web_dir.clone()));
+
+        // 1. 显式 /404（浏览器 UA → SPA 壳 + 200 OK）
+        let res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/404")
+                    .header(header::USER_AGENT, "Mozilla/5.0")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let body = String::from_utf8(
+            res.into_body().collect().await.unwrap().to_bytes().to_vec(),
+        )
+        .unwrap();
+        assert!(body.contains("<yukilog-app></yukilog-app>"));
+
+        // 2. 显式 /404?ssr=1 → SSR 暖心 404 纸面页 + 200 OK
+        let res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/404?ssr=1")
+                    .header(header::USER_AGENT, "Mozilla/5.0")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let body = String::from_utf8(
+            res.into_body().collect().await.unwrap().to_bytes().to_vec(),
+        )
+        .unwrap();
+        assert!(body.contains("摸摸头"));
+        assert!(body.contains(r#"href="/404?render_preference=spa""#));
+
+        // 3. 未知路径（浏览器 UA → SPA 壳 + 真实 HTTP 404）
+        let res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/does-not-exist")
+                    .header(header::USER_AGENT, "Mozilla/5.0")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::NOT_FOUND);
+        let body = String::from_utf8(
+            res.into_body().collect().await.unwrap().to_bytes().to_vec(),
+        )
+        .unwrap();
+        assert!(body.contains("<yukilog-app></yukilog-app>"));
+        assert!(body.contains("/does-not-exist?render_preference=ssr"));
+
+        // 4. 未知路径（SSR 书简版 + render_preference=ssr → HTTP 404 + Cookie + 暖心 404 纸面页）
+        let res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/does-not-exist?render_preference=ssr")
+                    .header(header::USER_AGENT, "Mozilla/5.0")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::NOT_FOUND);
+        assert!(
+            res.headers()[header::SET_COOKIE]
+                .to_str()
+                .unwrap()
+                .contains("yukilog_view=ssr")
+        );
+        let body = String::from_utf8(
+            res.into_body().collect().await.unwrap().to_bytes().to_vec(),
+        )
+        .unwrap();
+        assert!(body.contains("摸摸头"));
+        assert!(body.contains(r#"href="/""#));
+        assert!(body.contains(r#"href="/articles""#));
+        assert!(body.contains(r#"href="/search""#));
+        assert!(body.contains(r#"href="/does-not-exist?render_preference=spa""#));
+
+        // 5. 未知 /api/* 路径严格返回标准 JSON 404（绝不返回 HTML）
+        let res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/nope")
+                    .header(header::USER_AGENT, "Mozilla/5.0")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::NOT_FOUND);
+        assert!(
+            res.headers()[header::CONTENT_TYPE]
+                .to_str()
+                .unwrap()
+                .starts_with("application/json")
+        );
+        let body = res.into_body().collect().await.unwrap().to_bytes();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["code"], "not_found");
+
+        // 6. 缺失的 /media/* 与 /static/* 绝不返回 HTML 页面
+        for asset_path in ["/media/missing.png", "/static/missing.js"] {
+            let res = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .uri(asset_path)
+                        .header(header::USER_AGENT, "Mozilla/5.0")
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::NOT_FOUND, "for {asset_path}");
+            let body = String::from_utf8_lossy(
+                &res.into_body().collect().await.unwrap().to_bytes(),
+            )
+            .into_owned();
+            assert!(!body.contains("<html"), "unexpected HTML for {asset_path}");
+        }
+
+        // 7. 非 GET/HEAD 未知路径返回 JSON 404
+        let res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/does-not-exist")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::NOT_FOUND);
+        assert!(
+            res.headers()[header::CONTENT_TYPE]
+                .to_str()
+                .unwrap()
+                .starts_with("application/json")
+        );
+
+        tokio::fs::remove_dir_all(web_dir).await.unwrap();
+    }
 }

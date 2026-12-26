@@ -2,13 +2,13 @@ use std::path::Path;
 
 use axum::{
     extract::{Path as AxumPath, Query, State},
-    http::{HeaderMap, HeaderValue, Uri, header::USER_AGENT},
+    http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header::USER_AGENT},
     response::{Html, IntoResponse, Response},
 };
 
 use crate::{AppState, error::AppError};
 
-use super::{SiteView, article, escape_html, home, lists, load_site, series};
+use super::{SiteView, article, escape_html, home, lists, load_site, page, series};
 
 const BOT_MARKERS: &[&str] = &[
     "bot",
@@ -63,6 +63,17 @@ impl ShellState {
 
     pub(crate) fn has_native_static(&self) -> bool {
         self.web_dir.join("public/app.js").is_file() || self.native_admin
+    }
+
+    #[cfg(test)]
+    pub(crate) fn from_dir(web_dir: std::path::PathBuf) -> Self {
+        let assets = load_assets(&web_dir);
+        let native_admin = web_dir.join("admin/app.js").is_file();
+        Self {
+            web_dir,
+            assets,
+            native_admin,
+        }
     }
 }
 
@@ -128,7 +139,9 @@ pub async fn home_page(
     let query = Query::<home::HomeQuery>::try_from_uri(&uri)
         .map_err(|_| AppError::InvalidRequest("查询参数无效"))?;
     Ok(render_cookie_layer(
-        home::home(State(state), query).await?.into_response(),
+        home::home(State(state), query, uri.clone())
+            .await?
+            .into_response(),
         &headers,
         uri.query(),
     ))
@@ -151,7 +164,7 @@ pub async fn article_list_page(
     let query = Query::<lists::ArticleListQuery>::try_from_uri(&uri)
         .map_err(|_| AppError::InvalidRequest("查询参数无效"))?;
     Ok(render_cookie_layer(
-        lists::article_list(State(state), query)
+        lists::article_list(State(state), query, uri.clone())
             .await?
             .into_response(),
         &headers,
@@ -179,13 +192,9 @@ pub async fn article_detail_page(
         .unwrap_or_default()
         .to_owned();
     Ok(render_cookie_layer(
-        article::article_detail(
-            State(state),
-            AxumPath(slug),
-            axum::extract::RawQuery(uri.query().map(str::to_owned)),
-        )
-        .await?
-        .into_response(),
+        article::article_detail(State(state), AxumPath(slug), uri.clone())
+            .await?
+            .into_response(),
         &headers,
         uri.query(),
     ))
@@ -208,7 +217,7 @@ pub async fn dynamic_list_page(
     let query = Query::<lists::DynamicListQuery>::try_from_uri(&uri)
         .map_err(|_| AppError::InvalidRequest("查询参数无效"))?;
     Ok(render_cookie_layer(
-        lists::dynamic_list(State(state), query)
+        lists::dynamic_list(State(state), query, uri.clone())
             .await?
             .into_response(),
         &headers,
@@ -236,7 +245,7 @@ pub async fn dynamic_detail_page(
         .unwrap_or_default()
         .to_owned();
     Ok(render_cookie_layer(
-        lists::dynamic_detail(State(state), AxumPath(key))
+        lists::dynamic_detail(State(state), AxumPath(key), uri.clone())
             .await?
             .into_response(),
         &headers,
@@ -259,7 +268,9 @@ pub async fn series_list_page(
         }
     }
     Ok(render_cookie_layer(
-        series::series_list(State(state)).await?.into_response(),
+        series::series_list(State(state), uri.clone())
+            .await?
+            .into_response(),
         &headers,
         uri.query(),
     ))
@@ -285,7 +296,7 @@ pub async fn series_detail_page(
         .unwrap_or_default()
         .to_owned();
     Ok(render_cookie_layer(
-        series::series_detail(State(state), AxumPath(slug))
+        series::series_detail(State(state), AxumPath(slug), uri.clone())
             .await?
             .into_response(),
         &headers,
@@ -308,12 +319,9 @@ pub async fn friend_list_page(
         }
     }
     Ok(render_cookie_layer(
-        lists::friend_list(
-            State(state),
-            axum::extract::RawQuery(uri.query().map(str::to_owned)),
-        )
-        .await?
-        .into_response(),
+        lists::friend_list(State(state), uri.clone())
+            .await?
+            .into_response(),
         &headers,
         uri.query(),
     ))
@@ -336,8 +344,97 @@ pub async fn search_page(
     let query = Query::<lists::SearchQuery>::try_from_uri(&uri)
         .map_err(|_| AppError::InvalidRequest("查询参数无效"))?;
     Ok(render_cookie_layer(
-        lists::search(State(state), query).await?.into_response(),
+        lists::search(State(state), query, uri.clone())
+            .await?
+            .into_response(),
         &headers,
+        uri.query(),
+    ))
+}
+
+/// 显式访问 `/404`（主动浏览或书签访问返回 `200 OK`；SPA 与 SSR 均渲染 404 治愈页）。
+pub async fn explicit_not_found_page(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    uri: Uri,
+) -> Result<Response, AppError> {
+    render_not_found_response(&state, &headers, &uri, StatusCode::OK).await
+}
+
+/// 路由级兜底 404：`/api/`、`/media/`、`/static/` 与非 GET/HEAD 请求严格返回 JSON 404；
+/// 其余未知页面路径一律返回真实 HTTP `404 Not Found` 状态码并按分流策略输出 SPA 壳或 SSR 404 纸面页。
+pub async fn fallback_not_found_page(
+    State(state): State<AppState>,
+    method: Method,
+    headers: HeaderMap,
+    uri: Uri,
+) -> Result<Response, AppError> {
+    if is_non_page_path(uri.path()) || !matches!(method, Method::GET | Method::HEAD) {
+        return Err(AppError::NotFound);
+    }
+    render_not_found_response(&state, &headers, &uri, StatusCode::NOT_FOUND).await
+}
+
+fn is_non_page_path(path: &str) -> bool {
+    path == "/api"
+        || path.starts_with("/api/")
+        || path == "/media"
+        || path.starts_with("/media/")
+        || path == "/static"
+        || path.starts_with("/static/")
+}
+
+async fn load_site_or_fallback(state: &AppState) -> SiteView {
+    if !matches!(state.database, sea_orm::DatabaseConnection::Disconnected) {
+        match load_site(state).await {
+            Ok(site) => return site,
+            Err(error) => {
+                tracing::debug!(?error, "falling back to default SiteView for 404 response");
+            }
+        }
+    }
+    SiteView {
+        title: "YukiLog".to_owned(),
+        description: "重构 · 叙事 · 幻想".to_owned(),
+        owner_name: "Sakurine".to_owned(),
+        avatar_url: String::new(),
+        masthead_url: String::new(),
+        hero_backgrounds: Vec::new(),
+        hero_title: crate::domain::settings::DEFAULT_HERO_TITLE.to_owned(),
+        hero_accent: crate::domain::settings::DEFAULT_HERO_TITLE_ACCENT.to_owned(),
+        hero_quote: String::new(),
+        favicon_url: String::new(),
+        origin: state.auth.public_origin().to_owned(),
+        social_links: Vec::new(),
+        mail_enabled: false,
+    }
+}
+
+async fn render_not_found_response(
+    state: &AppState,
+    headers: &HeaderMap,
+    uri: &Uri,
+    status: StatusCode,
+) -> Result<Response, AppError> {
+    let site = load_site_or_fallback(state).await;
+    if !wants_ssr(headers, uri.query()) {
+        if let Some(assets) = &state.shell.assets {
+            let current = uri
+                .path_and_query()
+                .map(|part| part.as_str())
+                .unwrap_or("/");
+            let html = render_shell(&site, assets, current);
+            return Ok(render_cookie_layer(
+                (status, Html(html)).into_response(),
+                headers,
+                uri.query(),
+            ));
+        }
+    }
+    let html = page::render_not_found_page(&site, uri)?;
+    Ok(render_cookie_layer(
+        (status, html).into_response(),
+        headers,
         uri.query(),
     ))
 }
@@ -436,30 +533,16 @@ async fn spa_shell(state: &AppState, uri: &Uri) -> Result<Option<Html<String>>, 
 
 fn js_string_literal(value: &str) -> String {
     serde_json::to_string(value)
-        .unwrap_or_else(|_| "\"/?ssr=1&compat_fallback=1\"".to_owned())
+        .unwrap_or_else(|_| "\"/?render_preference=ssr&compat_fallback=1\"".to_owned())
         .replace("</", "<\\/")
         .replace('\u{2028}', "\\u2028")
         .replace('\u{2029}', "\\u2029")
 }
 
 fn render_shell(site: &SiteView, assets: &ShellAssets, current: &str) -> String {
-    let (path, query) = current.split_once('?').unwrap_or((current, ""));
-    let base_params: Vec<_> = query
-        .split('&')
-        .filter(|part| {
-            !part.is_empty()
-                && !part.starts_with("ssr=")
-                && !part.starts_with("render_preference=")
-                && !part.starts_with("compat_fallback=")
-        })
-        .collect();
-    let mut ssr_params = base_params.clone();
-    ssr_params.push("ssr=1");
-    let ssr_link = format!("{path}?{}", ssr_params.join("&"));
-    let mut compat_params = base_params;
-    compat_params.push("ssr=1");
-    compat_params.push("compat_fallback=1");
-    let ssr_compat_link = format!("{path}?{}", compat_params.join("&"));
+    let ssr_link = page::build_render_switch_href(current, "ssr");
+    let ssr_compat_link =
+        page::build_render_switch_href_with_extra(current, "ssr", &["compat_fallback=1"]);
     let favicon = if site.favicon_url.is_empty() {
         String::new()
     } else {
@@ -778,12 +861,60 @@ mod tests {
         assert!(html.contains(r#"src="/static/public/app.js""#));
         assert!(html.contains(r#"id="yk-boot-prelude""#));
         assert!(html.contains("<yukilog-app></yukilog-app>"));
-        assert!(html.contains(r#"href="/articles?page=2&amp;ssr=1""#));
-        assert!(html.contains(r#"var u="/articles?page=2&ssr=1&compat_fallback=1";"#));
+        assert!(html.contains(r#"href="/articles?page=2&amp;render_preference=ssr""#));
+        assert!(html.contains(
+            r#"var u="/articles?page=2&render_preference=ssr&compat_fallback=1";"#
+        ));
         assert!(html.contains("adoptedStyleSheets"));
         assert!(html.contains("color-mix(in srgb,#000 50%,#fff)"));
         let html = render_shell(&site_view(), &assets, "/friends?compat_fallback=1");
-        assert!(html.contains(r#"href="/friends?ssr=1""#));
-        assert!(html.contains(r#"var u="/friends?ssr=1&compat_fallback=1";"#));
+        assert!(html.contains(r#"href="/friends?render_preference=ssr""#));
+        assert!(html.contains(r#"var u="/friends?render_preference=ssr&compat_fallback=1";"#));
+    }
+
+    #[test]
+    fn wants_ssr_and_cookie_layer_persist_render_preference_on_first_request() {
+        let browser = headers("Mozilla/5.0");
+        assert!(wants_ssr(&browser, Some("render_preference=ssr")));
+        assert!(wants_ssr(
+            &browser,
+            Some("page=2&render_preference=ssr&compat_fallback=1")
+        ));
+        assert!(!wants_ssr(&browser, Some("render_preference=spa")));
+
+        let mut ssr_cookie = headers("Mozilla/5.0");
+        ssr_cookie.insert(
+            axum::http::header::COOKIE,
+            HeaderValue::from_static("yukilog_view=ssr"),
+        );
+        assert!(wants_ssr(&ssr_cookie, None));
+        assert!(!wants_ssr(&ssr_cookie, Some("render_preference=spa")));
+
+        let bot = headers("Googlebot/2.1");
+        assert!(wants_ssr(&bot, None));
+        assert!(!wants_ssr(&bot, Some("render_preference=spa")));
+
+        let res = render_cookie_layer(
+            Response::new(axum::body::Body::empty()),
+            &browser,
+            Some("render_preference=ssr&compat_fallback=1"),
+        );
+        assert!(
+            res.headers()[axum::http::header::SET_COOKIE]
+                .to_str()
+                .unwrap()
+                .contains("yukilog_view=ssr")
+        );
+    }
+
+    #[test]
+    fn non_page_paths_are_excluded_from_html_404_fallback() {
+        assert!(is_non_page_path("/api"));
+        assert!(is_non_page_path("/api/nope"));
+        assert!(is_non_page_path("/media/missing.png"));
+        assert!(is_non_page_path("/static/missing.js"));
+        assert!(!is_non_page_path("/404"));
+        assert!(!is_non_page_path("/does-not-exist"));
+        assert!(!is_non_page_path("/articles/not-found"));
     }
 }

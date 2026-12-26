@@ -6,23 +6,24 @@ use axum::{
     Json,
     extract::{ConnectInfo, Path, Query, State},
     http::{
-        HeaderMap, HeaderValue, StatusCode,
+        HeaderMap, HeaderName, HeaderValue, StatusCode,
         header::{CACHE_CONTROL, CONTENT_TYPE},
     },
     response::{IntoResponse, Response},
 };
+use axum_extra::extract::cookie::CookieJar;
 use sea_orm::prelude::Uuid;
 use serde::Deserialize;
 
 use crate::{
     AppState,
     error::AppError,
-    http::rate_limit::client_ip,
+    http::{guard, rate_limit::client_ip},
     service::public_read::{
         self, ArticleDetailResponse, ArticleListResponse, CommentListResponse,
-        DynamicListResponse, FriendListResponse, PublicSiteResponse, PulseResponse,
-        SearchFacetsResponse, SearchQueryInput, SearchResponse, SeriesDetailResponse,
-        SeriesListResponse,
+        DynamicListResponse, FriendListResponse, PublicSiteResponse, PublicViewerResponse,
+        PulseResponse, SearchFacetsResponse, SearchQueryInput, SearchResponse,
+        SeriesDetailResponse, SeriesListResponse,
     },
 };
 
@@ -64,6 +65,24 @@ pub struct SearchParams {
 
 pub async fn site(State(state): State<AppState>) -> Result<Json<PublicSiteResponse>, AppError> {
     Ok(Json(public_read::site(&state.database).await?))
+}
+
+/// 公开站访客身份探测：静默校验管理员会话 Cookie，未登录永远返回 HTTP 200 `{ isOwner: false, ... }`（绝不返回 401）。
+pub async fn viewer(
+    State(state): State<AppState>,
+    jar: CookieJar,
+) -> Result<([(HeaderName, HeaderValue); 1], Json<PublicViewerResponse>), AppError> {
+    let cache = [(CACHE_CONTROL, HeaderValue::from_static("private, no-store"))];
+    let Ok(authenticated) = guard::authenticate(&state, &jar).await else {
+        return Ok((cache, Json(PublicViewerResponse::guest())));
+    };
+    let profile = public_read::viewer(
+        &state.database,
+        authenticated.account.id,
+        state.auth.public_origin(),
+    )
+    .await?;
+    Ok((cache, Json(profile)))
 }
 
 pub async fn avatar(State(state): State<AppState>) -> Result<Response, AppError> {
@@ -222,5 +241,29 @@ async fn rate_limit(
         Ok(())
     } else {
         Err(AppError::RateLimited)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn viewer_returns_http_200_guest_when_unauthenticated() {
+        let state = AppState::for_test();
+        let (headers, Json(body)) = viewer(State(state), CookieJar::new()).await.unwrap();
+        assert_eq!(headers[0].0, CACHE_CONTROL);
+        assert_eq!(body, PublicViewerResponse::guest());
+        let json = serde_json::to_value(&body).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "isOwner": false,
+                "displayName": null,
+                "email": null,
+                "website": null,
+                "avatarUrl": null
+            })
+        );
     }
 }

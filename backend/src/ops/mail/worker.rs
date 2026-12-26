@@ -644,7 +644,7 @@ impl MailWorker {
         let Some(reply) = reply.filter(|comment| comment.status == "visible") else {
             return Ok(None);
         };
-        let Some(parent_id) = reply.parent_id else {
+        let Some(parent_id) = reply.reply_to_comment_id.or(reply.parent_id) else {
             return Ok(None);
         };
         let parent = repo::comments::find_by_id(connection, parent_id).await?;

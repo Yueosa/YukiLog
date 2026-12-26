@@ -18,15 +18,22 @@ use crate::{
     },
     repo,
     service::{
-        comments::{self as comment_service, CommentImageDto, map_comment_images},
+        comments::{
+            self as comment_service, CommentImageDto, map_comment_images,
+            reply_notification_target_id, resolve_comment_avatar,
+        },
         normalize_optional_text,
         notifications::{self, NewNotification, NotificationKind},
+        settings as settings_service,
     },
 };
 
 #[derive(Debug, Deserialize)]
 pub struct CommentWrite {
+    #[serde(default)]
     pub parent_id: Option<Uuid>,
+    #[serde(default)]
+    pub reply_to_comment_id: Option<Uuid>,
     pub display_name: String,
     pub email: Option<String>,
     pub website: Option<String>,
@@ -37,6 +44,8 @@ pub struct CommentWrite {
 pub struct PublicCommentDto {
     pub id: Uuid,
     pub parent_id: Option<Uuid>,
+    pub reply_to_comment_id: Option<Uuid>,
+    pub reply_to_name: Option<String>,
     pub display_name: String,
     pub email: Option<String>,
     pub avatar_url: String,
@@ -82,26 +91,33 @@ pub struct DynamicMetricsDto {
 
 impl From<comments::Model> for PublicCommentDto {
     fn from(model: comments::Model) -> Self {
-        Self::with_images(model, Vec::new())
+        Self::build(model, Vec::new(), None, None)
     }
 }
 
 impl PublicCommentDto {
-    fn with_images(model: comments::Model, images: Vec<CommentImageDto>) -> Self {
-        let mut urls = comment_avatar_urls(model.website.as_deref(), model.email.as_deref());
-        let avatar_url = if urls.is_empty() {
-            String::new()
-        } else {
-            urls.remove(0)
-        };
+    fn build(
+        model: comments::Model,
+        images: Vec<CommentImageDto>,
+        reply_to_name: Option<String>,
+        owner_avatar_url: Option<&str>,
+    ) -> Self {
+        let (avatar_url, avatar_fallbacks) = resolve_comment_avatar(
+            model.is_owner,
+            model.website.as_deref(),
+            model.email.as_deref(),
+            owner_avatar_url,
+        );
         let agent_label = crate::markup::agent_label(model.user_agent.as_deref().unwrap_or(""));
         Self {
             id: model.id,
             parent_id: model.parent_id,
+            reply_to_comment_id: model.reply_to_comment_id,
+            reply_to_name,
             display_name: model.display_name,
             email: model.email,
             avatar_url,
-            avatar_fallbacks: urls,
+            avatar_fallbacks,
             is_owner: model.is_owner,
             agent_label,
             website: model.website,
@@ -183,23 +199,47 @@ pub async fn list_dynamic_comments(
     attach_public_comment_images(db, models).await
 }
 
+fn build_public_comment_dtos(
+    models: Vec<comments::Model>,
+    mut media_map: std::collections::HashMap<Uuid, Vec<comment_media::Model>>,
+    owner_avatar_url: Option<&str>,
+) -> Vec<PublicCommentDto> {
+    let name_map: std::collections::HashMap<Uuid, String> = models
+        .iter()
+        .map(|c| (c.id, c.display_name.clone()))
+        .collect();
+    models
+        .into_iter()
+        .map(|model| {
+            let reply_to_name = model
+                .reply_to_comment_id
+                .and_then(|rid| name_map.get(&rid).cloned());
+            let images = media_map
+                .remove(&model.id)
+                .map(|list| map_comment_images(&list))
+                .unwrap_or_default();
+            PublicCommentDto::build(model, images, reply_to_name, owner_avatar_url)
+        })
+        .collect()
+}
+
 async fn attach_public_comment_images(
     db: &DatabaseConnection,
     models: Vec<comments::Model>,
 ) -> Result<Vec<PublicCommentDto>, AppError> {
     let ids: Vec<Uuid> = models.iter().map(|c| c.id).collect();
-    let mut media_map: std::collections::HashMap<Uuid, Vec<comment_media::Model>> =
+    let media_map: std::collections::HashMap<Uuid, Vec<comment_media::Model>> =
         repo::comment_media::load_for_comments(db, &ids).await?;
-    Ok(models
-        .into_iter()
-        .map(|model| {
-            let images = media_map
-                .remove(&model.id)
-                .map(|list| map_comment_images(&list))
-                .unwrap_or_default();
-            PublicCommentDto::with_images(model, images)
-        })
-        .collect())
+    let owner_avatar = if models.iter().any(|c| c.is_owner) {
+        settings_service::resolve_owner_avatar_url(db).await?
+    } else {
+        None
+    };
+    Ok(build_public_comment_dtos(
+        models,
+        media_map,
+        owner_avatar.as_deref(),
+    ))
 }
 
 pub async fn find_published_article_by_slug(
@@ -307,13 +347,21 @@ pub async fn create_article_comment(
 
     let result: Result<comments::Model, AppError> = async {
         let tx = db.begin().await?;
-        ensure_visible_parent(&tx, input.parent_id, Some(article.id), None).await?;
+        let reply_target = resolve_visible_reply_target(
+            &tx,
+            input.parent_id,
+            input.reply_to_comment_id,
+            Some(article.id),
+            None,
+        )
+        .await?;
         let model = repo::comments::create(
             &tx,
             repo::comments::CreateComment {
                 article_id: Some(article.id),
                 dynamic_id: None,
-                parent_id: input.parent_id,
+                parent_id: reply_target.parent_id,
+                reply_to_comment_id: reply_target.reply_to_comment_id,
                 display_name: input.display_name,
                 email,
                 website,
@@ -355,7 +403,7 @@ pub async fn create_article_comment(
         }
     };
 
-    if is_owner && model.parent_id.is_some() {
+    if is_owner && reply_notification_target_id(&model).is_some() {
         if let Err(error) = comment_service::queue_comment_reply_notification(db, &model).await {
             tracing::warn!(
                 comment_id = %model.id,
@@ -394,13 +442,21 @@ pub async fn create_dynamic_comment(
 
     let result: Result<comments::Model, AppError> = async {
         let tx = db.begin().await?;
-        ensure_visible_parent(&tx, input.parent_id, None, Some(dynamic_id)).await?;
+        let reply_target = resolve_visible_reply_target(
+            &tx,
+            input.parent_id,
+            input.reply_to_comment_id,
+            None,
+            Some(dynamic_id),
+        )
+        .await?;
         let model = repo::comments::create(
             &tx,
             repo::comments::CreateComment {
                 article_id: None,
                 dynamic_id: Some(dynamic_id),
-                parent_id: input.parent_id,
+                parent_id: reply_target.parent_id,
+                reply_to_comment_id: reply_target.reply_to_comment_id,
                 display_name: input.display_name,
                 email,
                 website,
@@ -442,7 +498,7 @@ pub async fn create_dynamic_comment(
         }
     };
 
-    if is_owner && model.parent_id.is_some() {
+    if is_owner && reply_notification_target_id(&model).is_some() {
         if let Err(error) = comment_service::queue_comment_reply_notification(db, &model).await {
             tracing::warn!(
                 comment_id = %model.id,
@@ -558,23 +614,57 @@ fn check_article_published(
     Ok(())
 }
 
-async fn ensure_visible_parent<C: ConnectionTrait>(
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct NormalizedReplyTarget {
+    pub parent_id: Option<Uuid>,
+    pub reply_to_comment_id: Option<Uuid>,
+}
+
+/// 将任意深度的回复目标规整为干净的 2 级楼层 `(root_parent_id, reply_to_comment_id)`：
+/// - 显式传入 `reply_to_comment_id` 时，`parent_id` 归一至根评论，`reply_to_comment_id` 记录精确目标；
+/// - 仅传旧版 `parent_id` 时，若目标本身为子评论则同样归一至根评论并补记 `reply_to_comment_id`。
+pub(crate) fn normalize_reply_target_from_comment(
+    target_id: Uuid,
+    target_parent_id: Option<Uuid>,
+    explicit_reply_to: bool,
+) -> NormalizedReplyTarget {
+    let root_parent_id = target_parent_id.unwrap_or(target_id);
+    let reply_to_comment_id = if explicit_reply_to || target_parent_id.is_some() {
+        Some(target_id)
+    } else {
+        None
+    };
+    NormalizedReplyTarget {
+        parent_id: Some(root_parent_id),
+        reply_to_comment_id,
+    }
+}
+
+async fn resolve_visible_reply_target<C: ConnectionTrait>(
     db: &C,
     parent_id: Option<Uuid>,
+    reply_to_comment_id: Option<Uuid>,
     article_id: Option<Uuid>,
     dynamic_id: Option<Uuid>,
-) -> Result<(), AppError> {
-    let Some(parent_id) = parent_id else {
-        return Ok(());
+) -> Result<NormalizedReplyTarget, AppError> {
+    let (target_id, explicit_reply_to) = match (reply_to_comment_id, parent_id) {
+        (Some(id), _) => (id, true),
+        (None, Some(id)) => (id, false),
+        (None, None) => {
+            return Ok(NormalizedReplyTarget {
+                parent_id: None,
+                reply_to_comment_id: None,
+            });
+        }
     };
-    let parent = repo::comments::find_visible_parent(db, parent_id, article_id, dynamic_id).await?;
-    let Some(parent) = parent else {
-        return Err(AppError::InvalidRequest("回复的评论不存在或尚未公开"));
-    };
-    if parent.parent_id.is_some() {
-        return Err(AppError::InvalidRequest("只能回复一级评论"));
-    }
-    Ok(())
+    let target = repo::comments::find_visible_parent(db, target_id, article_id, dynamic_id)
+        .await?
+        .ok_or(AppError::InvalidRequest("回复的评论不存在或尚未公开"))?;
+    Ok(normalize_reply_target_from_comment(
+        target.id,
+        target.parent_id,
+        explicit_reply_to,
+    ))
 }
 
 async fn load_article_metrics(
@@ -870,5 +960,90 @@ mod tests {
         assert_eq!(excerpt("abcd", 4), "abcd");
         assert_eq!(excerpt("abcde", 4), "abc…");
         assert_eq!(excerpt("测试文本内容", 4).chars().count(), 4);
+    }
+
+    #[test]
+    fn normalizes_reply_target_for_second_and_third_level_threads() {
+        let root_id = Uuid::from_u128(1);
+        let child_id = Uuid::from_u128(2);
+
+        // Explicit reply_to_comment_id targeting root comment
+        assert_eq!(
+            normalize_reply_target_from_comment(root_id, None, true),
+            NormalizedReplyTarget {
+                parent_id: Some(root_id),
+                reply_to_comment_id: Some(root_id),
+            }
+        );
+
+        // Explicit reply_to_comment_id targeting 2nd-level child -> flattened to root, exact target preserved
+        assert_eq!(
+            normalize_reply_target_from_comment(child_id, Some(root_id), true),
+            NormalizedReplyTarget {
+                parent_id: Some(root_id),
+                reply_to_comment_id: Some(child_id),
+            }
+        );
+
+        // Legacy parent_id targeting root comment -> keeps reply_to_comment_id = None
+        assert_eq!(
+            normalize_reply_target_from_comment(root_id, None, false),
+            NormalizedReplyTarget {
+                parent_id: Some(root_id),
+                reply_to_comment_id: None,
+            }
+        );
+
+        // Legacy parent_id targeting 2nd-level child -> normalized to root + reply_to_comment_id = Some(child)
+        assert_eq!(
+            normalize_reply_target_from_comment(child_id, Some(root_id), false),
+            NormalizedReplyTarget {
+                parent_id: Some(root_id),
+                reply_to_comment_id: Some(child_id),
+            }
+        );
+    }
+
+    #[test]
+    fn public_comment_dtos_resolve_reply_to_name_from_visible_comments() {
+        let root_id = Uuid::from_u128(10);
+        let child_id = Uuid::from_u128(20);
+        let grand_id = Uuid::from_u128(30);
+        let missing_id = Uuid::from_u128(999);
+        let now = Utc::now().fixed_offset();
+
+        let mk = |id, parent_id, reply_to_comment_id, name: &str| comments::Model {
+            id,
+            article_id: Some(Uuid::from_u128(1)),
+            dynamic_id: None,
+            parent_id,
+            reply_to_comment_id,
+            display_name: name.to_owned(),
+            email: None,
+            website: None,
+            content: "hi".to_owned(),
+            user_agent: None,
+            status: "visible".to_owned(),
+            is_owner: false,
+            created_at: now,
+        };
+
+        let models = vec![
+            mk(root_id, None, None, "Alice"),
+            mk(child_id, Some(root_id), Some(root_id), "Bob"),
+            mk(grand_id, Some(root_id), Some(child_id), "Carol"),
+            mk(Uuid::from_u128(40), Some(root_id), Some(missing_id), "Dave"),
+        ];
+
+        let dtos = build_public_comment_dtos(models, std::collections::HashMap::new(), None);
+        assert_eq!(dtos[0].reply_to_comment_id, None);
+        assert_eq!(dtos[0].reply_to_name, None);
+        assert_eq!(dtos[1].reply_to_comment_id, Some(root_id));
+        assert_eq!(dtos[1].reply_to_name.as_deref(), Some("Alice"));
+        assert_eq!(dtos[2].reply_to_comment_id, Some(child_id));
+        assert_eq!(dtos[2].reply_to_name.as_deref(), Some("Bob"));
+        // Hidden/deleted target resolves to None instead of leaking
+        assert_eq!(dtos[3].reply_to_comment_id, Some(missing_id));
+        assert_eq!(dtos[3].reply_to_name, None);
     }
 }

@@ -13,4 +13,5 @@ pub(super) fn build(state: &AppState) -> Router<AppState> {
         .merge(site::routes(state))
         .merge(public::routes())
         .merge(admin::routes())
+        .fallback(crate::site::gateway::fallback_not_found_page)
 }
