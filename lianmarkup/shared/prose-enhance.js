@@ -181,11 +181,18 @@ function ensureKatex(vendorBase) {
   return katexLoader;
 }
 
+// Mermaid 渲染与 SVG-in-<img> 统一采用操作系统无衬线字栈，避免页面 @font-face 在 <img> 沙箱中不可访问导致 Windows 测量与渲染字宽错位。
+const MERMAID_FONT = 'system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif';
+
 function ensureMermaid(vendorBase) {
   mermaidLoader ??= loadScriptOnce(`${vendorBase}/mermaid/mermaid.min.js`, 'mermaid').then((mermaid) => {
     mermaid.initialize({
       startOnLoad: false,
       securityLevel: 'strict',
+      htmlLabels: false,
+      flowchart: { htmlLabels: false },
+      class: { htmlLabels: false },
+      state: { htmlLabels: false },
       theme: 'base',
       themeVariables: {
         primaryColor: '#eef6fb',
@@ -199,9 +206,9 @@ function ensureMermaid(vendorBase) {
         tertiaryTextColor: '#1c2733',
         lineColor: '#6d7f90',
         textColor: '#1c2733',
-        fontFamily: 'inherit',
+        fontFamily: MERMAID_FONT,
       },
-      fontFamily: 'inherit',
+      fontFamily: MERMAID_FONT,
     });
     return mermaid;
   });
@@ -829,10 +836,9 @@ async function renderMermaidElements(elements, vendorBase, sanitizeSvg) {
   if (!mermaid) return;
   for (const diagram of elements) {
     if (!diagram.isConnected) continue;
-    const font = getComputedStyle(diagram).fontFamily;
     const measurement = document.createElement('div');
-    measurement.style.cssText = 'position:fixed;left:-10000px;top:0';
-    measurement.style.fontFamily = font;
+    measurement.style.cssText = 'position:fixed;left:-10000px;top:0;visibility:hidden';
+    measurement.style.fontFamily = MERMAID_FONT;
     document.body.append(measurement);
     let svg;
     try {
@@ -848,40 +854,58 @@ async function renderMermaidElements(elements, vendorBase, sanitizeSvg) {
     if (sanitizeSvg) {
       graphic = sanitizeSvg(svg)?.querySelector('svg');
     } else {
-      const doc = new DOMParser().parseFromString(svg, 'text/html');
-      graphic = doc.querySelector('svg');
+      const xmlDoc = new DOMParser().parseFromString(svg, 'image/svg+xml');
+      graphic = xmlDoc.querySelector('parsererror') ? null : xmlDoc.querySelector('svg');
+      if (!graphic) {
+        const htmlDoc = new DOMParser().parseFromString(svg, 'text/html');
+        graphic = htmlDoc.querySelector('svg');
+      }
     }
     if (!graphic) continue;
 
-    if (!graphic.hasAttribute('viewBox')) {
+    if (!graphic.getAttribute('xmlns')) {
+      graphic.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+    }
+
+    let vb = graphic.getAttribute('viewBox')?.trim().split(/[\s,]+/).map(Number);
+    if (!(vb?.length === 4 && vb[2] > 0 && vb[3] > 0)) {
       const width = parseFloat(graphic.getAttribute('width') ?? '') || 800;
       const height = parseFloat(graphic.getAttribute('height') ?? '') || 400;
       graphic.setAttribute('viewBox', `0 0 ${width} ${height}`);
-      graphic.setAttribute('width', '100%');
-      graphic.removeAttribute('height');
+      vb = [0, 0, width, height];
     }
+
+    // Firefox 对 <img src="data:image/svg+xml,..."> 严格依赖显式像素 width/height 才能正确算出固有宽高
+    const intrinsicW = Math.max(1, Math.ceil(vb[2]));
+    const intrinsicH = Math.max(1, Math.ceil(vb[3]));
+    graphic.setAttribute('width', String(intrinsicW));
+    graphic.setAttribute('height', String(intrinsicH));
+    graphic.style.removeProperty('max-width');
+    graphic.style.fontFamily = MERMAID_FONT;
+
     const diagramRoot = graphic.querySelector('g.root') || graphic;
     for (const child of [...diagramRoot.children]) {
       if (child.classList.contains('edgeLabels')) diagramRoot.append(child);
     }
-    graphic.style.fontFamily = font;
+
     const serializer = new XMLSerializer();
     const cleanSvg = serializer.serializeToString(graphic);
     const svgUrl = (markup) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(markup);
 
     const image = document.createElement('img');
     image.alt = 'Mermaid 流程图';
+    image.width = intrinsicW;
+    image.height = intrinsicH;
     image.src = svgUrl(cleanSvg);
+
     const enlarged = graphic.cloneNode(true);
-    const viewBox = enlarged.getAttribute('viewBox')?.trim().split(/[\s,]+/).map(Number);
-    if (viewBox?.length === 4 && viewBox[2] > 0 && viewBox[3] > 0) {
-      const width = Math.max(Math.round(viewBox[2] * 1.5), 900);
-      enlarged.setAttribute('width', String(width));
-      enlarged.setAttribute('height', String(Math.round((width * viewBox[3]) / viewBox[2])));
-      enlarged.style.maxWidth = 'none';
-      enlarged.style.background = '#ffffff';
-      image.dataset.zoomSrc = svgUrl(serializer.serializeToString(enlarged));
-    }
+    const zoomWidth = Math.max(Math.round(vb[2] * 1.5), 900);
+    enlarged.setAttribute('width', String(zoomWidth));
+    enlarged.setAttribute('height', String(Math.round((zoomWidth * vb[3]) / vb[2])));
+    enlarged.style.maxWidth = 'none';
+    enlarged.style.background = '#ffffff';
+    image.dataset.zoomSrc = svgUrl(serializer.serializeToString(enlarged));
+
     const figure = document.createElement('figure');
     figure.className = 'diagram';
     for (const name of ['data-lm-source-start', 'data-lm-source-end']) {

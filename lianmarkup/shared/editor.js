@@ -14,6 +14,16 @@ export const lianMarkupLanguage = cm6.lianMarkupLanguage;
 
 export function mountLianMarkupEditor(parent, options = {}) {
   const editor = cm6.mountLianMarkupEditor(parent, options);
+  // Capture before CodeMirror's default Tab binding (which indents whole lines).
+  const onTab = (event) => {
+    if (event.key !== 'Tab' || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
+    const { view } = editor;
+    if (view.state.readOnly || view.state.selection.ranges.some((range) => !range.empty)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    view.dispatch(view.state.replaceSelection('    '), { scrollIntoView: true, userEvent: 'input' });
+  };
+  editor.view.dom.addEventListener('keydown', onTab, true);
   return {
     get value() {
       return editor.value;
@@ -40,6 +50,7 @@ export function mountLianMarkupEditor(parent, options = {}) {
       editor.focus();
     },
     destroy() {
+      editor.view.dom.removeEventListener('keydown', onTab, true);
       editor.destroy();
     },
   };
