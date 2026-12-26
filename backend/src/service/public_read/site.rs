@@ -6,20 +6,23 @@ use std::{
 };
 
 use chrono::Utc;
-use sea_orm::DatabaseConnection;
+use sea_orm::{DatabaseConnection, prelude::Uuid};
 use tokio::sync::RwLock;
 
 use super::{
-    FriendItem, FriendListResponse, HeroBackgroundJson, PublicSiteResponse, PulseItem,
-    PulseResponse, host_of, media_url,
+    FriendItem, FriendListResponse, HeroBackgroundJson, PublicSiteResponse, PublicViewerResponse,
+    PulseItem, PulseResponse, host_of, media_url,
 };
 use crate::{
     error::AppError,
     ops::media::{MediaStorage, detect_media, download_remote},
     repo,
     service::{
-        dynamics::short_id as dynamic_short_id, interactions::comment_avatar_urls,
-        media as media_service, settings as settings_service, subscriptions,
+        dynamics::short_id as dynamic_short_id,
+        interactions::comment_avatar_urls,
+        media as media_service,
+        settings::{self as settings_service, extract_mailto_email, valid_optional_email},
+        subscriptions,
     },
 };
 
@@ -220,4 +223,51 @@ pub async fn pulse(db: &DatabaseConnection) -> Result<PulseResponse, AppError> {
     items.sort_by(|a, b| b.created_at.cmp(&a.created_at));
     items.truncate(12);
     Ok(PulseResponse { items })
+}
+
+/// 解析已登录管理员的公开展示身份（供公开站评论框自动识别站长与预填信息）。
+pub async fn viewer(
+    db: &DatabaseConnection,
+    admin_id: Uuid,
+    public_origin: &str,
+) -> Result<PublicViewerResponse, AppError> {
+    let Some(account) = repo::auth::find_account_by_id(db, admin_id).await? else {
+        return Ok(PublicViewerResponse::guest());
+    };
+    if !account.is_active {
+        return Ok(PublicViewerResponse::guest());
+    }
+    let settings = repo::settings::get_singleton(db).await?;
+    let display_name = settings
+        .as_ref()
+        .map(|s| s.owner_name.trim())
+        .filter(|name| !name.is_empty())
+        .or_else(|| {
+            let trimmed = account.display_name.trim();
+            (!trimmed.is_empty()).then_some(trimmed)
+        })
+        .unwrap_or("站长")
+        .to_owned();
+    let email = valid_optional_email(account.notification_email.as_deref()).or_else(|| {
+        settings
+            .as_ref()
+            .and_then(|s| extract_mailto_email(&s.social_links))
+    });
+    let website = {
+        let origin = public_origin.trim().trim_end_matches('/');
+        (origin.starts_with("http://") || origin.starts_with("https://"))
+            .then(|| origin.to_owned())
+    };
+    let avatar_url = match settings.as_ref() {
+        Some(model) => settings_service::resolve_owner_avatar_url_from_model(db, model).await?,
+        None => None,
+    };
+
+    Ok(PublicViewerResponse {
+        is_owner: true,
+        display_name: Some(display_name),
+        email,
+        website,
+        avatar_url,
+    })
 }

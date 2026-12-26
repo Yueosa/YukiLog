@@ -227,10 +227,28 @@ class AdminStore extends EventTarget {
     void this.refreshOverviewQuiet();
   }
 
+  prependComment(created) {
+    if (!created?.id) return;
+    this.#markLocal('comments');
+    const exists = this.comments.some((c) => c.id === created.id);
+    this.comments = exists
+      ? this.comments.map((c) => (c.id === created.id ? created : c))
+      : [created, ...this.comments];
+    this.notify({ kind: 'comments-sync', comment: created });
+    void this.refreshOverviewQuiet();
+  }
+
   removeComment(id) {
     this.#markLocal('comments');
     this.comments = this.comments.filter((c) => c.id !== id && c.parent_id !== id);
     this.notify({ kind: 'comment-remove', id });
+    void this.refreshOverviewQuiet();
+  }
+
+  async refreshComments() {
+    this.#markLocal('comments');
+    this.comments = await adminApi.listComments();
+    this.notify({ kind: 'comments-sync' });
     void this.refreshOverviewQuiet();
   }
 

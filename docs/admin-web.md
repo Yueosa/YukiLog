@@ -25,7 +25,7 @@
   - `dynamic-edit.js`（`#/dynamics/new`、`#/dynamics/:id`）：独立动态编辑与发布工作台（接入全局未保存守卫；已发布态顶栏切为「前台查看 ↗ / 分享 / 推送更新 / 撤回草稿 / 保存更新」；媒体库多选超 9 张给出明确提醒；支持点击/拖拽/粘贴 3 路并发持久化队列上传与断网自动恢复）；
   - `categories.js`（`#/categories`，旧 `#/taxonomy` 自动平滑落入）：分类双栏工作台（选中分类/搜索/页码持久化至 Hash Query；编辑弹窗 `<form>` 回车提交；批量迁出下沉为 `POST /api/admin/categories/{id}/migrate` 单事务原子迁移）；
   - `tags.js`（`#/tags`）：标签双栏工作台（筛选/排序/选中/搜索/页码持久化至 Hash Query；编辑弹窗 `<form>` 回车提交；合并与一键清理闲置下沉为 `POST /api/admin/tags/{id}/merge` 与 `/clean-unused` 原子事务 API）；
-  - `comments.js`（`#/comments`）：评论双栏工作台（状态/来源/目标/排序/搜索/页码持久化至 Hash Query，完整响应 `#/comments?status=pending` 深链）；
+  - `comments.js`（`#/comments`）：评论双栏工作台（状态/来源/目标/排序/搜索/页码持久化至 Hash Query，完整响应 `#/comments?status=pending` 深链）；全面采用 `<yukilog-avatar>` / `<yukilog-comment-images>` / `<yukilog-badge>` / `<yukilog-button>` / `<yukilog-checkbox>` / `<yukilog-textarea>` / `confirmModal()`，支持站长就地展开回复框（`POST /api/admin/comments/{id}/reply`，`Ctrl+Enter` 发送并触发回复提醒邮件）、子评论展示被回复对象与父评论摘录、多选批量通过/隐藏/删除（`POST /api/admin/comments/batch`）、删除父评论时弹窗警示连带子回复数量与级联删图，以及直达公开页 `#comment-<id>` 精确锚点；
   - `media.js`（`#/media`、`#/media?tab=external`）：媒体资产工作台（双 Tab、用途分类、格式分段、排序、搜索与页码完整同步 Hash Query），采用毛玻璃弹簧滑块 `<yukilog-tabs>` 明确分隔「媒体库」与「正文外链扫描」；支持图片、视频与常见网页音频、持久化可追加队列上传与断网自动恢复/失败一键重试、动态视口适配分页、未使用批量删除与外链拉取替换闭环；
   - `friends.js`（`#/friends`）：友链展柜（状态/搜索/页码持久化至 Hash Query，编辑弹窗支持 `<form>` 回车提交与「设为特别同行者联动展台」开关；待审申请提供「拒审」弹窗支持填写可选原因并发送礼貌拒审邮件通知）；
   - `notifications.js`（`#/notifications`、`#/notifications?tab=settings`）：站内消息与邮件提醒顶部双 Tab 工作台（双 Tab、类别、仅看未读、搜索与页码同步 Hash Query；全部目标跳转携带精准筛选参数；邮件提醒设置接入全局未保存守卫与 `Ctrl+S` 保存）；

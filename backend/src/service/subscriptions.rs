@@ -169,6 +169,17 @@ impl SubscriptionSigner {
         Ok((id, nonce))
     }
 
+    /// 使用服务端密钥对访客 IP 等标识做带域分隔的加盐 SHA-256 摘要（64 位小写十六进制）。
+    pub fn salted_sha256_hex(&self, domain: &str, value: &str) -> String {
+        let mut hasher = Sha256::new();
+        hasher.update(&self.secret);
+        hasher.update(b":");
+        hasher.update(domain.as_bytes());
+        hasher.update(b":");
+        hasher.update(value.as_bytes());
+        format!("{:x}", hasher.finalize())
+    }
+
     #[cfg(test)]
     fn for_test() -> Self {
         Self::new("test subscription signing secret with more than 32 bytes".into()).unwrap()

@@ -12,7 +12,10 @@ use crate::{
     AppState,
     error::AppError,
     http::{admin::notify_content, guard},
-    service::comments::{self, CommentDto, CommentStatusWrite},
+    service::comments::{
+        self, CommentBatchResult, CommentBatchWrite, CommentDto, CommentReplyWrite,
+        CommentStatusWrite,
+    },
 };
 
 pub async fn list_comments(
@@ -46,4 +49,29 @@ pub async fn delete_comment(
     comments::delete(&state.database, &state.media, id).await?;
     notify_content(&state, "comments");
     Ok(())
+}
+
+pub async fn reply_comment(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    headers: HeaderMap,
+    jar: CookieJar,
+    Json(input): Json<CommentReplyWrite>,
+) -> Result<Json<CommentDto>, AppError> {
+    guard::authorize_write(&state, &headers, &jar).await?;
+    let created = comments::reply_as_owner(&state.database, id, &input.content).await?;
+    notify_content(&state, "comments");
+    Ok(Json(created))
+}
+
+pub async fn batch_comments(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    jar: CookieJar,
+    Json(input): Json<CommentBatchWrite>,
+) -> Result<Json<CommentBatchResult>, AppError> {
+    guard::authorize_write(&state, &headers, &jar).await?;
+    let result = comments::batch_action(&state.database, &state.media, input).await?;
+    notify_content(&state, "comments");
+    Ok(Json(result))
 }

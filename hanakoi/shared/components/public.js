@@ -4,6 +4,8 @@ import './icon.js';
 import './button.js';
 import './badge.js';
 import './avatar.js';
+import './card.js';
+import './input.js';
 import './action-menu.js';
 import './select.js';
 import './checkbox.js';
@@ -17,6 +19,7 @@ import './empty.js';
 import './image-viewer.js';
 import './cover.js';
 import './comment-images.js';
+import './comment-preview.js';
 import './comment-uploader.js';
 import './drawer.js';
 

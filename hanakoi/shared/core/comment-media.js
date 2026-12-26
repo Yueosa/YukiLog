@@ -126,6 +126,7 @@ export function buildCommentSubmitBody(fields, files = []) {
   if (!files?.length) {
     return {
       parent_id: fields.parent_id || null,
+      reply_to_comment_id: fields.reply_to_comment_id || null,
       display_name: fields.display_name,
       email: fields.email || null,
       website: fields.website || null,
@@ -138,6 +139,7 @@ export function buildCommentSubmitBody(fields, files = []) {
   if (fields.website) fd.append('website', fields.website);
   fd.append('content', fields.content);
   if (fields.parent_id) fd.append('parent_id', fields.parent_id);
+  if (fields.reply_to_comment_id) fd.append('reply_to_comment_id', fields.reply_to_comment_id);
   for (const file of files.slice(0, MAX_COMMENT_IMAGES)) {
     fd.append('image', file, file.name || 'image');
   }

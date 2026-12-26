@@ -127,6 +127,9 @@ pub(super) struct CommentImageCard {
 }
 
 pub(super) struct MomentComment {
+    pub(super) id: Uuid,
+    pub(super) root_id: Uuid,
+    pub(super) reply_to_name: String,
     pub(super) avatar_url: String,
     pub(super) fallback_svg: &'static str,
     pub(super) display_name: String,
@@ -154,16 +157,25 @@ pub(super) fn moment_comment_count(comments: &[MomentComment]) -> usize {
         .sum()
 }
 
-pub(super) fn moment_comments_html(comments: &[MomentComment]) -> String {
+pub(super) fn moment_comments_html(
+    dynamic_id: Uuid,
+    comments: &[MomentComment],
+    allow_comments: bool,
+) -> String {
     let mut out = String::new();
     for comment in comments {
-        push_moment_comment(&mut out, comment);
+        push_moment_comment(&mut out, dynamic_id, comment, allow_comments);
     }
     out
 }
 
-fn push_moment_comment(out: &mut String, comment: &MomentComment) {
-    out.push_str(r#"<div class="m-comment">"#);
+fn push_moment_comment(
+    out: &mut String,
+    dynamic_id: Uuid,
+    comment: &MomentComment,
+    allow_comments: bool,
+) {
+    out.push_str(&format!(r#"<div class="m-comment" id="comment-{}">"#, comment.id));
     if comment.avatar_url.is_empty() {
         out.push_str(r#"<span class="comment-avatar">"#);
         out.push_str(comment.fallback_svg);
@@ -194,6 +206,12 @@ fn push_moment_comment(out: &mut String, comment: &MomentComment) {
     if comment.is_owner {
         out.push_str(r#"<span class="comment-badge">站长</span>"#);
     }
+    if !comment.reply_to_name.is_empty() {
+        out.push_str(&format!(
+            r#"<span class="comment-reply-to">@{}</span>"#,
+            escape_html(&comment.reply_to_name)
+        ));
+    }
     out.push_str(&format!("<time>{}</time></div>", escape_html(&comment.created)));
     if !comment.content.trim().is_empty() {
         out.push_str(&format!("<p>{}</p>", escape_html(&comment.content)));
@@ -217,12 +235,73 @@ fn push_moment_comment(out: &mut String, comment: &MomentComment) {
             escape_html(&comment.agent_label)
         ));
     }
+    if allow_comments {
+        out.push_str(&format!(
+            r#"<details class="ssr-reply-box"><summary>回复</summary><div class="ssr-reply-body"><form class="m-reply ssr-reply-form" method="post" action="/dynamics/{dynamic_id}/comments"><input type="hidden" name="parent_id" value="{}"><input type="hidden" name="reply_to_comment_id" value="{}"><input name="content" type="text" maxlength="5000" placeholder="回复 {}…" aria-label="回复评论" autocomplete="off" required><div class="m-reply-more"><input name="display_name" type="text" maxlength="80" placeholder="昵称（必填）" aria-label="昵称" autocomplete="nickname" required><input name="email" type="email" maxlength="254" placeholder="邮箱（选填，会公开）" aria-label="邮箱" autocomplete="email"><input name="website" type="url" maxlength="2048" placeholder="网站（选填）" aria-label="网站" autocomplete="url"></div><button type="submit">寄出回复</button></form></div></details>"#,
+            comment.root_id,
+            comment.id,
+            escape_html(&comment.display_name),
+        ));
+    }
     if !comment.children.is_empty() {
         out.push_str(r#"<div class="m-children">"#);
         for child in &comment.children {
-            push_moment_comment(out, child);
+            push_moment_comment(out, dynamic_id, child, allow_comments);
         }
         out.push_str("</div>");
     }
     out.push_str("</div></div>");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn moment_comments_html_renders_anchors_reply_to_and_reply_forms_when_allowed() {
+        let dynamic_id = Uuid::from_u128(100);
+        let root_id = Uuid::from_u128(1);
+        let child_id = Uuid::from_u128(2);
+        let tree = vec![MomentComment {
+            id: root_id,
+            root_id,
+            reply_to_name: String::new(),
+            avatar_url: String::new(),
+            fallback_svg: "<svg></svg>",
+            display_name: "Alice".to_owned(),
+            website: String::new(),
+            agent_label: String::new(),
+            content: "主评论".to_owned(),
+            images: Vec::new(),
+            created: "2026-10-01 12:00".to_owned(),
+            is_owner: false,
+            children: vec![MomentComment {
+                id: child_id,
+                root_id,
+                reply_to_name: "Alice <3>".to_owned(),
+                avatar_url: String::new(),
+                fallback_svg: "<svg></svg>",
+                display_name: "Bob".to_owned(),
+                website: String::new(),
+                agent_label: String::new(),
+                content: "子回复".to_owned(),
+                images: Vec::new(),
+                created: "2026-10-01 12:05".to_owned(),
+                is_owner: true,
+                children: Vec::new(),
+            }],
+        }];
+
+        let open_html = moment_comments_html(dynamic_id, &tree, true);
+        assert!(open_html.contains(&format!(r#"id="comment-{root_id}""#)));
+        assert!(open_html.contains(&format!(r#"id="comment-{child_id}""#)));
+        assert!(open_html.contains(r#"<span class="comment-reply-to">@Alice &lt;3&gt;</span>"#));
+        assert!(open_html.contains(&format!(r#"action="/dynamics/{dynamic_id}/comments""#)));
+        assert!(open_html.contains(&format!(r#"name="parent_id" value="{root_id}""#)));
+        assert!(open_html.contains(&format!(r#"name="reply_to_comment_id" value="{child_id}""#)));
+
+        let closed_html = moment_comments_html(dynamic_id, &tree, false);
+        assert!(closed_html.contains(&format!(r#"id="comment-{child_id}""#)));
+        assert!(!closed_html.contains("ssr-reply-box"));
+    }
 }

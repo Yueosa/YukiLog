@@ -1,0 +1,539 @@
+/* 治愈系 404「摸摸头」页 + 《夜樱 2048》+ 迷路传送门样式（100% 消费 --yk-* 设计 Token） */
+
+:host {
+  display: block;
+}
+
+.not-found-page {
+  width: min(var(--yk-container-main), calc(100% - var(--yk-space-12)));
+  margin: 0 auto;
+  padding: calc(var(--yk-nav-height) + var(--yk-space-8)) 0 var(--yk-space-16);
+  display: flex;
+  flex-direction: column;
+  gap: var(--yk-space-8);
+}
+
+.not-found-page.is-staging > section {
+  opacity: 0;
+}
+
+/* ===== Section 1：治愈系「摸摸头」英雄卡片 ===== */
+.healing-hero {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(220px, 270px) minmax(0, 1fr);
+  gap: var(--yk-space-8);
+  align-items: center;
+  padding: var(--yk-space-6);
+  border-radius: var(--yk-radius-md);
+  background:
+    radial-gradient(
+      circle at 14% 22%,
+      color-mix(in srgb, var(--yk-color-primary-soft) 92%, transparent) 0%,
+      transparent 56%
+    ),
+    radial-gradient(
+      circle at 88% 82%,
+      color-mix(in srgb, var(--yk-color-secondary-soft) 95%, transparent) 0%,
+      transparent 58%
+    ),
+    linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--yk-color-primary-soft) 45%, var(--yk-color-surface)),
+      color-mix(in srgb, var(--yk-color-secondary-soft) 42%, var(--yk-color-surface))
+    );
+  border: 1px solid color-mix(in srgb, var(--yk-color-primary) 20%, var(--yk-color-border));
+}
+
+.pat-column {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--yk-space-3);
+  text-align: center;
+}
+
+.pat-stage-wrap {
+  position: relative;
+  display: grid;
+  place-items: center;
+  padding: var(--yk-space-2);
+}
+
+.pat-stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 104px;
+  height: 104px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--yk-radius-pill);
+  background: transparent;
+  cursor: pointer;
+  transition: transform var(--yk-dur-fast) var(--yk-ease-spring);
+}
+
+.pat-stage:hover {
+  transform: scale(1.03);
+}
+
+.pat-stage:active {
+  transform: scale(0.95);
+}
+
+.pat-stage.is-patted {
+  animation: pat-squish var(--yk-dur-slow) var(--yk-ease-spring);
+}
+
+@keyframes pat-squish {
+  0% {
+    transform: scale(1, 1);
+  }
+  28% {
+    transform: scale(1.09, 0.87) translateY(3px);
+  }
+  62% {
+    transform: scale(0.95, 1.05) translateY(-2px);
+  }
+  100% {
+    transform: scale(1, 1);
+  }
+}
+
+.pat-halo-outer {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--yk-radius-pill);
+  border: 2px dashed color-mix(in srgb, var(--yk-color-primary) 48%, var(--yk-color-secondary));
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--yk-color-secondary-soft) 72%, transparent) 38%,
+    color-mix(in srgb, var(--yk-color-primary-soft) 68%, transparent) 100%
+  );
+  transition:
+    border-color var(--yk-dur-normal) var(--yk-ease-out),
+    box-shadow var(--yk-dur-normal) var(--yk-ease-out);
+}
+
+.pat-halo-inner {
+  position: absolute;
+  inset: var(--yk-space-3);
+  border-radius: var(--yk-radius-pill);
+  border: 2px solid color-mix(in srgb, var(--yk-color-white) 86%, var(--yk-color-secondary));
+  background: var(--yk-color-surface);
+  box-shadow: var(--yk-shadow-sm);
+}
+
+.pat-blush {
+  position: absolute;
+  inset: var(--yk-space-1-5);
+  border-radius: var(--yk-radius-pill);
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--yk-color-secondary) 44%, transparent) 0%,
+    transparent 70%
+  );
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--yk-dur-normal) var(--yk-ease-out);
+}
+
+.pat-stage:hover .pat-halo-outer,
+.pat-stage.is-patted .pat-halo-outer {
+  border-color: var(--yk-color-secondary-strong);
+  box-shadow: var(--yk-shadow-secondary);
+}
+
+.pat-stage:hover .pat-blush {
+  opacity: 0.55;
+}
+
+.pat-stage.is-patted .pat-blush {
+  opacity: 1;
+}
+
+.pat-stage yukilog-avatar {
+  position: relative;
+  z-index: var(--yk-z-base);
+}
+
+.pat-hand-pill {
+  position: absolute;
+  right: var(--yk-space-1);
+  bottom: var(--yk-space-1);
+  z-index: var(--yk-z-base);
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--yk-radius-pill);
+  border: 2px solid var(--yk-color-surface);
+  background: linear-gradient(135deg, var(--yk-color-secondary), var(--yk-color-secondary-strong));
+  color: var(--yk-color-white);
+  box-shadow: var(--yk-shadow-xs);
+  transition: transform var(--yk-dur-fast) var(--yk-ease-spring);
+}
+
+.pat-stage:hover .pat-hand-pill {
+  transform: scale(1.1) rotate(-8deg);
+}
+
+.pat-stage.is-patted .pat-hand-pill {
+  animation: pat-hand-hop var(--yk-dur-slow) var(--yk-ease-spring);
+}
+
+@keyframes pat-hand-hop {
+  0% {
+    transform: scale(1) rotate(0deg);
+  }
+  40% {
+    transform: scale(1.24) rotate(-14deg) translateY(-3px);
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+.pat-particles {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.pat-particle {
+  position: absolute;
+  left: 50%;
+  top: 44%;
+  font-family: var(--yk-font-sans);
+  font-size: var(--yk-text-md);
+  font-weight: 700;
+  line-height: 1;
+  user-select: none;
+  opacity: 0;
+  animation: pat-particle-rise calc(var(--yk-dur-slow) * 2.1) var(--yk-ease-out) forwards;
+  animation-delay: var(--delay);
+}
+
+.pat-particle.tone-sakura {
+  color: var(--yk-color-secondary-strong);
+}
+
+.pat-particle.tone-sky {
+  color: var(--yk-color-primary-strong);
+}
+
+.pat-particle.tone-accent {
+  color: var(--yk-color-accent);
+}
+
+.pat-particle.tone-gold {
+  color: var(--yk-color-warn);
+}
+
+@keyframes pat-particle-rise {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) translate(0, 0) scale(0.55) rotate(0deg);
+  }
+  20% {
+    opacity: 1;
+    transform: translate(-50%, -50%) translate(calc(var(--dx, 0px) * 0.35), calc(var(--dy, -44px) * 0.25)) scale(1.12)
+      rotate(calc(var(--rot, 0deg) * 0.4));
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) translate(var(--dx, 0px), var(--dy, -56px)) scale(0.84) rotate(var(--rot, 0deg));
+  }
+}
+
+.pat-bubble {
+  margin: 0;
+  padding: var(--yk-space-2) var(--yk-space-3);
+  border: 1px solid color-mix(in srgb, var(--yk-color-secondary) 28%, var(--yk-color-border));
+  border-radius: var(--yk-radius-md);
+  background: var(--yk-color-surface-glass);
+  font-size: var(--yk-text-xs);
+  line-height: var(--yk-leading-normal);
+  color: var(--yk-color-ink);
+  box-shadow: var(--yk-shadow-xs);
+  min-height: 3em;
+  display: grid;
+  place-items: center;
+}
+
+/* 右侧文案与快捷操作 */
+.hero-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--yk-space-3-5);
+  min-width: 0;
+}
+
+.hero-title {
+  margin: 0;
+  font-family: var(--yk-font-serif);
+  font-size: var(--yk-text-2xl);
+  font-weight: 700;
+  line-height: var(--yk-leading-tight);
+  color: var(--yk-color-ink);
+}
+
+.hero-lead {
+  margin: 0;
+  max-width: 60ch;
+  font-size: var(--yk-text-md);
+  line-height: var(--yk-leading-normal);
+  color: var(--yk-color-ink-muted);
+}
+
+.missing-path-host {
+  max-width: 100%;
+}
+
+.missing-path-host:empty {
+  display: none;
+}
+
+.missing-path-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--yk-space-1-5);
+  max-width: 100%;
+  min-width: 0;
+  padding: var(--yk-space-1-5) var(--yk-space-3);
+  border: 1px solid color-mix(in srgb, var(--yk-color-secondary) 36%, var(--yk-color-border));
+  border-radius: var(--yk-radius-pill);
+  background: var(--yk-color-surface-glass);
+  color: var(--yk-color-ink-muted);
+  font-size: var(--yk-text-xs);
+  line-height: 1.4;
+}
+
+.missing-path-pill yukilog-icon,
+.missing-path-pill span {
+  flex: none;
+}
+
+.missing-path-pill code {
+  min-width: 0;
+  font-family: var(--yk-font-mono);
+  font-size: var(--yk-text-xs);
+  color: var(--yk-color-secondary-strong);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hero-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--yk-space-2-5);
+  padding-top: var(--yk-space-1);
+}
+
+/* ===== Section 3：「迷路传送门」 ===== */
+.portals-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yk-space-5);
+}
+
+.section-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yk-space-1-5);
+}
+
+.section-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--yk-space-2-5);
+}
+
+.section-title {
+  margin: 0;
+  font-family: var(--yk-font-serif);
+  font-size: var(--yk-text-xl);
+  font-weight: 700;
+  line-height: var(--yk-leading-tight);
+  color: var(--yk-color-ink);
+}
+
+.section-subtitle {
+  margin: 0;
+  font-size: var(--yk-text-sm);
+  line-height: var(--yk-leading-normal);
+  color: var(--yk-color-ink-muted);
+}
+
+.portals-insite-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--yk-space-4);
+}
+
+.portals-offsite-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--yk-space-4);
+}
+
+.portal-link {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yk-space-2-5);
+  height: 100%;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.portal-link:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.portal-top {
+  display: flex;
+  align-items: center;
+  gap: var(--yk-space-3);
+  min-width: 0;
+}
+
+.portal-icon-box {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--yk-radius-md);
+  background: var(--yk-color-primary-soft);
+  color: var(--yk-color-primary-strong);
+  transition: transform var(--yk-dur-fast) var(--yk-ease-spring);
+}
+
+.portals-insite-grid yukilog-card:nth-child(2) .portal-icon-box,
+.portals-offsite-grid yukilog-card:nth-child(3n + 2) .portal-icon-box {
+  background: var(--yk-color-secondary-soft);
+  color: var(--yk-color-secondary-strong);
+}
+
+.portals-insite-grid yukilog-card:nth-child(3) .portal-icon-box,
+.portals-offsite-grid yukilog-card:nth-child(3n) .portal-icon-box {
+  background: var(--yk-color-accent-soft);
+  color: var(--yk-color-accent-strong);
+}
+
+.portal-link:hover .portal-icon-box {
+  transform: scale(1.06);
+}
+
+.portal-meta-head {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--yk-space-1);
+}
+
+.portal-name {
+  margin: 0;
+  max-width: 100%;
+  font-family: var(--yk-font-serif);
+  font-size: var(--yk-text-base);
+  font-weight: 700;
+  line-height: var(--yk-leading-tight);
+  color: var(--yk-color-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.portal-arrow {
+  flex: none;
+  margin-left: auto;
+  color: var(--yk-color-ink-faint);
+  transition:
+    transform var(--yk-dur-fast) var(--yk-ease-out),
+    color var(--yk-dur-fast) var(--yk-ease-out);
+}
+
+.portal-link:hover .portal-arrow {
+  color: var(--yk-color-primary-strong);
+  transform: translate(2px, -2px);
+}
+
+.portal-desc {
+  margin: 0;
+  font-size: var(--yk-text-sm);
+  line-height: var(--yk-leading-normal);
+  color: var(--yk-color-ink-muted);
+}
+
+.portal-host {
+  margin-top: auto;
+  padding-top: var(--yk-space-1);
+  font-family: var(--yk-font-mono);
+  font-size: var(--yk-text-xs);
+  color: var(--yk-color-primary-strong);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ===== 响应式断点 ===== */
+@media (max-width: 1020px) {
+  .portals-offsite-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 820px) {
+  .healing-hero {
+    grid-template-columns: 1fr;
+    gap: var(--yk-space-5);
+    padding: var(--yk-space-5);
+    text-align: center;
+  }
+
+  .hero-copy {
+    align-items: center;
+  }
+
+  .hero-actions {
+    justify-content: center;
+  }
+
+  .portals-insite-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 720px) {
+  .not-found-page {
+    width: calc(100% - var(--yk-space-8));
+    padding: calc(var(--yk-nav-height) + var(--yk-space-5)) 0 var(--yk-space-12);
+    gap: var(--yk-space-6);
+  }
+
+  .hero-title {
+    font-size: var(--yk-text-xl);
+  }
+}
+
+@media (max-width: 640px) {
+  .portals-offsite-grid {
+    grid-template-columns: 1fr;
+  }
+}

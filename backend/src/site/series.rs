@@ -1,5 +1,6 @@
 use axum::{
     extract::{Path, State},
+    http::Uri,
     response::Html,
 };
 use chrono::{DateTime, FixedOffset, Utc};
@@ -21,6 +22,23 @@ struct SeriesCard {
     chapter_count: usize,
     latest: String,
     featured: bool,
+}
+
+fn retain_and_sort_series_cards(
+    rows: Vec<(SeriesCard, Option<DateTime<FixedOffset>>)>,
+) -> Vec<(SeriesCard, Option<DateTime<FixedOffset>>)> {
+    let mut non_empty: Vec<_> = rows
+        .into_iter()
+        .filter(|(card, _)| card.chapter_count > 0)
+        .collect();
+    // featured 在前，其余按最近章节发布倒序
+    non_empty.sort_by(|a, b| {
+        b.0.featured
+            .cmp(&a.0.featured)
+            .then_with(|| b.1.cmp(&a.1))
+            .then_with(|| a.0.name.cmp(&b.0.name))
+    });
+    non_empty
 }
 
 /// 一个系列的已发布章节：series_order 升序、NULL 排最后，平局按发布时间次序。
@@ -61,7 +79,10 @@ async fn series_cover(
     Ok(String::new())
 }
 
-pub async fn series_list(State(state): State<AppState>) -> Result<Html<String>, AppError> {
+pub async fn series_list(
+    State(state): State<AppState>,
+    uri: Uri,
+) -> Result<Html<String>, AppError> {
     let site = load_site(&state).await?;
     let models = series::Entity::find()
         .order_by_asc(series::Column::Name)
@@ -70,6 +91,9 @@ pub async fn series_list(State(state): State<AppState>) -> Result<Html<String>, 
     let mut rows: Vec<(SeriesCard, Option<DateTime<FixedOffset>>)> = Vec::with_capacity(models.len());
     for model in models {
         let chapters = load_chapters(&state, model.id).await?;
+        if chapters.is_empty() {
+            continue;
+        }
         let latest_at = chapters.iter().filter_map(|chapter| chapter.published_at).max();
         let cover_url = series_cover(&state, &model, &chapters).await?;
         rows.push((
@@ -85,13 +109,7 @@ pub async fn series_list(State(state): State<AppState>) -> Result<Html<String>, 
             latest_at,
         ));
     }
-    // featured 在前，其余按最近章节发布倒序（无章节排最后）
-    rows.sort_by(|a, b| {
-        b.0.featured
-            .cmp(&a.0.featured)
-            .then_with(|| b.1.cmp(&a.1))
-            .then_with(|| a.0.name.cmp(&b.0.name))
-    });
+    let rows = retain_and_sort_series_cards(rows);
     let mut content = page_head(
         &site,
         "YukiLog — Series",
@@ -128,12 +146,17 @@ pub async fn series_list(State(state): State<AppState>) -> Result<Html<String>, 
             escape_html(&card.description)
         ));
     }
-    page(&site, &PageMeta::new(&site, "系列", "/series"), &content)
+    page(
+        &site,
+        &PageMeta::new(&site, "系列", "/series").with_request_uri(&uri),
+        &content,
+    )
 }
 
 pub async fn series_detail(
     State(state): State<AppState>,
     Path(slug): Path<String>,
+    uri: Uri,
 ) -> Result<Html<String>, AppError> {
     let site = load_site(&state).await?;
     let model = series::Entity::find()
@@ -199,7 +222,8 @@ pub async fn series_detail(
             escape_html(chapter.summary.as_deref().unwrap_or_default())
         ));
     }
-    let mut meta = PageMeta::new(&site, &model.name, &format!("/series/{}", model.slug));
+    let mut meta =
+        PageMeta::new(&site, &model.name, &format!("/series/{}", model.slug)).with_request_uri(&uri);
     if !description.is_empty() {
         meta.description = description;
     }
@@ -207,4 +231,55 @@ pub async fn series_detail(
         meta.og_image = super::absolute_url(&site.origin, &cover_url);
     }
     page(&site, &meta, &content)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ssr_series_list_hides_empty_series_and_orders_featured_first() {
+        let now = Utc::now().fixed_offset();
+        let rows = vec![
+            (
+                SeriesCard {
+                    slug: "empty".to_owned(),
+                    name: "空系列".to_owned(),
+                    description: String::new(),
+                    cover_url: String::new(),
+                    chapter_count: 0,
+                    latest: String::new(),
+                    featured: true,
+                },
+                None,
+            ),
+            (
+                SeriesCard {
+                    slug: "plain".to_owned(),
+                    name: "普通".to_owned(),
+                    description: String::new(),
+                    cover_url: String::new(),
+                    chapter_count: 1,
+                    latest: "2026-10-02".to_owned(),
+                    featured: false,
+                },
+                Some(now),
+            ),
+            (
+                SeriesCard {
+                    slug: "featured".to_owned(),
+                    name: "精选".to_owned(),
+                    description: String::new(),
+                    cover_url: String::new(),
+                    chapter_count: 2,
+                    latest: "2026-10-01".to_owned(),
+                    featured: true,
+                },
+                Some(now),
+            ),
+        ];
+        let filtered = retain_and_sort_series_cards(rows);
+        let slugs: Vec<&str> = filtered.iter().map(|(c, _)| c.slug.as_str()).collect();
+        assert_eq!(slugs, vec!["featured", "plain"]);
+    }
 }

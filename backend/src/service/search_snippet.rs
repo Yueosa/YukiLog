@@ -622,6 +622,118 @@ fn truncate_chars(text: &str, max_chars: usize) -> String {
     out
 }
 
+fn push_escaped_chars(out: &mut String, chars: &[char]) {
+    for &ch in chars {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            _ => out.push(ch),
+        }
+    }
+}
+
+fn escape_html_text(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+/// 对纯文本执行多词大小写无关高亮渲染：
+/// - 全部基于原始字符边界计算区间，永不在多字节 UTF-8 或 Unicode 大小写展开字符中间切分；
+/// - 合并重叠命中后对所有文本安全 HTML 转义，并以 `<mark>...</mark>` 包裹命中原文。
+pub fn highlight_html(text: &str, terms: &[String]) -> String {
+    if text.is_empty() {
+        return String::new();
+    }
+    let needles: Vec<Vec<char>> = terms
+        .iter()
+        .map(|term| term.trim().to_lowercase().chars().collect::<Vec<_>>())
+        .filter(|chars| !chars.is_empty())
+        .collect();
+    if needles.is_empty() {
+        return escape_html_text(text);
+    }
+
+    let orig: Vec<char> = text.chars().collect();
+    let mut lowered: Vec<char> = Vec::with_capacity(orig.len());
+    let mut lowered_to_orig: Vec<usize> = Vec::with_capacity(orig.len());
+    for (orig_idx, ch) in orig.iter().enumerate() {
+        for lc in ch.to_lowercase() {
+            lowered.push(lc);
+            lowered_to_orig.push(orig_idx);
+        }
+    }
+
+    let mut spans: Vec<(usize, usize)> = Vec::new();
+    for needle in &needles {
+        let nlen = needle.len();
+        if nlen == 0 || nlen > lowered.len() {
+            continue;
+        }
+        let mut pos = 0;
+        while pos + nlen <= lowered.len() {
+            if &lowered[pos..pos + nlen] == needle.as_slice() {
+                let end = pos + nlen;
+                let start_aligned = pos == 0 || lowered_to_orig[pos] != lowered_to_orig[pos - 1];
+                let end_aligned =
+                    end == lowered.len() || lowered_to_orig[end] != lowered_to_orig[end - 1];
+                if start_aligned && end_aligned {
+                    spans.push((lowered_to_orig[pos], lowered_to_orig[end - 1] + 1));
+                    pos = end;
+                    continue;
+                }
+            }
+            pos += 1;
+        }
+    }
+
+    if spans.is_empty() {
+        return escape_html_text(text);
+    }
+
+    spans.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| b.1.cmp(&a.1)));
+    let mut merged: Vec<(usize, usize)> = Vec::with_capacity(spans.len());
+    for (start, end) in spans {
+        if let Some(last) = merged.last_mut() {
+            if start < last.1 {
+                if end > last.1 {
+                    last.1 = end;
+                }
+                continue;
+            }
+        }
+        merged.push((start, end));
+    }
+
+    let mut out = String::with_capacity(text.len() + merged.len() * 13);
+    let mut cursor = 0;
+    for (start, end) in merged {
+        if cursor < start {
+            push_escaped_chars(&mut out, &orig[cursor..start]);
+        }
+        out.push_str("<mark>");
+        push_escaped_chars(&mut out, &orig[start..end]);
+        out.push_str("</mark>");
+        cursor = end;
+    }
+    if cursor < orig.len() {
+        push_escaped_chars(&mut out, &orig[cursor..]);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -666,5 +778,46 @@ mod tests {
         assert!(body_hit.snippet.contains("nvidia"));
         assert!(body_hit.match_text.as_deref().unwrap().contains("nvidia"));
         assert!(body_hit.match_heading_id.is_some());
+    }
+
+    #[test]
+    fn highlight_html_handles_multi_term_mixed_case_cjk_overlap_and_escaping() {
+        let terms = parse_terms(Some("Rust linux"));
+        assert_eq!(
+            highlight_html("Learning RUST on Linux", &terms),
+            "Learning <mark>RUST</mark> on <mark>Linux</mark>"
+        );
+
+        let cjk = parse_terms(Some("夜航 rust"));
+        assert_eq!(
+            highlight_html("夜航笔记与 Rust 实战", &cjk),
+            "<mark>夜航</mark>笔记与 <mark>Rust</mark> 实战"
+        );
+
+        let overlap = parse_terms(Some("rust rustacean"));
+        assert_eq!(
+            highlight_html("A Rustacean writes rust", &overlap),
+            "A <mark>Rustacean</mark> writes <mark>rust</mark>"
+        );
+
+        let partial_overlap = parse_terms(Some("abc bcd"));
+        assert_eq!(
+            highlight_html("xABCDe", &partial_overlap),
+            "x<mark>ABCD</mark>e"
+        );
+
+        // 绝不误命中 HTML 实体，并正确转义标签
+        let entity_terms = parse_terms(Some("amp script"));
+        assert_eq!(
+            highlight_html("a & b <script>alert(1)</script>", &entity_terms),
+            "a &amp; b &lt;<mark>script</mark>&gt;alert(1)&lt;/<mark>script</mark>&gt;"
+        );
+
+        // Unicode 大小写展开（İ -> i + combining dot）不 panic
+        let turkish = parse_terms(Some("i rust"));
+        assert_eq!(
+            highlight_html("İstanbul RUST", &turkish),
+            "İstanbul <mark>RUST</mark>"
+        );
     }
 }

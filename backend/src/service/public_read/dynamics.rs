@@ -3,7 +3,8 @@
 use sea_orm::{DatabaseConnection, prelude::Uuid};
 
 use super::{
-    CommentListResponse, DynamicItem, DynamicListResponse, Page, articles::comment_item, require,
+    CommentListResponse, DynamicItem, DynamicListResponse, Page,
+    articles::build_comment_list_response, require,
 };
 use crate::{entities::dynamics, error::AppError, markup, repo};
 
@@ -44,19 +45,7 @@ pub async fn dynamic_comments(
 ) -> Result<CommentListResponse, AppError> {
     let dynamic = require(repo::public_query::find_published_dynamic_by_id(db, id).await?)?;
     let models = repo::comments::list_visible_for_dynamic(db, dynamic.id).await?;
-    let ids: Vec<Uuid> = models.iter().map(|c| c.id).collect();
-    let mut media_map = repo::comment_media::load_for_comments(db, &ids).await?;
-    let total = models.len() as u64;
-    Ok(CommentListResponse {
-        items: models
-            .into_iter()
-            .map(|model| {
-                let media = media_map.remove(&model.id).unwrap_or_default();
-                comment_item(model, &media)
-            })
-            .collect(),
-        total,
-    })
+    build_comment_list_response(db, models).await
 }
 
 pub(super) async fn dynamic_items(

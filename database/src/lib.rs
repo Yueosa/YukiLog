@@ -112,6 +112,16 @@ pub const MIGRATIONS: &[MigrationSpec] = &[
         name: "013_dispatch_manager",
         sql: include_str!("../migrations/013_dispatch_manager.sql"),
     },
+    MigrationSpec {
+        version: "014",
+        name: "014_arcade_scores",
+        sql: include_str!("../migrations/014_arcade_scores.sql"),
+    },
+    MigrationSpec {
+        version: "015",
+        name: "015_comment_reply_to",
+        sql: include_str!("../migrations/015_comment_reply_to.sql"),
+    },
 ];
 
 #[derive(Clone, Debug)]
@@ -613,6 +623,37 @@ mod tests {
         assert!(sql.contains("CREATE INDEX IF NOT EXISTS email_deliveries_dispatch_idx"));
 
         // 事务边界由迁移引擎统一管理，脚本内严禁 BEGIN/COMMIT
+        assert!(!sql.contains("BEGIN;"));
+        assert!(!sql.contains("COMMIT;"));
+    }
+
+    #[test]
+    fn arcade_scores_migration_creates_table_constraints_and_index() {
+        let sql = MIGRATIONS[14].sql;
+        assert_eq!(MIGRATIONS[14].version, "014");
+        assert_eq!(MIGRATIONS[14].name, "014_arcade_scores");
+        assert!(sql.contains("CREATE TABLE IF NOT EXISTS arcade_scores ("));
+        assert!(sql.contains("CHECK (score >= 0 AND score <= 10000000)"));
+        assert!(sql.contains("CHECK (max_tile >= 2 AND max_tile <= 1048576)"));
+        assert!(sql.contains("CHECK (moves >= 1 AND moves <= 200000)"));
+        assert!(sql.contains("CHECK (board_size IN (4, 8))"));
+        assert!(sql.contains("CREATE INDEX IF NOT EXISTS idx_arcade_scores_leaderboard"));
+        assert!(sql.contains("(game, board_size, score DESC, max_tile DESC, created_at ASC)"));
+        assert!(!sql.contains("BEGIN;"));
+        assert!(!sql.contains("COMMIT;"));
+    }
+
+    #[test]
+    fn comment_reply_to_migration_adds_column_fk_and_partial_index() {
+        let sql = MIGRATIONS[15].sql;
+        assert_eq!(MIGRATIONS[15].version, "015");
+        assert_eq!(MIGRATIONS[15].name, "015_comment_reply_to");
+        assert!(sql.contains("ALTER TABLE comments"));
+        assert!(sql.contains(
+            "ADD COLUMN IF NOT EXISTS reply_to_comment_id uuid REFERENCES comments(id) ON DELETE SET NULL"
+        ));
+        assert!(sql.contains("CREATE INDEX IF NOT EXISTS idx_comments_reply_to"));
+        assert!(sql.contains("WHERE reply_to_comment_id IS NOT NULL"));
         assert!(!sql.contains("BEGIN;"));
         assert!(!sql.contains("COMMIT;"));
     }

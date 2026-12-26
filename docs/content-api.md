@@ -158,10 +158,13 @@ UUID 必须存在于媒体库，数组顺序即 `position` 展示顺序，传 `[
   排最后，平局按发布时间次序）；已编排章/节时 `chapterLabel` 直接返回站长原始章标题并附带
   `sectionNumber`；不存在返回 404；
 - `GET /api/public/articles/{slug}/comments` → `{ items: [CommentItem], total }`，
-  只含 visible、按时间升序；`CommentItem = { id, parentId | null, displayName,
+  只含 visible、按时间升序；`CommentItem = { id, parentId | null, replyToCommentId | null, replyToName | null, displayName,
   email | null, avatarUrl, avatarFallbacks?, website | null, isOwner, contentHtml,
   images?: [{ url, thumbUrl, mediaType, width, height }], createdAt }`，`contentHtml` 是转义后的纯文本（纯图评论可为空串）；`isOwner` 仅由服务端校验管理员会话写入，
-  前端不通过昵称字符串判断站长身份，且沉浸版响应不返回 UA；列表保持平铺，前端按 `parentId` 自行组树（最多两层）；
+  前端不通过昵称字符串判断站长身份，且沉浸版响应不返回 UA；列表保持平铺，前端按 `parentId` 自行组树（两层树形，同时通过 `replyToCommentId` / `replyToName` 精确标识楼中楼被回复对象）；
+- `GET /api/public/viewer`：静默检测当前访客是否携带有效管理员会话（恒返回 HTTP 200 与 `Cache-Control: private, no-store`，绝不返回 401 污染控制台），返回 `{ isOwner, displayName, email, website, avatarUrl }` 供公开评论表单自动预填站长身份；
+- `GET /api/public/arcade/2048/scores`（每 IP 300ms 冷却）→ `{ game, boardSize, items: [{ id, nickname, score, maxTile, moves, boardSize, createdAt, rank }], totalEntries }`：实时查询 8×8《夜樱 2048》全站 Top 10 排行榜；
+- `POST /api/public/arcade/2048/scores`（同源 `Origin` 校验 + 每 IP 10s 冷却 + 昵称/2 的幂方块/步数与得分数学合法性校验）→ `201 Created` `{ entry, leaderboard }`；
 - `GET /api/public/avatar`：公开站点头像同源二进制流（本地媒体直读磁盘，外链头像走 SSRF 防护下载器并带 5 分钟进程内缓存，无头像返回 204），专供公开站与管理端纯前端海报导出绘制头像零 Canvas 跨域污染；
 - `GET /api/public/dynamics?page=N&pageSize=M&focus=<key>`（分页规则同上；`focus` 支持 8 位短 ID 或完整 UUID）→ `{ items: [{ id,
   shortId, contentHtml, mood | null, mediaUrls: [], mediaCardUrls: [], likes, commentCount,
@@ -184,9 +187,11 @@ UUID 必须存在于媒体库，数组顺序即 `position` 展示顺序，传 `[
   - 文章与动态命中项返回 `matchSource`（`summary > body > title > meta`）、干净无标记 `snippet`、原文精准定位短语 `matchText` 及最近标题锚点 `matchHeadingId`，供跳转目标页直接滚动并高亮命中句子。
 
 页面壳契约：`/`、`/articles`、`/articles/{slug}`、`/dynamics`、`/dynamics/{id}`、`/series`、
-`/series/{slug}`、`/friends`、`/search` 对人类 UA 返回纯原生 SPA 壳 HTML（`<yukilog-app>` 挂载点 +
+`/series/{slug}`、`/friends`、`/search`、`/404` 对人类 UA 返回纯原生 SPA 壳 HTML（`<yukilog-app>` 挂载点 +
 `/static/public/app.js` 入口与 `/static/shared/tokens/tokens.css` 样式，无需构建与 manifest）。
-爬虫 UA 与带 `?ssr=1` 的请求继续返回完整 SSR HTML（`/dynamics/{id}` 返回单条动态 SSR 详情页及专属 Open Graph 元信息）。
+未匹配路径由路由层 `.fallback` 统一承接：`/api/*`、`/media/*`、`/static/*` 与非 GET/HEAD 请求严格返回 JSON 404；其余缺失页面在 SPA 与 SSR 侧均返回真实 HTTP `404 Not Found` 状态码并渲染治愈系 404 页面（显式 `/404` 路由返回 `200 OK`）。
+爬虫 UA 与带 `?ssr=1` / `?render_preference=ssr` 的请求继续返回完整 SSR HTML（`/dynamics/{id}` 返回单条动态 SSR 详情页及专属 Open Graph 元信息）。
+管理端评论接口补充 `POST /api/admin/comments/{id}/reply`（以站长身份直接发布回复并定向入队回复提醒邮件）与 `POST /api/admin/comments/batch`（批量 `approve` / `hide` / `delete`，删除自动递归清理子评论磁盘附图）；`GET /api/admin/comments` 同步返回 `reply_to_comment_id`、`reply_to_name`、`parent_excerpt`、`parent_author` 与 `child_count`。
 
 ## 公开互动
 
@@ -194,9 +199,7 @@ UUID 必须存在于媒体库，数组顺序即 `position` 展示顺序，传 `[
 - `GET|POST /api/articles/{id}/comments`
 - `GET|POST /api/dynamics/{id}/comments`
 
-评论 POST 同时兼容 `application/json`（纯文字）与 `multipart/form-data`（带 1–3 张 `image` 图片，单张 ≤ 2 MiB，整包 ≤ 8 MiB，支持 JPG/PNG/WebP/GIF，允许纯图评论，并叠加单 IP 30 秒冷却与 24 小时 20 次带图限流），并接受可选 `parent_id` 实现楼中楼回复：父评论必须存在、已
-`visible`、同属当前文章/动态，且父评论本身不能再有父评论（只支持两层，
-违反返回 422）。
+评论 POST 同时兼容 `application/json`（纯文字）与 `multipart/form-data`（带 1–3 张 `image` 图片，单张 ≤ 2 MiB，整包 ≤ 8 MiB，支持 JPG/PNG/WebP/GIF，允许纯图评论，并叠加单 IP 30 秒冷却与 24 小时 20 次带图限流），并接受可选 `parent_id` 与 `reply_to_comment_id` 实现楼中楼回复：服务端校验目标评论存在、已 `visible` 且同属当前文章/动态，自动将 `parent_id` 归一化为根评论以维持两层结构，同时保留 `reply_to_comment_id` 让三级回复精准 `@对方` 并向实际被回复人发送回复提醒邮件。
 - `GET /api/articles/{id}/metrics`
 - `POST /api/articles/{id}/view`
 - `PUT|DELETE /api/articles/{id}/like`

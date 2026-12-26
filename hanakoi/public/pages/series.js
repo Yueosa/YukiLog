@@ -409,6 +409,7 @@ export class YukilogPageSeries extends YukilogElement {
                         data-seg="${seg}"
                         data-idx="${idx}"
                         data-loop-anchor="${idx === 0 ? seg : ''}"
+                        ${seg !== 'main' ? html`aria-hidden="true" inert` : ''}
                       ></yukilog-series-spot>
                     `,
                   ),
@@ -624,7 +625,33 @@ export class YukilogPageSeriesDetail extends YukilogElement {
   #pendingFlip = null;
   #pendingDir = 0;
 
+  #readQueryState() {
+    const params = new URLSearchParams(window.location.search);
+    const rawPage = Number.parseInt(params.get('page') || '', 10);
+    this.#page = Number.isFinite(rawPage) && rawPage >= 1 ? rawPage : 1;
+    const rawOrder = params.get('order');
+    this.#order = rawOrder === 'desc' ? 'desc' : 'asc';
+  }
+
+  #syncQueryUrl() {
+    const chapters = this.#series?.chapters || [];
+    const hasGroups = chapters.some((ch) => Boolean(ch.chapterLabel));
+    if (hasGroups) return;
+    const params = new URLSearchParams(window.location.search);
+    if (this.#page > 1) params.set('page', String(this.#page));
+    else params.delete('page');
+    if (this.#order === 'desc') params.set('order', 'desc');
+    else params.delete('order');
+    const qs = params.toString();
+    const nextUrl = `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`;
+    const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (nextUrl !== currentUrl) {
+      window.history.replaceState(window.history.state, '', nextUrl);
+    }
+  }
+
   onConnect() {
+    this.#readQueryState();
     onPageReveal(() => this.#playEntrance(), { signal: this.signal });
     window.addEventListener(
       'keydown',
@@ -639,10 +666,12 @@ export class YukilogPageSeriesDetail extends YukilogElement {
         if (e.key === 'ArrowLeft' && this.#page > 1) {
           this.#pendingDir = -1;
           this.#page -= 1;
+          this.#syncQueryUrl();
           this.requestRender();
         } else if (e.key === 'ArrowRight' && this.#page < totalPages) {
           this.#pendingDir = 1;
           this.#page += 1;
+          this.#syncQueryUrl();
           this.requestRender();
         }
       },
@@ -657,7 +686,7 @@ export class YukilogPageSeriesDetail extends YukilogElement {
 
   attributeChangedCallback(name, oldVal, newVal) {
     if (name === 'slug' && oldVal !== newVal && this.isConnected) {
-      this.#page = 1;
+      this.#readQueryState();
       this.#activeChapterIdx = 0;
       void this.#load();
       return;
@@ -669,13 +698,22 @@ export class YukilogPageSeriesDetail extends YukilogElement {
     const slug = this.getAttribute('slug');
     if (!slug) return;
     this.#loading = true;
-    this.#page = 1;
+    this.#readQueryState();
     this.#activeChapterIdx = 0;
     this.#contentEntered = isPageEntranceSuppressed();
     this.requestRender();
     try {
       this.#series = await publicApi.seriesDetail(slug);
       document.title = `${this.#series.name} · ${COMMON_COPY.brand}`;
+      const chapters = this.#series?.chapters || [];
+      const hasGroups = chapters.some((ch) => Boolean(ch.chapterLabel));
+      if (!hasGroups && chapters.length) {
+        const totalPages = Math.max(1, Math.ceil(chapters.length / PAGE_SIZE));
+        if (this.#page > totalPages) {
+          this.#page = totalPages;
+          this.#syncQueryUrl();
+        }
+      }
     } catch (err) {
       toast.error(err?.message || PUBLIC_COPY.series.notFound);
     } finally {
@@ -1060,8 +1098,9 @@ export class YukilogPageSeriesDetail extends YukilogElement {
         'change',
         (e) => {
           this.#pendingFlip = captureRects(this.root);
-          this.#order = e.detail.value;
+          this.#order = e.detail.value === 'desc' ? 'desc' : 'asc';
           this.#page = 1;
+          this.#syncQueryUrl();
           this.requestRender();
         },
         { signal: this.signal },
@@ -1073,6 +1112,7 @@ export class YukilogPageSeriesDetail extends YukilogElement {
       (e) => {
         this.#pendingDir = e.detail.page > this.#page ? 1 : -1;
         this.#page = e.detail.page;
+        this.#syncQueryUrl();
         this.requestRender();
       },
       { signal: this.signal },

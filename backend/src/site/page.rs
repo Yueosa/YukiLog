@@ -1,7 +1,7 @@
 //! SSR 书简版整页纸面框架模板（外链 `tokens.css` / `prose.css` / `paper.css`，含 Canonical/OG/Twitter Card/JSON-LD）。
 
 use askama::Template;
-use axum::response::Html;
+use axum::{http::Uri, response::Html};
 
 use super::{format::escape_html, view::SiteView};
 use crate::error::AppError;
@@ -13,7 +13,8 @@ use crate::error::AppError;
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="{{ site.description }}">
+  {% if noindex %}<meta name="robots" content="noindex,follow">
+  {% endif %}<meta name="description" content="{{ site.description }}">
   <link rel="canonical" href="{{ canonical_url }}">
   <meta property="og:title" content="{{ og_title }}">
   <meta property="og:description" content="{{ og_description }}">
@@ -47,14 +48,14 @@ use crate::error::AppError;
         <a class="nav-item{% if current_section == "friends" %} active{% endif %}" href="/friends">友链</a>
         <a class="nav-item{% if current_section == "search" %} active{% endif %}" href="/search">搜索</a>
       </div>
-      <a class="mode-switch" href="?render_preference=spa">沉浸版 ↗</a>
+      <a class="mode-switch" href="{{ spa_switch_href }}">沉浸版 ↗</a>
     </div>
   </nav>
   <aside id="ssr-compat-notice" class="compat-notice" role="status" hidden><div class="compat-notice-inner"><span>当前浏览器环境暂不满足沉浸版要求，已自动切换至书简版阅读。遇到显示或交互异常可查看 <a href="/articles/browsing-issues?ssr=1">《站点浏览帮助手册》</a>。</span></div></aside>
   <script>(function(){try{if(/[?&]compat_fallback=1(?:&|$)/.test(window.location.search)){var el=document.getElementById('ssr-compat-notice');if(el)el.hidden=false;}}catch(_){}})();</script>
   <main><div class="page">{{ content|safe }}</div></main>
   {% if site.mail_enabled %}<section class="subscribe" id="subscribe"><form method="post" action="/subscriptions"><strong>订阅更新</strong><input type="email" name="email" required maxlength="254" autocomplete="email" placeholder="you@example.com"><label><input type="checkbox" name="articles" checked>文章</label><label><input type="checkbox" name="series" checked>系列</label><label><input type="checkbox" name="dynamics">动态</label><button type="submit">订阅</button></form></section>{% endif %}
-  <footer class="site-footer"><span>© {{ site.owner_name }} · YukiLog · CC BY-NC-SA 4.0</span><span><a href="?render_preference=spa">切换沉浸版</a> · <a href="/articles/browsing-issues?ssr=1">浏览帮助手册</a> · <a href="/feed.xml">RSS</a>{% if site.mail_enabled %} · <a href="#subscribe">邮件订阅</a>{% endif %}</span></footer>
+  <footer class="site-footer"><span>© {{ site.owner_name }} · YukiLog · CC BY-NC-SA 4.0</span><span><a href="{{ spa_switch_href }}">切换沉浸版</a> · <a href="/articles/browsing-issues?ssr=1">浏览帮助手册</a> · <a href="/feed.xml">RSS</a>{% if site.mail_enabled %} · <a href="#subscribe">邮件订阅</a>{% endif %}</span></footer>
 </body>
 </html>"##,
     ext = "html"
@@ -71,6 +72,8 @@ struct PageTemplate<'a> {
     og_type: &'a str,
     og_image: &'a str,
     json_ld: &'a str,
+    spa_switch_href: &'a str,
+    noindex: bool,
 }
 
 pub(super) struct PageMeta {
@@ -80,6 +83,8 @@ pub(super) struct PageMeta {
     pub(super) og_type: String,
     pub(super) og_image: String,
     pub(super) json_ld: String,
+    pub(super) spa_switch_href: String,
+    pub(super) noindex: bool,
 }
 
 impl PageMeta {
@@ -91,8 +96,65 @@ impl PageMeta {
             og_type: "website".to_owned(),
             og_image: absolute_url(&site.origin, &site.avatar_url),
             json_ld: String::new(),
+            spa_switch_href: build_render_switch_href(canonical_path, "spa"),
+            noindex: false,
         }
     }
+
+    pub(super) fn with_request_uri(mut self, uri: &Uri) -> Self {
+        let target = uri
+            .path_and_query()
+            .map(|pq| pq.as_str())
+            .unwrap_or(&self.canonical_path);
+        self.spa_switch_href = build_render_switch_href(target, "spa");
+        self
+    }
+}
+
+/// 构造保留业务查询参数（`page`/`q`/`category`/`tag`/`year`/`sort` 等）的渲染模式切换链接，
+/// 同时剥离旧的 `ssr` / `render_preference` / `compat_fallback` 控制参数并规范化路径前缀。
+pub(super) fn build_render_switch_href(path_and_query: &str, preference: &str) -> String {
+    build_render_switch_href_with_extra(path_and_query, preference, &[])
+}
+
+pub(super) fn build_render_switch_href_with_extra(
+    path_and_query: &str,
+    preference: &str,
+    extra: &[&str],
+) -> String {
+    let without_fragment = path_and_query.split('#').next().unwrap_or(path_and_query);
+    let (raw_path, query) = without_fragment
+        .split_once('?')
+        .unwrap_or((without_fragment, ""));
+    let normalized_path = if raw_path.is_empty() {
+        "/".to_owned()
+    } else if raw_path.starts_with("//") {
+        format!("/{}", raw_path.trim_start_matches('/'))
+    } else if raw_path.starts_with('/') {
+        raw_path.to_owned()
+    } else {
+        format!("/{raw_path}")
+    };
+    let mut params: Vec<String> = query
+        .split('&')
+        .filter(|part| {
+            !part.is_empty()
+                && *part != "ssr"
+                && !part.starts_with("ssr=")
+                && *part != "render_preference"
+                && !part.starts_with("render_preference=")
+                && *part != "compat_fallback"
+                && !part.starts_with("compat_fallback=")
+        })
+        .map(str::to_owned)
+        .collect();
+    params.push(format!("render_preference={preference}"));
+    for item in extra {
+        if !item.is_empty() {
+            params.push((*item).to_owned());
+        }
+    }
+    format!("{normalized_path}?{}", params.join("&"))
 }
 
 pub(super) fn absolute_url(origin: &str, url: &str) -> String {
@@ -135,10 +197,33 @@ pub(super) fn page(
         og_type: &meta.og_type,
         og_image: &meta.og_image,
         json_ld: &meta.json_ld,
+        spa_switch_href: &meta.spa_switch_href,
+        noindex: meta.noindex,
     }
     .render()
     .map(Html)
     .map_err(|_| AppError::Internal("render page"))
+}
+
+/// 书简版 404 暖心纸面页（用于显式访问 `/404` 或未命中路由的 SSR 404 回退）。
+pub(super) fn render_not_found_page(site: &SiteView, uri: &Uri) -> Result<Html<String>, AppError> {
+    let mut meta = PageMeta::new(site, "页面走丢了", "/404").with_request_uri(uri);
+    meta.description =
+        "这一页好像在夜航途中走散了。摸摸头，没关系的，可以从首页、文章或搜索重新出发。".to_owned();
+    meta.noindex = true;
+    let path_note = if uri.path() != "/404" {
+        format!(
+            r#"<p class="not-found-path">迷路坐标：<code>{}</code></p>"#,
+            escape_html(uri.path())
+        )
+    } else {
+        String::new()
+    };
+    let content = format!(
+        r#"<section class="not-found-paper"><p class="kicker">404 · NIGHTFLIGHT</p><h1>这一页走丢啦</h1><p class="not-found-copy">摸摸头，没关系的——这条航线暂时还没有亮灯，也许是文章搬家了，或者地址少了一个字符。歇口气，从下面挑一盏灯继续逛吧。</p>{path_note}<nav class="not-found-actions" aria-label="快捷导航"><a class="not-found-btn primary" href="/">回到首页</a><a class="not-found-btn" href="/articles">浏览文章</a><a class="not-found-btn" href="/search">全站搜索</a><a class="not-found-btn" href="{}">沉浸版 ↗</a></nav></section>"#,
+        escape_html(&meta.spa_switch_href),
+    );
+    page(site, &meta, &content)
 }
 
 fn masthead_backdrop(site: &SiteView) -> String {
@@ -258,5 +343,72 @@ mod tests {
         assert!(html.contains(
             r#"<link rel="canonical" href="https://blog.example.com/dynamics/14a2a611">"#
         ));
+    }
+
+    #[test]
+    fn build_render_switch_href_preserves_query_and_strips_render_flags() {
+        assert_eq!(
+            build_render_switch_href("/articles?page=2&tag=rust&ssr=1", "spa"),
+            "/articles?page=2&tag=rust&render_preference=spa"
+        );
+        assert_eq!(
+            build_render_switch_href("/search?q=linux&render_preference=ssr", "spa"),
+            "/search?q=linux&render_preference=spa"
+        );
+        assert_eq!(
+            build_render_switch_href("/friends?compat_fallback=1", "ssr"),
+            "/friends?render_preference=ssr"
+        );
+        assert_eq!(
+            build_render_switch_href_with_extra(
+                "/articles?page=2&ssr=0",
+                "ssr",
+                &["compat_fallback=1"]
+            ),
+            "/articles?page=2&render_preference=ssr&compat_fallback=1"
+        );
+        assert_eq!(build_render_switch_href("/", "spa"), "/?render_preference=spa");
+        assert_eq!(
+            build_render_switch_href("//evil.com/path?q=1&ssr=1", "spa"),
+            "/evil.com/path?q=1&render_preference=spa"
+        );
+    }
+
+    #[test]
+    fn page_renders_dynamic_spa_switch_href_from_request_uri() {
+        let site = test_site();
+        let uri: Uri = "/articles?page=2&tag=rust&ssr=1".parse().unwrap();
+        let meta = PageMeta::new(&site, "文章", "/articles").with_request_uri(&uri);
+        let Html(html) = page(&site, &meta, "<p>list</p>").expect("render");
+        assert!(
+            html.contains(
+                r#"class="mode-switch" href="/articles?page=2&#38;tag=rust&#38;render_preference=spa""#
+            ) || html.contains(
+                r#"class="mode-switch" href="/articles?page=2&amp;tag=rust&amp;render_preference=spa""#
+            ),
+            "unexpected topbar mode-switch href in: {html}"
+        );
+        assert!(
+            html.contains(
+                r#"<a href="/articles?page=2&#38;tag=rust&#38;render_preference=spa">切换沉浸版</a>"#
+            ) || html.contains(
+                r#"<a href="/articles?page=2&amp;tag=rust&amp;render_preference=spa">切换沉浸版</a>"#
+            ),
+            "unexpected footer spa switch href in: {html}"
+        );
+    }
+
+    #[test]
+    fn not_found_page_renders_warm_copy_and_navigation_links() {
+        let site = test_site();
+        let uri: Uri = "/lost/path?ssr=1".parse().unwrap();
+        let Html(html) = render_not_found_page(&site, &uri).expect("render");
+        assert!(html.contains(r#"<meta name="robots" content="noindex,follow">"#));
+        assert!(html.contains("摸摸头"));
+        assert!(html.contains("<code>/lost/path</code>"));
+        assert!(html.contains(r#"href="/""#));
+        assert!(html.contains(r#"href="/articles""#));
+        assert!(html.contains(r#"href="/search""#));
+        assert!(html.contains(r#"href="/lost/path?render_preference=spa""#));
     }
 }

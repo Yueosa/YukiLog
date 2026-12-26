@@ -3,6 +3,7 @@
 pub use super::admin_accounts::Entity as AdminAccounts;
 pub use super::admin_notifications::Entity as AdminNotifications;
 pub use super::admin_sessions::Entity as AdminSessions;
+pub use super::arcade_scores::Entity as ArcadeScores;
 pub use super::article_likes::Entity as ArticleLikes;
 pub use super::article_metrics::Entity as ArticleMetrics;
 pub use super::article_tags::Entity as ArticleTags;

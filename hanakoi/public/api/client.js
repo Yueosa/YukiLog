@@ -71,6 +71,7 @@ function dynamicsPath({ page = 1, pageSize = 12, focus = '' } = {}) {
 
 export const publicApi = Object.freeze({
   site: () => cachedGet('/api/public/site', 300_000),
+  viewer: () => apiRequest('/api/public/viewer'),
 
   articles: (opts = {}) => cachedGet(articlesPath(opts), 60_000),
   articleDetail: (slug) => cachedGet(articleDetailPath(slug), 120_000),
@@ -207,4 +208,12 @@ export const publicApi = Object.freeze({
   applyFriendLink: (body) =>
     apiRequest('/api/friend-link-applications', { method: 'POST', body }),
   subscribe: (body) => apiRequest('/api/subscriptions', { method: 'POST', body }),
+
+  /* 404 夜樱 2048 排行榜端点（实时直连数据库，零前端本地存储；3s 短缓存防连跳撞 300ms 冷却） */
+  arcade2048Scores: () => cachedGet('/api/public/arcade/2048/scores', 3_000),
+  submitArcade2048Score: async (body) => {
+    const res = await apiRequest('/api/public/arcade/2048/scores', { method: 'POST', body });
+    invalidatePrefix('/api/public/arcade/2048/scores');
+    return res;
+  },
 });

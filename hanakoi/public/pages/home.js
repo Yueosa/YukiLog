@@ -60,6 +60,9 @@ export class YukilogPageHome extends YukilogElement {
   #mounted = false;
   #snapping = false;
   #wheelLockUntil = 0;
+  #heroReturnArmedUntil = 0;
+  #heroReturnReadyAt = 0;
+  #heroReturnHintTimer = 0;
   #settleTimer = 0;
   #revealTimer = 0;
   #contentRevealed = false;
@@ -95,6 +98,7 @@ export class YukilogPageHome extends YukilogElement {
     cancelSmoothScroll();
     clearTimeout(this.#settleTimer);
     clearTimeout(this.#revealTimer);
+    clearTimeout(this.#heroReturnHintTimer);
     this.#resolveListReady();
   }
 
@@ -244,9 +248,35 @@ export class YukilogPageHome extends YukilogElement {
     }
   }
 
+  #showHeroReturnHint(durationMs = 2600) {
+    const hint = this.$('#hero-return-hint');
+    if (!hint) return;
+    clearTimeout(this.#heroReturnHintTimer);
+    hint.classList.add('is-visible');
+    hint.setAttribute('aria-hidden', 'false');
+    this.#heroReturnHintTimer = setTimeout(() => {
+      this.#hideHeroReturnHint({ disarm: true });
+    }, durationMs);
+  }
+
+  #hideHeroReturnHint({ disarm = true } = {}) {
+    clearTimeout(this.#heroReturnHintTimer);
+    this.#heroReturnHintTimer = 0;
+    if (disarm) {
+      this.#heroReturnArmedUntil = 0;
+      this.#heroReturnReadyAt = 0;
+    }
+    const hint = this.$('#hero-return-hint');
+    if (hint) {
+      hint.classList.remove('is-visible');
+      hint.setAttribute('aria-hidden', 'true');
+    }
+  }
+
   /** 统一首屏 ↔ 内容区翻页调度（ENTER 按钮与鼠标滚轮共用 GPU 缓存壁纸樱雪斜切）。 */
   #flipHeroSection(goingDown, origin = {}) {
     if (this.#snapping) return;
+    this.#hideHeroReturnHint({ disarm: true });
     const h = this.#heroHeight();
     const targetY = goingDown ? h : 0;
     this.#snapping = true;
@@ -317,7 +347,8 @@ export class YukilogPageHome extends YukilogElement {
   /**
    * 首屏 ↔ 内容区整屏滚轮翻页（与 ENTER 统一采用首屏壁纸樱雪斜切）：
    * - 在首屏向下滚 → 触发樱雪斜切切入内容区顶部并分幕亮相；
-   * - 在内容区顶部向上滚 → 触发反向樱雪斜切回到首屏并播放全元素水波纹入场；
+   * - 在内容区顶部向上滚 → 首段先稳停内容区顶缘并弹出轻提示（260ms 惯性冷却 + 2.6s 二次上滚确认窗口），防惯性误触回弹；
+   * - 二次上滚 → 触发反向樱雪斜切回到首屏并播放全元素水波纹入场；
    * - 若光标在右侧可滚动面板内且面板还能滚，绝不劫持其内部滚轮。
    */
   #onWheel = (event) => {
@@ -333,17 +364,38 @@ export class YukilogPageHome extends YukilogElement {
 
     const h = this.#heroHeight();
     const y = window.scrollY;
-    if (this.#snapping || performance.now() < this.#wheelLockUntil) {
+    const now = performance.now();
+    if (this.#snapping || now < this.#wheelLockUntil) {
       if (y < h + 40) event.preventDefault();
       return;
     }
 
     const projectedY = y + event.deltaY;
-    if (event.deltaY > 0 && y < h - 8) {
+    if (event.deltaY > 0) {
+      if (this.#heroReturnArmedUntil > 0) {
+        this.#hideHeroReturnHint({ disarm: true });
+      }
+      if (y < h - 8) {
+        event.preventDefault();
+        this.#flipHeroSection(true, { x: event.clientX, y: event.clientY });
+      }
+      return;
+    }
+
+    if (event.deltaY < 0 && y > 4 && (y <= h + 24 || projectedY < h)) {
       event.preventDefault();
-      this.#flipHeroSection(true, { x: event.clientX, y: event.clientY });
-    } else if (event.deltaY < 0 && y > 4 && (y <= h + 24 || projectedY < h)) {
-      event.preventDefault();
+      if (now < this.#heroReturnReadyAt) {
+        if (y !== h) window.scrollTo({ top: h, behavior: 'instant' });
+        return;
+      }
+      if (this.#heroReturnArmedUntil <= now) {
+        window.scrollTo({ top: h, behavior: 'instant' });
+        this.#heroReturnArmedUntil = now + 2600;
+        this.#heroReturnReadyAt = now + 260;
+        this.#showHeroReturnHint(2600);
+        return;
+      }
+      this.#hideHeroReturnHint({ disarm: true });
       this.#flipHeroSection(false, { x: event.clientX, y: event.clientY });
     }
   };
@@ -354,6 +406,9 @@ export class YukilogPageHome extends YukilogElement {
     if (this.#snapping) return;
     const h = this.#heroHeight();
     const y = window.scrollY;
+    if (this.#heroReturnArmedUntil > 0 && y > h + 32) {
+      this.#hideHeroReturnHint({ disarm: true });
+    }
     if (y > 8 && y < h - 8) {
       this.#settleTimer = setTimeout(() => {
         if (this.#snapping) return;
@@ -400,7 +455,7 @@ export class YukilogPageHome extends YukilogElement {
     if (nextSort === this.#sort) return;
     const dir = (SORT_ORDER[nextSort] ?? 0) > (SORT_ORDER[this.#sort] ?? 0) ? 1 : -1;
     this.#sort = nextSort;
-    window.history.replaceState(null, '', nextSort === 'featured' ? '/' : `/?sort=${nextSort}`);
+    window.history.replaceState(window.history.state, '', nextSort === 'featured' ? '/' : `/?sort=${nextSort}`);
     this.#syncSortHeader();
     this.#loading = true;
     this.#renderFeed();
@@ -671,6 +726,11 @@ export class YukilogPageHome extends YukilogElement {
 
     return html`
       <yukilog-hero></yukilog-hero>
+
+      <div class="hero-return-hint" id="hero-return-hint" role="status" aria-live="polite" aria-hidden="true">
+        <yukilog-icon name="arrow-up" size="14"></yukilog-icon>
+        <span>${PUBLIC_COPY.home.wheelReturnHint}</span>
+      </div>
 
       <div class="grid-feed-rail" id="home-main">
         <main class="feed-col">

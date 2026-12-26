@@ -189,6 +189,7 @@ async fn extract_comment_submission(
     let mut website: Option<String> = None;
     let mut content = String::new();
     let mut parent_id: Option<Uuid> = None;
+    let mut reply_to_comment_id: Option<Uuid> = None;
     let mut images: Vec<Vec<u8>> = Vec::new();
 
     while let Some(mut field) = multipart
@@ -241,6 +242,19 @@ async fn extract_comment_submission(
                     );
                 }
             }
+            "reply_to_comment_id" => {
+                let raw = field
+                    .text()
+                    .await
+                    .map_err(|_| AppError::InvalidRequest("回复目标无效"))?;
+                let trimmed = raw.trim();
+                if !trimmed.is_empty() {
+                    reply_to_comment_id = Some(
+                        Uuid::parse_str(trimmed)
+                            .map_err(|_| AppError::InvalidRequest("回复目标格式无效"))?,
+                    );
+                }
+            }
             "image" | "images" => {
                 if images.len() >= MAX_COMMENT_IMAGES {
                     return Err(AppError::InvalidRequest("每条评论最多上传 3 张图片"));
@@ -267,6 +281,7 @@ async fn extract_comment_submission(
     Ok((
         CommentWrite {
             parent_id,
+            reply_to_comment_id,
             display_name,
             email,
             website,

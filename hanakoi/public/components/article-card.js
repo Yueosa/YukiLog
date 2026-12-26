@@ -40,7 +40,7 @@ export class YukilogArticleCard extends YukilogElement {
         <div class="article-copy">
           <div class="meta">
             ${art.category
-              ? html`<a class="cat" href="/articles?category=${art.category.slug}" data-spa>${art.category.name}</a>`
+              ? html`<a class="cat" href="/articles?category=${encodeURIComponent(art.category.slug)}" data-spa>${art.category.name}</a>`
               : html`<span></span>`}
             <time>${formatDotDate(art.publishedAt)}</time>
           </div>
@@ -48,7 +48,7 @@ export class YukilogArticleCard extends YukilogElement {
           ${art.summary ? html`<p class="summary">${art.summary}</p>` : ''}
           <div class="foot">
             <div class="tags">
-              ${(art.tags || []).map((t) => html`<a href="/articles?tag=${t.slug}" data-spa>#${t.name}</a>`)}
+              ${(art.tags || []).map((t) => html`<a href="/articles?tag=${encodeURIComponent(t.slug)}" data-spa>#${t.name}</a>`)}
             </div>
             <div class="stats">
               <span class="stat-item"><yukilog-icon name="eye" size="13"></yukilog-icon>${art.views}</span>

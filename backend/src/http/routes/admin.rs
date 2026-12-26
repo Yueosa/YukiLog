@@ -110,9 +110,14 @@ pub(super) fn routes() -> Router<AppState> {
         )
         // 评论
         .route("/api/admin/comments", get(comments::list_comments))
+        .route("/api/admin/comments/batch", post(comments::batch_comments))
         .route(
             "/api/admin/comments/{id}",
             put(comments::update_comment_status).delete(comments::delete_comment),
+        )
+        .route(
+            "/api/admin/comments/{id}/reply",
+            post(comments::reply_comment),
         )
         // 友链
         .route(

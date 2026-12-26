@@ -14,6 +14,28 @@ pub struct HeroBackgroundJson {
     pub size: Option<String>,
 }
 
+#[derive(Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PublicViewerResponse {
+    pub is_owner: bool,
+    pub display_name: Option<String>,
+    pub email: Option<String>,
+    pub website: Option<String>,
+    pub avatar_url: Option<String>,
+}
+
+impl PublicViewerResponse {
+    pub fn guest() -> Self {
+        Self {
+            is_owner: false,
+            display_name: None,
+            email: None,
+            website: None,
+            avatar_url: None,
+        }
+    }
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PublicSiteResponse {
@@ -190,6 +212,8 @@ pub struct CommentImageItem {
 pub struct CommentItem {
     pub id: Uuid,
     pub parent_id: Option<Uuid>,
+    pub reply_to_comment_id: Option<Uuid>,
+    pub reply_to_name: Option<String>,
     pub display_name: String,
     pub email: Option<String>,
     pub avatar_url: String,

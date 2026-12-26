@@ -1,5 +1,7 @@
 //! 公开站文章列表、文章详情与文章评论装配。
 
+use std::collections::HashMap;
+
 use sea_orm::{DatabaseConnection, prelude::Uuid};
 
 use super::{
@@ -11,7 +13,7 @@ use crate::{
     entities::{articles as article_entity, comment_media, comments},
     error::AppError,
     markup, repo,
-    service::interactions::comment_avatar_urls,
+    service::{comments::resolve_comment_avatar, settings as settings_service},
 };
 
 pub async fn articles(
@@ -134,19 +136,48 @@ pub async fn article_comments(
 ) -> Result<CommentListResponse, AppError> {
     let article = require(repo::public_query::find_published_article_by_slug(db, slug).await?)?;
     let models = repo::comments::list_visible_for_article(db, article.id).await?;
+    build_comment_list_response(db, models).await
+}
+
+pub(super) async fn build_comment_list_response(
+    db: &DatabaseConnection,
+    models: Vec<comments::Model>,
+) -> Result<CommentListResponse, AppError> {
     let ids: Vec<Uuid> = models.iter().map(|c| c.id).collect();
-    let mut media_map = repo::comment_media::load_for_comments(db, &ids).await?;
+    let media_map = repo::comment_media::load_for_comments(db, &ids).await?;
+    let owner_avatar = if models.iter().any(|c| c.is_owner) {
+        settings_service::resolve_owner_avatar_url(db).await?
+    } else {
+        None
+    };
+    Ok(assemble_comment_list(
+        models,
+        media_map,
+        owner_avatar.as_deref(),
+    ))
+}
+
+fn assemble_comment_list(
+    models: Vec<comments::Model>,
+    mut media_map: HashMap<Uuid, Vec<comment_media::Model>>,
+    owner_avatar_url: Option<&str>,
+) -> CommentListResponse {
+    let name_map: HashMap<Uuid, String> = models
+        .iter()
+        .map(|c| (c.id, c.display_name.clone()))
+        .collect();
     let total = models.len() as u64;
-    Ok(CommentListResponse {
-        items: models
-            .into_iter()
-            .map(|model| {
-                let media = media_map.remove(&model.id).unwrap_or_default();
-                comment_item(model, &media)
-            })
-            .collect(),
-        total,
-    })
+    let items = models
+        .into_iter()
+        .map(|model| {
+            let reply_to_name = model
+                .reply_to_comment_id
+                .and_then(|rid| name_map.get(&rid).cloned());
+            let media = media_map.remove(&model.id).unwrap_or_default();
+            comment_item(model, &media, reply_to_name, owner_avatar_url)
+        })
+        .collect();
+    CommentListResponse { items, total }
 }
 
 pub(super) async fn article_item(
@@ -192,13 +223,15 @@ pub(super) async fn article_item(
 pub(super) fn comment_item(
     model: comments::Model,
     media: &[comment_media::Model],
+    reply_to_name: Option<String>,
+    owner_avatar_url: Option<&str>,
 ) -> CommentItem {
-    let mut urls = comment_avatar_urls(model.website.as_deref(), model.email.as_deref());
-    let avatar_url = if urls.is_empty() {
-        String::new()
-    } else {
-        urls.remove(0)
-    };
+    let (avatar_url, avatar_fallbacks) = resolve_comment_avatar(
+        model.is_owner,
+        model.website.as_deref(),
+        model.email.as_deref(),
+        owner_avatar_url,
+    );
     let images = media
         .iter()
         .map(|item| {
@@ -220,10 +253,12 @@ pub(super) fn comment_item(
     CommentItem {
         id: model.id,
         parent_id: model.parent_id,
+        reply_to_comment_id: model.reply_to_comment_id,
+        reply_to_name,
         display_name: model.display_name,
         email: model.email,
         avatar_url,
-        avatar_fallbacks: urls,
+        avatar_fallbacks,
         website: model.website,
         is_owner: model.is_owner,
         content_html: escape_html(&model.content),
@@ -245,6 +280,7 @@ mod tests {
             article_id: None,
             dynamic_id: None,
             parent_id: None,
+            reply_to_comment_id: None,
             display_name: "来访者".to_owned(),
             email: Some("guest@example.com".to_owned()),
             website: Some("https://guest.example".to_owned()),
@@ -254,7 +290,7 @@ mod tests {
             is_owner: false,
             created_at: Utc::now().fixed_offset(),
         };
-        let item = comment_item(comment, &[]);
+        let item = comment_item(comment, &[], None, None);
         assert_eq!(
             item.content_html,
             "&lt;script&gt;alert(&#39;x&#39;)&lt;/script&gt;"
@@ -265,5 +301,44 @@ mod tests {
         assert_eq!(item.avatar_fallbacks.len(), 5);
         assert!(item.avatar_fallbacks.iter().any(|u| u.starts_with("https://gravatar.com/avatar/")));
         assert!(item.avatar_fallbacks.iter().any(|u| u == "https://guest.example/favicon.png"));
+    }
+
+    #[test]
+    fn assemble_comment_list_serializes_reply_to_fields_as_camel_case() {
+        let root_id = Uuid::from_u128(1);
+        let child_id = Uuid::from_u128(2);
+        let grand_id = Uuid::from_u128(3);
+        let now = Utc::now().fixed_offset();
+
+        let mk = |id, parent_id, reply_to_comment_id, name: &str| comments::Model {
+            id,
+            article_id: Some(Uuid::from_u128(9)),
+            dynamic_id: None,
+            parent_id,
+            reply_to_comment_id,
+            display_name: name.to_owned(),
+            email: None,
+            website: None,
+            content: "hello".to_owned(),
+            user_agent: None,
+            status: "visible".to_owned(),
+            is_owner: false,
+            created_at: now,
+        };
+
+        let resp = assemble_comment_list(
+            vec![
+                mk(root_id, None, None, "Alice"),
+                mk(child_id, Some(root_id), Some(root_id), "Bob"),
+                mk(grand_id, Some(root_id), Some(child_id), "Carol"),
+            ],
+            HashMap::new(),
+            None,
+        );
+        let json = serde_json::to_value(&resp).unwrap();
+        assert_eq!(json["total"], 3);
+        assert_eq!(json["items"][2]["replyToCommentId"], child_id.to_string());
+        assert_eq!(json["items"][2]["replyToName"], "Bob");
+        assert!(json["items"][2].get("reply_to_comment_id").is_none());
     }
 }
