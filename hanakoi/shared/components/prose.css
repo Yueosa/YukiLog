@@ -7,3 +7,74 @@
 .lm-prose video {
   height: auto;
 }
+
+/* 正文标题旁本节链接复制按钮（仅公开文章页启用 heading-anchors，悬停零尺寸变化防抖动） */
+.lm-prose .h-share-btn {
+  position: relative;
+  top: -1px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  margin-left: var(--yk-space-2);
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--yk-radius-pill);
+  background: transparent;
+  color: var(--yk-color-ink-faint);
+  vertical-align: middle;
+  cursor: pointer;
+  user-select: none;
+  opacity: 0.36;
+  transition:
+    opacity var(--yk-dur-fast) var(--yk-ease-out),
+    color var(--yk-dur-fast) var(--yk-ease-out),
+    background var(--yk-dur-fast) var(--yk-ease-out),
+    border-color var(--yk-dur-fast) var(--yk-ease-out),
+    transform var(--yk-dur-fast) var(--yk-ease-out);
+}
+
+.lm-prose :is(h3, h4) .h-share-btn {
+  width: 24px;
+  height: 24px;
+  margin-left: var(--yk-space-1-5);
+}
+
+.lm-prose :is(h5, h6) .h-share-btn {
+  width: 22px;
+  height: 22px;
+  margin-left: var(--yk-space-1-5);
+}
+
+.lm-prose :is(h1, h2, h3, h4, h5, h6):hover .h-share-btn,
+.lm-prose :is(h1, h2, h3, h4, h5, h6):focus-within .h-share-btn {
+  opacity: 0.88;
+  color: var(--yk-color-ink-muted);
+}
+
+.lm-prose .h-share-btn:hover,
+.lm-prose .h-share-btn:focus-visible {
+  opacity: 1;
+  color: var(--yk-color-primary-strong);
+  background: var(--yk-color-primary-soft);
+  border-color: color-mix(in srgb, var(--yk-color-primary) 38%, transparent);
+  outline: none;
+}
+
+.lm-prose .h-share-btn:active {
+  transform: scale(0.92);
+}
+
+.lm-prose .h-share-btn.is-copied {
+  opacity: 1;
+  color: var(--yk-color-success);
+  background: var(--yk-color-success-soft);
+  border-color: color-mix(in srgb, var(--yk-color-success) 38%, transparent);
+}
+
+@media (hover: none) {
+  .lm-prose .h-share-btn {
+    opacity: 0.62;
+  }
+}

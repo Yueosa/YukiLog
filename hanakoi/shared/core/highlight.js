@@ -160,6 +160,16 @@ export function scrollAndHighlightInRoot(
       if (scroll) {
         requestAnimationFrame(() => {
           el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          if (typeof el.animate === 'function') {
+            el.animate(
+              [
+                { backgroundColor: 'rgb(126 182 217 / 0%)', boxShadow: '0 0 0 0 rgb(126 182 217 / 0%)' },
+                { backgroundColor: 'rgb(126 182 217 / 18%)', boxShadow: '0 0 0 6px rgb(126 182 217 / 18%)', offset: 0.25 },
+                { backgroundColor: 'rgb(126 182 217 / 0%)', boxShadow: '0 0 0 0 rgb(126 182 217 / 0%)' },
+              ],
+              { duration: 1500, easing: 'ease-out' },
+            );
+          }
         });
       }
       return true;

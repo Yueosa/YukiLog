@@ -122,6 +122,8 @@ export const COMMON_COPY = Object.freeze({
     copyImage: '复制动态为图片',
     urlCopied: '已复制动态链接',
     urlCopyFailed: '复制链接失败，请手动复制',
+    copyHeadingLink: '复制本节链接',
+    headingLinkCopied: '已复制本节链接',
     generating: '正在生成分享图片…',
     imageSaved: '分享图片已保存',
     imageCopied: '分享图片已复制，可直接粘贴发送',
