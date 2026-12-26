@@ -273,6 +273,7 @@ Slug 历史表。部分索引 `articles_featured_idx` 只覆盖已发布且带�
 | `description` | 可选简介。 |
 | `application_email` | 友链申请者留下的联系邮箱；管理端添加时为 NULL。 |
 | `is_visible` | 是否在公开友链页显示。 |
+| `is_special_bond` | 是否为公开友链页顶部 `2×2`「特别同行者」联动展台目标（迁移 `012_friend_bond_config.sql` 新增，部分唯一索引 `friend_links_single_special_bond_idx` 保证全表最多 1 行生效）。 |
 | `sort_order` | 展示顺序。 |
 | `next_check_at` | 下次自动健康巡检时间（每次探测后顺延 24 小时）。 |
 | `last_checked_at` | 最近一次健康巡检时间。 |

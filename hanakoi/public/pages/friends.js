@@ -27,14 +27,9 @@ const sheet = await loadStyleSheet(new URL('./friends.css', import.meta.url));
 
 const PAGE_SIZE = 8;
 
-/** 专属 2×2 双卡联动展台匹配规则（按站点域名或名称匹配特别友链）。 */
-const SPECIAL_BOND_HOSTS = new Set(['www.cheese-zzz.cloud', 'cheese-zzz.cloud']);
-
+/** 专属 2×2 双卡联动展台匹配规则（由后端配置的 isSpecialBond 标志驱动）。 */
 function isSpecialBondFriend(item) {
-  if (!item) return false;
-  const host = String(item.host || '').trim().toLowerCase();
-  if (SPECIAL_BOND_HOSTS.has(host)) return true;
-  return String(item.name || '').trim().toLowerCase() === 'kal';
+  return Boolean(item?.isSpecialBond);
 }
 
 function hostOf(rawUrl) {

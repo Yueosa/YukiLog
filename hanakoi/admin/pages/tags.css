@@ -415,9 +415,10 @@
 }
 
 .form-stack {
+  margin: 0;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--yk-space-3);
 }
 
 .modal-desc {

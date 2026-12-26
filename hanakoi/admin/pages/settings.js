@@ -41,15 +41,23 @@ export class YukilogAdminSettings extends YukilogElement {
 
   #mounted = false;
   #draft = null;
+  #savedSnapshot = '';
+  #avatarMode = 'media'; // media | external
   #pickerTarget = null; // avatar | masthead | hero
   #focalIndex = -1;
   #saving = false;
   #pwCurrent = '';
   #pwNext = '';
+  #pwConfirm = '';
+  #pwShow = { current: false, next: false, confirm: false };
   #changingPw = false;
 
   onConnect() {
-    if (adminStore.settings) this.#draft = structuredClone(adminStore.settings);
+    if (adminStore.settings) {
+      this.#draft = structuredClone(adminStore.settings);
+      this.#avatarMode = this.#inferAvatarMode(this.#draft);
+      this.#markClean();
+    }
 
     adminStore.addEventListener(
       'change',
@@ -58,6 +66,8 @@ export class YukilogAdminSettings extends YukilogElement {
         if (kind === 'busy' || kind === 'overview') return;
         if (!this.#draft && adminStore.settings) {
           this.#draft = structuredClone(adminStore.settings);
+          this.#avatarMode = this.#inferAvatarMode(this.#draft);
+          this.#markClean();
           if (this.#mounted) this.#syncAllViews();
         }
       },
@@ -74,6 +84,56 @@ export class YukilogAdminSettings extends YukilogElement {
       },
       { signal: this.signal },
     );
+  }
+
+  #inferAvatarMode(d) {
+    if (!d) return 'media';
+    if (d.avatarMediaId) return 'media';
+    if ((d.avatarExternalUrl || '').trim()) return 'external';
+    return 'media';
+  }
+
+  #snapshotDraft() {
+    if (!this.#draft) return '';
+    const d = this.#draft;
+    return JSON.stringify({
+      siteTitle: String(d.siteTitle ?? ''),
+      siteDescription: String(d.siteDescription ?? ''),
+      ownerName: String(d.ownerName ?? ''),
+      avatarMediaId: this.#avatarMode === 'media' ? (d.avatarMediaId || null) : null,
+      avatarExternalUrl: this.#avatarMode === 'external' ? String(d.avatarExternalUrl ?? '').trim() : '',
+      mastheadMediaId: d.mastheadMediaId || null,
+      heroBackgroundMediaIds: (d.heroBackgroundMediaIds || []).map((item) =>
+        typeof item === 'string'
+          ? { mediaId: item, position: null, size: null }
+          : {
+              mediaId: item?.mediaId || '',
+              position: item?.position || null,
+              size: item?.size || null,
+            },
+      ),
+      heroTitle: String(d.heroTitle ?? ''),
+      heroTitleAccent: String(d.heroTitleAccent ?? ''),
+      heroQuote: String(d.heroQuote ?? ''),
+      socialLinks: (d.socialLinks || []).map((l) => ({
+        label: String(l?.label ?? ''),
+        url: String(l?.url ?? ''),
+      })),
+    });
+  }
+
+  #markClean() {
+    this.#savedSnapshot = this.#snapshotDraft();
+    window.dispatchEvent(new Event('yukilog:dirty-change'));
+  }
+
+  #notifyDirty() {
+    window.dispatchEvent(new Event('yukilog:dirty-change'));
+  }
+
+  hasUnsavedChanges() {
+    if (!this.#savedSnapshot || !this.#draft) return false;
+    return this.#snapshotDraft() !== this.#savedSnapshot;
   }
 
   #mediaMap() {
@@ -98,47 +158,41 @@ export class YukilogAdminSettings extends YukilogElement {
     setVal('[data-f="heroTitleAccent"]', d.heroTitleAccent || '');
     setVal('[data-f="heroQuote"]', d.heroQuote || '');
 
-    this.#renderAvatarBox();
+    this.#syncAvatarMode();
     this.#renderHeroLivePreview();
     this.#renderHeroGrid();
     this.#renderMastheadBox();
     this.#renderSocialList();
   }
 
+  #syncAvatarMode() {
+    const seg = this.$('#avatar-mode-seg');
+    if (seg && seg.value !== this.#avatarMode) seg.value = this.#avatarMode;
+    this.$('#avatar-media-panel')?.classList.toggle('is-hidden', this.#avatarMode !== 'media');
+    this.$('#avatar-external-panel')?.classList.toggle('is-hidden', this.#avatarMode !== 'external');
+    this.#renderAvatarBox();
+  }
+
   #renderAvatarBox() {
-    const host = this.$('#avatar-box-host');
-    if (!host || !this.#draft) return;
+    const previewHost = this.$('#avatar-preview-host');
+    const opsHost = this.$('#avatar-media-ops');
+    if (!previewHost || !this.#draft) return;
     const d = this.#draft;
     const c = ADMIN_COPY.settings;
-    const media = d.avatarMediaId ? this.#mediaMap().get(d.avatarMediaId) : null;
-    const avatarUrl = media?.url || d.avatarExternalUrl?.trim() || '';
+    const media = this.#avatarMode === 'media' && d.avatarMediaId ? this.#mediaMap().get(d.avatarMediaId) : null;
+    const avatarUrl = this.#avatarMode === 'media' ? (media?.url || '') : (d.avatarExternalUrl?.trim() || '');
     const initial = (d.ownerName || d.siteTitle || 'Y').slice(0, 1);
 
     renderInto(
-      host,
-      html`
-        <div class="avatar-ring">
-          ${avatarUrl
-            ? html`<button class="avatar-btn" type="button" data-zoom-avatar aria-label="${c.avatarZoomAria}">
-                <img class="avatar-img" src="${avatarUrl}" alt="${c.avatarAlt}" referrerpolicy="no-referrer">
-              </button>`
-            : html`<span class="avatar-img is-fallback">${initial}</span>`}
-        </div>
-        <div class="avatar-side">
-          <div class="avatar-hint">${c.fieldAvatarMedia}</div>
-          <div class="avatar-ops">
-            <yukilog-button size="sm" tone="secondary" pill data-pick="avatar">
-              ${d.avatarMediaId ? c.changeImage : c.pickFromLibrary}
-            </yukilog-button>
-            ${d.avatarMediaId
-              ? html`<yukilog-button size="sm" tone="ghost" pill data-clear="avatar">${c.clearSelection}</yukilog-button>`
-              : ''}
-          </div>
-        </div>
-      `,
+      previewHost,
+      avatarUrl
+        ? html`<button class="avatar-btn" type="button" data-zoom-avatar aria-label="${c.avatarZoomAria}">
+            <img class="avatar-img" src="${avatarUrl}" alt="${c.avatarAlt}" referrerpolicy="no-referrer">
+          </button>`
+        : html`<span class="avatar-img is-fallback">${initial}</span>`,
     );
 
-    const img = host.querySelector('img.avatar-img');
+    const img = previewHost.querySelector('img.avatar-img');
     img?.addEventListener('error', () => {
       const btn = img.closest('.avatar-btn');
       const span = document.createElement('span');
@@ -147,13 +201,27 @@ export class YukilogAdminSettings extends YukilogElement {
       if (btn) btn.replaceWith(span);
       else img.replaceWith(span);
     });
-    host.querySelector('[data-zoom-avatar]')?.addEventListener('click', () => {
+    previewHost.querySelector('[data-zoom-avatar]')?.addEventListener('click', () => {
       if (avatarUrl) openImageViewer([{ src: avatarUrl, alt: d.ownerName || c.avatarAlt }], 0);
     });
-    host.querySelector('[data-pick="avatar"]')?.addEventListener('click', () => this.#openMediaPicker('avatar'));
-    host.querySelector('[data-clear="avatar"]')?.addEventListener('click', () => {
+
+    if (!opsHost) return;
+    renderInto(
+      opsHost,
+      html`
+        <yukilog-button size="sm" tone="secondary" pill data-pick="avatar">
+          ${d.avatarMediaId ? c.changeImage : c.pickFromLibrary}
+        </yukilog-button>
+        ${d.avatarMediaId
+          ? html`<yukilog-button size="sm" tone="ghost" pill data-clear="avatar">${c.clearSelection}</yukilog-button>`
+          : ''}
+      `,
+    );
+    opsHost.querySelector('[data-pick="avatar"]')?.addEventListener('click', () => this.#openMediaPicker('avatar'));
+    opsHost.querySelector('[data-clear="avatar"]')?.addEventListener('click', () => {
       this.#draft.avatarMediaId = null;
       this.#renderAvatarBox();
+      this.#notifyDirty();
     });
   }
 
@@ -325,6 +393,7 @@ export class YukilogAdminSettings extends YukilogElement {
         this.#draft.heroBackgroundMediaIds = arr;
         this.#renderHeroGrid();
         this.#renderHeroLivePreview();
+        this.#notifyDirty();
       });
     }
     for (const btn of host.querySelectorAll('[data-hfocal]')) {
@@ -348,6 +417,7 @@ export class YukilogAdminSettings extends YukilogElement {
         this.#draft.heroBackgroundMediaIds = (this.#draft.heroBackgroundMediaIds || []).filter((_, idx) => idx !== i);
         this.#renderHeroGrid();
         this.#renderHeroLivePreview();
+        this.#notifyDirty();
       });
     }
   }
@@ -390,6 +460,7 @@ export class YukilogAdminSettings extends YukilogElement {
     host.querySelector('[data-clear="masthead"]')?.addEventListener('click', () => {
       this.#draft.mastheadMediaId = null;
       this.#renderMastheadBox();
+      this.#notifyDirty();
     });
   }
 
@@ -455,12 +526,14 @@ export class YukilogAdminSettings extends YukilogElement {
         this.#draft.socialLinks[idx].label = val;
         const iconSlot = host.querySelector(`[data-sl-icon="${idx}"] yukilog-icon`);
         if (iconSlot) iconSlot.setAttribute('name', resolveSocialIcon(val));
+        this.#notifyDirty();
       });
     }
     for (const input of host.querySelectorAll('[data-sl-url]')) {
       input.addEventListener('input', (e) => {
         const idx = Number(input.dataset.slUrl);
         this.#draft.socialLinks[idx].url = e.detail?.value ?? '';
+        this.#notifyDirty();
       });
     }
     for (const btn of host.querySelectorAll('[data-sl-move]')) {
@@ -472,6 +545,7 @@ export class YukilogAdminSettings extends YukilogElement {
         [arr[i], arr[j]] = [arr[j], arr[i]];
         this.#draft.socialLinks = arr;
         this.#renderSocialList();
+        this.#notifyDirty();
       });
     }
     for (const btn of host.querySelectorAll('[data-sl-del]')) {
@@ -479,6 +553,7 @@ export class YukilogAdminSettings extends YukilogElement {
         const idx = Number(btn.dataset.slDel);
         this.#draft.socialLinks = this.#draft.socialLinks.filter((_, i) => i !== idx);
         this.#renderSocialList();
+        this.#notifyDirty();
       });
     }
   }
@@ -506,8 +581,8 @@ export class YukilogAdminSettings extends YukilogElement {
       siteTitle: (d.siteTitle || '').trim(),
       siteDescription: d.siteDescription?.trim() || null,
       ownerName: (d.ownerName || '').trim(),
-      avatarMediaId: d.avatarMediaId || null,
-      avatarExternalUrl: d.avatarExternalUrl?.trim() || null,
+      avatarMediaId: this.#avatarMode === 'media' ? (d.avatarMediaId || null) : null,
+      avatarExternalUrl: this.#avatarMode === 'external' ? (d.avatarExternalUrl?.trim() || null) : null,
       mastheadMediaId: d.mastheadMediaId || null,
       heroBackgroundMediaIds: d.heroBackgroundMediaIds || [],
       heroTitle: (d.heroTitle || '').trim(),
@@ -525,6 +600,8 @@ export class YukilogAdminSettings extends YukilogElement {
       await adminStore.runQuiet(async () => {
         const updated = await adminApi.putSettings(body);
         this.#draft = structuredClone(updated);
+        this.#avatarMode = this.#inferAvatarMode(this.#draft);
+        this.#markClean();
         adminStore.setSettings(updated);
         await adminStore.loadPublicIdentity();
         this.#syncAllViews();
@@ -538,6 +615,7 @@ export class YukilogAdminSettings extends YukilogElement {
   async #changePassword() {
     if (this.#changingPw) return;
     if (this.#pwNext.length < 12) return toast.error(ADMIN_COPY.settings.passwordTooShort);
+    if (this.#pwNext !== this.#pwConfirm) return toast.error(ADMIN_COPY.auth.passwordMismatch);
     const btn = this.$('#btn-do-pw');
     this.#changingPw = true;
     btn?.setAttribute('loading', '');
@@ -546,6 +624,9 @@ export class YukilogAdminSettings extends YukilogElement {
         await adminApi.changePassword(this.#pwCurrent, this.#pwNext);
         this.#pwCurrent = '';
         this.#pwNext = '';
+        this.#pwConfirm = '';
+        this.#pwShow = { current: false, next: false, confirm: false };
+        this.$('#pw-form-host')?.replaceChildren();
         const modal = this.$('#pw-modal');
         if (modal) modal.open = false;
         await adminStore.logout();
@@ -591,12 +672,26 @@ export class YukilogAdminSettings extends YukilogElement {
               <h2>${c.sectionBasic}</h2>
             </header>
             <div class="panel-body">
-              <div class="avatar-strip" id="avatar-box-host"></div>
+              <div class="avatar-strip">
+                <div class="avatar-ring" id="avatar-preview-host"></div>
+                <div class="avatar-side">
+                  <div class="avatar-mode-bar">
+                    <span class="avatar-mode-label">${c.avatarModeLabel}</span>
+                    <yukilog-segmented id="avatar-mode-seg" value="${this.#avatarMode}" memory-key="admin:settings-avatar-mode"></yukilog-segmented>
+                  </div>
+                  <div class="avatar-media-panel" id="avatar-media-panel">
+                    <div class="avatar-hint">${c.fieldAvatarMedia}</div>
+                    <div class="avatar-ops" id="avatar-media-ops"></div>
+                  </div>
+                  <div class="avatar-external-panel is-hidden" id="avatar-external-panel">
+                    <yukilog-input label="${c.fieldAvatarUrl}" type="url" autocomplete="off" data-f="avatarExternalUrl"></yukilog-input>
+                  </div>
+                </div>
+              </div>
               <div class="field-pair">
                 <yukilog-input label="${c.fieldSiteTitle}" autocomplete="off" data-f="siteTitle"></yukilog-input>
                 <yukilog-input label="${c.fieldOwnerName}" autocomplete="off" data-f="ownerName"></yukilog-input>
               </div>
-              <yukilog-input label="${c.fieldAvatarUrl}" type="url" autocomplete="off" data-f="avatarExternalUrl"></yukilog-input>
               <yukilog-input label="${c.fieldSiteDesc}" maxlength="300" autocomplete="off" data-f="siteDescription"></yukilog-input>
             </div>
           </section>
@@ -664,6 +759,24 @@ export class YukilogAdminSettings extends YukilogElement {
   }
 
   onRendered() {
+    const avatarSeg = this.$('#avatar-mode-seg');
+    if (avatarSeg) {
+      avatarSeg.options = [
+        { value: 'media', label: ADMIN_COPY.settings.avatarModeMedia },
+        { value: 'external', label: ADMIN_COPY.settings.avatarModeExternal },
+      ];
+      avatarSeg.value = this.#avatarMode;
+      avatarSeg.addEventListener(
+        'change',
+        (e) => {
+          this.#avatarMode = e.detail?.value === 'external' ? 'external' : 'media';
+          this.#syncAvatarMode();
+          this.#notifyDirty();
+        },
+        { signal: this.signal },
+      );
+    }
+
     if (this.#draft) this.#syncAllViews();
 
     for (const key of ['siteTitle', 'ownerName', 'siteDescription', 'avatarExternalUrl', 'heroTitle', 'heroTitleAccent', 'heroQuote']) {
@@ -672,10 +785,11 @@ export class YukilogAdminSettings extends YukilogElement {
         (e) => {
           if (!this.#draft) return;
           this.#draft[key] = e.detail?.value ?? '';
-          if (key === 'avatarExternalUrl' || key === 'ownerName') this.#renderAvatarBox();
+          if (key === 'avatarExternalUrl' || key === 'ownerName' || key === 'siteTitle') this.#renderAvatarBox();
           if (key === 'heroTitle' || key === 'heroTitleAccent' || key === 'heroQuote' || key === 'siteDescription' || key === 'siteTitle') {
             this.#renderHeroLivePreview();
           }
+          this.#notifyDirty();
         },
         { signal: this.signal },
       );
@@ -703,6 +817,7 @@ export class YukilogAdminSettings extends YukilogElement {
           this.#renderHeroLivePreview();
         }
         this.#pickerTarget = null;
+        this.#notifyDirty();
       },
       { signal: this.signal },
     );
@@ -722,6 +837,7 @@ export class YukilogAdminSettings extends YukilogElement {
         this.#draft.heroBackgroundMediaIds = list;
         this.#renderHeroGrid();
         this.#renderHeroLivePreview();
+        this.#notifyDirty();
       },
       { signal: this.signal },
     );
@@ -736,6 +852,7 @@ export class YukilogAdminSettings extends YukilogElement {
         this.#draft.heroBackgroundMediaIds = list;
         this.#renderHeroGrid();
         this.#renderHeroLivePreview();
+        this.#notifyDirty();
       },
       { signal: this.signal },
     );
@@ -749,6 +866,7 @@ export class YukilogAdminSettings extends YukilogElement {
         if (cur.length >= 12) return;
         this.#draft.socialLinks = [...cur, { label: '', url: '' }];
         this.#renderSocialList();
+        this.#notifyDirty();
       },
       { signal: this.signal },
     );
@@ -757,28 +875,113 @@ export class YukilogAdminSettings extends YukilogElement {
     // 修改密码弹窗（按需挂载/销毁密码输入框，绝不触发浏览器对设置页表单误填充管理员用户名）
     const pwModal = this.$('#pw-modal');
     const pwHost = this.$('#pw-form-host');
+    const auth = ADMIN_COPY.auth;
     const unmountPwForm = () => {
       this.#pwCurrent = '';
       this.#pwNext = '';
+      this.#pwConfirm = '';
+      this.#pwShow = { current: false, next: false, confirm: false };
       pwHost?.replaceChildren();
+    };
+    const syncMismatchHint = () => {
+      const hint = pwHost?.querySelector('#pw-mismatch-hint');
+      if (!hint) return;
+      const mismatch = Boolean(this.#pwConfirm && this.#pwNext !== this.#pwConfirm);
+      hint.classList.toggle('is-hidden', !mismatch);
     };
     const mountPwForm = () => {
       if (!pwHost) return;
       this.#pwCurrent = '';
       this.#pwNext = '';
+      this.#pwConfirm = '';
+      this.#pwShow = { current: false, next: false, confirm: false };
       renderInto(
         pwHost,
         html`
-          <form class="pw-stack" id="pw-inner-form">
+          <form class="pw-stack" id="pw-form">
             <input type="text" autocomplete="username" value="${adminStore.admin?.username || ''}" hidden>
-            <yukilog-input label="${ADMIN_COPY.auth.currentPassword}" type="password" autocomplete="current-password" data-pw="current"></yukilog-input>
-            <yukilog-input label="${ADMIN_COPY.auth.newPassword}" type="password" autocomplete="new-password" data-pw="next"></yukilog-input>
+            <div class="pw-field-row">
+              <yukilog-input label="${auth.currentPassword}" type="password" autocomplete="current-password" data-pw="current"></yukilog-input>
+              <div class="pw-eye-cell">
+                <yukilog-button
+                  class="pw-eye-btn"
+                  icon
+                  size="xs"
+                  tone="ghost"
+                  data-pw-toggle="current"
+                  data-tip="${auth.showPasswordAria}"
+                  aria-label="${auth.showPasswordAria}"
+                  aria-pressed="false"
+                >
+                  <yukilog-icon name="eye" size="15"></yukilog-icon>
+                </yukilog-button>
+              </div>
+            </div>
+            <div class="pw-field-row">
+              <yukilog-input label="${auth.newPassword}" type="password" autocomplete="new-password" data-pw="next"></yukilog-input>
+              <div class="pw-eye-cell">
+                <yukilog-button
+                  class="pw-eye-btn"
+                  icon
+                  size="xs"
+                  tone="ghost"
+                  data-pw-toggle="next"
+                  data-tip="${auth.showPasswordAria}"
+                  aria-label="${auth.showPasswordAria}"
+                  aria-pressed="false"
+                >
+                  <yukilog-icon name="eye" size="15"></yukilog-icon>
+                </yukilog-button>
+              </div>
+            </div>
+            <div class="pw-field-row">
+              <yukilog-input label="${auth.confirmNewPassword}" type="password" autocomplete="new-password" data-pw="confirm"></yukilog-input>
+              <div class="pw-eye-cell">
+                <yukilog-button
+                  class="pw-eye-btn"
+                  icon
+                  size="xs"
+                  tone="ghost"
+                  data-pw-toggle="confirm"
+                  data-tip="${auth.showPasswordAria}"
+                  aria-label="${auth.showPasswordAria}"
+                  aria-pressed="false"
+                >
+                  <yukilog-icon name="eye" size="15"></yukilog-icon>
+                </yukilog-button>
+              </div>
+            </div>
+            <p class="pw-mismatch is-hidden" id="pw-mismatch-hint" role="alert">${auth.passwordMismatch}</p>
           </form>
         `,
       );
-      pwHost.querySelector('[data-pw="current"]')?.addEventListener('input', (e) => { this.#pwCurrent = e.detail?.value ?? ''; });
-      pwHost.querySelector('[data-pw="next"]')?.addEventListener('input', (e) => { this.#pwNext = e.detail?.value ?? ''; });
-      pwHost.querySelector('#pw-inner-form')?.addEventListener('submit', (e) => {
+      pwHost.querySelector('[data-pw="current"]')?.addEventListener('input', (e) => {
+        this.#pwCurrent = e.detail?.value ?? '';
+      });
+      pwHost.querySelector('[data-pw="next"]')?.addEventListener('input', (e) => {
+        this.#pwNext = e.detail?.value ?? '';
+        syncMismatchHint();
+      });
+      pwHost.querySelector('[data-pw="confirm"]')?.addEventListener('input', (e) => {
+        this.#pwConfirm = e.detail?.value ?? '';
+        syncMismatchHint();
+      });
+      for (const toggleBtn of pwHost.querySelectorAll('[data-pw-toggle]')) {
+        toggleBtn.addEventListener('click', () => {
+          const key = toggleBtn.dataset.pwToggle;
+          if (!key) return;
+          const visible = !this.#pwShow[key];
+          this.#pwShow[key] = visible;
+          const input = pwHost.querySelector(`[data-pw="${key}"]`);
+          if (input) input.setAttribute('type', visible ? 'text' : 'password');
+          const tip = visible ? auth.hidePasswordAria : auth.showPasswordAria;
+          toggleBtn.setAttribute('tone', visible ? 'primary' : 'ghost');
+          toggleBtn.setAttribute('data-tip', tip);
+          toggleBtn.setAttribute('aria-label', tip);
+          toggleBtn.setAttribute('aria-pressed', visible ? 'true' : 'false');
+        });
+      }
+      pwHost.querySelector('#pw-form')?.addEventListener('submit', (e) => {
         e.preventDefault();
         void this.#changePassword();
       });

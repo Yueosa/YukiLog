@@ -60,11 +60,16 @@ export const adminApi = Object.freeze({
   createCategory: (body) => apiRequest('/api/admin/categories', { method: 'POST', body }),
   updateCategory: (id, body) => apiRequest(`/api/admin/categories/${id}`, { method: 'PUT', body }),
   deleteCategory: (id) => apiRequest(`/api/admin/categories/${id}`, { method: 'DELETE' }),
+  migrateCategory: (id, target_category_id) =>
+    apiRequest(`/api/admin/categories/${id}/migrate`, { method: 'POST', body: { target_category_id } }),
 
   listTags: () => apiRequest('/api/admin/tags'),
   createTag: (body) => apiRequest('/api/admin/tags', { method: 'POST', body }),
   updateTag: (id, body) => apiRequest(`/api/admin/tags/${id}`, { method: 'PUT', body }),
   deleteTag: (id) => apiRequest(`/api/admin/tags/${id}`, { method: 'DELETE' }),
+  mergeTag: (id, target_tag_id) =>
+    apiRequest(`/api/admin/tags/${id}/merge`, { method: 'POST', body: { target_tag_id } }),
+  cleanUnusedTags: () => apiRequest('/api/admin/tags/clean-unused', { method: 'POST' }),
 
   /* 评论 */
   listComments: () => apiRequest('/api/admin/comments'),
@@ -93,6 +98,8 @@ export const adminApi = Object.freeze({
   createFriend: (body) => apiRequest('/api/admin/friend-links', { method: 'POST', body }),
   updateFriend: (id, body) => apiRequest(`/api/admin/friend-links/${id}`, { method: 'PUT', body }),
   deleteFriend: (id) => apiRequest(`/api/admin/friend-links/${id}`, { method: 'DELETE' }),
+  rejectFriend: (id, body = {}) =>
+    apiRequest(`/api/admin/friend-links/${id}/reject`, { method: 'POST', body }),
   checkFriend: (id) => apiRequest(`/api/admin/friend-links/${id}/check`, { method: 'POST' }),
 
   /* 通知 */

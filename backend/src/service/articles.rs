@@ -30,6 +30,8 @@ pub struct ArticleWrite {
     pub series_order: Option<i32>,
     #[serde(default, alias = "seriesTitle")]
     pub series_title: Option<String>,
+    #[serde(default, alias = "publishedAt")]
+    pub published_at: Option<DateTime<FixedOffset>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -50,6 +52,8 @@ pub struct ArticleDto {
     pub series_title: Option<String>,
     pub chapter_id: Option<Uuid>,
     pub section_number: Option<i32>,
+    pub view_count: i64,
+    pub like_count: i64,
     pub created_at: DateTime<FixedOffset>,
     pub updated_at: DateTime<FixedOffset>,
     pub tag_ids: Vec<Uuid>,
@@ -57,6 +61,7 @@ pub struct ArticleDto {
 
 #[derive(Debug, Default, Deserialize)]
 pub struct PublishWrite {
+    #[serde(default, alias = "publishedAt")]
     pub published_at: Option<DateTime<FixedOffset>>,
 }
 
@@ -69,11 +74,13 @@ pub async fn list_all(db: &DatabaseConnection) -> Result<Vec<ArticleDto>, AppErr
     let models = repo::articles::list_all(db).await?;
     let ids: Vec<Uuid> = models.iter().map(|m| m.id).collect();
     let mut tags_map = repo::articles::list_tag_ids_batch(db, &ids).await?;
+    let mut metrics_map = repo::articles::list_metrics_batch(db, &ids).await?;
     Ok(models
         .into_iter()
         .map(|model| {
             let tag_ids = tags_map.remove(&model.id).unwrap_or_default();
-            dto_from(model, tag_ids)
+            let metrics = metrics_map.remove(&model.id).unwrap_or((0, 0));
+            dto_from(model, tag_ids, metrics)
         })
         .collect())
 }
@@ -110,7 +117,7 @@ pub async fn create(db: &DatabaseConnection, input: ArticleWrite) -> Result<Arti
     tag_ids.dedup();
     repo::articles::replace_tags(&tx, model.id, &tag_ids).await?;
     tx.commit().await?;
-    Ok(dto_from(model, tag_ids))
+    Ok(dto_from(model, tag_ids, (0, 0)))
 }
 
 pub async fn update(
@@ -124,6 +131,7 @@ pub async fn update(
         .ok_or(AppError::NotFound)?;
     ensure_image_media(&tx, input.cover_media_id, "封面媒体不存在", "封面必须是图片").await?;
     validate_series_membership(&tx, input.series_id, input.series_order).await?;
+    let published_at = resolve_update_published_at(&model.status, input.published_at);
     let updated = repo::articles::update(
         &tx,
         model,
@@ -138,6 +146,7 @@ pub async fn update(
             allow_comments: input.allow_comments,
             series_order: input.series_order,
             series_title: normalize_optional_text(input.series_title),
+            published_at,
         },
     )
     .await?;
@@ -145,8 +154,12 @@ pub async fn update(
     tag_ids.sort_unstable();
     tag_ids.dedup();
     repo::articles::replace_tags(&tx, id, &tag_ids).await?;
+    let metrics = repo::articles::find_metrics(&tx, id)
+        .await?
+        .map(|row| (row.view_count, row.like_count))
+        .unwrap_or((0, 0));
     tx.commit().await?;
-    Ok(dto_from(updated, tag_ids))
+    Ok(dto_from(updated, tag_ids, metrics))
 }
 
 pub async fn delete(
@@ -170,21 +183,23 @@ pub async fn publish(
     input: Option<PublishWrite>,
 ) -> Result<ArticleDto, AppError> {
     let now = Utc::now().fixed_offset();
-    let publish_at = resolve_publish_at(input, now);
+    let requested_publish_at = input.and_then(|item| item.published_at);
     let tx = db.begin().await?;
     let model = repo::articles::lock_by_id(&tx, id)
         .await?
         .ok_or(AppError::NotFound)?;
-    let updated = if model.status == ContentStatus::Published.as_str()
-        && model.published_at.is_some_and(|ts| ts <= now)
-    {
-        model
-    } else {
-        let updated = repo::articles::set_published(&tx, model, publish_at).await?;
-        if crate::service::subscriptions::mail_enabled() {
-            repo::deliveries::queue_article_published(&tx, id, publish_at).await?;
+    let updated = match decide_publish_action(&model.status, model.published_at, requested_publish_at, now) {
+        PublishAction::Noop => model,
+        PublishAction::UpdatePublishedAtOnly(ts) => {
+            repo::articles::set_published(&tx, model, ts).await?
         }
-        updated
+        PublishAction::PublishAndQueue(publish_at) => {
+            let updated = repo::articles::set_published(&tx, model, publish_at).await?;
+            if crate::service::subscriptions::mail_enabled() {
+                repo::deliveries::queue_article_published(&tx, id, publish_at).await?;
+            }
+            updated
+        }
     };
     tx.commit().await?;
     to_dto(db, updated).await
@@ -232,6 +247,43 @@ async fn validate_series_membership(
     Ok(())
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum PublishAction {
+    Noop,
+    UpdatePublishedAtOnly(DateTime<FixedOffset>),
+    PublishAndQueue(DateTime<FixedOffset>),
+}
+
+fn decide_publish_action(
+    status: &str,
+    current_published_at: Option<DateTime<FixedOffset>>,
+    requested_published_at: Option<DateTime<FixedOffset>>,
+    now: DateTime<FixedOffset>,
+) -> PublishAction {
+    let already_live = status == ContentStatus::Published.as_str()
+        && current_published_at.is_some_and(|ts| ts <= now);
+    if already_live {
+        match requested_published_at {
+            Some(ts) => PublishAction::UpdatePublishedAtOnly(ts),
+            None => PublishAction::Noop,
+        }
+    } else {
+        PublishAction::PublishAndQueue(requested_published_at.unwrap_or(now))
+    }
+}
+
+/// 仅已发布文章允许通过编辑接口覆盖 `published_at`（草稿受 `articles_publish_state_valid` 约束必须保持 `NULL`）。
+fn resolve_update_published_at(
+    status: &str,
+    requested: Option<DateTime<FixedOffset>>,
+) -> Option<DateTime<FixedOffset>> {
+    if status == ContentStatus::Published.as_str() {
+        requested
+    } else {
+        None
+    }
+}
+
 pub(crate) fn resolve_publish_at(
     input: Option<PublishWrite>,
     now: DateTime<FixedOffset>,
@@ -241,10 +293,14 @@ pub(crate) fn resolve_publish_at(
 
 async fn to_dto(db: &DatabaseConnection, model: articles::Model) -> Result<ArticleDto, AppError> {
     let tag_ids = repo::articles::list_tag_ids(db, model.id).await?;
-    Ok(dto_from(model, tag_ids))
+    let metrics = repo::articles::find_metrics(db, model.id)
+        .await?
+        .map(|row| (row.view_count, row.like_count))
+        .unwrap_or((0, 0));
+    Ok(dto_from(model, tag_ids, metrics))
 }
 
-fn dto_from(article: articles::Model, tag_ids: Vec<Uuid>) -> ArticleDto {
+fn dto_from(article: articles::Model, tag_ids: Vec<Uuid>, metrics: (i64, i64)) -> ArticleDto {
     ArticleDto {
         id: article.id,
         category_id: article.category_id,
@@ -262,6 +318,8 @@ fn dto_from(article: articles::Model, tag_ids: Vec<Uuid>) -> ArticleDto {
         series_title: article.series_title,
         chapter_id: article.chapter_id,
         section_number: article.section_number,
+        view_count: metrics.0,
+        like_count: metrics.1,
         created_at: article.created_at,
         updated_at: article.updated_at,
         tag_ids,
@@ -350,5 +408,72 @@ mod tests {
         assert_eq!(item.series_id, Some(series_id));
         assert_eq!(item.series_order, Some(0));
         assert_eq!(item.series_title.as_deref(), Some("序章"));
+    }
+
+    #[test]
+    fn article_write_accepts_snake_and_camel_published_at() {
+        let ts = DateTime::parse_from_rfc3339("2026-09-15T10:30:00+08:00").unwrap();
+        let snake: ArticleWrite = serde_json::from_value(serde_json::json!({
+            "category_id": Uuid::from_u128(1),
+            "cover_media_id": null,
+            "title": "标题",
+            "slug": "slug",
+            "summary": null,
+            "body_markdown": "正文",
+            "allow_comments": true,
+            "published_at": "2026-09-15T10:30:00+08:00"
+        }))
+        .unwrap();
+        assert_eq!(snake.published_at, Some(ts));
+
+        let camel: ArticleWrite = serde_json::from_value(serde_json::json!({
+            "category_id": Uuid::from_u128(1),
+            "cover_media_id": null,
+            "title": "标题",
+            "slug": "slug",
+            "summary": null,
+            "body_markdown": "正文",
+            "allow_comments": true,
+            "publishedAt": "2026-09-15T10:30:00+08:00"
+        }))
+        .unwrap();
+        assert_eq!(camel.published_at, Some(ts));
+    }
+
+    #[test]
+    fn decide_publish_action_updates_published_at_without_requeueing_live_articles() {
+        let now = DateTime::parse_from_rfc3339("2026-10-04T12:00:00+08:00").unwrap();
+        let earlier = DateTime::parse_from_rfc3339("2026-10-01T08:00:00+08:00").unwrap();
+        let edited = DateTime::parse_from_rfc3339("2026-09-20T09:00:00+08:00").unwrap();
+        let future = DateTime::parse_from_rfc3339("2026-10-10T08:00:00+08:00").unwrap();
+
+        assert_eq!(
+            decide_publish_action("published", Some(earlier), None, now),
+            PublishAction::Noop
+        );
+        assert_eq!(
+            decide_publish_action("published", Some(earlier), Some(edited), now),
+            PublishAction::UpdatePublishedAtOnly(edited)
+        );
+        assert_eq!(
+            decide_publish_action("published", Some(future), Some(edited), now),
+            PublishAction::PublishAndQueue(edited)
+        );
+        assert_eq!(
+            decide_publish_action("draft", None, None, now),
+            PublishAction::PublishAndQueue(now)
+        );
+        assert_eq!(
+            decide_publish_action("draft", None, Some(future), now),
+            PublishAction::PublishAndQueue(future)
+        );
+    }
+
+    #[test]
+    fn resolve_update_published_at_only_applies_to_published_articles() {
+        let ts = DateTime::parse_from_rfc3339("2026-09-15T10:30:00+08:00").unwrap();
+        assert_eq!(resolve_update_published_at("published", Some(ts)), Some(ts));
+        assert_eq!(resolve_update_published_at("published", None), None);
+        assert_eq!(resolve_update_published_at("draft", Some(ts)), None);
     }
 }

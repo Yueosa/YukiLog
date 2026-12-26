@@ -15,9 +15,35 @@ import { openImageViewer } from '../../shared/components/image-viewer.js';
 import { paletteFor } from '../../shared/components/cover.js';
 import { adminApi } from '../api/client.js';
 import { observePageFit } from '../components/page-fit.js';
+import { readHashParams, writeHashParams } from '../state/hash-query.js';
 import { adminStore } from '../state/store.js';
 
+const SUB_QUERY_DEFAULTS = Object.freeze({
+  tab: 'subscribers',
+  status: 'all',
+  channel: 'all',
+  q: '',
+  page: 1,
+});
+const DEL_QUERY_DEFAULTS = Object.freeze({
+  tab: 'subscribers',
+  delStatus: 'all',
+  delKind: 'all',
+  q: '',
+  page: 1,
+});
+const VALID_TABS = new Set(['subscribers', 'deliveries']);
+const VALID_SUB_STATUS = new Set(['all', 'active', 'pending', 'unsubscribed']);
+const VALID_CHANNELS = new Set(['all', 'articles', 'series', 'dynamics']);
+const VALID_DEL_STATUS = new Set(['all', 'sent', 'pending', 'problem', 'cancelled']);
+const VALID_DEL_KIND = new Set(['all', 'confirmation', 'reply', 'article', 'dynamic']);
+
 const sheet = await loadStyleSheet(new URL('./subscriptions.css', import.meta.url));
+
+function parsePageParam(raw) {
+  const n = Number.parseInt(raw || '', 10);
+  return Number.isFinite(n) && n >= 1 ? n : 1;
+}
 
 function splitEmail(email) {
   const s = String(email || '').trim();
@@ -87,11 +113,145 @@ export class YukilogAdminSubscriptions extends YukilogElement {
   #delPageSize = 10;
   #delFit = null;
   #delTotalPages = 1;
+  #subFitReady = false;
+  #delFitReady = false;
+  #pinnedSubPage = 0;
+  #pinnedDelPage = 0;
   #switchingTab = false;
 
   #pendingDeleteSub = null;
 
+  #applyParams(params, { pinPages = false } = {}) {
+    const rawTab = params.get('tab') || '';
+    const nextTab = VALID_TABS.has(rawTab) ? rawTab : 'subscribers';
+    const rawStatus = params.get('status') || '';
+    const rawDelStatus = params.get('delStatus') || '';
+    const rawChannel = params.get('channel') || '';
+    const rawDelKind = params.get('delKind') || params.get('kind') || '';
+    const rawQ = params.get('q') || '';
+    const rawPage = parsePageParam(params.get('page'));
+
+    let nextSubStatus = this.#subStatus;
+    let nextSubChannel = this.#subChannel;
+    let nextSubQuery = this.#subQuery;
+    let nextSubPage = this.#subPage;
+    let nextDelStatus = this.#delStatus;
+    let nextDelKind = this.#delKind;
+    let nextDelQuery = this.#delQuery;
+    let nextDelPage = this.#delPage;
+
+    if (nextTab === 'deliveries') {
+      nextDelStatus = VALID_DEL_STATUS.has(rawDelStatus)
+        ? rawDelStatus
+        : VALID_DEL_STATUS.has(rawStatus)
+          ? rawStatus
+          : 'all';
+      nextDelKind = VALID_DEL_KIND.has(rawDelKind) ? rawDelKind : 'all';
+      nextDelQuery = rawQ;
+      nextDelPage = rawPage;
+      nextSubStatus = rawDelStatus && VALID_SUB_STATUS.has(rawStatus) ? rawStatus : 'all';
+      nextSubChannel = VALID_CHANNELS.has(rawChannel) ? rawChannel : 'all';
+      nextSubQuery = '';
+      nextSubPage = 1;
+    } else {
+      nextSubStatus = VALID_SUB_STATUS.has(rawStatus) ? rawStatus : 'all';
+      nextSubChannel = VALID_CHANNELS.has(rawChannel) ? rawChannel : 'all';
+      nextSubQuery = rawQ;
+      nextSubPage = rawPage;
+      nextDelStatus = VALID_DEL_STATUS.has(rawDelStatus) ? rawDelStatus : 'all';
+      nextDelKind = VALID_DEL_KIND.has(rawDelKind) ? rawDelKind : 'all';
+      nextDelQuery = '';
+      nextDelPage = 1;
+    }
+
+    const tabChanged = nextTab !== this.#tab;
+    const subChanged =
+      nextSubStatus !== this.#subStatus ||
+      nextSubChannel !== this.#subChannel ||
+      nextSubQuery !== this.#subQuery ||
+      nextSubPage !== this.#subPage;
+    const delChanged =
+      nextDelStatus !== this.#delStatus ||
+      nextDelKind !== this.#delKind ||
+      nextDelQuery !== this.#delQuery ||
+      nextDelPage !== this.#delPage;
+
+    this.#tab = nextTab;
+    this.#subStatus = nextSubStatus;
+    this.#subChannel = nextSubChannel;
+    this.#subQuery = nextSubQuery;
+    this.#subPage = nextSubPage;
+    this.#delStatus = nextDelStatus;
+    this.#delKind = nextDelKind;
+    this.#delQuery = nextDelQuery;
+    this.#delPage = nextDelPage;
+    this.#pinnedSubPage = pinPages && nextTab === 'subscribers' && nextSubPage > 1 ? nextSubPage : 0;
+    this.#pinnedDelPage = pinPages && nextTab === 'deliveries' && nextDelPage > 1 ? nextDelPage : 0;
+
+    return { tabChanged, subChanged, delChanged };
+  }
+
+  #syncHash() {
+    if (this.#tab === 'deliveries') {
+      writeHashParams(
+        '#/subscriptions',
+        {
+          tab: 'deliveries',
+          delStatus: this.#delStatus,
+          delKind: this.#delKind,
+          q: this.#delQuery,
+          page: this.#delPage,
+        },
+        DEL_QUERY_DEFAULTS,
+      );
+    } else {
+      writeHashParams(
+        '#/subscriptions',
+        {
+          tab: 'subscribers',
+          status: this.#subStatus,
+          channel: this.#subChannel,
+          q: this.#subQuery,
+          page: this.#subPage,
+        },
+        SUB_QUERY_DEFAULTS,
+      );
+    }
+  }
+
+  onRouteQueryChange(params) {
+    const diff = this.#applyParams(params);
+    if (!this.#mounted) return;
+    if (!diff.tabChanged && !diff.subChanged && !diff.delChanged) return;
+
+    this.#syncTabs();
+    this.#syncTabPanes();
+    if (this.#tab === 'subscribers') {
+      this.#syncSubControls();
+      this.#switchingTab = true;
+      try {
+        this.#subFit?.measure();
+        this.#subFitReady = true;
+      } finally {
+        this.#switchingTab = false;
+      }
+      this.#renderSubscribers(0, true);
+    } else {
+      this.#syncDelControls();
+      this.#switchingTab = true;
+      try {
+        this.#delFit?.measure();
+        this.#delFitReady = true;
+      } finally {
+        this.#switchingTab = false;
+      }
+      this.#renderDeliveries(0, true);
+    }
+  }
+
   onConnect() {
+    this.#applyParams(readHashParams(), { pinPages: true });
+
     adminStore.addEventListener(
       'change',
       (event) => {
@@ -149,18 +309,22 @@ export class YukilogAdminSubscriptions extends YukilogElement {
   }
 
   #goSubPage(next) {
+    this.#pinnedSubPage = 0;
     const clamped = Math.max(1, Math.min(this.#subTotalPages, next));
     if (clamped === this.#subPage) return;
     const dir = clamped > this.#subPage ? 1 : -1;
     this.#subPage = clamped;
+    this.#syncHash();
     this.#renderSubscribers(dir, true);
   }
 
   #goDelPage(next) {
+    this.#pinnedDelPage = 0;
     const clamped = Math.max(1, Math.min(this.#delTotalPages, next));
     if (clamped === this.#delPage) return;
     const dir = clamped > this.#delPage ? 1 : -1;
     this.#delPage = clamped;
+    this.#syncHash();
     this.#renderDeliveries(dir, true);
   }
 
@@ -285,7 +449,11 @@ export class YukilogAdminSubscriptions extends YukilogElement {
     const total = filtered.length;
     const totalPages = Math.max(1, Math.ceil(total / this.#subPageSize));
     this.#subTotalPages = totalPages;
+    const prevPage = this.#subPage;
     if (this.#subPage > totalPages) this.#subPage = totalPages;
+    if (this.#subFitReady && !this.#pinnedSubPage && this.#tab === 'subscribers' && this.#subPage !== prevPage) {
+      this.#syncHash();
+    }
 
     if (!total) {
       renderInto(
@@ -394,8 +562,10 @@ export class YukilogAdminSubscriptions extends YukilogElement {
     for (const btn of host.querySelectorAll('[data-pick-chan]')) {
       btn.addEventListener('click', () => {
         const next = btn.dataset.pickChan || 'all';
+        this.#pinnedSubPage = 0;
         this.#subChannel = this.#subChannel === next ? 'all' : next;
         this.#subPage = 1;
+        this.#syncHash();
         this.#syncSubControls();
         this.#renderSubscribers(0, true);
       });
@@ -404,17 +574,20 @@ export class YukilogAdminSubscriptions extends YukilogElement {
     for (const btn of host.querySelectorAll('[data-view-del-email]')) {
       btn.addEventListener('click', () => {
         const email = btn.dataset.viewDelEmail || '';
+        this.#pinnedDelPage = 0;
         this.#tab = 'deliveries';
         this.#delQuery = email;
         this.#delStatus = 'all';
         this.#delKind = 'all';
         this.#delPage = 1;
+        this.#syncHash();
         this.#syncTabs();
         this.#syncTabPanes();
         this.#syncDelControls();
         this.#switchingTab = true;
         try {
           this.#delFit?.measure();
+          this.#delFitReady = true;
         } finally {
           this.#switchingTab = false;
         }
@@ -641,7 +814,11 @@ export class YukilogAdminSubscriptions extends YukilogElement {
     const total = enriched.length;
     const totalPages = Math.max(1, Math.ceil(total / this.#delPageSize));
     this.#delTotalPages = totalPages;
+    const prevPage = this.#delPage;
     if (this.#delPage > totalPages) this.#delPage = totalPages;
+    if (this.#delFitReady && !this.#pinnedDelPage && this.#tab === 'deliveries' && this.#delPage !== prevPage) {
+      this.#syncHash();
+    }
 
     if (!total) {
       renderInto(
@@ -738,7 +915,7 @@ export class YukilogAdminSubscriptions extends YukilogElement {
       </header>
 
       <!-- Tab 1: 订阅者 -->
-      <section class="tab-pane" id="sub-pane">
+      <section class="tab-pane ${this.#tab === 'subscribers' ? '' : 'is-hidden'}" id="sub-pane">
         <div class="filter-bar">
           <yukilog-segmented id="sub-status" value="${this.#subStatus}" memory-key="admin:sub-status"></yukilog-segmented>
           <yukilog-select class="filter-sel" id="sub-channel" align="right" placeholder="${c.channelAll}"></yukilog-select>
@@ -748,7 +925,7 @@ export class YukilogAdminSubscriptions extends YukilogElement {
       </section>
 
       <!-- Tab 2: 投递记录 -->
-      <section class="tab-pane is-hidden" id="del-pane">
+      <section class="tab-pane ${this.#tab === 'deliveries' ? '' : 'is-hidden'}" id="del-pane">
         <div class="filter-bar">
           <yukilog-segmented id="del-status" value="${this.#delStatus}" memory-key="admin:del-status"></yukilog-segmented>
           <yukilog-select class="filter-sel" id="del-kind" align="right" placeholder="${c.delKindAll}"></yukilog-select>
@@ -771,7 +948,8 @@ export class YukilogAdminSubscriptions extends YukilogElement {
     this.#syncSubControls();
     this.#syncDelControls();
 
-    let fitReady = false;
+    this.#subFitReady = false;
+    this.#delFitReady = false;
     this.#subFit = observePageFit(
       this.$('#sub-grid-host'),
       {
@@ -787,10 +965,21 @@ export class YukilogAdminSubscriptions extends YukilogElement {
       },
       (nextSize) => {
         if (nextSize === this.#subPageSize) return;
-        const anchor = (this.#subPage - 1) * this.#subPageSize;
-        this.#subPageSize = nextSize;
-        this.#subPage = Math.floor(anchor / nextSize) + 1;
-        if (fitReady && !this.#switchingTab && this.#tab === 'subscribers') {
+        if (!this.#subFitReady || this.#switchingTab) {
+          this.#subPageSize = nextSize;
+          return;
+        }
+        if (this.#pinnedSubPage > 0) {
+          this.#subPageSize = nextSize;
+          this.#subPage = this.#pinnedSubPage;
+          this.#pinnedSubPage = 0;
+        } else {
+          const anchor = (this.#subPage - 1) * this.#subPageSize;
+          this.#subPageSize = nextSize;
+          this.#subPage = Math.floor(anchor / nextSize) + 1;
+          if (this.#tab === 'subscribers') this.#syncHash();
+        }
+        if (this.#tab === 'subscribers') {
           this.#renderSubscribers(0, false);
         }
       },
@@ -810,17 +999,41 @@ export class YukilogAdminSubscriptions extends YukilogElement {
       },
       (nextSize) => {
         if (nextSize === this.#delPageSize) return;
-        const anchor = (this.#delPage - 1) * this.#delPageSize;
-        this.#delPageSize = nextSize;
-        this.#delPage = Math.floor(anchor / nextSize) + 1;
-        if (fitReady && !this.#switchingTab && this.#tab === 'deliveries') {
+        if (!this.#delFitReady || this.#switchingTab) {
+          this.#delPageSize = nextSize;
+          return;
+        }
+        if (this.#pinnedDelPage > 0) {
+          this.#delPageSize = nextSize;
+          this.#delPage = this.#pinnedDelPage;
+          this.#pinnedDelPage = 0;
+        } else {
+          const anchor = (this.#delPage - 1) * this.#delPageSize;
+          this.#delPageSize = nextSize;
+          this.#delPage = Math.floor(anchor / nextSize) + 1;
+          if (this.#tab === 'deliveries') this.#syncHash();
+        }
+        if (this.#tab === 'deliveries') {
           this.#renderDeliveries(0, false);
         }
       },
     );
-    this.#subFit.measure();
-    fitReady = true;
-    this.#renderSubscribers(0, true);
+
+    if (this.#tab === 'deliveries') {
+      this.#delFit.measure();
+      this.#delFitReady = true;
+      requestAnimationFrame(() => {
+        this.#pinnedDelPage = 0;
+      });
+      this.#renderDeliveries(0, true);
+    } else {
+      this.#subFit.measure();
+      this.#subFitReady = true;
+      requestAnimationFrame(() => {
+        this.#pinnedSubPage = 0;
+      });
+      this.#renderSubscribers(0, true);
+    }
 
     this.$('#subs-tabs')?.addEventListener(
       'change',
@@ -829,11 +1042,13 @@ export class YukilogAdminSubscriptions extends YukilogElement {
         if (next === this.#tab) return;
         this.#tab = next;
         this.#syncTabPanes();
+        this.#syncHash();
         if (this.#tab === 'subscribers') {
           this.#syncSubControls();
           this.#switchingTab = true;
           try {
             this.#subFit?.measure();
+            this.#subFitReady = true;
           } finally {
             this.#switchingTab = false;
           }
@@ -843,6 +1058,7 @@ export class YukilogAdminSubscriptions extends YukilogElement {
           this.#switchingTab = true;
           try {
             this.#delFit?.measure();
+            this.#delFitReady = true;
           } finally {
             this.#switchingTab = false;
           }
@@ -857,12 +1073,16 @@ export class YukilogAdminSubscriptions extends YukilogElement {
       (e) => {
         const val = e.detail?.value ?? '';
         if (this.#tab === 'subscribers') {
+          this.#pinnedSubPage = 0;
           this.#subQuery = val;
           this.#subPage = 1;
+          this.#syncHash();
           this.#renderSubscribers(0, false);
         } else {
+          this.#pinnedDelPage = 0;
           this.#delQuery = val;
           this.#delPage = 1;
+          this.#syncHash();
           this.#renderDeliveries(0, false);
         }
       },
@@ -872,8 +1092,10 @@ export class YukilogAdminSubscriptions extends YukilogElement {
     this.$('#sub-status')?.addEventListener(
       'change',
       (e) => {
+        this.#pinnedSubPage = 0;
         this.#subStatus = e.detail?.value || 'all';
         this.#subPage = 1;
+        this.#syncHash();
         this.#renderSubscribers(0, true);
       },
       { signal: this.signal },
@@ -882,8 +1104,10 @@ export class YukilogAdminSubscriptions extends YukilogElement {
     this.$('#sub-channel')?.addEventListener(
       'change',
       (e) => {
+        this.#pinnedSubPage = 0;
         this.#subChannel = e.detail?.value || 'all';
         this.#subPage = 1;
+        this.#syncHash();
         this.#renderSubscribers(0, true);
       },
       { signal: this.signal },
@@ -892,8 +1116,10 @@ export class YukilogAdminSubscriptions extends YukilogElement {
     this.$('#del-status')?.addEventListener(
       'change',
       (e) => {
+        this.#pinnedDelPage = 0;
         this.#delStatus = e.detail?.value || 'all';
         this.#delPage = 1;
+        this.#syncHash();
         this.#renderDeliveries(0, true);
       },
       { signal: this.signal },
@@ -902,8 +1128,10 @@ export class YukilogAdminSubscriptions extends YukilogElement {
     this.$('#del-kind')?.addEventListener(
       'change',
       (e) => {
+        this.#pinnedDelPage = 0;
         this.#delKind = e.detail?.value || 'all';
         this.#delPage = 1;
+        this.#syncHash();
         this.#renderDeliveries(0, true);
       },
       { signal: this.signal },

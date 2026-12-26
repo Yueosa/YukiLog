@@ -155,6 +155,7 @@ pub async fn friends(db: &DatabaseConnection) -> Result<FriendListResponse, AppE
             description: model.description.unwrap_or_default(),
             avatar_url,
             host,
+            is_special_bond: model.is_special_bond,
         });
     }
     Ok(FriendListResponse { items })

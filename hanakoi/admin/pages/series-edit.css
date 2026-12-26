@@ -315,22 +315,109 @@
   gap: 10px;
 }
 
+/* ===== 拖拽排序手柄与落点态 ===== */
+.drag-handle {
+  display: inline-grid;
+  grid-template-columns: repeat(2, 3.5px);
+  gap: 2.5px;
+  place-content: center;
+  width: 20px;
+  height: 26px;
+  border-radius: var(--yk-radius-xs);
+  color: var(--yk-color-ink-faint);
+  cursor: grab;
+  flex: none;
+  transition:
+    color var(--yk-dur-fast) var(--yk-ease-out),
+    background var(--yk-dur-fast) var(--yk-ease-out);
+}
+
+.drag-handle i {
+  display: block;
+  width: 3.5px;
+  height: 3.5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.drag-handle:hover {
+  color: var(--yk-color-primary-strong);
+  background: var(--yk-color-primary-soft);
+}
+
+.drag-handle:active {
+  cursor: grabbing;
+}
+
 /* ===== 单章卡片 ===== */
 .chapter-card {
+  position: relative;
   border: 1px solid var(--yk-color-border);
   border-radius: var(--yk-radius-md);
   background: var(--yk-color-surface);
   box-shadow: var(--yk-shadow-xs);
+  transition:
+    opacity var(--yk-dur-fast) var(--yk-ease-out),
+    border-color var(--yk-dur-fast) var(--yk-ease-out),
+    box-shadow var(--yk-dur-fast) var(--yk-ease-out);
+}
+
+.chapter-card.is-dragging,
+.sec-row.is-dragging {
+  opacity: 0.42;
+}
+
+.chapter-card.is-drag-over,
+.unassigned-card.is-drag-over {
+  border-color: var(--yk-color-primary-strong);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--yk-color-primary) 34%, transparent);
+}
+
+.chapter-card.is-drop-before::before,
+.chapter-card.is-drop-after::after,
+.sec-row.is-drop-before::before,
+.sec-row.is-drop-after::after {
+  content: '';
+  position: absolute;
+  left: var(--yk-space-2);
+  right: var(--yk-space-2);
+  height: 3px;
+  border-radius: var(--yk-radius-pill);
+  background: var(--yk-color-primary-strong);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--yk-color-primary) 24%, transparent);
+  pointer-events: none;
+  z-index: 3;
+}
+
+.chapter-card.is-drop-before::before {
+  top: -9px;
+}
+
+.chapter-card.is-drop-after::after {
+  bottom: -9px;
+}
+
+.sec-row.is-drop-before::before {
+  top: -6px;
+}
+
+.sec-row.is-drop-after::after {
+  bottom: -6px;
 }
 
 .chapter-head {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
+  gap: var(--yk-space-2);
+  padding: var(--yk-space-2-5) var(--yk-space-3);
   border-bottom: 1px solid var(--yk-color-border);
   border-radius: calc(var(--yk-radius-md) - 1px) calc(var(--yk-radius-md) - 1px) 0 0;
-  background: color-mix(in srgb, var(--yk-color-primary-soft) 42%, #ffffff);
+  background: color-mix(in srgb, var(--yk-color-primary-soft) 42%, var(--yk-color-surface));
+  cursor: grab;
+}
+
+.chapter-head:active {
+  cursor: grabbing;
 }
 
 .chapter-no {
@@ -400,7 +487,25 @@
 .unassigned-card {
   border: 1px dashed var(--yk-color-border-strong);
   border-radius: var(--yk-radius-md);
-  background: color-mix(in srgb, var(--yk-color-surface-subtle) 58%, #ffffff);
+  background: color-mix(in srgb, var(--yk-color-surface-subtle) 58%, var(--yk-color-surface));
+  transition:
+    border-color var(--yk-dur-fast) var(--yk-ease-out),
+    background var(--yk-dur-fast) var(--yk-ease-out),
+    box-shadow var(--yk-dur-fast) var(--yk-ease-out);
+}
+
+.unassigned-card.is-empty-drop {
+  display: none;
+}
+
+.outline-stack.is-dragging-article .unassigned-card.is-empty-drop {
+  display: block;
+  border-color: var(--yk-color-primary);
+  background: color-mix(in srgb, var(--yk-color-primary-soft) 56%, var(--yk-color-surface));
+}
+
+.unassigned-card.is-empty-drop .unassigned-head {
+  border-bottom: 0;
 }
 
 .unassigned-head {
@@ -440,20 +545,28 @@
 }
 
 .sec-row {
+  position: relative;
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 12px;
-  padding: 10px 13px;
+  gap: var(--yk-space-2-5);
+  padding: var(--yk-space-2-5) var(--yk-space-3);
   border: 1px solid var(--yk-color-border);
   border-radius: var(--yk-radius-sm);
   background: var(--yk-color-surface);
-  transition: border-color 150ms ease, box-shadow 150ms ease;
+  transition:
+    opacity var(--yk-dur-fast) var(--yk-ease-out),
+    border-color var(--yk-dur-fast) var(--yk-ease-out),
+    box-shadow var(--yk-dur-fast) var(--yk-ease-out);
 }
 
 .sec-row:hover {
   border-color: color-mix(in srgb, var(--yk-color-primary) 48%, var(--yk-color-border));
   box-shadow: var(--yk-shadow-xs);
+}
+
+.sec-row.is-drag-over {
+  border-color: var(--yk-color-primary-strong);
 }
 
 .sec-badge {

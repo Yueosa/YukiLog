@@ -14,7 +14,9 @@ use crate::{
     http::{admin::notify_content, guard},
     service::{
         friend_health,
-        friend_links::{self, FriendLinkDto, FriendLinkWrite},
+        friend_links::{
+            self, FriendLinkDto, FriendLinkWrite, RejectFriendInput, RejectFriendResult,
+        },
     },
 };
 
@@ -73,4 +75,22 @@ pub async fn check_friend_link(
     let checked = friend_health::probe_one(&state.database, id).await?;
     notify_content(&state, "friends");
     Ok(Json(checked))
+}
+
+pub async fn reject_friend_link(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    headers: HeaderMap,
+    jar: CookieJar,
+    input: Option<Json<RejectFriendInput>>,
+) -> Result<Json<RejectFriendResult>, AppError> {
+    guard::authorize_write(&state, &headers, &jar).await?;
+    let result = friend_links::reject(
+        &state.database,
+        id,
+        input.map(|Json(v)| v).unwrap_or_default(),
+    )
+    .await?;
+    notify_content(&state, "friends");
+    Ok(Json(result))
 }

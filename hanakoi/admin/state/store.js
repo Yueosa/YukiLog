@@ -495,21 +495,58 @@ class AdminStore extends EventTarget {
     }
   }
 
+  async refreshSeriesAndArticles() {
+    this.#markLocal('series');
+    this.#markLocal('articles');
+    const [seriesRes, articlesRes] = await Promise.allSettled([
+      adminApi.listSeries(),
+      adminApi.listArticles(),
+    ]);
+    if (seriesRes.status === 'fulfilled') this.series = seriesRes.value;
+    if (articlesRes.status === 'fulfilled') {
+      this.articles = articlesRes.value;
+      this.articlesVersion += 1;
+    }
+    this.notify({ kind: 'series-sync' });
+    void this.refreshOverviewQuiet();
+  }
+
+  async refreshTaxonomyAndArticles(scope = 'categories') {
+    this.#markLocal(scope);
+    this.#markLocal('articles');
+    const [taxRes, articlesRes] = await Promise.allSettled([
+      scope === 'tags' ? adminApi.listTags() : adminApi.listCategories(),
+      adminApi.listArticles(),
+    ]);
+    if (taxRes.status === 'fulfilled') {
+      if (scope === 'tags') this.tags = taxRes.value;
+      else this.categories = taxRes.value;
+    }
+    if (articlesRes.status === 'fulfilled') {
+      this.articles = articlesRes.value;
+      this.articlesVersion += 1;
+    }
+    this.notify({ kind: `${scope}-sync` });
+    void this.refreshOverviewQuiet();
+  }
+
   async restoreSession() {
     try {
       this.admin = await adminApi.session();
-      await this.refreshAll();
-      this.connectEvents();
     } catch {
       this.admin = null;
       this.disconnectEvents();
+      this.notify({ kind: 'session' });
+      return;
     }
+    await this.refreshAll({ partialOk: true });
+    this.connectEvents();
     this.notify({ kind: 'session' });
   }
 
   async login(username, password) {
     this.admin = await adminApi.login(username, password);
-    await this.refreshAll();
+    await this.refreshAll({ partialOk: true });
     this.connectEvents();
     this.notify({ kind: 'session' });
   }
@@ -524,54 +561,54 @@ class AdminStore extends EventTarget {
     }
   }
 
-  async refreshAll() {
-    const [
-      overview,
-      articles,
-      series,
-      dynamics,
-      categories,
-      tags,
-      comments,
-      media,
-      friends,
-      notifications,
-      notificationSettings,
-      subscribers,
-      deliveries,
-      settings,
-    ] = await Promise.all([
-      adminApi.overview(),
-      adminApi.listArticles(),
-      adminApi.listSeries(),
-      adminApi.listDynamics(),
-      adminApi.listCategories(),
-      adminApi.listTags(),
-      adminApi.listComments(),
-      adminApi.listMedia(),
-      adminApi.listFriends(),
-      adminApi.listNotifications(),
-      adminApi.getNotificationSettings(),
-      adminApi.listSubscribers(),
-      adminApi.listDeliveries(),
-      adminApi.getSettings(),
-    ]);
+  async refreshAll({ partialOk = false } = {}) {
+    const loaders = [
+      ['overview', () => adminApi.overview()],
+      ['articles', () => adminApi.listArticles()],
+      ['series', () => adminApi.listSeries()],
+      ['dynamics', () => adminApi.listDynamics()],
+      ['categories', () => adminApi.listCategories()],
+      ['tags', () => adminApi.listTags()],
+      ['comments', () => adminApi.listComments()],
+      ['media', () => adminApi.listMedia()],
+      ['friends', () => adminApi.listFriends()],
+      ['notifications', () => adminApi.listNotifications()],
+      ['notificationSettings', () => adminApi.getNotificationSettings()],
+      ['subscribers', () => adminApi.listSubscribers()],
+      ['deliveries', () => adminApi.listDeliveries()],
+      ['settings', () => adminApi.getSettings()],
+    ];
 
-    this.overview = overview;
-    this.articles = articles;
-    this.series = series;
-    this.dynamics = dynamics;
-    this.categories = categories;
-    this.tags = tags;
-    this.comments = comments;
-    this.media = media;
-    this.friends = friends;
-    this.notifications = notifications;
-    this.notificationSettings = notificationSettings;
-    this.subscribers = subscribers;
-    this.deliveries = deliveries;
-    this.settings = settings;
-    this.articlesVersion += 1;
+    const settled = await Promise.allSettled(loaders.map(([, fn]) => fn()));
+    let failedCount = 0;
+    let firstFatal = null;
+
+    settled.forEach((res, idx) => {
+      const [key] = loaders[idx];
+      if (res.status === 'fulfilled') {
+        this[key] = res.value;
+        if (key === 'articles') this.articlesVersion += 1;
+      } else {
+        failedCount += 1;
+        if (res.reason?.status === 401 && !firstFatal) {
+          firstFatal = res.reason;
+        }
+      }
+    });
+
+    if (firstFatal) {
+      this.admin = null;
+      this.disconnectEvents();
+      this.notify({ kind: 'session' });
+      if (!partialOk) throw firstFatal;
+      return;
+    }
+
+    if (failedCount > 0 && !partialOk) {
+      const firstErr = settled.find((r) => r.status === 'rejected')?.reason;
+      throw firstErr || new Error(COMMON_COPY.status.networkError);
+    }
+
     this.#lastSyncAt = Date.now();
     this.notify({ kind: 'full' });
   }

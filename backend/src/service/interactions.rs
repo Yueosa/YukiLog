@@ -140,6 +140,7 @@ pub async fn submit_friend_link_application(
             description: normalize_optional_text(input.description),
             application_email: Some(input.email.trim().to_lowercase()),
             is_visible: false,
+            is_special_bond: false,
             sort_order: 0,
         },
     )

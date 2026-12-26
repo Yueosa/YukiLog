@@ -33,6 +33,8 @@ import {
   restoreScrollForCurrent,
 } from '../shared/core/nav-state.js';
 import { ADMIN_COPY } from '../shared/copy/admin.js';
+import { COMMON_COPY } from '../shared/copy/common.js';
+import { confirmModal } from '../shared/components/confirm-modal.js';
 import { adminStore } from './state/store.js';
 
 const NAV_ITEMS = Object.freeze([
@@ -55,50 +57,54 @@ const NAV_ORDER = Object.freeze(
   Object.fromEntries(NAV_ITEMS.map((item, index) => [item.key, index])),
 );
 
-function parseHash() {
-  let hash = location.hash.replace(/^#/, '');
+function parseHash(rawHash = location.hash) {
+  let hash = String(rawHash || '').replace(/^#/, '');
   hash = hash.replace(/^\/?admin#?/, '/');
   const [pathPart = '', queryPart = ''] = hash.split('?');
   const [head, second] = pathPart.split('/').filter(Boolean);
   const params = new URLSearchParams(queryPart);
   switch (head) {
     case undefined:
-      return { name: 'dashboard' };
+      return { name: 'dashboard', query: queryPart };
     case 'articles':
-      if (second === 'new') return { name: 'article-edit', id: '' };
-      if (second) return { name: 'article-edit', id: second };
-      return { name: 'articles' };
+      if (second === 'new') return { name: 'article-edit', id: '', query: queryPart };
+      if (second) return { name: 'article-edit', id: second, query: queryPart };
+      return { name: 'articles', query: queryPart };
     case 'series':
-      if (second === 'new') return { name: 'series-edit', id: '' };
-      if (second) return { name: 'series-edit', id: second };
-      return { name: 'series' };
+      if (second === 'new') return { name: 'series-edit', id: '', query: queryPart };
+      if (second) return { name: 'series-edit', id: second, query: queryPart };
+      return { name: 'series', query: queryPart };
     case 'dynamics':
-      if (second === 'new') return { name: 'dynamic-edit', id: '' };
-      if (second) return { name: 'dynamic-edit', id: second };
-      return { name: 'dynamics' };
+      if (second === 'new') return { name: 'dynamic-edit', id: '', query: queryPart };
+      if (second) return { name: 'dynamic-edit', id: second, query: queryPart };
+      return { name: 'dynamics', query: queryPart };
     case 'categories':
     case 'taxonomy': // 旧书签平滑落入分类管理页
-      return { name: 'categories' };
+      return { name: 'categories', query: queryPart };
     case 'tags':
-      return { name: 'tags' };
+      return { name: 'tags', query: queryPart };
     case 'comments':
-      return { name: 'comments' };
+      return { name: 'comments', query: queryPart };
     case 'media':
-      return { name: 'media', tab: params.get('tab') || '' };
+      return { name: 'media', tab: params.get('tab') || '', query: queryPart };
     case 'friends':
-      return { name: 'friends' };
+      return { name: 'friends', query: queryPart };
     case 'notifications':
-      return { name: 'notifications' };
+      return { name: 'notifications', tab: params.get('tab') || '', query: queryPart };
     case 'subscriptions':
-      return { name: 'subscriptions' };
+      return { name: 'subscriptions', tab: params.get('tab') || '', query: queryPart };
     case 'status':
-      return { name: 'status' };
+      return { name: 'status', query: queryPart };
     case 'settings':
     case 'appearance': // 旧书签平滑落入站点设置页
-      return { name: 'settings' };
+      return { name: 'settings', query: queryPart };
     default:
-      return { name: 'dashboard' };
+      return { name: 'dashboard', query: queryPart };
   }
+}
+
+function pageIdentityKey(route) {
+  return `${route?.name || 'dashboard'}:${route?.id || ''}`;
 }
 
 const sheet = await loadStyleSheet(new URL('./app.css', import.meta.url));
@@ -112,38 +118,118 @@ export class YukilogAdmin extends YukilogElement {
   #renderedMode = '';
   #currentRouteKey = '';
   #mobileOpen = false;
+  #guardingNav = false;
   #loginUser = '';
   #loginPass = '';
   #loginError = '';
   #bgPickIndex = Math.floor(Math.random() * 12);
 
+  #activePageHasUnsaved() {
+    if (this.#renderedMode !== 'shell') return false;
+    const page = this.$('#admin-stage')?.firstElementChild;
+    return Boolean(page && typeof page.hasUnsavedChanges === 'function' && page.hasUnsavedChanges());
+  }
+
+  #syncDirtyIndicator() {
+    const pill = this.$('#admin-dirty-pill');
+    if (!pill) return;
+    pill.classList.toggle('is-hidden', !this.#activePageHasUnsaved());
+  }
+
+  async #confirmLeaveIfDirty() {
+    if (!this.#activePageHasUnsaved()) return true;
+    const s = ADMIN_COPY.shell;
+    return confirmModal({
+      title: s.unsavedTitle,
+      message: s.unsavedConfirm,
+      confirmText: s.unsavedLeave,
+      cancelText: s.unsavedStay,
+      tone: 'danger',
+    });
+  }
+
+  #applyRoute(prevHash, nextHash, eventType) {
+    const prevNav = this.#activeNavKey();
+    const { isBackOrManaged } = adoptHashNavigation(prevHash);
+    this.#lastHash = nextHash;
+    this.#route = parseHash(nextHash);
+    const nextNav = this.#activeNavKey();
+    this.#mobileOpen = false;
+    if (this.#renderedMode === 'shell') {
+      this.#syncRouteView(this.#routeDirection(prevNav, nextNav), true);
+      this.#syncMobileDrawer();
+      this.#syncDirtyIndicator();
+      if (eventType === 'popstate' && isBackOrManaged) {
+        if (!restoreScrollForCurrent()) window.scrollTo({ top: 0, behavior: 'instant' });
+      } else if (pageIdentityKey(parseHash(prevHash)) !== pageIdentityKey(this.#route)) {
+        window.scrollTo({ top: 0, behavior: 'instant' });
+      }
+    }
+  }
+
   onConnect() {
     ensureCurrentNavState();
     this.#lastHash = window.location.hash || '#/';
 
-    const onRouteChange = (event) => {
+    const onRouteChange = async (event) => {
       const currentHash = window.location.hash || '#/';
       if (currentHash === this.#lastHash && event?.type === 'popstate') return;
       const prevHash = this.#lastHash;
-      const prevNav = this.#activeNavKey();
-      const { isBackOrManaged } = adoptHashNavigation(prevHash);
-      this.#lastHash = currentHash;
-      this.#route = parseHash();
-      const nextNav = this.#activeNavKey();
-      this.#mobileOpen = false;
-      if (this.#renderedMode === 'shell') {
-        this.#syncRouteView(this.#routeDirection(prevNav, nextNav), true);
-        this.#syncMobileDrawer();
-        if (event?.type === 'popstate' && isBackOrManaged) {
-          if (!restoreScrollForCurrent()) window.scrollTo({ top: 0, behavior: 'instant' });
-        } else {
-          window.scrollTo({ top: 0, behavior: 'instant' });
+      const prevIdentity = pageIdentityKey(parseHash(prevHash));
+      const nextIdentity = pageIdentityKey(parseHash(currentHash));
+
+      // 离开存在未保存修改的编辑/配置页时拦截并二次确认
+      if (prevIdentity !== nextIdentity && this.#activePageHasUnsaved()) {
+        if (this.#guardingNav) {
+          history.replaceState(history.state, '', `${location.pathname}${location.search}${prevHash}`);
+          return;
         }
+        this.#guardingNav = true;
+        history.replaceState(history.state, '', `${location.pathname}${location.search}${prevHash}`);
+        try {
+          const leave = await this.#confirmLeaveIfDirty();
+          if (!leave) return;
+          history.replaceState(history.state, '', `${location.pathname}${location.search}${currentHash}`);
+          this.#applyRoute(prevHash, currentHash, event?.type);
+        } finally {
+          this.#guardingNav = false;
+        }
+        return;
       }
+
+      this.#applyRoute(prevHash, currentHash, event?.type);
     };
 
-    window.addEventListener('hashchange', onRouteChange, { signal: this.signal });
-    window.addEventListener('popstate', onRouteChange, { signal: this.signal });
+    window.addEventListener('hashchange', (e) => void onRouteChange(e), { signal: this.signal });
+    window.addEventListener('popstate', (e) => void onRouteChange(e), { signal: this.signal });
+
+    window.addEventListener(
+      'yukilog:hash-sync',
+      (e) => {
+        if (e.detail?.hash) {
+          this.#lastHash = e.detail.hash;
+          this.#route = parseHash(this.#lastHash);
+        }
+      },
+      { signal: this.signal },
+    );
+
+    window.addEventListener(
+      'yukilog:dirty-change',
+      () => this.#syncDirtyIndicator(),
+      { signal: this.signal },
+    );
+
+    window.addEventListener(
+      'beforeunload',
+      (event) => {
+        if (this.#activePageHasUnsaved()) {
+          event.preventDefault();
+          event.returnValue = '';
+        }
+      },
+      { signal: this.signal },
+    );
 
     window.addEventListener(
       'resize',
@@ -363,19 +449,24 @@ export class YukilogAdmin extends YukilogElement {
     requestAnimationFrame(() => this.#syncNavThumb());
 
     const routeKey = `${this.#route.name}:${this.#route.id || ''}:${this.#route.tab || ''}`;
-    if (routeKey === this.#currentRouteKey) return;
+    const stage = this.$('#admin-stage');
+    if (!stage) return;
+
+    if (routeKey === this.#currentRouteKey) {
+      stage.firstElementChild?.onRouteQueryChange?.(new URLSearchParams(this.#route.query || ''));
+      return;
+    }
 
     const isInitial = !this.#currentRouteKey;
     const prevName = this.#currentRouteKey.split(':')[0];
     this.#currentRouteKey = routeKey;
-    const stage = this.$('#admin-stage');
-    if (!stage) return;
 
     const [tag, param] = this.#pageTagForRoute();
     const existing = stage.firstElementChild;
     const samePage = Boolean(existing && existing.tagName.toLowerCase() === tag);
     if (samePage) {
       if (param) existing.setAttribute(param.attr, param.val);
+      existing.onRouteQueryChange?.(new URLSearchParams(this.#route.query || ''));
     } else {
       const el = document.createElement(tag);
       if (param) el.setAttribute(param.attr, param.val);
@@ -386,6 +477,7 @@ export class YukilogAdmin extends YukilogElement {
     if (animate && !isInitial && !samePage && prevName !== this.#route.name && page) {
       animatePageEnter(page, direction);
     }
+    this.#syncDirtyIndicator();
   }
 
   #syncMobileDrawer() {
@@ -539,13 +631,15 @@ export class YukilogAdmin extends YukilogElement {
     return html`
       <div class="admin-shell">
         <header class="admin-nav-bar">
-          <!-- 左胶囊：身份与站点信息显示（点击返回公开站） -->
+          <!-- 左胶囊：身份与站点信息显示（新标签页访问公开站，避免误跳丢失草稿） -->
           <a
             class="admin-pill admin-pill-identity"
             href="/"
-            data-tip="${ADMIN_COPY.shell.visitSite}"
+            target="_blank"
+            rel="noopener noreferrer"
+            data-tip="${ADMIN_COPY.shell.visitSiteNewTab}"
             data-tip-pos="bottom"
-            aria-label="${ADMIN_COPY.shell.visitSite}"
+            aria-label="${ADMIN_COPY.shell.visitSiteNewTab}"
           >
             <span id="admin-avatar-slot">
               ${site?.avatarUrl
@@ -592,18 +686,24 @@ export class YukilogAdmin extends YukilogElement {
             </button>
           </nav>
 
-          <!-- 右胶囊：退出登录 -->
-          <button
-            class="admin-pill admin-pill-logout"
-            type="button"
-            data-act="logout"
-            data-tip="${ADMIN_COPY.shell.logoutTip}"
-            data-tip-pos="bottom"
-            aria-label="${ADMIN_COPY.shell.logout}"
-          >
-            <yukilog-icon name="logout" size="15"></yukilog-icon>
-            <span class="logout-label">${ADMIN_COPY.shell.logout}</span>
-          </button>
+          <!-- 右胶囊组：未保存修改指示 + 退出登录 -->
+          <div class="admin-right-cluster">
+            <span class="admin-dirty-pill is-hidden" id="admin-dirty-pill" role="status">
+              <span class="dirty-dot" aria-hidden="true"></span>
+              <span>${ADMIN_COPY.shell.unsavedBadge}</span>
+            </span>
+            <button
+              class="admin-pill admin-pill-logout"
+              type="button"
+              data-act="logout"
+              data-tip="${ADMIN_COPY.shell.logoutTip}"
+              data-tip-pos="bottom"
+              aria-label="${ADMIN_COPY.shell.logout}"
+            >
+              <yukilog-icon name="logout" size="15"></yukilog-icon>
+              <span class="logout-label">${ADMIN_COPY.shell.logout}</span>
+            </button>
+          </div>
         </header>
 
         <div id="mobile-drawer-host"></div>
@@ -657,7 +757,23 @@ export class YukilogAdmin extends YukilogElement {
       this.#syncShellChrome();
       this.#syncRouteView(0, false);
 
-      this.$('[data-act="logout"]')?.addEventListener('click', () => void adminStore.logout(), { signal: this.signal });
+      this.$('[data-act="logout"]')?.addEventListener(
+        'click',
+        async () => {
+          const s = ADMIN_COPY.shell;
+          const dirty = this.#activePageHasUnsaved();
+          const ok = await confirmModal({
+            title: s.logoutConfirmTitle,
+            message: dirty ? s.logoutConfirmDirty : s.logoutConfirmMsg,
+            confirmText: s.logout,
+            cancelText: COMMON_COPY.actions.cancel,
+            tone: 'danger',
+          });
+          if (!ok) return;
+          await adminStore.logout();
+        },
+        { signal: this.signal },
+      );
       this.$('[data-act="menu"]')?.addEventListener(
         'click',
         () => {

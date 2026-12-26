@@ -12,6 +12,7 @@ pub struct Model {
     pub description: Option<String>,
     pub application_email: Option<String>,
     pub is_visible: bool,
+    pub is_special_bond: bool,
     pub sort_order: i32,
     pub next_check_at: DateTimeWithTimeZone,
     pub last_checked_at: Option<DateTimeWithTimeZone>,

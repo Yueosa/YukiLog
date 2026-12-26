@@ -14,11 +14,35 @@ import { ADMIN_COPY } from '../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
 import { adminApi } from '../api/client.js';
 import { observePageFit } from '../components/page-fit.js';
+import { readHashParams, writeHashParams } from '../state/hash-query.js';
 import { adminStore } from '../state/store.js';
 
 const NONE_SERIES = '__none__';
+const QUERY_DEFAULTS = Object.freeze({
+  status: 'all',
+  cat: '',
+  series: '',
+  sort: 'updated_desc',
+  q: '',
+  page: 1,
+});
+const VALID_STATUS = new Set(['all', 'published', 'draft', 'featured']);
+const VALID_SORT = new Set([
+  'updated_desc',
+  'published_desc',
+  'published_asc',
+  'created_desc',
+  'views_desc',
+  'likes_desc',
+  'title_asc',
+]);
 
 const sheet = await loadStyleSheet(new URL('./articles.css', import.meta.url));
+
+function parsePageParam(raw) {
+  const n = Number.parseInt(raw || '', 10);
+  return Number.isFinite(n) && n >= 1 ? n : 1;
+}
 
 function tsOf(val) {
   if (!val) return 0;
@@ -38,11 +62,65 @@ export class YukilogAdminArticles extends YukilogElement {
   #page = 1;
   #pageSize = 9;
   #pageFit = null;
+  #fitReady = false;
+  #pinnedPage = 0;
   #totalPages = 1;
   #pendingDelete = null;
   #lastVersion = -1;
 
+  #applyParams(params, { pinPage = false } = {}) {
+    const rawStatus = params.get('status') || '';
+    const nextStatus = VALID_STATUS.has(rawStatus) ? rawStatus : QUERY_DEFAULTS.status;
+    const nextCat = params.get('cat') || QUERY_DEFAULTS.cat;
+    const nextSeries = params.get('series') || QUERY_DEFAULTS.series;
+    const rawSort = params.get('sort') || '';
+    const nextSort = VALID_SORT.has(rawSort) ? rawSort : QUERY_DEFAULTS.sort;
+    const nextQuery = params.get('q') || QUERY_DEFAULTS.q;
+    const nextPage = parsePageParam(params.get('page'));
+
+    const changed =
+      nextStatus !== this.#status ||
+      nextCat !== this.#categoryId ||
+      nextSeries !== this.#seriesId ||
+      nextSort !== this.#sort ||
+      nextQuery !== this.#query ||
+      nextPage !== this.#page;
+
+    this.#status = nextStatus;
+    this.#categoryId = nextCat;
+    this.#seriesId = nextSeries;
+    this.#sort = nextSort;
+    this.#query = nextQuery;
+    this.#page = nextPage;
+    this.#pinnedPage = pinPage && nextPage > 1 ? nextPage : 0;
+    return changed;
+  }
+
+  #syncHash() {
+    writeHashParams(
+      '#/articles',
+      {
+        status: this.#status,
+        cat: this.#categoryId,
+        series: this.#seriesId,
+        sort: this.#sort,
+        q: this.#query,
+        page: this.#page,
+      },
+      QUERY_DEFAULTS,
+    );
+  }
+
+  onRouteQueryChange(params) {
+    const changed = this.#applyParams(params);
+    if (!changed || !this.#mounted) return;
+    this.#syncControls();
+    this.#renderContent(0, true);
+  }
+
   onConnect() {
+    this.#applyParams(readHashParams(), { pinPage: true });
+
     adminStore.addEventListener(
       'change',
       (event) => {
@@ -91,10 +169,12 @@ export class YukilogAdminArticles extends YukilogElement {
   }
 
   #goPage(next) {
+    this.#pinnedPage = 0;
     const clamped = Math.max(1, Math.min(this.#totalPages, next));
     if (clamped === this.#page) return;
     const dir = clamped > this.#page ? 1 : -1;
     this.#page = clamped;
+    this.#syncHash();
     this.#renderContent(dir, true);
   }
 
@@ -132,6 +212,16 @@ export class YukilogAdminArticles extends YukilogElement {
         break;
       case 'created_desc':
         sorted.sort((a, b) => tsOf(b.created_at) - tsOf(a.created_at));
+        break;
+      case 'views_desc':
+        sorted.sort(
+          (a, b) => (Number(b.view_count) || 0) - (Number(a.view_count) || 0) || tsOf(b.updated_at) - tsOf(a.updated_at),
+        );
+        break;
+      case 'likes_desc':
+        sorted.sort(
+          (a, b) => (Number(b.like_count) || 0) - (Number(a.like_count) || 0) || tsOf(b.updated_at) - tsOf(a.updated_at),
+        );
         break;
       case 'title_asc':
         sorted.sort((a, b) => String(a.title || '').localeCompare(String(b.title || ''), 'zh-CN'));
@@ -182,6 +272,22 @@ export class YukilogAdminArticles extends YukilogElement {
       data-stop
       aria-label="${c.viewPublic}"
     ><yukilog-icon name="arrow-up-right" size="14"></yukilog-icon></a>`;
+  }
+
+  #renderCardStats(art) {
+    if (art.status !== 'published') return '';
+    const c = ADMIN_COPY.articles;
+    const viewsText = c.viewsMeta(Number(art.view_count) || 0);
+    const likesText = c.likesMeta(Number(art.like_count) || 0);
+    const isViewsSort = this.#sort === 'views_desc';
+    const isLikesSort = this.#sort === 'likes_desc';
+    return html`
+      <span class="card-stats" data-tip="${viewsText} · ${likesText}">
+        <span class="card-stat ${isViewsSort ? 'is-emphasis-view' : ''}">${viewsText}</span>
+        <span class="card-stat-sep" aria-hidden="true">·</span>
+        <span class="card-stat ${isLikesSort ? 'is-emphasis-like' : ''}">${likesText}</span>
+      </span>
+    `;
   }
 
   #renderCardOps(art) {
@@ -238,6 +344,12 @@ export class YukilogAdminArticles extends YukilogElement {
       for (const el of pubHost.querySelectorAll('[data-stop]')) {
         el.addEventListener('click', (e) => e.stopPropagation());
       }
+    }
+
+    const statsHost = card.querySelector('.card-stats-slot');
+    if (statsHost) {
+      statsHost.classList.toggle('is-hidden', !isPublished);
+      renderInto(statsHost, this.#renderCardStats(art));
     }
 
     const timeEl = card.querySelector('.card-time');
@@ -312,6 +424,8 @@ export class YukilogAdminArticles extends YukilogElement {
         { value: 'published_desc', label: c.sortPublishedDesc },
         { value: 'published_asc', label: c.sortPublishedAsc },
         { value: 'created_desc', label: c.sortCreatedDesc },
+        { value: 'views_desc', label: c.sortViewsDesc },
+        { value: 'likes_desc', label: c.sortLikesDesc },
         { value: 'title_asc', label: c.sortTitleAsc },
       ];
       sortSel.value = this.#sort;
@@ -366,7 +480,11 @@ export class YukilogAdminArticles extends YukilogElement {
     const total = filtered.length;
     const totalPages = Math.max(1, Math.ceil(total / this.#pageSize));
     this.#totalPages = totalPages;
+    const prevPage = this.#page;
     if (this.#page > totalPages) this.#page = totalPages;
+    if (this.#fitReady && !this.#pinnedPage && this.#page !== prevPage) {
+      this.#syncHash();
+    }
 
     const resetBtn = this.$('#art-reset');
     if (resetBtn) {
@@ -454,7 +572,10 @@ export class YukilogAdminArticles extends YukilogElement {
                       type="button"
                       data-filter-cat="${art.category_id}"
                     >${catName}</button>
-                    <span class="card-time" data-tip="${timeInfo.full}">${timeInfo.short}</span>
+                    <div class="card-meta-right">
+                      <span class="card-stats-slot ${isPublished ? '' : 'is-hidden'}">${this.#renderCardStats(art)}</span>
+                      <span class="card-time" data-tip="${timeInfo.full}">${timeInfo.short}</span>
+                    </div>
                   </div>
                 </div>
 
@@ -548,8 +669,10 @@ export class YukilogAdminArticles extends YukilogElement {
     for (const el of gridHost.querySelectorAll('[data-filter-cat]')) {
       el.addEventListener('click', () => {
         const next = el.dataset.filterCat || '';
+        this.#pinnedPage = 0;
         this.#categoryId = this.#categoryId === next ? '' : next;
         this.#page = 1;
+        this.#syncHash();
         this.#syncControls();
         this.#renderContent(0, true);
       });
@@ -558,8 +681,10 @@ export class YukilogAdminArticles extends YukilogElement {
     for (const el of gridHost.querySelectorAll('[data-filter-series]')) {
       el.addEventListener('click', () => {
         const next = el.dataset.filterSeries || '';
+        this.#pinnedPage = 0;
         this.#seriesId = this.#seriesId === next ? '' : next;
         this.#page = 1;
+        this.#syncHash();
         this.#syncControls();
         this.#renderContent(0, true);
       });
@@ -576,12 +701,14 @@ export class YukilogAdminArticles extends YukilogElement {
   }
 
   #resetFilters() {
+    this.#pinnedPage = 0;
     this.#query = '';
     this.#status = 'all';
     this.#categoryId = '';
     this.#seriesId = '';
     this.#sort = 'updated_desc';
     this.#page = 1;
+    this.#syncHash();
     this.#syncControls();
     this.#renderContent(0, true);
   }
@@ -645,7 +772,7 @@ export class YukilogAdminArticles extends YukilogElement {
   onRendered() {
     this.#syncControls();
 
-    let fitReady = false;
+    this.#fitReady = false;
     this.#pageFit = observePageFit(
       this.$('#art-grid-host'),
       {
@@ -664,21 +791,37 @@ export class YukilogAdminArticles extends YukilogElement {
       },
       (nextSize) => {
         if (nextSize === this.#pageSize) return;
-        const anchor = (this.#page - 1) * this.#pageSize;
-        this.#pageSize = nextSize;
-        this.#page = Math.floor(anchor / nextSize) + 1;
-        if (fitReady) this.#renderContent(0, false);
+        if (!this.#fitReady) {
+          this.#pageSize = nextSize;
+          return;
+        }
+        if (this.#pinnedPage > 0) {
+          this.#pageSize = nextSize;
+          this.#page = this.#pinnedPage;
+          this.#pinnedPage = 0;
+        } else {
+          const anchor = (this.#page - 1) * this.#pageSize;
+          this.#pageSize = nextSize;
+          this.#page = Math.floor(anchor / nextSize) + 1;
+          this.#syncHash();
+        }
+        this.#renderContent(0, false);
       },
     );
     this.#pageFit.measure();
-    fitReady = true;
+    this.#fitReady = true;
+    requestAnimationFrame(() => {
+      this.#pinnedPage = 0;
+    });
     this.#renderContent(0, true);
 
     this.$('#art-search')?.addEventListener(
       'input',
       (e) => {
+        this.#pinnedPage = 0;
         this.#query = e.detail?.value ?? '';
         this.#page = 1;
+        this.#syncHash();
         this.#renderContent(0, false);
       },
       { signal: this.signal },
@@ -687,8 +830,10 @@ export class YukilogAdminArticles extends YukilogElement {
     this.$('#art-status')?.addEventListener(
       'change',
       (e) => {
+        this.#pinnedPage = 0;
         this.#status = e.detail?.value || 'all';
         this.#page = 1;
+        this.#syncHash();
         this.#renderContent(0, true);
       },
       { signal: this.signal },
@@ -697,8 +842,10 @@ export class YukilogAdminArticles extends YukilogElement {
     this.$('#art-cat')?.addEventListener(
       'change',
       (e) => {
+        this.#pinnedPage = 0;
         this.#categoryId = e.detail?.value || '';
         this.#page = 1;
+        this.#syncHash();
         this.#renderContent(0, true);
       },
       { signal: this.signal },
@@ -707,8 +854,10 @@ export class YukilogAdminArticles extends YukilogElement {
     this.$('#art-series')?.addEventListener(
       'change',
       (e) => {
+        this.#pinnedPage = 0;
         this.#seriesId = e.detail?.value || '';
         this.#page = 1;
+        this.#syncHash();
         this.#renderContent(0, true);
       },
       { signal: this.signal },
@@ -717,8 +866,10 @@ export class YukilogAdminArticles extends YukilogElement {
     this.$('#art-sort')?.addEventListener(
       'change',
       (e) => {
+        this.#pinnedPage = 0;
         this.#sort = e.detail?.value || 'updated_desc';
         this.#page = 1;
+        this.#syncHash();
         this.#renderContent(0, true);
       },
       { signal: this.signal },

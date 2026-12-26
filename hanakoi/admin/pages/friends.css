@@ -129,6 +129,10 @@
   transform: translateY(-2px);
 }
 
+.friend-card.is-special-bond {
+  border-color: color-mix(in srgb, var(--yk-color-secondary) 54%, var(--yk-color-border));
+}
+
 .friend-card.is-pending {
   border-color: color-mix(in srgb, var(--yk-color-secondary) 60%, var(--yk-color-border));
   box-shadow: inset 3px 0 0 var(--yk-color-secondary-strong), var(--yk-shadow-xs);
@@ -423,11 +427,12 @@
   justify-self: end;
 }
 
-/* ===== 编辑友链弹窗 ===== */
+/* ===== 编辑与拒审弹窗 ===== */
 .form-stack {
+  margin: 0;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--yk-space-3);
 }
 
 .form-pair {
@@ -489,6 +494,19 @@
   color: var(--yk-color-secondary-strong);
   font-family: var(--yk-font-mono);
   font-size: var(--yk-text-xs);
+}
+
+.reject-mail-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yk-space-2-5);
+}
+
+.reject-no-email-hint {
+  margin: 0;
+  font-size: var(--yk-text-xs);
+  line-height: var(--yk-leading-normal);
+  color: var(--yk-color-ink-muted);
 }
 
 .delete-msg {

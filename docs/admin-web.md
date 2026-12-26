@@ -10,28 +10,28 @@
 
 ## 目录结构（`hanakoi/admin/`）
 
-- `app.js` / `app.css`：`<yukilog-admin>` 顶层外壳（全屏沉浸式登录页 + 登录后持久化三胶囊浮动顶栏：左「站长身份信息 → 前往公开站」、中「13 项等宽两字 Tab 导航面板含物理弹簧黑滑块与未读角标」、右「退出登录」；`<= 1180px` 紧凑顶栏、`<= 960px` 降级为底部弹出抽屉；建立 `.admin-shell → .admin-main → .admin-stage → 子页 :host` 全链路纵向 Flex 撑高，确保全部列表页跨任意分辨率吃满 `100dvh` 且分页条稳贴底部）；
-- `components/` & `shared/`：管理端共享组件库（`<yukilog-admin-list-page>`、`<yukilog-filter-bar>`、`page-fit.js` 动态视口容量计算器）与共享编辑器外壳样式 `shared/editor-shell.css`；全部列表与展柜页基于真实视口可用高度自动适配每页条数并叠加底部 `position: sticky` 分页栏，跨任意分辨率吃满 `100dvh` 且分页常驻底边；
-- `api/client.js`：完整封装全部 `/api/admin/*` 与登录态所需的 `/api/public/site`；
-- `state/store.js`：独立会话、站点信息、未读通知计数与 **SSE 实时事件流**（`EventSource('/api/admin/events')` + `visibilitychange` 切回标签页兜底同步，支持按作用域增量静默拉取与本端写操作自激抑制，新评论与友链申请毫秒级高亮红点并轻提示，绝不打断编辑页草稿）；
+- `app.js` / `app.css`：`<yukilog-admin>` 顶层外壳（全屏沉浸式登录页 + 登录后持久化三胶囊浮动顶栏：左「站长身份信息 → 新标签页访问公开站」、中「13 项等宽两字 Tab 导航面板含物理弹簧黑滑块与未读角标」、右「未保存修改指示胶囊 + 二次确认退出登录」；内置全后台统一未保存修改守卫，联动各编辑/配置页 `hasUnsavedChanges()` 拦截 Hash 切页、`popstate` 与浏览器 `beforeunload`；`<= 1180px` 紧凑顶栏、`<= 960px` 降级为底部弹出抽屉；建立 `.admin-shell → .admin-main → .admin-stage → 子页 :host` 全链路纵向 Flex 撑高，确保全部列表页跨任意分辨率吃满 `100dvh` 且分页条稳贴底部）；
+- `components/` & `shared/`：管理端共享组件库（`<yukilog-admin-list-page>`、`<yukilog-filter-bar>`、`page-fit.js` 动态视口容量计算器）与共享编辑器外壳样式 `shared/editor-shell.css`、`state/hash-query.js`（全后台列表页筛选/Tab/搜索/页码 Hash Query 持久化，保留 `nav-state.js` 返回来源与滚动记忆）；全部列表与展柜页基于真实视口可用高度自动适配每页条数并叠加底部 `position: sticky` 分页栏，跨任意分辨率吃满 `100dvh` 且分页常驻底边；
+- `api/client.js`：完整封装全部 `/api/admin/*`（含分类原子迁出、标签原子合并/清闲置、友链拒审发信）与登录态所需的 `/api/public/site`；
+- `state/store.js`：独立会话（`restoreSession()` 先核验 `/auth/session`，再以 `Promise.allSettled` 局部容错拉取各业务域，避免单接口抖动踢出登录；提供 `refreshSeriesAndArticles` / `refreshTaxonomyAndArticles` 等局部增量刷新替代全量重拉）、站点信息、未读通知计数与 **SSE 实时事件流**（`EventSource('/api/admin/events')` + `visibilitychange` 切回标签页兜底同步，支持按作用域增量静默拉取与本端写操作自激抑制，新评论与友链申请毫秒级高亮红点并轻提示，绝不打断编辑页草稿）；
 - `styles.css`：引入 `hanakoi/shared/tokens/base.css` 与 `tokens.css`（采用自然窗口滚动配合顶部悬浮三胶囊）；
 - `pages/`（16 个模块）：
-  - `dashboard.js`（`#/`）：工作室时段问候条与待办提醒、写新文章/发新动态快捷入口、可交互 6 宫格 KPI 晶卡、2×2 内容画布（热门文章阅读/点赞分段排行 + 相对进度条直达编辑、最新消息、热门动态、最新评论）；
-  - `articles.js`（`#/articles`）：文章卡片展柜工作台（单栏紧凑控制条：搜索、状态分段、分类/系列筛选、5 档时间/标题排序与重置；响应式 4/3/2/1 列自然高度卡片每页 12 篇 + 吸底 `<yukilog-pager>` 与键盘 `←/→` 翻页；精选/发布/撤回走单卡原地 DOM 更新，零整页重绘与封面闪烁）；
-  - `article-edit.js`（`#/articles/new`、`#/articles/:id`）：7:3 一屏 `100dvh` 持久化写作工作台，顶栏左上复用全站共享 `<yukilog-back-pill>` 自动显示真实来源（如「返回正文外链扫描」「返回概览」「返回文章列表」）并无损回退；左侧 `<yukilog-editor>` 与 `<yukilog-prose>` 实时预览并存切换（不丢光标与撤销栈，支持 `Ctrl+S` 保存）；通过 `state/front-matter.js` 在打开文章与编辑输入时实时解析 `title`/`slug`/`summary`/`category`/`series`/`tags` 并与右侧表单比对，**仅在存在真实差异或未匹配项时**显示可忽略提示条，点击弹出 `<yukilog-modal>` 二次确认差异弹窗（逐项勾选覆盖、仅自动创建缺失标签、缺失分类/系列明确标出跳过、导入后原样保留正文顶部 `---` 块）；右侧以「紧凑封面状态横条 + 一屏双列元数据面板（分类/系列并排 + 聚焦浮出下拉的 `<yukilog-tag-input>` + 摘要与评论开关）」及文章检查区收纳字段与诊断，空间不足时由面板统一滚动；
-  - `series.js`（`#/series`）：系列卡片展柜（单栏控制条支持搜索、精选分段、3 档排序与重置；响应式 4/3/2/1 列自然高度卡片每页 12 个 + 吸底 `<yukilog-pager>` 与键盘 `←/→` 翻页；切换精选原地更新零重绘）；
-  - `series-edit.js`（`#/series/new`、`#/series/:id`）：独立系列编辑与可视化分章大纲工作台（顶栏复用 `<yukilog-back-pill>` 来源感知返回与 `Ctrl+S` 一键保存；左栏紧凑封面横条 + 系列基础信息；右栏支持新建/改名/上下排序/解散分章、批量多选收录文章弹窗、跨章/未分章转移、原位编辑 `series_title` 短标题与直达文章编辑，完整对接 `GET/PUT /api/admin/series/{id}/chapters` 双形态结构）；
-  - `dynamics.js`（`#/dynamics`）：动态卡片展柜（单栏控制条支持搜索、状态分段、心情筛选与 4 档时间排序；响应式 3/2/1 列自然高度卡片每页 12 条 + 吸底 `<yukilog-pager>` 与键盘 `←/→` 翻页；已发布卡片右上提供「前台查看 ↗」直达 `/dynamics/<short_id>`，底栏内置共享 `<yukilog-action-menu>` 支持「复制动态链接 / 保存动态为图片 / 复制动态为图片」，缩略图直开全屏灯箱画廊，发布/撤回单卡原地更新零重绘）；
-  - `dynamic-edit.js`（`#/dynamics/new`、`#/dynamics/:id`）：独立动态编辑与发布工作台（顶栏复用 `<yukilog-back-pill>`、已发布动态显示共享 `<yukilog-action-menu>` 分享按钮与 `Ctrl+S` 保存；左栏全高 `<yukilog-editor>` 与原位实时预览并存切换；右栏支持 12 组预设心情+历史心情快捷胶囊与完全自定义输入、支持点击/拖拽/粘贴 3 路并发直接上传图片（基于持久化队列，支持上传途中随时追加、断网自动等待联网续传、瞬时网络/5xx 指数退避重试与失败后「重试 / 忽略」按钮，内置 `<yukilog-progress>` 实时字节进度条与取消按钮）+ 分类媒体库选图，已选配图支持全屏灯箱放大、左右调序与移除）；
-  - `categories.js`（`#/categories`，旧 `#/taxonomy` 自动平滑落入）：分类双栏工作台（左栏分类搜索、直观 `↑/↓` 排序、篇数占比条与编辑/删除；右栏展示该分类归属文章、单篇/整批迁移分类、直达公开页 `/articles?category=<slug>` 与共享 `<yukilog-pager>` 分页）；
-  - `tags.js`（`#/tags`）：标签双栏工作台（左栏搜索、`全部 / 使用中 / 闲置` 分段、热度排序、一键批量清理闲置标签与 3 列分页标签矩阵；右栏展示关联文章、单篇摘除标签、无损合并标签至目标标签并删除旧标签、直达公开页 `/articles?tag=<slug>`）；
-  - `comments.js`（`#/comments`）：评论双栏工作台（左栏自动汇总全站「有评论的文章与动态」索引，含总数、待审提醒与一键直达公开评论区 `↗`；右栏单栏控制条支持按正文/昵称/邮箱/网站/来源搜索、状态分段、来源筛选与时间排序，分页评论流接入共享 `<yukilog-pager>` 与键盘 `←/→`，每条评论渲染多级回退真实头像、仅由服务端鉴权写入的「站长」标、站点域名链接、邮箱与评论附图缩略图（GIF 缩略图直接动、点击灯箱看大图），支持直达公开文章 `#comments` / 动态 `/dynamics/<short_id>` 评论区，审核走单卡原地无重绘更新）；
-  - `media.js`（`#/media`、`#/media?tab=external`）：媒体资产工作台，采用毛玻璃弹簧滑块 `<yukilog-tabs>` 明确分隔「媒体库」与「正文外链扫描」并同步 Hash Tab；媒体库支持图片、视频与常见网页音频（MP3/OGG/WAV/FLAC/M4A/AAC，点击试听、`.ly` 导出 `{type=audio}`），内置等高双联入库舱（左持久化 3 路并发流水线上传队列，支持上传途中随时点击/拖入/粘贴动态追加、断网自动挂起并在联网后无感续传、瞬时网络/429/5xx 指数退避自动重试与失败后「重试失败 / 忽略」按钮 + `<yukilog-progress>` 实时字节进度；右 URL 实时预览拉取）、用途分类（含「未使用 / 已使用 / 疑似重复 / 同图分组 / 正文媒体」）、`全部 / 图片 / 视频 / 音频` 胶囊分段筛选、最新/体积正倒序排序、「完整适配（默认 `4:3` 棋盘格 `contain` 彻底消除横竖图冲突）/ 铺满裁切（`cover`）」一键切换与方向角标、实测卡片高度的动态视口适配分页网格 + 吸底 `<yukilog-pager>`；「未使用」视图支持多选批量删除；被引用媒体删除弹窗改为可点击跳转解除引用并禁用删除按钮；多图批量上传汇总提醒全部相似图；正文外链扫描（含图片/视频/音频外链）支持等宽操作栏、动态深链（`#/dynamics/:id`）、「重新扫描」与一键「拉取并替换正文」闭环；
-  - `friends.js`（`#/friends`）：友链展柜（单栏控制条支持搜索、`全部 / 已上架 / 待审核 / 异常下架` 弹簧分段、「公开友链页 ↗」直达入口与「一键探测」批量并发巡检；自然高度双列/单列响应式卡片与吸底 `<yukilog-pager>` 翻页）；
-  - `notifications.js`（`#/notifications`、`#/notifications?tab=settings`）：站内消息与邮件提醒顶部双 Tab 工作台（顶部 `<yukilog-tabs>` 清晰分离「收件箱」与「邮件提醒设置」并附实时开关徽标与实时搜索框，彻底解决窄/竖屏设置被挤到列表底部的痛点；收件箱全宽展示、支持 2 行截断 + 点击展开全文、`article_like` 通知直达前台文章页，底部 `<yukilog-pager>` 稳贴底边；状态页 `#btn-mail-settings` 直跳 `#/notifications?tab=settings`）；
-  - `subscriptions.js`（`#/subscriptions`）：订阅与投递双 Tab 工作台（吸底 `<yukilog-pager>`；投递记录准确区分 `confirm_subscription` 确认信、`comment_reply` 评论回复通知与文章/系列/动态更新，单行原地重试/取消）；
-  - `status.js`（`#/status`）：系统运行状态与预警观测一屏 62:38 Bento 指挥台（严格复用 `<yukilog-card>` / `<yukilog-panel>` / `<yukilog-badge>` / `<yukilog-toggle>` / `<yukilog-button>` / `<yukilog-input>` / `<yukilog-icon>` 与纯 `tokens.css` 变量，自然高度一屏收口零强制拉伸空洞；顶部轻盈标题条与 4 列等节奏 KPI 晶卡展示 Web 主进程 RSS/线程/句柄、宿主机 CPU/负载/内存/Swap、媒体分区磁盘与 PostgreSQL 延迟/容量；左栏 62% 收纳近 15 分钟流量与安全哨兵以及清朗虚线分割的「存储占用细分 / 核心服务进程」双联面板；右栏 38% 集成「预警哨兵与阈值」面板，展示实时预警、邮件队列与持久化 8 项预警阈值配置，填 `0` 单独关闭，不受 30 秒自动刷新打断；后台每 15 分钟自动巡检并接入管理员邮件提醒，同项 24 小时冷却防骚扰）；
-  - `settings.js`（`#/settings`）：**全宽双栏站点设置中枢**（顶栏集齐改密、访问公开站与 `Ctrl+S` 保存；左栏 44% 管理带蓝粉渐变环的实时预览头像、站点名片信息与支持自动图标识别及调序的社交链接；右栏 56% 提供沉浸式首屏实时微缩预览、3 列首屏背景画廊含清晰 `‹ / › / 焦点 / 移除` 按钮与 60fps 滑块版 `<yukilog-focal-picker>`，以及支持动图 GIF 预览的内页刊头背景）。过时的 `#/appearance` 书签会自动平滑回落至本页。
+  - `dashboard.js`（`#/`）：工作室时段问候条与待办提醒（待审评论直链 `#/comments?status=pending`、待审友链直链 `#/friends?status=pending`、失败投递直链 `#/subscriptions?tab=deliveries&status=problem`、未读消息直链 `#/notifications?unread=1`）、写新文章/发新动态快捷入口、可交互 6 宫格 KPI 晶卡、2×2 内容画布（热门文章阅读/点赞分段排行 + 相对进度条直达编辑、最新消息、热门动态直链 `#/dynamics/:id` 编辑器、最新评论）；
+  - `articles.js`（`#/articles`）：文章卡片展柜工作台（单栏紧凑控制条：搜索、状态分段、分类/系列筛选、7 档时间/阅读量/点赞/标题排序与重置，筛选与页码持久化至 Hash Query；已发布卡展示阅读与点赞数；响应式 4/3/2/1 列自然高度卡片 + 吸底 `<yukilog-pager>` 与键盘 `←/→` 翻页；精选/发布/撤回走单卡原地 DOM 更新，零整页重绘与封面闪烁）；
+  - `article-edit.js`（`#/articles/new`、`#/articles/:id`）：7:3 一屏 `100dvh` 持久化写作工作台，接入全局未保存守卫、`localStorage` 自动草稿兜底恢复与新建首次保存即刻 `navigateHash('#/articles/' + saved.id, { replace: true })`；顶栏左上复用 `<yukilog-back-pill>`，草稿态显示「保存草稿 / 发布文章」、已发布态切换为「查看公开页 ↗ / 撤回草稿（二次确认） / 保存更新」；写作模式顶栏内置「插入媒体」按钮（复用支持音视频预览与弹窗内直传的 `<yukilog-media-picker multiple allow-upload>`），编辑区同时支持 `paste` / `drop` 图片/视频/音频文件自动上传、先插占位符再经 `<yukilog-editor>.replaceFirst()` 原地替换为 `.ly` 语法不丢撤销栈；实时预览补齐封面刊头与标题摘要并双向同步写作↔预览滚动比例；右侧支持可选 `published_at` 发布/定时发布时间选择器与「文章检查」（存在 `error` 级问题时发布前二次确认提醒）；
+  - `series.js`（`#/series`）：系列卡片展柜（筛选/排序/搜索/页码持久化至 Hash Query；响应式自适应卡片与吸底 `<yukilog-pager>`；切换精选原地更新零重绘）；
+  - `series-edit.js`（`#/series/new`、`#/series/:id`）：独立系列编辑与可视化分章大纲工作台（接入全局未保存守卫，保存改为局部 `refreshSeriesAndArticles()` 不再全量拉 14 接口；大纲支持拖拽手柄排序分章、章内拖拽排序、跨章及未分章拖放，保留按钮与下拉无障碍回退）；
+  - `dynamics.js`（`#/dynamics`）：动态卡片展柜（筛选/心情/排序/搜索/页码持久化至 Hash Query；已发布卡片右上提供「前台查看 ↗」直达 `/dynamics/<short_id>`，底栏内置 `<yukilog-action-menu>` 分享菜单，发布/撤回单卡原地更新零重绘）；
+  - `dynamic-edit.js`（`#/dynamics/new`、`#/dynamics/:id`）：独立动态编辑与发布工作台（接入全局未保存守卫；已发布态顶栏切为「前台查看 ↗ / 分享 / 撤回草稿 / 保存更新」；媒体库多选超 9 张给出明确提醒；支持点击/拖拽/粘贴 3 路并发持久化队列上传与断网自动恢复）；
+  - `categories.js`（`#/categories`，旧 `#/taxonomy` 自动平滑落入）：分类双栏工作台（选中分类/搜索/页码持久化至 Hash Query；编辑弹窗 `<form>` 回车提交；批量迁出下沉为 `POST /api/admin/categories/{id}/migrate` 单事务原子迁移）；
+  - `tags.js`（`#/tags`）：标签双栏工作台（筛选/排序/选中/搜索/页码持久化至 Hash Query；编辑弹窗 `<form>` 回车提交；合并与一键清理闲置下沉为 `POST /api/admin/tags/{id}/merge` 与 `/clean-unused` 原子事务 API）；
+  - `comments.js`（`#/comments`）：评论双栏工作台（状态/来源/目标/排序/搜索/页码持久化至 Hash Query，完整响应 `#/comments?status=pending` 深链）；
+  - `media.js`（`#/media`、`#/media?tab=external`）：媒体资产工作台（双 Tab、用途分类、格式分段、排序、搜索与页码完整同步 Hash Query），采用毛玻璃弹簧滑块 `<yukilog-tabs>` 明确分隔「媒体库」与「正文外链扫描」；支持图片、视频与常见网页音频、持久化可追加队列上传与断网自动恢复/失败一键重试、动态视口适配分页、未使用批量删除与外链拉取替换闭环；
+  - `friends.js`（`#/friends`）：友链展柜（状态/搜索/页码持久化至 Hash Query，编辑弹窗支持 `<form>` 回车提交与「设为特别同行者联动展台」开关；待审申请提供「拒审」弹窗支持填写可选原因并发送礼貌拒审邮件通知）；
+  - `notifications.js`（`#/notifications`、`#/notifications?tab=settings`）：站内消息与邮件提醒顶部双 Tab 工作台（双 Tab、类别、仅看未读、搜索与页码同步 Hash Query；全部目标跳转携带精准筛选参数；邮件提醒设置接入全局未保存守卫与 `Ctrl+S` 保存）；
+  - `subscriptions.js`（`#/subscriptions`）：订阅与投递双 Tab 工作台（Tab/状态/频道/类型/搜索/页码同步 Hash Query，响应 `#/subscriptions?tab=deliveries&status=problem` 深链）；
+  - `status.js`（`#/status`）：系统运行状态与预警观测一屏 62:38 Bento 指挥台（8 项预警阈值草稿接入全局未保存守卫，含「恢复默认」未保存拦截）；
+  - `settings.js`（`#/settings`）：**全宽双栏站点设置中枢**（接入全局未保存守卫；改密弹窗采用 `<form>` 回车提交、必填「确认新密码」并支持每栏明文显隐切换；头像配置改为「媒体库 / 外链地址」显式单选分段切换并自动清空非活跃项消除优先级歧义）。过时的 `#/appearance` 书签会自动平滑回落至本页。
 
 ## 已移除的历史功能
 

@@ -209,9 +209,34 @@
 }
 
 .avatar-side {
+  flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: var(--yk-space-2);
+  min-width: 0;
+}
+
+.avatar-mode-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--yk-space-2);
+}
+
+.avatar-mode-label {
+  font-size: var(--yk-text-xs);
+  font-weight: 600;
+  color: var(--yk-color-ink);
+}
+
+.avatar-media-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yk-space-1-5);
+}
+
+.avatar-external-panel {
   min-width: 0;
 }
 
@@ -222,8 +247,9 @@
 
 .avatar-ops {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: var(--yk-space-1-5);
 }
 
 /* ===== 实时微缩首屏预览 ===== */
@@ -566,6 +592,26 @@
   display: flex;
   flex-direction: column;
   gap: var(--yk-space-3);
+}
+
+.pw-field-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--yk-space-1-5);
+}
+
+.pw-eye-cell {
+  display: grid;
+  height: 38px;
+  place-items: center;
+}
+
+.pw-mismatch {
+  margin: 0;
+  font-size: var(--yk-text-xs);
+  font-weight: 600;
+  color: var(--yk-color-danger);
 }
 
 @media (max-width: 1260px) {

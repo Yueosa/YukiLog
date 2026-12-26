@@ -12,9 +12,19 @@ import { ADMIN_COPY } from '../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
 import { toast } from '../../shared/components/toast.js';
 import { adminApi } from '../api/client.js';
+import { readHashParams, writeHashParams } from '../state/hash-query.js';
 import { adminStore } from '../state/store.js';
 
 const TAG_PAGE_SIZE = 24;
+const VALID_FILTERS = new Set(['all', 'used', 'unused']);
+const VALID_SORTS = new Set(['count_desc', 'name_asc']);
+const QUERY_DEFAULTS = Object.freeze({
+  filter: 'all',
+  sort: 'count_desc',
+  selected: '',
+  q: '',
+  page: 1,
+});
 
 const sheet = await loadStyleSheet(new URL('./tags.css', import.meta.url));
 
@@ -54,7 +64,57 @@ export class YukilogAdminTags extends YukilogElement {
   #pendingDelete = null;
   #cleaningUnused = false;
 
+  #readParams(params) {
+    const rawFilter = params?.get('filter') || 'all';
+    this.#filter = VALID_FILTERS.has(rawFilter) ? rawFilter : 'all';
+    const rawSort = params?.get('sort') || 'count_desc';
+    this.#sort = VALID_SORTS.has(rawSort) ? rawSort : 'count_desc';
+    this.#selectedId = params?.get('selected') || '';
+    this.#query = params?.get('q') || '';
+    const rawPage = Number(params?.get('page'));
+    this.#page = Number.isInteger(rawPage) && rawPage >= 1 ? rawPage : 1;
+  }
+
+  #syncHash() {
+    writeHashParams(
+      '#/tags',
+      {
+        filter: this.#filter,
+        sort: this.#sort,
+        selected: this.#selectedId,
+        q: this.#query.trim(),
+        page: this.#page,
+      },
+      QUERY_DEFAULTS,
+    );
+  }
+
+  onRouteQueryChange(params) {
+    const prevFilter = this.#filter;
+    const prevSort = this.#sort;
+    const prevSelected = this.#selectedId;
+    const prevQuery = this.#query;
+    const prevPage = this.#page;
+    this.#readParams(params || readHashParams());
+    if (
+      this.#filter === prevFilter &&
+      this.#sort === prevSort &&
+      this.#selectedId === prevSelected &&
+      this.#query === prevQuery &&
+      this.#page === prevPage
+    ) {
+      return;
+    }
+    if (!this.#mounted) return;
+    this.#ensureSelected();
+    this.#syncControls();
+    this.#renderLeft(0, true);
+    this.#renderRight();
+  }
+
   onConnect() {
+    this.#readParams(readHashParams());
+
     adminStore.addEventListener(
       'change',
       (event) => {
@@ -102,6 +162,7 @@ export class YukilogAdminTags extends YukilogElement {
     if (clamped === this.#page) return;
     const dir = clamped > this.#page ? 1 : -1;
     this.#page = clamped;
+    this.#syncHash();
     this.#renderLeft(dir, true);
   }
 
@@ -135,14 +196,13 @@ export class YukilogAdminTags extends YukilogElement {
   }
 
   #ensureSelected() {
-    if (!adminStore.tags.length) {
-      this.#selectedId = '';
-      return;
-    }
+    if (!adminStore.tags.length) return;
     if (!adminStore.tags.some((t) => t.id === this.#selectedId)) {
+      const hadSelection = Boolean(this.#selectedId);
       const counts = this.#tagCountMap();
       const sorted = this.#filteredSorted(counts);
       this.#selectedId = sorted[0]?.id || adminStore.tags[0]?.id || '';
+      if (hadSelection) this.#syncHash();
     }
   }
 
@@ -151,6 +211,9 @@ export class YukilogAdminTags extends YukilogElement {
     const counts = this.#tagCountMap();
     const all = adminStore.tags;
     const unusedList = all.filter((t) => (counts.get(t.id) || 0) === 0);
+
+    const search = this.$('#tag-search');
+    if (search && search.value !== this.#query) search.value = this.#query;
 
     const seg = this.$('#tag-filter');
     if (seg) {
@@ -193,6 +256,7 @@ export class YukilogAdminTags extends YukilogElement {
     }
     this.$('[data-tf="name"]').value = this.#editing.name;
     this.$('[data-tf="slug"]').value = this.#editing.slug;
+    requestAnimationFrame(() => this.$('[data-tf="name"]')?.focus?.());
   }
 
   async #saveEdit() {
@@ -215,10 +279,13 @@ export class YukilogAdminTags extends YukilogElement {
           : await adminApi.createTag(body);
         adminStore.patchTag(saved);
         this.#selectedId = saved.id;
+        this.#syncHash();
         this.#editing = null;
         const modal = this.$('#tag-edit-modal');
         if (modal) modal.open = false;
       }, COMMON_COPY.status.saved);
+    } catch {
+      // adminStore.runQuiet 已提示错误
     } finally {
       this.#savingEdit = false;
       btn?.removeAttribute('loading');
@@ -320,26 +387,23 @@ export class YukilogAdminTags extends YukilogElement {
     const c = ADMIN_COPY.tags;
     const src = this.#mergingTag;
     const dst = adminStore.tags.find((t) => t.id === this.#mergeTargetId);
-    if (!dst) return;
+    if (!dst || src.id === dst.id) return;
 
-    const affected = adminStore.articles.filter((a) => (a.tag_ids || []).includes(src.id));
     const btn = this.$('#btn-confirm-merge');
     this.#merging = true;
     btn?.setAttribute('loading', '');
     try {
       await adminStore.runQuiet(async () => {
-        for (const art of affected) {
-          const nextTags = [...new Set([...(art.tag_ids || []).filter((id) => id !== src.id), dst.id])];
-          const updated = await adminApi.updateArticle(art.id, buildArticleWrite(art, { tag_ids: nextTags }));
-          adminStore.patchArticle(updated);
-        }
-        await adminApi.deleteTag(src.id);
-        adminStore.removeTags([src.id]);
+        await adminApi.mergeTag(src.id, dst.id);
         this.#selectedId = dst.id;
+        this.#syncHash();
+        await adminStore.refreshTaxonomyAndArticles('tags');
         this.#mergingTag = null;
         const modal = this.$('#tag-merge-modal');
         if (modal) modal.open = false;
       }, c.mergedToast(src.name, dst.name));
+    } catch {
+      // adminStore.runQuiet 已提示错误
     } finally {
       this.#merging = false;
       btn?.removeAttribute('loading');
@@ -366,24 +430,24 @@ export class YukilogAdminTags extends YukilogElement {
 
   async #confirmCleanUnused() {
     if (this.#cleaningUnused) return;
-    const counts = this.#tagCountMap();
-    const unused = adminStore.tags.filter((t) => (counts.get(t.id) || 0) === 0);
-    if (!unused.length) return;
-
     const btn = this.$('#btn-confirm-clean');
     this.#cleaningUnused = true;
     btn?.setAttribute('loading', '');
     try {
-      await adminStore.runQuiet(async () => {
-        const deletedIds = [];
-        for (const tag of unused) {
-          await adminApi.deleteTag(tag.id);
-          deletedIds.push(tag.id);
+      const deletedCount = await adminStore.runQuiet(async () => {
+        const res = await adminApi.cleanUnusedTags();
+        await adminStore.refreshTaxonomyAndArticles('tags');
+        if (!adminStore.tags.length && this.#selectedId) {
+          this.#selectedId = '';
+          this.#syncHash();
         }
-        adminStore.removeTags(deletedIds);
         const modal = this.$('#tag-clean-modal');
         if (modal) modal.open = false;
-      }, ADMIN_COPY.tags.cleanedUnusedToast(unused.length));
+        return Number(res?.deleted_count ?? 0);
+      });
+      toast.success(ADMIN_COPY.tags.cleanedUnusedToast(deletedCount));
+    } catch {
+      // adminStore.runQuiet 已提示错误
     } finally {
       this.#cleaningUnused = false;
       btn?.removeAttribute('loading');
@@ -417,7 +481,10 @@ export class YukilogAdminTags extends YukilogElement {
     const total = filtered.length;
     const totalPages = Math.max(1, Math.ceil(total / TAG_PAGE_SIZE));
     this.#totalPages = totalPages;
-    if (this.#page > totalPages) this.#page = totalPages;
+    if (this.#page > totalPages && adminStore.tags.length > 0) {
+      this.#page = totalPages;
+      this.#syncHash();
+    }
 
     if (!total) {
       renderInto(
@@ -478,6 +545,7 @@ export class YukilogAdminTags extends YukilogElement {
         const next = card.dataset.selectTag || '';
         if (next === this.#selectedId) return;
         this.#selectedId = next;
+        this.#syncHash();
         for (const el of gridHost.querySelectorAll('.tag-card')) {
           el.classList.toggle('is-active', el.dataset.selectTag === next);
         }
@@ -629,6 +697,7 @@ export class YukilogAdminTags extends YukilogElement {
               class="ctrl-search"
               id="tag-search"
               placeholder="${c.searchPlaceholder}"
+              value="${this.#query}"
             ></yukilog-input>
 
             <yukilog-segmented
@@ -663,10 +732,10 @@ export class YukilogAdminTags extends YukilogElement {
 
       <!-- 新建 / 编辑标签弹窗 -->
       <yukilog-modal id="tag-edit-modal" size="sm" title="${c.newTag}">
-        <div class="form-stack">
+        <form id="tag-edit-form" class="form-stack" novalidate>
           <yukilog-input label="${c.fieldName}" placeholder="${c.fieldNamePlaceholder}" data-tf="name"></yukilog-input>
           <yukilog-input label="${c.fieldSlug}" placeholder="${c.fieldSlugPlaceholder}" data-tf="slug"></yukilog-input>
-        </div>
+        </form>
         <yukilog-button slot="footer" tone="ghost" pill data-act="close-edit">${COMMON_COPY.actions.cancel}</yukilog-button>
         <yukilog-button slot="footer" id="btn-save-tag" tone="ink" pill>${COMMON_COPY.actions.save}</yukilog-button>
       </yukilog-modal>
@@ -710,6 +779,7 @@ export class YukilogAdminTags extends YukilogElement {
       (e) => {
         this.#query = e.detail?.value ?? '';
         this.#page = 1;
+        this.#syncHash();
         this.#renderLeft(0, false);
       },
       { signal: this.signal },
@@ -720,6 +790,7 @@ export class YukilogAdminTags extends YukilogElement {
       (e) => {
         this.#filter = e.detail?.value || 'all';
         this.#page = 1;
+        this.#syncHash();
         this.#renderLeft(0, true);
       },
       { signal: this.signal },
@@ -730,6 +801,7 @@ export class YukilogAdminTags extends YukilogElement {
       (e) => {
         this.#sort = e.detail?.value || 'count_desc';
         this.#page = 1;
+        this.#syncHash();
         this.#renderLeft(0, true);
       },
       { signal: this.signal },
@@ -740,6 +812,7 @@ export class YukilogAdminTags extends YukilogElement {
 
     // 编辑弹窗
     const editModal = this.$('#tag-edit-modal');
+    const editForm = this.$('#tag-edit-form');
     editModal?.addEventListener('close', () => { this.#editing = null; }, { signal: this.signal });
     this.$('[data-act="close-edit"]')?.addEventListener(
       'click',
@@ -749,7 +822,22 @@ export class YukilogAdminTags extends YukilogElement {
       },
       { signal: this.signal },
     );
-    this.$('#btn-save-tag')?.addEventListener('click', () => void this.#saveEdit(), { signal: this.signal });
+    editForm?.addEventListener(
+      'submit',
+      (e) => {
+        e.preventDefault();
+        void this.#saveEdit();
+      },
+      { signal: this.signal },
+    );
+    this.$('#btn-save-tag')?.addEventListener(
+      'click',
+      () => {
+        if (editForm) editForm.requestSubmit();
+        else void this.#saveEdit();
+      },
+      { signal: this.signal },
+    );
     this.$('[data-tf="name"]')?.addEventListener(
       'input',
       (e) => {
@@ -780,6 +868,7 @@ export class YukilogAdminTags extends YukilogElement {
 
     // 删除弹窗
     const delModal = this.$('#tag-delete-modal');
+    delModal?.addEventListener('close', () => { this.#pendingDelete = null; }, { signal: this.signal });
     this.$('[data-act="cancel-delete"]')?.addEventListener(
       'click',
       () => {
@@ -798,6 +887,10 @@ export class YukilogAdminTags extends YukilogElement {
         void adminStore.runQuiet(async () => {
           await adminApi.deleteTag(target.tag.id);
           adminStore.removeTags([target.tag.id]);
+          if (!adminStore.tags.length && this.#selectedId) {
+            this.#selectedId = '';
+            this.#syncHash();
+          }
         }, COMMON_COPY.status.deleted);
       },
       { signal: this.signal },

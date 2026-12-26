@@ -16,6 +16,7 @@ import { ADMIN_COPY } from '../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
 import { adminApi } from '../api/client.js';
 import { observePageFit } from '../components/page-fit.js';
+import { readHashParams, writeHashParams } from '../state/hash-query.js';
 import { adminStore } from '../state/store.js';
 
 const KIND_META = Object.freeze({
@@ -25,26 +26,81 @@ const KIND_META = Object.freeze({
   system_alert: { icon: 'activity', tone: 'warn', labelKey: 'kindSystem' },
 });
 
+const QUERY_DEFAULTS = Object.freeze({
+  tab: 'inbox',
+  kind: 'all',
+  unread: '',
+  q: '',
+  page: 1,
+});
+const VALID_TABS = new Set(['inbox', 'settings']);
+const VALID_KINDS = new Set(['all', 'comment', 'friend_link_application', 'article_like', 'system_alert']);
+
 const sheet = await loadStyleSheet(new URL('./notifications.css', import.meta.url));
 
-function parseHashTab() {
-  const hash = window.location.hash || '';
-  const qIdx = hash.indexOf('?');
-  if (qIdx === -1) return '';
-  const params = new URLSearchParams(hash.slice(qIdx + 1));
-  const tab = params.get('tab');
-  return tab === 'settings' || tab === 'inbox' ? tab : '';
+function parsePageParam(raw) {
+  const n = Number.parseInt(raw || '', 10);
+  return Number.isFinite(n) && n >= 1 ? n : 1;
+}
+
+function snapshotSettings(s) {
+  if (!s) return '';
+  return JSON.stringify({
+    notification_email: String(s.notification_email || '').trim(),
+    email_notifications_enabled: Boolean(s.email_notifications_enabled),
+    notify_on_comments: Boolean(s.notify_on_comments),
+    notify_on_friend_links: Boolean(s.notify_on_friend_links),
+    notify_on_likes: Boolean(s.notify_on_likes),
+    notify_on_system_alerts: s.notify_on_system_alerts !== false,
+    notification_frequency: s.notification_frequency || 'immediate',
+  });
 }
 
 function resolveTarget(item) {
   const c = ADMIN_COPY.notifications;
   if (item.kind === 'comment') {
-    return { external: false, href: '#/comments', label: c.goTarget };
+    const cm = item.comment_id ? adminStore.comments.find((x) => x.id === item.comment_id) : null;
+    if (cm && cm.status !== 'pending') {
+      if (cm.article_id) {
+        return {
+          external: false,
+          href: `#/comments?target=${encodeURIComponent(`article:${cm.article_id}`)}`,
+          label: c.goTarget,
+        };
+      }
+      if (cm.dynamic_id) {
+        return {
+          external: false,
+          href: `#/comments?target=${encodeURIComponent(`dynamic:${cm.dynamic_id}`)}`,
+          label: c.goTarget,
+        };
+      }
+      if (cm.status === 'hidden') {
+        return { external: false, href: '#/comments?status=hidden', label: c.goTarget };
+      }
+    }
+    return { external: false, href: '#/comments?status=pending', label: c.goTarget };
   }
   if (item.kind === 'friend_link_application') {
-    return { external: false, href: '#/friends', label: c.goTarget };
+    const fr = item.friend_link_id ? adminStore.friends.find((x) => x.id === item.friend_link_id) : null;
+    if (fr) {
+      if (fr.auto_hidden || fr.consecutive_failures > 0) {
+        return { external: false, href: '#/friends?status=abnormal', label: c.goTarget };
+      }
+      if (!fr.is_visible && !fr.auto_hidden && Boolean(fr.application_email)) {
+        return { external: false, href: '#/friends?status=pending', label: c.goTarget };
+      }
+      return { external: false, href: '#/friends', label: c.goTarget };
+    }
+    return { external: false, href: '#/friends?status=pending', label: c.goTarget };
   }
   if (item.kind === 'system_alert') {
+    if (item.target_url?.includes('#/comments')) {
+      return { external: false, href: '#/comments?status=pending', label: c.goTarget };
+    }
+    if (item.target_url?.includes('#/subscriptions')) {
+      return { external: false, href: '#/subscriptions?tab=deliveries&status=problem', label: c.goTarget };
+    }
     return { external: false, href: '#/status', label: c.goTarget };
   }
   if (item.kind === 'article_like' && item.article_id) {
@@ -80,34 +136,83 @@ export class YukilogAdminNotifications extends YukilogElement {
   #page = 1;
   #pageSize = 8;
   #pageFit = null;
+  #fitReady = false;
+  #pinnedPage = 0;
   #totalPages = 1;
   #expandedIds = new Set();
   #settingsDraft = null;
+  #savedSettingsSnapshot = '';
   #savingSettings = false;
   #resizeObserver = null;
 
+  hasUnsavedChanges() {
+    if (!this.#settingsDraft || !this.#savedSettingsSnapshot) return false;
+    return snapshotSettings(this.#settingsDraft) !== this.#savedSettingsSnapshot;
+  }
+
+  #notifyDirty() {
+    window.dispatchEvent(new Event('yukilog:dirty-change'));
+  }
+
+  #applyParams(params, { pinPage = false } = {}) {
+    const rawTab = params.get('tab') || '';
+    const nextTab = VALID_TABS.has(rawTab) ? rawTab : QUERY_DEFAULTS.tab;
+    const rawKind = params.get('kind') || '';
+    const nextKind = VALID_KINDS.has(rawKind) ? rawKind : QUERY_DEFAULTS.kind;
+    const rawUnread = params.get('unread') || '';
+    const nextUnread = rawUnread === '1' || rawUnread === 'true';
+    const nextQuery = params.get('q') || QUERY_DEFAULTS.q;
+    const nextPage = parsePageParam(params.get('page'));
+
+    const changed =
+      nextTab !== this.#tab ||
+      nextKind !== this.#kind ||
+      nextUnread !== this.#unreadOnly ||
+      nextQuery !== this.#query ||
+      nextPage !== this.#page;
+
+    this.#tab = nextTab;
+    this.#kind = nextKind;
+    this.#unreadOnly = nextUnread;
+    this.#query = nextQuery;
+    this.#page = nextPage;
+    this.#pinnedPage = pinPage && nextPage > 1 ? nextPage : 0;
+    return changed;
+  }
+
+  #syncHash() {
+    writeHashParams(
+      '#/notifications',
+      {
+        tab: this.#tab,
+        kind: this.#kind,
+        unread: this.#unreadOnly ? '1' : '',
+        q: this.#query,
+        page: this.#page,
+      },
+      QUERY_DEFAULTS,
+    );
+  }
+
+  onRouteQueryChange(params) {
+    const prevTab = this.#tab;
+    const changed = this.#applyParams(params);
+    if (!changed || !this.#mounted) return;
+    this.#syncTabs();
+    this.#syncTabPanes();
+    this.#syncInboxControls();
+    if (this.#tab === 'inbox') {
+      this.#renderList(0, prevTab === 'inbox');
+    }
+  }
+
   onConnect() {
-    const initialTab = parseHashTab();
-    if (initialTab) this.#tab = initialTab;
+    this.#applyParams(readHashParams(), { pinPage: true });
 
     if (adminStore.notificationSettings) {
       this.#settingsDraft = structuredClone(adminStore.notificationSettings);
+      this.#savedSettingsSnapshot = snapshotSettings(this.#settingsDraft);
     }
-
-    window.addEventListener(
-      'hashchange',
-      () => {
-        const nextTab = parseHashTab();
-        if (nextTab && nextTab !== this.#tab) {
-          this.#tab = nextTab;
-          if (this.#mounted) {
-            this.#syncTabs();
-            this.#syncTabPanes();
-          }
-        }
-      },
-      { signal: this.signal },
-    );
 
     adminStore.addEventListener(
       'change',
@@ -116,6 +221,7 @@ export class YukilogAdminNotifications extends YukilogElement {
         if (kind === 'busy' || kind === 'overview' || kind === 'identity') return;
         if (!this.#settingsDraft && adminStore.notificationSettings) {
           this.#settingsDraft = structuredClone(adminStore.notificationSettings);
+          this.#savedSettingsSnapshot = snapshotSettings(this.#settingsDraft);
           if (this.#mounted) this.#syncSettingsForm();
         }
         if (!this.#mounted) {
@@ -140,6 +246,11 @@ export class YukilogAdminNotifications extends YukilogElement {
     window.addEventListener(
       'keydown',
       (e) => {
+        if (this.#tab === 'settings' && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+          e.preventDefault();
+          void this.#saveSettings();
+          return;
+        }
         if (this.#tab !== 'inbox') return;
         if (e.metaKey || e.ctrlKey || e.altKey) return;
         const target = e.composedPath?.()[0];
@@ -164,10 +275,12 @@ export class YukilogAdminNotifications extends YukilogElement {
   }
 
   #goPage(next) {
+    this.#pinnedPage = 0;
     const clamped = Math.max(1, Math.min(this.#totalPages, next));
     if (clamped === this.#page) return;
     const dir = clamped > this.#page ? 1 : -1;
     this.#page = clamped;
+    this.#syncHash();
     this.#renderList(dir, true);
   }
 
@@ -226,7 +339,11 @@ export class YukilogAdminNotifications extends YukilogElement {
     this.$('#noti-search')?.classList.toggle('is-hidden', !isInbox);
     if (isInbox) {
       this.#pageFit?.measure();
-      requestAnimationFrame(() => this.#syncExpandableMessages());
+      this.#fitReady = true;
+      requestAnimationFrame(() => {
+        this.#pinnedPage = 0;
+        this.#syncExpandableMessages();
+      });
     }
   }
 
@@ -336,6 +453,11 @@ export class YukilogAdminNotifications extends YukilogElement {
         countSpan.textContent = String(unread);
         countSpan.classList.toggle('is-hidden', unread === 0);
       }
+    }
+
+    const search = this.$('#noti-search');
+    if (search && search.value !== this.#query) {
+      search.value = this.#query;
     }
 
     const readAllBtn = this.$('#btn-read-all');
@@ -490,7 +612,11 @@ export class YukilogAdminNotifications extends YukilogElement {
     const total = filtered.length;
     const totalPages = Math.max(1, Math.ceil(total / this.#pageSize));
     this.#totalPages = totalPages;
+    const prevPage = this.#page;
     if (this.#page > totalPages) this.#page = totalPages;
+    if (this.#fitReady && !this.#pinnedPage && this.#page !== prevPage) {
+      this.#syncHash();
+    }
 
     const hasFilters = Boolean(this.#kind !== 'all' || this.#unreadOnly || this.#query.trim());
 
@@ -663,8 +789,10 @@ export class YukilogAdminNotifications extends YukilogElement {
       await adminStore.runQuiet(async () => {
         const updated = await adminApi.putNotificationSettings(this.#settingsDraft);
         this.#settingsDraft = structuredClone(updated);
+        this.#savedSettingsSnapshot = snapshotSettings(this.#settingsDraft);
         adminStore.setNotificationSettings(updated);
         this.#syncSettingsForm();
+        this.#notifyDirty();
       }, COMMON_COPY.status.saved);
     } finally {
       this.#savingSettings = false;
@@ -702,6 +830,7 @@ export class YukilogAdminNotifications extends YukilogElement {
           class="noti-search ${this.#tab === 'inbox' ? '' : 'is-hidden'}"
           id="noti-search"
           placeholder="${c.searchPlaceholder}"
+          value="${this.#query}"
         ></yukilog-input>
       </header>
 
@@ -788,7 +917,7 @@ export class YukilogAdminNotifications extends YukilogElement {
     this.#syncTabPanes();
     this.#syncInboxControls();
 
-    let fitReady = false;
+    this.#fitReady = false;
     const listHost = this.$('#noti-list-host');
     this.#pageFit = observePageFit(
       listHost,
@@ -805,14 +934,30 @@ export class YukilogAdminNotifications extends YukilogElement {
       },
       (nextSize) => {
         if (nextSize === this.#pageSize) return;
-        const anchor = (this.#page - 1) * this.#pageSize;
-        this.#pageSize = nextSize;
-        this.#page = Math.floor(anchor / nextSize) + 1;
-        if (fitReady && this.#tab === 'inbox') this.#renderList(0, false);
+        if (!this.#fitReady) {
+          this.#pageSize = nextSize;
+          return;
+        }
+        if (this.#pinnedPage > 0) {
+          this.#pageSize = nextSize;
+          this.#page = this.#pinnedPage;
+          this.#pinnedPage = 0;
+        } else {
+          const anchor = (this.#page - 1) * this.#pageSize;
+          this.#pageSize = nextSize;
+          this.#page = Math.floor(anchor / nextSize) + 1;
+          if (this.#tab === 'inbox') this.#syncHash();
+        }
+        if (this.#tab === 'inbox') this.#renderList(0, false);
       },
     );
-    if (this.#tab === 'inbox') this.#pageFit.measure();
-    fitReady = true;
+    if (this.#tab === 'inbox') {
+      this.#pageFit.measure();
+      this.#fitReady = true;
+      requestAnimationFrame(() => {
+        this.#pinnedPage = 0;
+      });
+    }
     this.#renderList(0, true);
     this.#syncSettingsForm();
 
@@ -829,6 +974,8 @@ export class YukilogAdminNotifications extends YukilogElement {
         if (next === this.#tab) return;
         this.#tab = next;
         this.#syncTabPanes();
+        this.#syncHash();
+        if (this.#tab === 'inbox') this.#renderList(0, false);
       },
       { signal: this.signal },
     );
@@ -840,6 +987,7 @@ export class YukilogAdminNotifications extends YukilogElement {
           this.#tab = 'settings';
           this.#syncTabs();
           this.#syncTabPanes();
+          this.#syncHash();
         }
       },
       { signal: this.signal },
@@ -848,8 +996,10 @@ export class YukilogAdminNotifications extends YukilogElement {
     this.$('#noti-search')?.addEventListener(
       'input',
       (e) => {
+        this.#pinnedPage = 0;
         this.#query = e.detail?.value ?? '';
         this.#page = 1;
+        this.#syncHash();
         this.#renderList(0, false);
       },
       { signal: this.signal },
@@ -858,8 +1008,10 @@ export class YukilogAdminNotifications extends YukilogElement {
     this.$('#noti-kind')?.addEventListener(
       'change',
       (e) => {
+        this.#pinnedPage = 0;
         this.#kind = e.detail?.value || 'all';
         this.#page = 1;
+        this.#syncHash();
         this.#renderList(0, true);
       },
       { signal: this.signal },
@@ -868,8 +1020,10 @@ export class YukilogAdminNotifications extends YukilogElement {
     this.$('#btn-unread-only')?.addEventListener(
       'click',
       () => {
+        this.#pinnedPage = 0;
         this.#unreadOnly = !this.#unreadOnly;
         this.#page = 1;
+        this.#syncHash();
         this.#syncInboxControls();
         this.#renderList(0, true);
       },
@@ -898,6 +1052,7 @@ export class YukilogAdminNotifications extends YukilogElement {
         if (!this.#settingsDraft) return;
         this.#settingsDraft.email_notifications_enabled = Boolean(e.detail?.checked);
         this.#syncSettingsHeader();
+        this.#notifyDirty();
       },
       { signal: this.signal },
     );
@@ -907,6 +1062,7 @@ export class YukilogAdminNotifications extends YukilogElement {
       (e) => {
         if (!this.#settingsDraft) return;
         this.#settingsDraft.notification_email = (e.detail?.value || '').trim() || null;
+        this.#notifyDirty();
       },
       { signal: this.signal },
     );
@@ -916,6 +1072,7 @@ export class YukilogAdminNotifications extends YukilogElement {
       (e) => {
         if (!this.#settingsDraft) return;
         this.#settingsDraft.notification_frequency = e.detail?.value || 'immediate';
+        this.#notifyDirty();
       },
       { signal: this.signal },
     );
@@ -923,7 +1080,9 @@ export class YukilogAdminNotifications extends YukilogElement {
     this.$('[data-sf="comments"]')?.addEventListener(
       'change',
       (e) => {
-        if (this.#settingsDraft) this.#settingsDraft.notify_on_comments = Boolean(e.detail?.checked);
+        if (!this.#settingsDraft) return;
+        this.#settingsDraft.notify_on_comments = Boolean(e.detail?.checked);
+        this.#notifyDirty();
       },
       { signal: this.signal },
     );
@@ -931,7 +1090,9 @@ export class YukilogAdminNotifications extends YukilogElement {
     this.$('[data-sf="friends"]')?.addEventListener(
       'change',
       (e) => {
-        if (this.#settingsDraft) this.#settingsDraft.notify_on_friend_links = Boolean(e.detail?.checked);
+        if (!this.#settingsDraft) return;
+        this.#settingsDraft.notify_on_friend_links = Boolean(e.detail?.checked);
+        this.#notifyDirty();
       },
       { signal: this.signal },
     );
@@ -939,7 +1100,9 @@ export class YukilogAdminNotifications extends YukilogElement {
     this.$('[data-sf="likes"]')?.addEventListener(
       'change',
       (e) => {
-        if (this.#settingsDraft) this.#settingsDraft.notify_on_likes = Boolean(e.detail?.checked);
+        if (!this.#settingsDraft) return;
+        this.#settingsDraft.notify_on_likes = Boolean(e.detail?.checked);
+        this.#notifyDirty();
       },
       { signal: this.signal },
     );
@@ -947,7 +1110,9 @@ export class YukilogAdminNotifications extends YukilogElement {
     this.$('[data-sf="systemAlerts"]')?.addEventListener(
       'change',
       (e) => {
-        if (this.#settingsDraft) this.#settingsDraft.notify_on_system_alerts = Boolean(e.detail?.checked);
+        if (!this.#settingsDraft) return;
+        this.#settingsDraft.notify_on_system_alerts = Boolean(e.detail?.checked);
+        this.#notifyDirty();
       },
       { signal: this.signal },
     );

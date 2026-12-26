@@ -17,10 +17,14 @@ import { openImageViewer } from '../../shared/components/image-viewer.js';
 import { paletteFor } from '../../shared/components/cover.js';
 import { adminApi } from '../api/client.js';
 import { observePageFit } from '../components/page-fit.js';
+import { readHashParams, writeHashParams } from '../state/hash-query.js';
 import { adminStore } from '../state/store.js';
 import { classifyMediaList } from '../state/media-usage.js';
 
 const sheet = await loadStyleSheet(new URL('./friends.css', import.meta.url));
+
+const VALID_FILTERS = new Set(['all', 'visible', 'pending', 'abnormal']);
+const QUERY_DEFAULTS = Object.freeze({ status: 'all', q: '', page: 1 });
 
 function isPendingApplication(item) {
   return !item.is_visible && !item.auto_hidden && Boolean(item.application_email);
@@ -61,9 +65,46 @@ export class YukilogAdminFriends extends YukilogElement {
   #reordering = false;
   #editing = null;
   #savingEdit = false;
+  #rejectTarget = null;
+  #rejectReason = '';
+  #rejectSendEmail = true;
+  #rejecting = false;
   #pendingDelete = null;
 
+  #readParams(params) {
+    const rawStatus = params?.get('status') || 'all';
+    this.#filter = VALID_FILTERS.has(rawStatus) ? rawStatus : 'all';
+    this.#query = params?.get('q') || '';
+    const rawPage = Number(params?.get('page'));
+    this.#page = Number.isInteger(rawPage) && rawPage >= 1 ? rawPage : 1;
+  }
+
+  #syncHash() {
+    writeHashParams(
+      '#/friends',
+      {
+        status: this.#filter,
+        q: this.#query.trim(),
+        page: this.#page,
+      },
+      QUERY_DEFAULTS,
+    );
+  }
+
+  onRouteQueryChange(params) {
+    const prevFilter = this.#filter;
+    const prevQuery = this.#query;
+    const prevPage = this.#page;
+    this.#readParams(params || readHashParams());
+    if (this.#filter === prevFilter && this.#query === prevQuery && this.#page === prevPage) return;
+    if (!this.#mounted) return;
+    this.#syncControls();
+    this.#renderContent(0, true);
+  }
+
   onConnect() {
+    this.#readParams(readHashParams());
+
     adminStore.addEventListener(
       'change',
       (event) => {
@@ -87,7 +128,13 @@ export class YukilogAdminFriends extends YukilogElement {
       'keydown',
       (e) => {
         if (e.metaKey || e.ctrlKey || e.altKey) return;
-        if (this.$('#friend-edit-modal')?.open || this.$('#friend-delete-modal')?.open) return;
+        if (
+          this.$('#friend-edit-modal')?.open ||
+          this.$('#friend-reject-modal')?.open ||
+          this.$('#friend-delete-modal')?.open
+        ) {
+          return;
+        }
         const target = e.composedPath?.()[0];
         const tag = target?.tagName || '';
         if (tag === 'INPUT' || tag === 'TEXTAREA' || target?.isContentEditable) return;
@@ -108,6 +155,7 @@ export class YukilogAdminFriends extends YukilogElement {
     if (clamped === this.#page) return;
     const dir = clamped > this.#page ? 1 : -1;
     this.#page = clamped;
+    this.#syncHash();
     this.#renderContent(dir, true);
   }
 
@@ -143,6 +191,10 @@ export class YukilogAdminFriends extends YukilogElement {
     const c = ADMIN_COPY.friends;
     const pending = isPendingApplication(item);
 
+    const bondBadge = item.is_special_bond
+      ? html`<yukilog-badge class="special-bond-badge" tone="secondary" size="xs"><yukilog-icon name="heart" size="11"></yukilog-icon>${c.specialBondBadge}</yukilog-badge>`
+      : '';
+
     let visBadge;
     if (item.auto_hidden) {
       visBadge = html`<span class="f-badge is-danger">${c.statusAutoHidden}</span>`;
@@ -165,7 +217,7 @@ export class YukilogAdminFriends extends YukilogElement {
       }
     }
 
-    return html`${visBadge}${healthBadge}`;
+    return html`${bondBadge}${visBadge}${healthBadge}`;
   }
 
   #renderCardOps(item, orderCtx = null) {
@@ -184,6 +236,10 @@ export class YukilogAdminFriends extends YukilogElement {
       ${item.is_visible
         ? html`<yukilog-button size="sm" tone="ghost" data-toggle-vis="${item.id}" data-vis="0">${c.hideNow}</yukilog-button>`
         : html`<yukilog-button size="sm" tone="primary" data-toggle-vis="${item.id}" data-vis="1">${pending ? c.approveShow : c.showNow}</yukilog-button>`}
+
+      ${pending
+        ? html`<yukilog-button size="sm" tone="danger" data-reject="${item.id}">${c.rejectAction}</yukilog-button>`
+        : ''}
 
       <yukilog-button size="sm" tone="ghost" data-edit="${item.id}">${COMMON_COPY.actions.edit}</yukilog-button>
 
@@ -259,6 +315,7 @@ export class YukilogAdminFriends extends YukilogElement {
                   description: f.description || null,
                   sort_order: nextOrder,
                   is_visible: Boolean(f.is_visible),
+                  is_special_bond: Boolean(f.is_special_bond),
                 })
                 .then((saved) => adminStore.patchFriend(saved)),
             );
@@ -286,8 +343,10 @@ export class YukilogAdminFriends extends YukilogElement {
   #patchCardDom(card, item) {
     const c = ADMIN_COPY.friends;
     const mediaMap = new Map(adminStore.media.map((m) => [m.id, m]));
-    card.classList.toggle('is-pending', isPendingApplication(item));
-    card.classList.toggle('is-hidden-item', !item.is_visible && !isPendingApplication(item));
+    const pending = isPendingApplication(item);
+    card.classList.toggle('is-special-bond', Boolean(item.is_special_bond));
+    card.classList.toggle('is-pending', pending);
+    card.classList.toggle('is-hidden-item', !item.is_visible && !pending);
 
     const avatarHost = card.querySelector('.avatar-slot');
     if (avatarHost) {
@@ -323,6 +382,11 @@ export class YukilogAdminFriends extends YukilogElement {
     if (descEl) {
       descEl.textContent = item.description || c.noDesc;
       descEl.classList.toggle('is-empty', !item.description);
+    }
+
+    const applicantEl = card.querySelector('.friend-applicant');
+    if (applicantEl) {
+      applicantEl.classList.toggle('is-hidden', !(item.application_email && pending));
     }
 
     const opsHost = card.querySelector('.friend-ops');
@@ -501,6 +565,7 @@ export class YukilogAdminFriends extends YukilogElement {
           description: item.description || null,
           sort_order: Number(item.sort_order) || 0,
           is_visible: nextVisible,
+          is_special_bond: Boolean(item.is_special_bond),
         });
         adminStore.patchFriend(updated);
       }, nextVisible ? (wasPending ? c.approvedToast(item.name) : c.shownToast(item.name)) : c.hiddenToast(item.name));
@@ -520,6 +585,12 @@ export class YukilogAdminFriends extends YukilogElement {
       btn.addEventListener('click', () => {
         const item = adminStore.friends.find((f) => f.id === btn.dataset.toggleVis);
         void this.#toggleVisible(item, btn.dataset.vis === '1', btn);
+      });
+    }
+    for (const btn of scope.querySelectorAll('[data-reject]')) {
+      btn.addEventListener('click', () => {
+        const item = adminStore.friends.find((f) => f.id === btn.dataset.reject);
+        if (item) this.#openRejectModal(item);
       });
     }
     for (const btn of scope.querySelectorAll('[data-edit]')) {
@@ -550,7 +621,10 @@ export class YukilogAdminFriends extends YukilogElement {
     const total = filtered.length;
     const totalPages = Math.max(1, Math.ceil(total / this.#pageSize));
     this.#totalPages = totalPages;
-    if (this.#page > totalPages) this.#page = totalPages;
+    if (this.#page > totalPages && adminStore.friends.length > 0) {
+      this.#page = totalPages;
+      this.#syncHash();
+    }
 
     const resetBtn = this.$('#friend-reset');
     if (resetBtn) resetBtn.classList.toggle('is-hidden', !this.#hasActiveFilters());
@@ -590,7 +664,7 @@ export class YukilogAdminFriends extends YukilogElement {
 
             return html`
               <article
-                class="friend-card ${pending ? 'is-pending' : ''} ${!item.is_visible && !pending ? 'is-hidden-item' : ''}"
+                class="friend-card ${item.is_special_bond ? 'is-special-bond' : ''} ${pending ? 'is-pending' : ''} ${!item.is_visible && !pending ? 'is-hidden-item' : ''}"
                 data-friend-id="${item.id}"
               >
                 <div class="friend-top">
@@ -658,6 +732,7 @@ export class YukilogAdminFriends extends YukilogElement {
     this.#query = '';
     this.#filter = 'all';
     this.#page = 1;
+    this.#syncHash();
     this.#syncControls();
     this.#renderContent(0, true);
   }
@@ -682,6 +757,7 @@ export class YukilogAdminFriends extends YukilogElement {
           description: item.description || '',
           sort_order: item.sort_order ?? 0,
           is_visible: Boolean(item.is_visible),
+          is_special_bond: Boolean(item.is_special_bond),
           application_email: item.application_email || null,
         }
       : {
@@ -693,6 +769,7 @@ export class YukilogAdminFriends extends YukilogElement {
           description: '',
           sort_order: this.#nextSortOrder(),
           is_visible: true,
+          is_special_bond: false,
           application_email: null,
         };
 
@@ -708,10 +785,10 @@ export class YukilogAdminFriends extends YukilogElement {
     this.$('[data-ff="description"]').value = this.#editing.description;
 
     const toggle = this.$('#friend-visible-toggle');
-    if (toggle) {
-      if (this.#editing.is_visible) toggle.setAttribute('checked', '');
-      else toggle.removeAttribute('checked');
-    }
+    if (toggle) toggle.checked = Boolean(this.#editing.is_visible);
+
+    const bondToggle = this.$('#friend-special-bond');
+    if (bondToggle) bondToggle.checked = Boolean(this.#editing.is_special_bond);
 
     const applicantEl = this.$('#edit-applicant');
     if (applicantEl) {
@@ -720,6 +797,7 @@ export class YukilogAdminFriends extends YukilogElement {
     }
 
     this.#syncEditAvatarPreview();
+    requestAnimationFrame(() => this.$('[data-ff="name"]')?.focus?.());
   }
 
   #syncEditAvatarPreview() {
@@ -790,6 +868,7 @@ export class YukilogAdminFriends extends YukilogElement {
       description: d.description.trim() || null,
       sort_order: Number(d.sort_order) || 0,
       is_visible: Boolean(d.is_visible),
+      is_special_bond: Boolean(d.is_special_bond),
     };
 
     const saveBtn = this.$('#btn-save-friend');
@@ -800,14 +879,90 @@ export class YukilogAdminFriends extends YukilogElement {
         const saved = d.id
           ? await adminApi.updateFriend(d.id, body)
           : await adminApi.createFriend(body);
+        if (saved.is_special_bond) {
+          const prevSpecials = adminStore.friends.filter((f) => f.id !== saved.id && f.is_special_bond);
+          for (const prev of prevSpecials) {
+            adminStore.patchFriend({ ...prev, is_special_bond: false });
+          }
+        }
         adminStore.patchFriend(saved);
         this.#editing = null;
         const modal = this.$('#friend-edit-modal');
         if (modal) modal.open = false;
       }, COMMON_COPY.status.saved);
+    } catch {
+      // adminStore.runQuiet 已提示错误
     } finally {
       this.#savingEdit = false;
       saveBtn?.removeAttribute('loading');
+    }
+  }
+
+  #openRejectModal(item) {
+    if (!item) return;
+    const c = ADMIN_COPY.friends;
+    const hasEmail = Boolean(item.application_email && String(item.application_email).trim());
+    this.#rejectTarget = item;
+    this.#rejectReason = '';
+    this.#rejectSendEmail = hasEmail;
+
+    const modal = this.$('#friend-reject-modal');
+    if (modal) {
+      modal.heading = c.rejectTitle(item.name);
+      modal.open = true;
+    }
+
+    const reasonEl = this.$('#friend-reject-reason');
+    if (reasonEl) reasonEl.value = '';
+
+    const mailBox = this.$('#friend-reject-mail-box');
+    const mailAddr = this.$('#friend-reject-email');
+    const mailCheck = this.$('#friend-reject-mail');
+    const noEmailEl = this.$('#friend-reject-no-email');
+
+    if (mailBox) mailBox.classList.toggle('is-hidden', !hasEmail);
+    if (mailAddr) mailAddr.textContent = hasEmail ? c.applicantLabel(item.application_email) : '';
+    if (mailCheck) mailCheck.checked = hasEmail;
+    if (noEmailEl) noEmailEl.classList.toggle('is-hidden', hasEmail);
+  }
+
+  async #confirmReject() {
+    if (this.#rejecting || !this.#rejectTarget) return;
+    const c = ADMIN_COPY.friends;
+    const target = this.#rejectTarget;
+    const reasonEl = this.$('#friend-reject-reason');
+    const reason = String(reasonEl?.value ?? this.#rejectReason ?? '').trim();
+    const hasEmail = Boolean(target.application_email && String(target.application_email).trim());
+    const sendEmail = Boolean(hasEmail && this.#rejectSendEmail);
+
+    const btn = this.$('#btn-confirm-reject');
+    this.#rejecting = true;
+    btn?.setAttribute('loading', '');
+    try {
+      const res = await adminStore.runQuiet(async () => {
+        const result = await adminApi.rejectFriend(target.id, {
+          reason: reason || null,
+          send_email: sendEmail,
+        });
+        adminStore.removeFriend(target.id);
+        this.#rejectTarget = null;
+        this.#rejectReason = '';
+        const modal = this.$('#friend-reject-modal');
+        if (modal) modal.open = false;
+        return result;
+      });
+      if (res?.email_sent) {
+        toast.success(c.rejectedEmailSentToast);
+      } else if (sendEmail && !res?.email_sent) {
+        toast.error(c.rejectedEmailFailedToast(res?.email_error));
+      } else {
+        toast.success(c.rejectedToast);
+      }
+    } catch {
+      // adminStore.runQuiet 已提示错误
+    } finally {
+      this.#rejecting = false;
+      btn?.removeAttribute('loading');
     }
   }
 
@@ -874,7 +1029,7 @@ export class YukilogAdminFriends extends YukilogElement {
       <footer class="showcase-foot" id="friends-foot-host"></footer>
 
       <yukilog-modal id="friend-edit-modal" size="md" title="${c.newFriend}">
-        <div class="form-stack">
+        <form id="friend-edit-form" class="form-stack" novalidate>
           <div class="edit-avatar-row" id="edit-avatar-preview"></div>
           <div class="edit-applicant is-hidden" id="edit-applicant"></div>
           <div class="form-pair">
@@ -884,9 +1039,32 @@ export class YukilogAdminFriends extends YukilogElement {
           <yukilog-input label="${c.fieldAvatarUrl}" type="url" data-ff="avatar_url"></yukilog-input>
           <yukilog-input label="${c.fieldDesc}" data-ff="description"></yukilog-input>
           <yukilog-toggle id="friend-visible-toggle" label="${c.fieldVisible}"></yukilog-toggle>
-        </div>
+          <yukilog-toggle
+            id="friend-special-bond"
+            label="${c.fieldSpecialBond}"
+            hint="${c.fieldSpecialBondHint}"
+          ></yukilog-toggle>
+        </form>
         <yukilog-button slot="footer" tone="ghost" pill data-act="close-edit">${COMMON_COPY.actions.cancel}</yukilog-button>
         <yukilog-button slot="footer" id="btn-save-friend" tone="ink" pill>${COMMON_COPY.actions.save}</yukilog-button>
+      </yukilog-modal>
+
+      <yukilog-modal id="friend-reject-modal" size="sm" heading="">
+        <div class="form-stack">
+          <yukilog-textarea
+            id="friend-reject-reason"
+            rows="3"
+            label="${c.rejectReasonLabel}"
+            placeholder="${c.rejectReasonPlaceholder}"
+          ></yukilog-textarea>
+          <div class="reject-mail-box is-hidden" id="friend-reject-mail-box">
+            <div class="edit-applicant" id="friend-reject-email"></div>
+            <yukilog-checkbox id="friend-reject-mail" label="${c.rejectSendEmail}" checked></yukilog-checkbox>
+          </div>
+          <p class="reject-no-email-hint is-hidden" id="friend-reject-no-email">${c.rejectNoEmailHint}</p>
+        </div>
+        <yukilog-button slot="footer" tone="ghost" pill data-act="cancel-reject">${COMMON_COPY.actions.cancel}</yukilog-button>
+        <yukilog-button slot="footer" id="btn-confirm-reject" tone="danger" pill>${c.rejectConfirm}</yukilog-button>
       </yukilog-modal>
 
       <yukilog-modal id="friend-delete-modal" size="sm" title="${c.deleteTitle}">
@@ -918,10 +1096,15 @@ export class YukilogAdminFriends extends YukilogElement {
       },
       (nextSize) => {
         if (nextSize === this.#pageSize) return;
-        const anchor = (this.#page - 1) * this.#pageSize;
-        this.#pageSize = nextSize;
-        this.#page = Math.floor(anchor / nextSize) + 1;
-        if (fitReady) this.#renderContent(0, false);
+        if (fitReady) {
+          const anchor = (this.#page - 1) * this.#pageSize;
+          this.#pageSize = nextSize;
+          this.#page = Math.floor(anchor / nextSize) + 1;
+          this.#syncHash();
+          this.#renderContent(0, false);
+        } else {
+          this.#pageSize = nextSize;
+        }
       },
     );
     this.#pageFit.measure();
@@ -933,6 +1116,7 @@ export class YukilogAdminFriends extends YukilogElement {
       (e) => {
         this.#query = e.detail?.value ?? '';
         this.#page = 1;
+        this.#syncHash();
         this.#renderContent(0, false);
       },
       { signal: this.signal },
@@ -943,6 +1127,7 @@ export class YukilogAdminFriends extends YukilogElement {
       (e) => {
         this.#filter = e.detail?.value || 'all';
         this.#page = 1;
+        this.#syncHash();
         this.#renderContent(0, true);
       },
       { signal: this.signal },
@@ -954,6 +1139,7 @@ export class YukilogAdminFriends extends YukilogElement {
 
     // 编辑弹窗事件
     const editModal = this.$('#friend-edit-modal');
+    const editForm = this.$('#friend-edit-form');
     editModal?.addEventListener('close', () => { this.#editing = null; }, { signal: this.signal });
     this.$('[data-act="close-edit"]')?.addEventListener(
       'click',
@@ -963,7 +1149,22 @@ export class YukilogAdminFriends extends YukilogElement {
       },
       { signal: this.signal },
     );
-    this.$('#btn-save-friend')?.addEventListener('click', () => void this.#saveEdit(), { signal: this.signal });
+    editForm?.addEventListener(
+      'submit',
+      (e) => {
+        e.preventDefault();
+        void this.#saveEdit();
+      },
+      { signal: this.signal },
+    );
+    this.$('#btn-save-friend')?.addEventListener(
+      'click',
+      () => {
+        if (editForm) editForm.requestSubmit();
+        else void this.#saveEdit();
+      },
+      { signal: this.signal },
+    );
 
     for (const key of ['name', 'url', 'avatar_url', 'description']) {
       this.$(`[data-ff="${key}"]`)?.addEventListener(
@@ -985,6 +1186,49 @@ export class YukilogAdminFriends extends YukilogElement {
       { signal: this.signal },
     );
 
+    this.$('#friend-special-bond')?.addEventListener(
+      'change',
+      (e) => {
+        if (this.#editing) this.#editing.is_special_bond = Boolean(e.detail?.checked);
+      },
+      { signal: this.signal },
+    );
+
+    // 拒审弹窗事件
+    const rejectModal = this.$('#friend-reject-modal');
+    rejectModal?.addEventListener(
+      'close',
+      () => {
+        this.#rejectTarget = null;
+        this.#rejectReason = '';
+      },
+      { signal: this.signal },
+    );
+    this.$('[data-act="cancel-reject"]')?.addEventListener(
+      'click',
+      () => {
+        this.#rejectTarget = null;
+        this.#rejectReason = '';
+        if (rejectModal) rejectModal.open = false;
+      },
+      { signal: this.signal },
+    );
+    this.$('#friend-reject-reason')?.addEventListener(
+      'input',
+      (e) => {
+        this.#rejectReason = e.detail?.value ?? '';
+      },
+      { signal: this.signal },
+    );
+    this.$('#friend-reject-mail')?.addEventListener(
+      'change',
+      (e) => {
+        this.#rejectSendEmail = Boolean(e.detail?.checked);
+      },
+      { signal: this.signal },
+    );
+    this.$('#btn-confirm-reject')?.addEventListener('click', () => void this.#confirmReject(), { signal: this.signal });
+
     const picker = this.$('yukilog-media-picker');
     picker?.addEventListener(
       'pick',
@@ -998,6 +1242,7 @@ export class YukilogAdminFriends extends YukilogElement {
 
     // 删除弹窗事件
     const delModal = this.$('#friend-delete-modal');
+    delModal?.addEventListener('close', () => { this.#pendingDelete = null; }, { signal: this.signal });
     this.$('[data-act="cancel-delete"]')?.addEventListener(
       'click',
       () => {

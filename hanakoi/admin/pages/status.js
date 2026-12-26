@@ -86,9 +86,32 @@ export class YukilogAdminStatus extends YukilogElement {
   #autoRefresh = true;
   #timer = 0;
 
-  #thresholdDraft = null;
-  #thresholdDirty = false;
+  #savedThresholds = null;
+  #draftThresholds = null;
   #thresholdFormMounted = false;
+
+  #normalizeThresholds(src) {
+    if (!src) return null;
+    const out = {};
+    for (const f of THRESHOLD_FIELDS) {
+      out[f.key] = String(src[f.key] ?? '').trim();
+    }
+    return out;
+  }
+
+  #notifyDirty() {
+    window.dispatchEvent(new Event('yukilog:dirty-change'));
+  }
+
+  hasUnsavedChanges() {
+    if (!this.#savedThresholds || !this.#draftThresholds) return false;
+    for (const f of THRESHOLD_FIELDS) {
+      const savedVal = String(this.#savedThresholds[f.key] ?? '').trim();
+      const draftVal = String(this.#draftThresholds[f.key] ?? '').trim();
+      if (savedVal !== draftVal) return true;
+    }
+    return false;
+  }
 
   onConnect() {
     void this.#fetchStatus(true);
@@ -131,9 +154,14 @@ export class YukilogAdminStatus extends YukilogElement {
     try {
       this.#data = await adminApi.getSystemStatus();
       this.#error = '';
-      if (!this.#thresholdDirty && this.#data?.thresholds) {
-        this.#thresholdDraft = { ...this.#data.thresholds };
-        this.#syncThresholdsForm();
+      if (this.#data?.thresholds) {
+        const wasDirty = this.hasUnsavedChanges();
+        this.#savedThresholds = this.#normalizeThresholds(this.#data.thresholds);
+        if (!wasDirty || !this.#draftThresholds) {
+          this.#draftThresholds = { ...this.#savedThresholds };
+          this.#syncThresholdsForm();
+        }
+        this.#notifyDirty();
       }
     } catch (err) {
       this.#error = err?.message || COMMON_COPY.status.unknownError;
@@ -152,7 +180,18 @@ export class YukilogAdminStatus extends YukilogElement {
     this.#syncHeader();
     try {
       const res = await adminApi.checkSystemAlerts();
-      if (res?.status) this.#data = res.status;
+      if (res?.status) {
+        this.#data = res.status;
+        if (this.#data?.thresholds) {
+          const wasDirty = this.hasUnsavedChanges();
+          this.#savedThresholds = this.#normalizeThresholds(this.#data.thresholds);
+          if (!wasDirty || !this.#draftThresholds) {
+            this.#draftThresholds = { ...this.#savedThresholds };
+            this.#syncThresholdsForm();
+          }
+          this.#notifyDirty();
+        }
+      }
       this.#error = '';
       if (res?.triggered_alerts > 0) {
         toast.info(c.checkResultWarn(res.triggered_alerts, res.emails_queued || 0));
@@ -171,11 +210,11 @@ export class YukilogAdminStatus extends YukilogElement {
   }
 
   async #saveThresholds() {
-    if (this.#savingThresholds || !this.#thresholdDraft) return;
+    if (this.#savingThresholds || !this.#draftThresholds) return;
     const c = ADMIN_COPY.status;
     const payload = {};
     for (const f of THRESHOLD_FIELDS) {
-      const raw = String(this.#thresholdDraft[f.key] ?? '').trim();
+      const raw = String(this.#draftThresholds[f.key] ?? '').trim();
       const num = Number(raw);
       if (raw === '' || !Number.isInteger(num) || num < f.min || num > f.max) {
         toast.error(`${c[f.labelKey]}：${c.thresholdsInvalid}（${f.min}–${f.max}）`);
@@ -189,9 +228,10 @@ export class YukilogAdminStatus extends YukilogElement {
     saveBtn?.setAttribute('loading', '');
     try {
       const saved = await adminApi.putSystemThresholds(payload);
-      this.#thresholdDraft = { ...saved };
-      this.#thresholdDirty = false;
+      this.#savedThresholds = this.#normalizeThresholds(saved);
+      this.#draftThresholds = { ...this.#savedThresholds };
       this.#syncThresholdsForm();
+      this.#notifyDirty();
       toast.success(c.thresholdsSaved);
       await this.#fetchStatus(false);
     } catch (err) {
@@ -203,9 +243,9 @@ export class YukilogAdminStatus extends YukilogElement {
   }
 
   #resetThresholdsDefault() {
-    this.#thresholdDraft = { ...DEFAULT_THRESHOLDS };
-    this.#thresholdDirty = true;
+    this.#draftThresholds = this.#normalizeThresholds(DEFAULT_THRESHOLDS);
     this.#syncThresholdsForm();
+    this.#notifyDirty();
   }
 
   #syncHeader() {
@@ -694,9 +734,11 @@ export class YukilogAdminStatus extends YukilogElement {
       host.querySelector(`[data-tf="${f.key}"]`)?.addEventListener(
         'input',
         (e) => {
-          if (!this.#thresholdDraft) this.#thresholdDraft = { ...DEFAULT_THRESHOLDS };
-          this.#thresholdDraft[f.key] = e.detail?.value ?? '';
-          this.#thresholdDirty = true;
+          if (!this.#draftThresholds) {
+            this.#draftThresholds = this.#normalizeThresholds(DEFAULT_THRESHOLDS);
+          }
+          this.#draftThresholds[f.key] = e.detail?.value ?? '';
+          this.#notifyDirty();
         },
         { signal: this.signal },
       );
@@ -716,11 +758,11 @@ export class YukilogAdminStatus extends YukilogElement {
 
   #syncThresholdsForm() {
     const host = this.$('#status-thresholds-host');
-    if (!host || !this.#thresholdDraft) return;
+    if (!host || !this.#draftThresholds) return;
     if (!this.#thresholdFormMounted) this.#mountThresholdsForm();
     for (const f of THRESHOLD_FIELDS) {
       const el = host.querySelector(`[data-tf="${f.key}"]`);
-      if (el) el.value = String(this.#thresholdDraft[f.key] ?? '');
+      if (el) el.value = String(this.#draftThresholds[f.key] ?? '');
     }
   }
 
@@ -777,7 +819,7 @@ export class YukilogAdminStatus extends YukilogElement {
     this.#syncHeader();
     this.#renderTelemetry();
     this.#renderAlertsLive();
-    if (this.#thresholdDraft) this.#syncThresholdsForm();
+    if (this.#draftThresholds) this.#syncThresholdsForm();
 
     this.$('#toggle-auto-refresh')?.addEventListener(
       'change',

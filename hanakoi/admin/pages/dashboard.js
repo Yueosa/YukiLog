@@ -97,15 +97,29 @@ export class YukilogAdminDashboard extends YukilogElement {
     const maxDynLikes = Math.max(1, ...ov.top_liked_dynamics.map((item) => Number(item.like_count) || 0));
 
     const kpis = [
-      { label: c.statViews, val: fmtNum(totals.views), sub: c.statViewsSub, icon: 'eye', tone: 'sky', nav: '#/articles' },
-      { label: c.statLikes, val: fmtNum(totals.likes), sub: c.statLikesSub, icon: 'heart', tone: 'rose', nav: '#/articles' },
+      { label: c.statViews, val: fmtNum(totals.views), sub: c.statViewsSub, icon: 'eye', tone: 'sky', nav: '#/articles?sort=views_desc' },
+      { label: c.statLikes, val: fmtNum(totals.likes), sub: c.statLikesSub, icon: 'heart', tone: 'rose', nav: '#/articles?sort=likes_desc' },
       { label: c.statArticles, val: fmtNum(counts.articles), sub: c.statArticlesSub(counts.articles_published), icon: 'article', tone: 'sky', nav: '#/articles' },
       { label: c.statDynamics, val: fmtNum(counts.dynamics), sub: c.statDynamicsSub, icon: 'dynamic', tone: 'rose', nav: '#/dynamics' },
       { label: c.statMedia, val: fmtNum(counts.media), sub: c.statMediaSub, icon: 'media', tone: 'neutral', nav: '#/media' },
       { label: c.statSubscribers, val: fmtNum(counts.subscribers_active), sub: c.statSubscribersSub, icon: 'mail', tone: 'neutral', nav: '#/subscriptions' },
     ];
 
-    const hasAlerts = Boolean(counts.comments_pending || counts.deliveries_failed || counts.notifications_unread);
+    const pendingFriends =
+      typeof counts.friends_pending === 'number'
+        ? counts.friends_pending
+        : typeof counts.pending_friends === 'number'
+          ? counts.pending_friends
+          : typeof ov.pending_friends === 'number'
+            ? ov.pending_friends
+            : (adminStore.friends || []).filter((f) => !f.is_visible && !f.auto_hidden && Boolean(f.application_email)).length;
+
+    const hasAlerts = Boolean(
+      counts.comments_pending ||
+        pendingFriends ||
+        counts.deliveries_failed ||
+        counts.notifications_unread,
+    );
 
     return html`
       <section class="studio-banner">
@@ -115,21 +129,28 @@ export class YukilogAdminDashboard extends YukilogElement {
           ${hasAlerts
             ? html`<div class="studio-alerts">
                 ${counts.comments_pending
-                  ? html`<button class="alert-chip is-warn" type="button" data-nav="#/comments">
+                  ? html`<button class="alert-chip is-warn" type="button" data-nav="#/comments?status=pending">
                       <span class="alert-dot" aria-hidden="true"></span>
                       <span>${c.pendingComments(counts.comments_pending)}</span>
                       <yukilog-icon name="chevron-right" size="13"></yukilog-icon>
                     </button>`
                   : ''}
+                ${pendingFriends
+                  ? html`<button class="alert-chip is-warn" type="button" data-nav="#/friends?status=pending">
+                      <span class="alert-dot" aria-hidden="true"></span>
+                      <span>${c.pendingFriends(pendingFriends)}</span>
+                      <yukilog-icon name="chevron-right" size="13"></yukilog-icon>
+                    </button>`
+                  : ''}
                 ${counts.deliveries_failed
-                  ? html`<button class="alert-chip is-danger" type="button" data-nav="#/subscriptions">
+                  ? html`<button class="alert-chip is-danger" type="button" data-nav="#/subscriptions?tab=deliveries&status=problem">
                       <span class="alert-dot" aria-hidden="true"></span>
                       <span>${c.failedDeliveries(counts.deliveries_failed)}</span>
                       <yukilog-icon name="chevron-right" size="13"></yukilog-icon>
                     </button>`
                   : ''}
                 ${counts.notifications_unread
-                  ? html`<button class="alert-chip is-rose" type="button" data-nav="#/notifications">
+                  ? html`<button class="alert-chip is-rose" type="button" data-nav="#/notifications?unread=1">
                       <span class="alert-dot" aria-hidden="true"></span>
                       <span>${c.unreadNotifications(counts.notifications_unread)}</span>
                       <yukilog-icon name="chevron-right" size="13"></yukilog-icon>
@@ -196,7 +217,7 @@ export class YukilogAdminDashboard extends YukilogElement {
               ? html`<div class="feed-list">
                   ${ov.recent_notifications.map(
                     (item) => html`
-                      <a class="feed-row ${item.read_at ? '' : 'is-unread'}" href="#/notifications">
+                      <a class="feed-row ${item.read_at ? '' : 'is-unread'}" href="${item.read_at ? '#/notifications' : '#/notifications?unread=1'}">
                         <div class="feed-main">
                           <div class="feed-title">${item.title}</div>
                           <div class="feed-meta">${item.message} · ${formatDate(item.updated_at)}</div>
@@ -228,9 +249,10 @@ export class YukilogAdminDashboard extends YukilogElement {
                   ${ov.top_liked_dynamics.map((item, i) => {
                     const pct = Math.max(4, Math.round(((Number(item.like_count) || 0) / maxDynLikes) * 100));
                     return html`
-                      <a class="rank-row is-rose" href="#/dynamics" style="--bar: ${pct}%">
+                      <a class="rank-row is-rose" href="#/dynamics/${item.id}" style="--bar: ${pct}%">
                         <span class="rank-no ${i < 3 ? 'is-top' : ''}">${String(i + 1).padStart(2, '0')}</span>
                         <span class="rank-title">${item.excerpt}</span>
+                        <span class="rank-hint">${c.editHint}</span>
                         <span class="rank-val">${fmtNum(item.like_count)} ♥</span>
                         <span class="rank-meter" aria-hidden="true"></span>
                       </a>
@@ -257,7 +279,7 @@ export class YukilogAdminDashboard extends YukilogElement {
               ? html`<div class="feed-list">
                   ${ov.recent_comments.map(
                     (item) => html`
-                      <a class="feed-row" href="#/comments">
+                      <a class="feed-row" href="${item.status === 'pending' ? '#/comments?status=pending' : '#/comments'}">
                         <span class="comment-initial" aria-hidden="true">${String(item.display_name || '?').slice(0, 1)}</span>
                         <div class="feed-main">
                           <div class="feed-title"><strong>${item.display_name}</strong>：${item.excerpt}</div>

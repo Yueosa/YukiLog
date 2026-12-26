@@ -243,6 +243,7 @@ pub struct FriendItem {
     pub description: String,
     pub avatar_url: String,
     pub host: String,
+    pub is_special_bond: bool,
 }
 
 #[derive(Debug, Serialize)]
