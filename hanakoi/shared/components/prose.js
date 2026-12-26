@@ -1,6 +1,7 @@
 /** <yukilog-prose>：统一正文渲染容器，消费上游同步的 LianMarkup prose.css + prose-enhance.js。 */
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../core/element.js';
+import { COMMON_COPY } from '../copy/common.js';
 import { enhanceProse } from '../lianmarkup/prose-enhance.js';
 import { openImageViewer } from './image-viewer.js';
 
@@ -37,6 +38,7 @@ export class YukilogProse extends YukilogElement {
   #html = '';
   #enhanceAbort = null;
   #stripLayouts = [];
+  #copyTimers = new Map();
 
   get contentHtml() {
     return this.#html;
@@ -52,6 +54,31 @@ export class YukilogProse extends YukilogElement {
 
   onDisconnect() {
     this.#enhanceAbort?.abort();
+    this.#clearCopyTimers();
+  }
+
+  #clearCopyTimers() {
+    for (const timer of this.#copyTimers.values()) clearTimeout(timer);
+    this.#copyTimers.clear();
+  }
+
+  /** 将指定标题分享按钮短暂切换为绿色对勾已复制态。 */
+  markHeadingCopied(button) {
+    if (!button || !this.root.contains(button)) return;
+    const prevTimer = this.#copyTimers.get(button);
+    if (prevTimer) clearTimeout(prevTimer);
+    const icon = button.querySelector('yukilog-icon');
+    button.classList.add('is-copied');
+    button.dataset.tip = COMMON_COPY.actions.copied;
+    icon?.setAttribute('name', 'check');
+    const timer = setTimeout(() => {
+      this.#copyTimers.delete(button);
+      if (!button.isConnected) return;
+      button.classList.remove('is-copied');
+      button.dataset.tip = COMMON_COPY.share.copyHeadingLink;
+      icon?.setAttribute('name', 'link');
+    }, 1800);
+    this.#copyTimers.set(button, timer);
   }
 
   template() {
@@ -60,6 +87,7 @@ export class YukilogProse extends YukilogElement {
 
   async #mountContent() {
     this.#enhanceAbort?.abort();
+    this.#clearCopyTimers();
     this.#enhanceAbort = new AbortController();
     const article = document.createElement('article');
     article.className = 'prose lm-prose';
@@ -74,6 +102,27 @@ export class YukilogProse extends YukilogElement {
       num.className = 'h-no';
       num.textContent = String(++h2Index).padStart(2, '0');
       h2.prepend(num);
+    }
+
+    // 开启 heading-anchors 时，为正文内所有具名标题挂载本节锚点分享按钮（不改上游 LianMarkup 文件）
+    if (this.hasAttribute('heading-anchors')) {
+      const tipText = COMMON_COPY.share.copyHeadingLink;
+      for (const h of article.querySelectorAll('h1[id], h2[id], h3[id], h4[id], h5[id], h6[id]')) {
+        if (!h.id || h.querySelector('.h-share-btn')) continue;
+        const level = Number(h.tagName.slice(1)) || 2;
+        const iconSize = level <= 2 ? 14 : level <= 4 ? 13 : 12;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'h-share-btn';
+        btn.dataset.headingId = h.id;
+        btn.dataset.tip = tipText;
+        btn.setAttribute('aria-label', tipText);
+        const icon = document.createElement('yukilog-icon');
+        icon.setAttribute('name', 'link');
+        icon.setAttribute('size', String(iconSize));
+        btn.append(icon);
+        h.append(btn);
+      }
     }
 
     this.root.replaceChildren(article);
@@ -92,6 +141,16 @@ export class YukilogProse extends YukilogElement {
     article.addEventListener(
       'click',
       (event) => {
+        // 0. 标题旁本节链接分享按钮：抛出 heading-share 交由宿主拼装规范 URL 并复制，绝不改地址栏 hash
+        const shareBtn = event.target.closest('.h-share-btn');
+        if (shareBtn) {
+          event.preventDefault();
+          event.stopPropagation();
+          const id = shareBtn.dataset.headingId || '';
+          if (id) this.emit('heading-share', { id, button: shareBtn });
+          return;
+        }
+
         // 1. 旁注上标点击：拦掉默认跳转绝不改地址栏 URL，把锚点与点击坐标抛给宿主弹出多级旁注卡
         const noteLink = event.target.closest('.lm-noteref a');
         if (noteLink) {

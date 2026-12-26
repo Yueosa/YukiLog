@@ -43,7 +43,7 @@
 ## 共享正文渲染与增强
 
 - 服务端用 `lianmarkup` crate 解析 `.ly` 正文，`syntect` 高亮代码块，`ammonia` 严格消毒；
-- 互动版 `<yukilog-prose>` 与 SSR 书简版共用从上游 `~/YeaSrine/LianMarkup` 单向同步的 `hanakoi/shared/lianmarkup/prose.css` 与 `prose-enhance.js`（列表编号、多栏网格、卡片组、同组图片平铺带、音视频混排组、从 0 开始的代码行号、自动换行、代码复制角标，并仅在页面存在公式或图表时从 `/static/vendor/{katex,mermaid}` 按需懒加载 KaTeX 与 Mermaid）；
+- 互动版 `<yukilog-prose>` 与 SSR 书简版共用从上游 `~/YeaSrine/LianMarkup` 单向同步的 `hanakoi/shared/lianmarkup/prose.css` 与 `prose-enhance.js`（列表编号、多栏网格、卡片组、同组图片平铺带、音视频混排组、从 0 开始的代码行号、自动换行、代码复制角标，并仅在页面存在公式或图表时从 `/static/vendor/{katex,mermaid}` 按需懒加载 KaTeX 与 Mermaid）；在文章详情页启用 `<yukilog-prose heading-anchors>` 后，自动为正文内所有带 `id` 锚点的标题挂载柔和链接图标按钮（悬停显显 `<yukilog-tooltip>`「复制本节链接」、点击复制规范地址 `https://<host>/articles/<slug>#<id>` 并切为绿色对勾与 Toast 提示，绝不污染当前地址栏 hash；访客打开带 `#<id>` 的分享链接时自动展开祖先折叠块、平滑定位并柔和脉冲高亮该标题，同页 `hashchange` 同步支持）；
 - `?ssr=1` 书简版采用「渐进增强纯内容纸面架构」：彻底移除了 Rust 模板中 460+ 行陈旧内联 CSS，直接复用 `/static/shared/tokens/tokens.css`、`/static/shared/lianmarkup/prose.css` 与外置 `/static/shared/ssr/paper.css`；顶栏齐全（含「系列」与显眼的「沉浸版 ↗」切换），交互全面使用原生 `<details>` 与锚点重定向 `<form>`（无 JS 与 AI 爬虫 100% 可读可操作、绝不跳顶），并仅在正文含多媒体/公式/卡片/代码时按需渐进注入共享 `prose-enhance.js` 与 `bindProseWheel`。
 
 - 文章沉浸版右下角阅读设置复用 `<yukilog-toggle>`，可独立切换代码行号（默认显示，从 0 开始）和自动换行（默认关闭）；`reading-prefs.js` 将两项偏好持久化，使用共享渲染器的 CSS 属性即时更新正文，保留阅读锚点。书简版 JS 渐进增强采用相同默认值。

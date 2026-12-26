@@ -188,6 +188,20 @@ export class YukilogPageArticle extends YukilogElement {
       { signal: this.signal },
     );
 
+    window.addEventListener(
+      'hashchange',
+      () => {
+        const anchor = this.#readHashAnchor();
+        if (!anchor) return;
+        const prose = this.$('yukilog-prose');
+        if (prose?.root && scrollAndHighlightInRoot(prose.root, '', { fallbackAnchor: anchor })) {
+          return;
+        }
+        scrollToHashTarget(this.root);
+      },
+      { signal: this.signal },
+    );
+
     void this.#load();
   }
 
@@ -463,7 +477,21 @@ export class YukilogPageArticle extends YukilogElement {
 
   attributeChangedCallback(name, oldVal, newVal) {
     if (name === 'slug' && oldVal !== newVal && this.isConnected) {
-      void this.#load();
+      window.addEventListener(
+      'hashchange',
+      () => {
+        const anchor = this.#readHashAnchor();
+        if (!anchor) return;
+        const prose = this.$('yukilog-prose');
+        if (prose?.root && scrollAndHighlightInRoot(prose.root, '', { fallbackAnchor: anchor })) {
+          return;
+        }
+        scrollToHashTarget(this.root);
+      },
+      { signal: this.signal },
+    );
+
+    void this.#load();
       return;
     }
     super.attributeChangedCallback();
@@ -781,14 +809,56 @@ export class YukilogPageArticle extends YukilogElement {
     }
   }
 
+  #readHashAnchor() {
+    const raw = (window.location.hash || '').replace(/^#/, '');
+    if (!raw) return '';
+    try {
+      return decodeURIComponent(raw);
+    } catch {
+      return raw;
+    }
+  }
+
+  async #copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.append(ta);
+        ta.select();
+        const ok = document.execCommand('copy');
+        ta.remove();
+        return ok;
+      } catch {
+        return false;
+      }
+    }
+  }
+
   async #copyCanonicalUrl() {
     const c = PUBLIC_COPY.articles;
     const cleanUrl = `${window.location.origin}/articles/${encodeURIComponent(this.#article?.slug || '')}`;
-    try {
-      await navigator.clipboard.writeText(cleanUrl);
+    if (await this.#copyText(cleanUrl)) {
       toast.success(c.linkCopied);
-    } catch {
+    } else {
       toast.error(c.copyFailed);
+    }
+  }
+
+  async #copyHeadingUrl(anchorId, button) {
+    if (!this.#article?.slug || !anchorId) return;
+    const cleanUrl = `${window.location.origin}/articles/${encodeURIComponent(this.#article.slug)}#${encodeURIComponent(anchorId)}`;
+    if (await this.#copyText(cleanUrl)) {
+      this.$('yukilog-prose')?.markHeadingCopied?.(button);
+      toast.success(COMMON_COPY.share.headingLinkCopied);
+    } else {
+      toast.error(PUBLIC_COPY.articles.copyFailed);
     }
   }
 
@@ -1467,7 +1537,7 @@ export class YukilogPageArticle extends YukilogElement {
                 `
               : ''}
 
-            <yukilog-prose></yukilog-prose>
+            <yukilog-prose heading-anchors></yukilog-prose>
 
             ${noteGroups.length
               ? html`
@@ -1795,7 +1865,7 @@ export class YukilogPageArticle extends YukilogElement {
       prose.style.setProperty('--lm-prose-scale', String(readingPrefs.fontScale));
       setCodeDisplay(prose, readingPrefs.codeDisplay);
       const hl = parseQuery().get('hl') || '';
-      const anchor = decodeURIComponent((window.location.hash || '').replace(/^#/, ''));
+      const anchor = this.#readHashAnchor();
       const hlKey = `${this.#article.slug}|${hl}|${anchor}`;
       const shouldLocate = (hl || anchor) && this.#appliedHighlightKey !== hlKey;
 
@@ -1831,6 +1901,14 @@ export class YukilogPageArticle extends YukilogElement {
         'note-click',
         (e) => {
           this.#openNotePop(e.detail.anchor, e.detail.rect, 0);
+        },
+        { signal: this.signal },
+      );
+
+      prose.addEventListener(
+        'heading-share',
+        (e) => {
+          void this.#copyHeadingUrl(e.detail?.id, e.detail?.button);
         },
         { signal: this.signal },
       );
