@@ -26,12 +26,30 @@ import { paletteFor } from '../../shared/components/cover.js';
 import { openImageViewer } from '../../shared/components/image-viewer.js';
 import { adminApi } from '../api/client.js';
 import { observePageFit } from '../components/page-fit.js';
+import { readHashParams, writeHashParams } from '../state/hash-query.js';
 import { adminStore } from '../state/store.js';
+
+const QUERY_DEFAULTS = Object.freeze({
+  status: 'all',
+  kind: 'all',
+  target: '',
+  sort: 'newest',
+  q: '',
+  page: 1,
+});
+const VALID_STATUS = new Set(['all', 'pending', 'visible', 'hidden']);
+const VALID_KIND = new Set(['all', 'article', 'dynamic']);
+const VALID_SORT = new Set(['newest', 'oldest']);
 
 const sheet = await loadStyleSheet(new URL('./comments.css', import.meta.url));
 const commentMediaSheet = await loadStyleSheet(
   new URL('../../shared/components/comment-media.css', import.meta.url),
 );
+
+function parsePageParam(raw) {
+  const n = Number.parseInt(raw || '', 10);
+  return Number.isFinite(n) && n >= 1 ? n : 1;
+}
 
 function tsOf(val) {
   if (!val) return 0;
@@ -59,10 +77,66 @@ export class YukilogAdminComments extends YukilogElement {
   #page = 1;
   #pageSize = 6;
   #pageFit = null;
+  #fitReady = false;
+  #pinnedPage = 0;
   #totalPages = 1;
   #pendingDeleteId = null;
 
+  #applyParams(params, { pinPage = false } = {}) {
+    const rawStatus = params.get('status') || '';
+    const nextStatus = VALID_STATUS.has(rawStatus) ? rawStatus : QUERY_DEFAULTS.status;
+    const rawKind = params.get('kind') || '';
+    const nextKind = VALID_KIND.has(rawKind) ? rawKind : QUERY_DEFAULTS.kind;
+    const nextTarget = params.get('target') || QUERY_DEFAULTS.target;
+    const rawSort = params.get('sort') || '';
+    const nextSort = VALID_SORT.has(rawSort) ? rawSort : QUERY_DEFAULTS.sort;
+    const nextQuery = params.get('q') || QUERY_DEFAULTS.q;
+    const nextPage = parsePageParam(params.get('page'));
+
+    const changed =
+      nextStatus !== this.#status ||
+      nextKind !== this.#kind ||
+      nextTarget !== this.#targetKey ||
+      nextSort !== this.#sort ||
+      nextQuery !== this.#query ||
+      nextPage !== this.#page;
+
+    this.#status = nextStatus;
+    this.#kind = nextKind;
+    this.#targetKey = nextTarget;
+    this.#sort = nextSort;
+    this.#query = nextQuery;
+    this.#page = nextPage;
+    this.#pinnedPage = pinPage && nextPage > 1 ? nextPage : 0;
+    return changed;
+  }
+
+  #syncHash() {
+    writeHashParams(
+      '#/comments',
+      {
+        status: this.#status,
+        kind: this.#kind,
+        target: this.#targetKey,
+        sort: this.#sort,
+        q: this.#query,
+        page: this.#page,
+      },
+      QUERY_DEFAULTS,
+    );
+  }
+
+  onRouteQueryChange(params) {
+    const changed = this.#applyParams(params);
+    if (!changed || !this.#mounted) return;
+    this.#syncControls();
+    this.#renderTargets();
+    this.#renderList(0, true);
+  }
+
   onConnect() {
+    this.#applyParams(readHashParams(), { pinPage: true });
+
     adminStore.addEventListener(
       'change',
       (event) => {
@@ -108,10 +182,12 @@ export class YukilogAdminComments extends YukilogElement {
   }
 
   #goPage(next) {
+    this.#pinnedPage = 0;
     const clamped = Math.max(1, Math.min(this.#totalPages, next));
     if (clamped === this.#page) return;
     const dir = clamped > this.#page ? 1 : -1;
     this.#page = clamped;
+    this.#syncHash();
     this.#renderList(dir, true);
   }
 
@@ -359,8 +435,10 @@ export class YukilogAdminComments extends YukilogElement {
     for (const btn of host.querySelectorAll('[data-target-key]')) {
       btn.addEventListener('click', () => {
         const next = btn.dataset.targetKey || '';
+        this.#pinnedPage = 0;
         this.#targetKey = this.#targetKey === next && next !== '' ? '' : next;
         this.#page = 1;
+        this.#syncHash();
         this.#renderTargets();
         this.#renderList(0, true);
       });
@@ -402,7 +480,11 @@ export class YukilogAdminComments extends YukilogElement {
     const total = filtered.length;
     const totalPages = Math.max(1, Math.ceil(total / this.#pageSize));
     this.#totalPages = totalPages;
+    const prevPage = this.#page;
     if (this.#page > totalPages) this.#page = totalPages;
+    if (this.#fitReady && !this.#pinnedPage && this.#page !== prevPage) {
+      this.#syncHash();
+    }
 
     const resetBtn = this.$('#cm-reset');
     if (resetBtn) resetBtn.classList.toggle('is-hidden', !this.#hasActiveFilters());
@@ -536,8 +618,10 @@ export class YukilogAdminComments extends YukilogElement {
     for (const btn of listHost.querySelectorAll('[data-filter-target]')) {
       btn.addEventListener('click', () => {
         const next = btn.dataset.filterTarget || '';
+        this.#pinnedPage = 0;
         this.#targetKey = this.#targetKey === next ? '' : next;
         this.#page = 1;
+        this.#syncHash();
         this.#renderTargets();
         this.#renderList(0, true);
       });
@@ -557,12 +641,14 @@ export class YukilogAdminComments extends YukilogElement {
   }
 
   #resetFilters() {
+    this.#pinnedPage = 0;
     this.#query = '';
     this.#status = 'all';
     this.#kind = 'all';
     this.#targetKey = '';
     this.#sort = 'newest';
     this.#page = 1;
+    this.#syncHash();
     this.#syncControls();
     this.#renderTargets();
     this.#renderList(0, true);
@@ -633,7 +719,7 @@ export class YukilogAdminComments extends YukilogElement {
     this.#syncControls();
     this.#renderTargets();
 
-    let fitReady = false;
+    this.#fitReady = false;
     this.#pageFit = observePageFit(
       this.$('#cm-list-host'),
       {
@@ -649,21 +735,37 @@ export class YukilogAdminComments extends YukilogElement {
       },
       (nextSize) => {
         if (nextSize === this.#pageSize) return;
-        const anchor = (this.#page - 1) * this.#pageSize;
-        this.#pageSize = nextSize;
-        this.#page = Math.floor(anchor / nextSize) + 1;
-        if (fitReady) this.#renderList(0, false);
+        if (!this.#fitReady) {
+          this.#pageSize = nextSize;
+          return;
+        }
+        if (this.#pinnedPage > 0) {
+          this.#pageSize = nextSize;
+          this.#page = this.#pinnedPage;
+          this.#pinnedPage = 0;
+        } else {
+          const anchor = (this.#page - 1) * this.#pageSize;
+          this.#pageSize = nextSize;
+          this.#page = Math.floor(anchor / nextSize) + 1;
+          this.#syncHash();
+        }
+        this.#renderList(0, false);
       },
     );
     this.#pageFit.measure();
-    fitReady = true;
+    this.#fitReady = true;
+    requestAnimationFrame(() => {
+      this.#pinnedPage = 0;
+    });
     this.#renderList(0, true);
 
     this.$('#cm-search')?.addEventListener(
       'input',
       (e) => {
+        this.#pinnedPage = 0;
         this.#query = e.detail?.value ?? '';
         this.#page = 1;
+        this.#syncHash();
         this.#renderList(0, false);
       },
       { signal: this.signal },
@@ -672,8 +774,10 @@ export class YukilogAdminComments extends YukilogElement {
     this.$('#cm-status')?.addEventListener(
       'change',
       (e) => {
+        this.#pinnedPage = 0;
         this.#status = e.detail?.value || 'all';
         this.#page = 1;
+        this.#syncHash();
         this.#renderList(0, true);
       },
       { signal: this.signal },
@@ -682,8 +786,10 @@ export class YukilogAdminComments extends YukilogElement {
     this.$('#cm-kind')?.addEventListener(
       'change',
       (e) => {
+        this.#pinnedPage = 0;
         this.#kind = e.detail?.value || 'all';
         this.#page = 1;
+        this.#syncHash();
         this.#renderList(0, true);
       },
       { signal: this.signal },
@@ -692,8 +798,10 @@ export class YukilogAdminComments extends YukilogElement {
     this.$('#cm-sort')?.addEventListener(
       'change',
       (e) => {
+        this.#pinnedPage = 0;
         this.#sort = e.detail?.value || 'newest';
         this.#page = 1;
+        this.#syncHash();
         this.#renderList(0, true);
       },
       { signal: this.signal },

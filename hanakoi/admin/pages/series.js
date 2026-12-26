@@ -13,9 +13,24 @@ import { ADMIN_COPY } from '../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
 import { adminApi } from '../api/client.js';
 import { observePageFit } from '../components/page-fit.js';
+import { readHashParams, writeHashParams } from '../state/hash-query.js';
 import { adminStore } from '../state/store.js';
 
+const QUERY_DEFAULTS = Object.freeze({
+  filter: 'all',
+  sort: 'count_desc',
+  q: '',
+  page: 1,
+});
+const VALID_FILTER = new Set(['all', 'featured', 'normal']);
+const VALID_SORT = new Set(['count_desc', 'name_asc', 'featured_first']);
+
 const sheet = await loadStyleSheet(new URL('./series.css', import.meta.url));
+
+function parsePageParam(raw) {
+  const n = Number.parseInt(raw || '', 10);
+  return Number.isFinite(n) && n >= 1 ? n : 1;
+}
 
 export class YukilogAdminSeries extends YukilogElement {
   static styles = [sheet];
@@ -27,10 +42,56 @@ export class YukilogAdminSeries extends YukilogElement {
   #page = 1;
   #pageSize = 9;
   #pageFit = null;
+  #fitReady = false;
+  #pinnedPage = 0;
   #totalPages = 1;
   #pendingDelete = null;
 
+  #applyParams(params, { pinPage = false } = {}) {
+    const rawFilter = params.get('filter') || '';
+    const nextFilter = VALID_FILTER.has(rawFilter) ? rawFilter : QUERY_DEFAULTS.filter;
+    const rawSort = params.get('sort') || '';
+    const nextSort = VALID_SORT.has(rawSort) ? rawSort : QUERY_DEFAULTS.sort;
+    const nextQuery = params.get('q') || QUERY_DEFAULTS.q;
+    const nextPage = parsePageParam(params.get('page'));
+
+    const changed =
+      nextFilter !== this.#filter ||
+      nextSort !== this.#sort ||
+      nextQuery !== this.#query ||
+      nextPage !== this.#page;
+
+    this.#filter = nextFilter;
+    this.#sort = nextSort;
+    this.#query = nextQuery;
+    this.#page = nextPage;
+    this.#pinnedPage = pinPage && nextPage > 1 ? nextPage : 0;
+    return changed;
+  }
+
+  #syncHash() {
+    writeHashParams(
+      '#/series',
+      {
+        filter: this.#filter,
+        sort: this.#sort,
+        q: this.#query,
+        page: this.#page,
+      },
+      QUERY_DEFAULTS,
+    );
+  }
+
+  onRouteQueryChange(params) {
+    const changed = this.#applyParams(params);
+    if (!changed || !this.#mounted) return;
+    this.#syncControls();
+    this.#renderContent(0, true);
+  }
+
   onConnect() {
+    this.#applyParams(readHashParams(), { pinPage: true });
+
     adminStore.addEventListener(
       'change',
       (event) => {
@@ -71,10 +132,12 @@ export class YukilogAdminSeries extends YukilogElement {
   }
 
   #goPage(next) {
+    this.#pinnedPage = 0;
     const clamped = Math.max(1, Math.min(this.#totalPages, next));
     if (clamped === this.#page) return;
     const dir = clamped > this.#page ? 1 : -1;
     this.#page = clamped;
+    this.#syncHash();
     this.#renderContent(dir, true);
   }
 
@@ -251,7 +314,11 @@ export class YukilogAdminSeries extends YukilogElement {
     const total = filtered.length;
     const totalPages = Math.max(1, Math.ceil(total / this.#pageSize));
     this.#totalPages = totalPages;
+    const prevPage = this.#page;
     if (this.#page > totalPages) this.#page = totalPages;
+    if (this.#fitReady && !this.#pinnedPage && this.#page !== prevPage) {
+      this.#syncHash();
+    }
 
     const resetBtn = this.$('#series-reset');
     if (resetBtn) resetBtn.classList.toggle('is-hidden', !this.#hasActiveFilters());
@@ -372,10 +439,12 @@ export class YukilogAdminSeries extends YukilogElement {
   }
 
   #resetFilters() {
+    this.#pinnedPage = 0;
     this.#query = '';
     this.#filter = 'all';
     this.#sort = 'count_desc';
     this.#page = 1;
+    this.#syncHash();
     this.#syncControls();
     this.#renderContent(0, true);
   }
@@ -439,7 +508,7 @@ export class YukilogAdminSeries extends YukilogElement {
   onRendered() {
     this.#syncControls();
 
-    let fitReady = false;
+    this.#fitReady = false;
     this.#pageFit = observePageFit(
       this.$('#series-grid-host'),
       {
@@ -458,21 +527,37 @@ export class YukilogAdminSeries extends YukilogElement {
       },
       (nextSize) => {
         if (nextSize === this.#pageSize) return;
-        const anchor = (this.#page - 1) * this.#pageSize;
-        this.#pageSize = nextSize;
-        this.#page = Math.floor(anchor / nextSize) + 1;
-        if (fitReady) this.#renderContent(0, false);
+        if (!this.#fitReady) {
+          this.#pageSize = nextSize;
+          return;
+        }
+        if (this.#pinnedPage > 0) {
+          this.#pageSize = nextSize;
+          this.#page = this.#pinnedPage;
+          this.#pinnedPage = 0;
+        } else {
+          const anchor = (this.#page - 1) * this.#pageSize;
+          this.#pageSize = nextSize;
+          this.#page = Math.floor(anchor / nextSize) + 1;
+          this.#syncHash();
+        }
+        this.#renderContent(0, false);
       },
     );
     this.#pageFit.measure();
-    fitReady = true;
+    this.#fitReady = true;
+    requestAnimationFrame(() => {
+      this.#pinnedPage = 0;
+    });
     this.#renderContent(0, true);
 
     this.$('#series-search')?.addEventListener(
       'input',
       (e) => {
+        this.#pinnedPage = 0;
         this.#query = e.detail?.value ?? '';
         this.#page = 1;
+        this.#syncHash();
         this.#renderContent(0, false);
       },
       { signal: this.signal },
@@ -481,8 +566,10 @@ export class YukilogAdminSeries extends YukilogElement {
     this.$('#series-filter')?.addEventListener(
       'change',
       (e) => {
+        this.#pinnedPage = 0;
         this.#filter = e.detail?.value || 'all';
         this.#page = 1;
+        this.#syncHash();
         this.#renderContent(0, true);
       },
       { signal: this.signal },
@@ -491,8 +578,10 @@ export class YukilogAdminSeries extends YukilogElement {
     this.$('#series-sort')?.addEventListener(
       'change',
       (e) => {
+        this.#pinnedPage = 0;
         this.#sort = e.detail?.value || 'count_desc';
         this.#page = 1;
+        this.#syncHash();
         this.#renderContent(0, true);
       },
       { signal: this.signal },

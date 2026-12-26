@@ -307,38 +307,82 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--yk-space-1-5);
   min-width: 0;
 }
 
 .cat-chip {
+  flex: 0 1 auto;
   display: inline-flex;
   align-items: center;
-  padding: 2px 8px;
+  padding: 2px var(--yk-space-2);
   border: 0;
   border-radius: var(--yk-radius-pill);
   background: var(--yk-color-primary-soft);
   color: var(--yk-color-primary-strong);
-  font-size: 10.5px;
+  font-size: var(--yk-text-2xs);
   font-weight: 600;
-  max-width: 56%;
+  min-width: 0;
+  max-width: 44%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  transition: background 150ms ease, color 150ms ease;
+  transition: background var(--yk-dur-fast) ease, color var(--yk-dur-fast) ease;
 }
 
 .cat-chip:hover,
 .cat-chip.is-active {
   background: var(--yk-color-primary-strong);
-  color: #ffffff;
+  color: var(--yk-color-white);
+}
+
+.card-meta-right {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--yk-space-1-5);
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.card-stats-slot {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+
+.card-stats {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-family: var(--yk-font-mono);
+  font-size: var(--yk-text-2xs);
+  color: var(--yk-color-ink-faint);
+  white-space: nowrap;
+}
+
+.card-stat.is-emphasis-view {
+  color: var(--yk-color-primary-strong);
+  font-weight: 600;
+}
+
+.card-stat.is-emphasis-like {
+  color: var(--yk-color-secondary-strong);
+  font-weight: 600;
+}
+
+.card-stat-sep {
+  opacity: 0.6;
 }
 
 .card-time {
   font-family: var(--yk-font-mono);
-  font-size: 10.5px;
+  font-size: var(--yk-text-2xs);
   color: var(--yk-color-ink-faint);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
 }
 
 /* 底栏快捷操作 */

@@ -11,9 +11,11 @@ import { ADMIN_COPY } from '../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
 import { toast } from '../../shared/components/toast.js';
 import { adminApi } from '../api/client.js';
+import { readHashParams, writeHashParams } from '../state/hash-query.js';
 import { adminStore } from '../state/store.js';
 
 const ART_PAGE_SIZE = 10;
+const QUERY_DEFAULTS = Object.freeze({ selected: '', q: '', page: 1 });
 
 const sheet = await loadStyleSheet(new URL('./categories.css', import.meta.url));
 
@@ -49,7 +51,42 @@ export class YukilogAdminCategories extends YukilogElement {
   #batchTargetId = '';
   #batchMoving = false;
 
+  #readParams(params) {
+    this.#selectedId = params?.get('selected') || '';
+    this.#query = params?.get('q') || '';
+    const rawPage = Number(params?.get('page'));
+    this.#artPage = Number.isInteger(rawPage) && rawPage >= 1 ? rawPage : 1;
+  }
+
+  #syncHash() {
+    writeHashParams(
+      '#/categories',
+      {
+        selected: this.#selectedId,
+        q: this.#query.trim(),
+        page: this.#artPage,
+      },
+      QUERY_DEFAULTS,
+    );
+  }
+
+  onRouteQueryChange(params) {
+    const prevSelected = this.#selectedId;
+    const prevQuery = this.#query;
+    const prevPage = this.#artPage;
+    this.#readParams(params || readHashParams());
+    if (this.#selectedId === prevSelected && this.#query === prevQuery && this.#artPage === prevPage) return;
+    if (!this.#mounted) return;
+    const search = this.$('#cat-search');
+    if (search && search.value !== this.#query) search.value = this.#query;
+    this.#ensureSelected();
+    this.#renderLeft();
+    this.#renderRight();
+  }
+
   onConnect() {
+    this.#readParams(readHashParams());
+
     adminStore.addEventListener(
       'change',
       (event) => {
@@ -81,13 +118,12 @@ export class YukilogAdminCategories extends YukilogElement {
 
   #ensureSelected() {
     const sorted = this.#sortedCategories();
-    if (!sorted.length) {
-      this.#selectedId = '';
-      return;
-    }
+    if (!sorted.length) return;
     if (!sorted.some((c) => c.id === this.#selectedId)) {
+      const hadSelection = Boolean(this.#selectedId);
       this.#selectedId = sorted[0].id;
       this.#artPage = 1;
+      if (hadSelection) this.#syncHash();
     }
   }
 
@@ -192,22 +228,24 @@ export class YukilogAdminCategories extends YukilogElement {
   async #confirmBatchMove() {
     if (this.#batchMoving || !this.#selectedId || !this.#batchTargetId) return;
     const c = ADMIN_COPY.categories;
+    const sourceId = this.#selectedId;
     const targetCat = adminStore.categories.find((item) => item.id === this.#batchTargetId);
-    const articles = adminStore.articles.filter((a) => a.category_id === this.#selectedId);
-    if (!targetCat || !articles.length) return;
+    if (!targetCat || sourceId === targetCat.id) return;
 
     const btn = this.$('#btn-confirm-batch');
     this.#batchMoving = true;
     btn?.setAttribute('loading', '');
     try {
-      await adminStore.runQuiet(async () => {
-        for (const art of articles) {
-          const updated = await adminApi.updateArticle(art.id, buildArticleWrite(art, { category_id: targetCat.id }));
-          adminStore.patchArticle(updated);
-        }
+      const moved = await adminStore.runQuiet(async () => {
+        const res = await adminApi.migrateCategory(sourceId, targetCat.id);
+        await adminStore.refreshTaxonomyAndArticles('categories');
         const modal = this.$('#cat-batch-modal');
         if (modal) modal.open = false;
-      }, c.batchMovedToast(articles.length, targetCat.name));
+        return Number(res?.moved_count ?? 0);
+      });
+      toast.success(c.batchMovedToast(moved, targetCat.name));
+    } catch {
+      // adminStore.runQuiet 已提示错误
     } finally {
       this.#batchMoving = false;
       btn?.removeAttribute('loading');
@@ -242,6 +280,7 @@ export class YukilogAdminCategories extends YukilogElement {
     this.$('[data-cf="name"]').value = this.#editing.name;
     this.$('[data-cf="slug"]').value = this.#editing.slug;
     this.$('[data-cf="description"]').value = this.#editing.description;
+    requestAnimationFrame(() => this.$('[data-cf="name"]')?.focus?.());
   }
 
   async #saveEdit() {
@@ -266,10 +305,13 @@ export class YukilogAdminCategories extends YukilogElement {
           : await adminApi.createCategory(body);
         adminStore.patchCategory(saved);
         this.#selectedId = saved.id;
+        this.#syncHash();
         this.#editing = null;
         const modal = this.$('#cat-edit-modal');
         if (modal) modal.open = false;
       }, COMMON_COPY.status.saved);
+    } catch {
+      // adminStore.runQuiet 已提示错误
     } finally {
       this.#savingEdit = false;
       btn?.removeAttribute('loading');
@@ -374,6 +416,7 @@ export class YukilogAdminCategories extends YukilogElement {
         if (card.dataset.selectCat === this.#selectedId) return;
         this.#selectedId = card.dataset.selectCat;
         this.#artPage = 1;
+        this.#syncHash();
         this.#renderLeft();
         this.#renderRight();
       });
@@ -453,7 +496,10 @@ export class YukilogAdminCategories extends YukilogElement {
     const total = articles.length;
     const totalPages = Math.max(1, Math.ceil(total / ART_PAGE_SIZE));
     this.#artTotalPages = totalPages;
-    if (this.#artPage > totalPages) this.#artPage = totalPages;
+    if (this.#artPage > totalPages && adminStore.articles.length > 0) {
+      this.#artPage = totalPages;
+      this.#syncHash();
+    }
 
     if (!total) {
       renderInto(bodyHost, html`<div class="right-empty"><yukilog-empty text="${c.emptyArticles}"></yukilog-empty></div>`);
@@ -531,6 +577,7 @@ export class YukilogAdminCategories extends YukilogElement {
       const next = Math.max(1, Math.min(this.#artTotalPages, Number(e.detail?.page) || 1));
       if (next === this.#artPage) return;
       this.#artPage = next;
+      this.#syncHash();
       this.#renderRight();
     });
   }
@@ -555,7 +602,7 @@ export class YukilogAdminCategories extends YukilogElement {
             </yukilog-button>
           </header>
           <div class="left-search">
-            <yukilog-input id="cat-search" placeholder="${c.searchPlaceholder}"></yukilog-input>
+            <yukilog-input id="cat-search" placeholder="${c.searchPlaceholder}" value="${this.#query}"></yukilog-input>
           </div>
           <div class="left-scroll" id="cat-list-host"></div>
         </aside>
@@ -570,11 +617,11 @@ export class YukilogAdminCategories extends YukilogElement {
 
       <!-- 新建 / 编辑分类弹窗 -->
       <yukilog-modal id="cat-edit-modal" size="sm" title="${c.newCategory}">
-        <div class="form-stack">
+        <form id="cat-edit-form" class="form-stack" novalidate>
           <yukilog-input label="${c.fieldName}" placeholder="${c.fieldNamePlaceholder}" data-cf="name"></yukilog-input>
           <yukilog-input label="${c.fieldSlug}" placeholder="${c.fieldSlugPlaceholder}" data-cf="slug"></yukilog-input>
           <yukilog-input label="${c.fieldDesc}" placeholder="${c.fieldDescPlaceholder}" data-cf="description"></yukilog-input>
-        </div>
+        </form>
         <yukilog-button slot="footer" tone="ghost" pill data-act="close-edit">${COMMON_COPY.actions.cancel}</yukilog-button>
         <yukilog-button slot="footer" id="btn-save-cat" tone="ink" pill>${COMMON_COPY.actions.save}</yukilog-button>
       </yukilog-modal>
@@ -607,6 +654,7 @@ export class YukilogAdminCategories extends YukilogElement {
       'input',
       (e) => {
         this.#query = e.detail?.value ?? '';
+        this.#syncHash();
         this.#renderLeft();
       },
       { signal: this.signal },
@@ -615,6 +663,7 @@ export class YukilogAdminCategories extends YukilogElement {
     this.$('[data-act="new-cat"]')?.addEventListener('click', () => this.#openEditModal(null), { signal: this.signal });
 
     const editModal = this.$('#cat-edit-modal');
+    const editForm = this.$('#cat-edit-form');
     editModal?.addEventListener('close', () => { this.#editing = null; }, { signal: this.signal });
     this.$('[data-act="close-edit"]')?.addEventListener(
       'click',
@@ -624,7 +673,22 @@ export class YukilogAdminCategories extends YukilogElement {
       },
       { signal: this.signal },
     );
-    this.$('#btn-save-cat')?.addEventListener('click', () => void this.#saveEdit(), { signal: this.signal });
+    editForm?.addEventListener(
+      'submit',
+      (e) => {
+        e.preventDefault();
+        void this.#saveEdit();
+      },
+      { signal: this.signal },
+    );
+    this.$('#btn-save-cat')?.addEventListener(
+      'click',
+      () => {
+        if (editForm) editForm.requestSubmit();
+        else void this.#saveEdit();
+      },
+      { signal: this.signal },
+    );
 
     this.$('[data-cf="name"]')?.addEventListener(
       'input',
@@ -649,6 +713,7 @@ export class YukilogAdminCategories extends YukilogElement {
 
     // 删除弹窗
     const delModal = this.$('#cat-delete-modal');
+    delModal?.addEventListener('close', () => { this.#pendingDelete = null; }, { signal: this.signal });
     this.$('[data-act="cancel-delete"]')?.addEventListener(
       'click',
       () => {
@@ -667,6 +732,11 @@ export class YukilogAdminCategories extends YukilogElement {
         void adminStore.runQuiet(async () => {
           await adminApi.deleteCategory(target.id);
           adminStore.removeCategory(target.id);
+          if (!adminStore.categories.length) {
+            this.#selectedId = '';
+            this.#artPage = 1;
+            this.#syncHash();
+          }
         }, COMMON_COPY.status.deleted);
       },
       { signal: this.signal },

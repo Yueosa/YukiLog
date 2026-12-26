@@ -17,6 +17,17 @@ import { adminStore } from '../state/store.js';
 import { classifyMediaList } from '../state/media-usage.js';
 
 const sheet = await loadStyleSheet(new URL('./series-edit.css', import.meta.url));
+const DND_INTERACTIVE_SEL = 'input, textarea, button, a, yukilog-select, yukilog-input, yukilog-button';
+
+function renderGrip(tip) {
+  return html`
+    <span class="drag-handle" data-tip="${tip}" aria-label="${tip}">
+      <i aria-hidden="true"></i><i aria-hidden="true"></i>
+      <i aria-hidden="true"></i><i aria-hidden="true"></i>
+      <i aria-hidden="true"></i><i aria-hidden="true"></i>
+    </span>
+  `;
+}
 
 function generateUuid() {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -37,6 +48,8 @@ export class YukilogAdminSeriesEdit extends YukilogElement {
   #loadedId = '__init__';
   #loadingOutline = false;
   #saving = false;
+  #savedSnapshot = '';
+  #dragState = null; // { kind: 'chapter', groupId } | { kind: 'article', articleId, fromGroupId }
 
   #draft = this.#blankDraft();
   #groups = []; // [{ id: uuid, title: string, articleIds: uuid[] }]
@@ -94,6 +107,48 @@ export class YukilogAdminSeriesEdit extends YukilogElement {
     void this.#syncSeries();
   }
 
+  onDisconnect() {
+    this.#dragState = null;
+  }
+
+  #snapshotState() {
+    const memberIds = this.#allMemberIds();
+    const seriesTitles = {};
+    for (const aid of memberIds) {
+      seriesTitles[aid] = String(this.#seriesTitles.get(aid) ?? '');
+    }
+    return JSON.stringify({
+      draft: {
+        name: String(this.#draft.name ?? ''),
+        slug: String(this.#draft.slug ?? ''),
+        description: String(this.#draft.description ?? ''),
+        cover_media_id: this.#draft.cover_media_id || null,
+        featured: Boolean(this.#draft.featured),
+      },
+      groups: this.#groups.map((g) => ({
+        id: g.id,
+        title: String(g.title ?? ''),
+        articleIds: [...g.articleIds],
+      })),
+      unassignedIds: [...this.#unassignedIds],
+      seriesTitles,
+    });
+  }
+
+  #markClean() {
+    this.#savedSnapshot = this.#snapshotState();
+    window.dispatchEvent(new Event('yukilog:dirty-change'));
+  }
+
+  #notifyDirty() {
+    window.dispatchEvent(new Event('yukilog:dirty-change'));
+  }
+
+  hasUnsavedChanges() {
+    if (!this.#savedSnapshot) return false;
+    return this.#snapshotState() !== this.#savedSnapshot;
+  }
+
   attributeChangedCallback(name, _old, next) {
     if (name === 'series-id') {
       void this.#syncSeries();
@@ -126,6 +181,8 @@ export class YukilogAdminSeriesEdit extends YukilogElement {
     const id = this.getAttribute('series-id') || '';
     if (id === this.#loadedId) return;
     this.#loadedId = id;
+    this.#savedSnapshot = '';
+    this.#dragState = null;
     this.$('#series-back-pill')?.refresh?.();
 
     if (!id) {
@@ -135,12 +192,14 @@ export class YukilogAdminSeriesEdit extends YukilogElement {
       this.#seriesTitles = new Map();
       this.#initialMemberIds = new Set();
       this.#loadingOutline = false;
+      this.#markClean();
       if (this.#mounted) this.#syncAllViews();
       return;
     }
 
     const found = adminStore.series.find((s) => s.id === id);
     if (!found) {
+      this.#notifyDirty();
       if (this.#mounted) this.#syncAllViews();
       return;
     }
@@ -164,6 +223,7 @@ export class YukilogAdminSeriesEdit extends YukilogElement {
     this.#groups = [];
     this.#unassignedIds = members.map((a) => a.id);
     this.#loadingOutline = true;
+    this.#notifyDirty();
     if (this.#mounted) this.#syncAllViews();
 
     try {
@@ -185,7 +245,9 @@ export class YukilogAdminSeriesEdit extends YukilogElement {
     } catch (error) {
       toast.error(error?.message || ADMIN_COPY.series.outlineLoadFailed);
     } finally {
+      if (this.#loadedId !== id) return;
       this.#loadingOutline = false;
+      this.#markClean();
       if (this.#mounted) {
         this.#syncHeaderState();
         this.#renderOutline();
@@ -297,6 +359,7 @@ export class YukilogAdminSeriesEdit extends YukilogElement {
     host.querySelector('[data-act="clear-cover"]')?.addEventListener('click', () => {
       this.#draft.cover_media_id = null;
       this.#syncCoverStrip();
+      this.#notifyDirty();
     });
   }
 
@@ -315,6 +378,7 @@ export class YukilogAdminSeriesEdit extends YukilogElement {
     ];
     this.#syncHeaderState();
     this.#renderOutline();
+    this.#notifyDirty();
     requestAnimationFrame(() => {
       const input = this.$(`input.chapter-title-input[data-group-id="${newId}"]`);
       input?.focus();
@@ -329,6 +393,23 @@ export class YukilogAdminSeriesEdit extends YukilogElement {
     [list[index], list[next]] = [list[next], list[index]];
     this.#groups = list;
     this.#renderOutline();
+    this.#notifyDirty();
+  }
+
+  #moveChapterToPosition(sourceGroupId, targetGroupId, position = 'after') {
+    if (!sourceGroupId || !targetGroupId || sourceGroupId === targetGroupId) return false;
+    const beforeSnap = this.#snapshotState();
+    const source = this.#groups.find((g) => g.id === sourceGroupId);
+    if (!source) return false;
+    const rest = this.#groups.filter((g) => g.id !== sourceGroupId);
+    const idx = rest.findIndex((g) => g.id === targetGroupId);
+    if (idx < 0) return false;
+    rest.splice(position === 'before' ? idx : idx + 1, 0, source);
+    this.#groups = rest;
+    if (this.#snapshotState() === beforeSnap) return false;
+    this.#renderOutline();
+    this.#notifyDirty();
+    return true;
   }
 
   #dissolveChapter(groupId) {
@@ -345,6 +426,7 @@ export class YukilogAdminSeriesEdit extends YukilogElement {
     this.#syncHeaderState();
     this.#syncCoverStrip();
     this.#renderOutline();
+    this.#notifyDirty();
   }
 
   #moveArticleInList(groupId, index, delta) {
@@ -364,6 +446,41 @@ export class YukilogAdminSeriesEdit extends YukilogElement {
       this.#unassignedIds = arr;
     }
     this.#renderOutline();
+    this.#notifyDirty();
+  }
+
+  #moveArticleToPosition(articleId, targetGroupId, targetArticleId = null, position = 'after') {
+    if (!articleId) return false;
+    if (targetArticleId && targetArticleId === articleId) return false;
+    const beforeSnap = this.#snapshotState();
+
+    for (const g of this.#groups) {
+      g.articleIds = g.articleIds.filter((id) => id !== articleId);
+    }
+    this.#unassignedIds = this.#unassignedIds.filter((id) => id !== articleId);
+
+    const targetGroup = targetGroupId ? this.#groups.find((g) => g.id === targetGroupId) : null;
+    const list = targetGroup ? [...targetGroup.articleIds] : [...this.#unassignedIds];
+
+    if (targetArticleId) {
+      const idx = list.indexOf(targetArticleId);
+      if (idx >= 0) {
+        list.splice(position === 'before' ? idx : idx + 1, 0, articleId);
+      } else {
+        list.push(articleId);
+      }
+    } else {
+      list.push(articleId);
+    }
+
+    if (targetGroup) targetGroup.articleIds = list;
+    else this.#unassignedIds = list;
+
+    if (this.#snapshotState() === beforeSnap) return false;
+    this.#syncHeaderState();
+    this.#renderOutline();
+    this.#notifyDirty();
+    return true;
   }
 
   #transferArticle(articleId, targetGroupId) {
@@ -382,6 +499,7 @@ export class YukilogAdminSeriesEdit extends YukilogElement {
       this.#unassignedIds = [...this.#unassignedIds, articleId];
     }
     this.#renderOutline();
+    this.#notifyDirty();
   }
 
   #removeArticleFromSeries(articleId) {
@@ -392,6 +510,7 @@ export class YukilogAdminSeriesEdit extends YukilogElement {
     this.#syncHeaderState();
     this.#syncCoverStrip();
     this.#renderOutline();
+    this.#notifyDirty();
   }
 
   // ===== 批量收录文章弹窗 =====
@@ -504,6 +623,7 @@ export class YukilogAdminSeriesEdit extends YukilogElement {
     this.#syncHeaderState();
     this.#syncCoverStrip();
     this.#renderOutline();
+    this.#notifyDirty();
   }
 
   // ===== 渲染大纲树 =====
@@ -517,15 +637,17 @@ export class YukilogAdminSeriesEdit extends YukilogElement {
     const badgeText = groupId ? c.sectionBadge(index + 1) : `#${String(index + 1).padStart(2, '0')}`;
 
     return html`
-      <div class="sec-row" data-article-id="${articleId}">
+      <div class="sec-row" draggable="true" data-article-id="${articleId}" data-group-id="${groupId || ''}">
+        ${renderGrip(c.dragArticleTip)}
         <span class="sec-badge ${groupId ? 'is-section' : 'is-flat'}">${badgeText}</span>
 
         <div class="sec-main">
           <div class="sec-top">
             <span class="sec-dot ${isPublished ? 'is-pub' : 'is-draft'}" aria-hidden="true"></span>
-            <a class="sec-title" href="#/articles/${articleId}">${title}</a>
+            <a class="sec-title" draggable="false" href="#/articles/${articleId}">${title}</a>
             <a
               class="sec-edit-link"
+              draggable="false"
               href="#/articles/${articleId}"
               data-tip="${c.editArticleTip}"
               aria-label="${c.editArticleTip}"
@@ -628,8 +750,9 @@ export class YukilogAdminSeriesEdit extends YukilogElement {
         <div class="outline-stack">
           ${this.#groups.map(
             (group, gIdx) => html`
-              <section class="chapter-card">
-                <header class="chapter-head">
+              <section class="chapter-card" data-chapter-card="${group.id}">
+                <header class="chapter-head" draggable="true" data-chapter-drag="${group.id}">
+                  ${renderGrip(c.dragChapterTip)}
                   <span class="chapter-no">${String(gIdx + 1).padStart(2, '0')}</span>
                   <input
                     class="chapter-title-input"
@@ -691,7 +814,7 @@ export class YukilogAdminSeriesEdit extends YukilogElement {
 
           ${!hasChapters || this.#unassignedIds.length
             ? html`
-                <section class="unassigned-card">
+                <section class="unassigned-card" data-unassigned-card>
                   <header class="unassigned-head">
                     <div class="unassigned-titles">
                       <h3>${c.unassignedArticles}</h3>
@@ -706,7 +829,16 @@ export class YukilogAdminSeriesEdit extends YukilogElement {
                   </div>
                 </section>
               `
-            : ''}
+            : html`
+                <section class="unassigned-card is-empty-drop" data-unassigned-card>
+                  <header class="unassigned-head">
+                    <div class="unassigned-titles">
+                      <h3>${c.unassignedArticles}</h3>
+                      <span class="chapter-count">${c.chapterCount(0)}</span>
+                    </div>
+                  </header>
+                </section>
+              `}
         </div>
       `,
     );
@@ -715,7 +847,10 @@ export class YukilogAdminSeriesEdit extends YukilogElement {
     for (const input of host.querySelectorAll('input.chapter-title-input')) {
       input.addEventListener('input', () => {
         const g = this.#groups.find((item) => item.id === input.dataset.groupId);
-        if (g) g.title = input.value;
+        if (g) {
+          g.title = input.value;
+          this.#notifyDirty();
+        }
       });
       input.addEventListener('blur', () => {
         const nextOpts = [
@@ -735,6 +870,7 @@ export class YukilogAdminSeriesEdit extends YukilogElement {
     for (const input of host.querySelectorAll('input.sec-short-input')) {
       input.addEventListener('input', () => {
         this.#seriesTitles.set(input.dataset.shortFor, input.value);
+        this.#notifyDirty();
       });
     }
 
@@ -779,6 +915,195 @@ export class YukilogAdminSeriesEdit extends YukilogElement {
     }
     for (const btn of host.querySelectorAll('[data-sec-remove]')) {
       btn.addEventListener('click', () => this.#removeArticleFromSeries(btn.dataset.secRemove));
+    }
+
+    this.#bindOutlineDnd(host);
+  }
+
+  #clearDropIndicators(host) {
+    if (!host) return;
+    for (const el of host.querySelectorAll('.is-drag-over, .is-drop-before, .is-drop-after')) {
+      el.classList.remove('is-drag-over', 'is-drop-before', 'is-drop-after');
+    }
+  }
+
+  #clearDragState(host) {
+    this.#dragState = null;
+    if (!host) return;
+    host.querySelector('.outline-stack')?.classList.remove('is-dragging-article');
+    for (const el of host.querySelectorAll('.is-dragging')) {
+      el.classList.remove('is-dragging');
+    }
+    this.#clearDropIndicators(host);
+  }
+
+  #bindOutlineDnd(host) {
+    const stack = host.querySelector('.outline-stack');
+    const bindInteractiveGuard = (el) => {
+      el.addEventListener('pointerdown', (e) => {
+        if (e.target?.closest?.(DND_INTERACTIVE_SEL)) {
+          el.setAttribute('draggable', 'false');
+          const restore = () => el.setAttribute('draggable', 'true');
+          window.addEventListener('pointerup', restore, { once: true });
+          window.addEventListener('pointercancel', restore, { once: true });
+        } else {
+          el.setAttribute('draggable', 'true');
+        }
+      });
+    };
+
+    stack?.addEventListener('dragleave', (e) => {
+      if (!stack.contains(e.relatedTarget)) {
+        this.#clearDropIndicators(host);
+      }
+    });
+
+    // 分章头部拖动手柄 + 卡片落点
+    for (const head of host.querySelectorAll('[data-chapter-drag]')) {
+      bindInteractiveGuard(head);
+      head.addEventListener('dragstart', (e) => {
+        if (head.getAttribute('draggable') === 'false' || e.target?.closest?.(DND_INTERACTIVE_SEL)) {
+          e.preventDefault();
+          return;
+        }
+        const groupId = head.dataset.chapterDrag || '';
+        const card = head.closest('[data-chapter-card]');
+        if (!groupId || !card) return;
+        this.#dragState = { kind: 'chapter', groupId };
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', `chapter:${groupId}`);
+        if (typeof e.dataTransfer.setDragImage === 'function') {
+          e.dataTransfer.setDragImage(card, 28, 24);
+        }
+        requestAnimationFrame(() => card.classList.add('is-dragging'));
+      });
+      head.addEventListener('dragend', () => this.#clearDragState(host));
+    }
+
+    for (const card of host.querySelectorAll('[data-chapter-card]')) {
+      card.addEventListener('dragover', (e) => {
+        const state = this.#dragState;
+        if (!state) return;
+        const targetGroupId = card.dataset.chapterCard || '';
+        if (state.kind === 'chapter') {
+          if (!targetGroupId || targetGroupId === state.groupId) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'move';
+          const rect = card.getBoundingClientRect();
+          const pos = e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+          this.#clearDropIndicators(host);
+          card.classList.add('is-drag-over', pos === 'before' ? 'is-drop-before' : 'is-drop-after');
+          return;
+        }
+        if (state.kind === 'article') {
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'move';
+          this.#clearDropIndicators(host);
+          card.classList.add('is-drag-over');
+        }
+      });
+
+      card.addEventListener('drop', (e) => {
+        const state = this.#dragState;
+        if (!state) return;
+        const targetGroupId = card.dataset.chapterCard || '';
+        if (state.kind === 'chapter') {
+          e.preventDefault();
+          const rect = card.getBoundingClientRect();
+          const pos = e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+          this.#clearDragState(host);
+          if (targetGroupId && targetGroupId !== state.groupId) {
+            this.#moveChapterToPosition(state.groupId, targetGroupId, pos);
+          }
+          return;
+        }
+        if (state.kind === 'article') {
+          e.preventDefault();
+          this.#clearDragState(host);
+          if (targetGroupId && (state.fromGroupId !== targetGroupId || !e.target?.closest?.('.chapter-head'))) {
+            this.#moveArticleToPosition(state.articleId, targetGroupId, null, 'after');
+          }
+        }
+      });
+    }
+
+    // 文章行拖动与精确落点（章内重排、跨章移动、进出未分章）
+    for (const row of host.querySelectorAll('.sec-row[data-article-id]')) {
+      bindInteractiveGuard(row);
+      row.addEventListener('dragstart', (e) => {
+        e.stopPropagation();
+        if (row.getAttribute('draggable') === 'false' || e.target?.closest?.(DND_INTERACTIVE_SEL)) {
+          e.preventDefault();
+          return;
+        }
+        const articleId = row.dataset.articleId || '';
+        const fromGroupId = row.dataset.groupId || '';
+        if (!articleId) return;
+        this.#dragState = { kind: 'article', articleId, fromGroupId };
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', `article:${articleId}`);
+        requestAnimationFrame(() => {
+          row.classList.add('is-dragging');
+          if (fromGroupId) stack?.classList.add('is-dragging-article');
+        });
+      });
+
+      row.addEventListener('dragend', () => this.#clearDragState(host));
+
+      row.addEventListener('dragover', (e) => {
+        const state = this.#dragState;
+        if (state?.kind !== 'article') return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.dataTransfer.dropEffect = 'move';
+        const targetArticleId = row.dataset.articleId || '';
+        if (!targetArticleId || targetArticleId === state.articleId) {
+          this.#clearDropIndicators(host);
+          return;
+        }
+        const rect = row.getBoundingClientRect();
+        const pos = e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+        this.#clearDropIndicators(host);
+        row.classList.add('is-drag-over', pos === 'before' ? 'is-drop-before' : 'is-drop-after');
+      });
+
+      row.addEventListener('drop', (e) => {
+        const state = this.#dragState;
+        if (state?.kind !== 'article') return;
+        e.preventDefault();
+        e.stopPropagation();
+        const targetArticleId = row.dataset.articleId || '';
+        const targetGroupId = row.dataset.groupId || '';
+        const rect = row.getBoundingClientRect();
+        const pos = e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+        this.#clearDragState(host);
+        if (targetArticleId && targetArticleId !== state.articleId) {
+          this.#moveArticleToPosition(state.articleId, targetGroupId, targetArticleId, pos);
+        }
+      });
+    }
+
+    // 未分章区域落点（拖入未分章或未分章末尾）
+    const unassignedCard = host.querySelector('[data-unassigned-card]');
+    if (unassignedCard) {
+      unassignedCard.addEventListener('dragover', (e) => {
+        const state = this.#dragState;
+        if (state?.kind !== 'article') return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        this.#clearDropIndicators(host);
+        unassignedCard.classList.add('is-drag-over');
+      });
+
+      unassignedCard.addEventListener('drop', (e) => {
+        const state = this.#dragState;
+        if (state?.kind !== 'article') return;
+        e.preventDefault();
+        this.#clearDragState(host);
+        if (state.fromGroupId !== '' || !e.target?.closest?.('.unassigned-head')) {
+          this.#moveArticleToPosition(state.articleId, '', null, 'after');
+        }
+      });
     }
   }
 
@@ -858,11 +1183,20 @@ export class YukilogAdminSeriesEdit extends YukilogElement {
           });
         }
 
+        this.#draft.name = name;
+        this.#draft.slug = slug;
+        this.#draft.description = this.#draft.description.trim();
+        for (const g of this.#groups) g.title = g.title.trim();
+        for (const aid of orderedMembers) {
+          this.#seriesTitles.set(aid, (this.#seriesTitles.get(aid) || '').trim());
+        }
         this.#initialMemberIds = new Set(orderedMembers);
-        await adminStore.refreshAll();
+        await adminStore.refreshSeriesAndArticles();
+        this.#markClean();
         if (isCreate) {
           navigateHash(`#/series/${savedSeries.id}`, { replace: true });
         }
+        this.#syncMetaInputs();
         this.#syncHeaderState();
         this.#syncCoverStrip();
       }, isCreate ? c.createdToast : c.savedToast);
@@ -981,6 +1315,7 @@ export class YukilogAdminSeriesEdit extends YukilogElement {
           const slugEl = this.$('[data-f="slug"]');
           if (slugEl) slugEl.value = this.#draft.slug;
         }
+        this.#notifyDirty();
       },
       { signal: this.signal },
     );
@@ -990,6 +1325,7 @@ export class YukilogAdminSeriesEdit extends YukilogElement {
       (e) => {
         this.#draft.slug = e.detail?.value ?? '';
         this.#syncCoverStrip();
+        this.#notifyDirty();
       },
       { signal: this.signal },
     );
@@ -998,6 +1334,7 @@ export class YukilogAdminSeriesEdit extends YukilogElement {
       'input',
       (e) => {
         this.#draft.description = e.detail?.value ?? '';
+        this.#notifyDirty();
       },
       { signal: this.signal },
     );
@@ -1007,6 +1344,7 @@ export class YukilogAdminSeriesEdit extends YukilogElement {
       (e) => {
         this.#draft.featured = Boolean(e.detail?.checked);
         this.#syncCoverStrip();
+        this.#notifyDirty();
       },
       { signal: this.signal },
     );
@@ -1017,6 +1355,7 @@ export class YukilogAdminSeriesEdit extends YukilogElement {
       (e) => {
         this.#draft.cover_media_id = e.detail?.media?.id || null;
         this.#syncCoverStrip();
+        this.#notifyDirty();
       },
       { signal: this.signal },
     );

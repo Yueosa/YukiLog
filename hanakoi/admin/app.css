@@ -195,9 +195,41 @@
   cursor: pointer;
 }
 
-/* 右胶囊：退出登录 */
-.admin-pill-logout {
+/* 右胶囊组：未保存修改提示 + 退出登录 */
+.admin-right-cluster {
   justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--yk-space-2);
+  pointer-events: auto;
+}
+
+.admin-dirty-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--yk-space-1-5);
+  height: 34px;
+  padding: 0 var(--yk-space-3);
+  border: 1px solid color-mix(in srgb, var(--yk-color-warn) 42%, var(--yk-color-border));
+  border-radius: var(--yk-radius-pill);
+  background: color-mix(in srgb, var(--yk-color-warn-soft) 90%, var(--yk-color-surface));
+  backdrop-filter: blur(12px);
+  box-shadow: var(--yk-shadow-xs);
+  color: var(--yk-color-warn);
+  font-size: var(--yk-text-xs);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.dirty-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--yk-color-warn);
+  flex: none;
+}
+
+.admin-pill-logout {
   gap: 7px;
   padding: 0 16px;
   font: inherit;
@@ -589,8 +621,24 @@ a.login-pill:hover {
   .admin-pill-logout {
     padding: 0 12px;
   }
+  .admin-dirty-pill {
+    padding: 0 var(--yk-space-2);
+    font-size: var(--yk-text-2xs);
+  }
   .admin-main {
     width: calc(100% - 28px);
+  }
+}
+
+@media (max-width: 1080px) {
+  .admin-dirty-pill span:last-child {
+    display: none;
+  }
+  .admin-dirty-pill {
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    justify-content: center;
   }
 }
 

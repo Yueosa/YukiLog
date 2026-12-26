@@ -13,12 +13,14 @@ import { html, renderInto } from '../../shared/core/html.js';
 import { formatBytes, formatDate } from '../../shared/core/format.js';
 import {
   DYNAMIC_SHARE_ITEMS,
+  dynamicSharePath,
   handleDynamicShareAction,
   shortDynamicId,
 } from '../../shared/core/dynamic-share.js';
 import { navigateHash } from '../../shared/core/router.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
+import { confirmModal } from '../../shared/components/confirm-modal.js';
 import { toast } from '../../shared/components/toast.js';
 import { openImageViewer } from '../../shared/components/image-viewer.js';
 import { adminApi } from '../api/client.js';
@@ -43,6 +45,9 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
   #mode = 'write'; // write | preview
   #previewHtml = '';
   #saving = false;
+  #withdrawing = false;
+  #savedSnapshot = '';
+  #lastDirty = false;
   #uploadState = null;
   #uploadQueue = null;
   #runDupCount = 0;
@@ -123,6 +128,34 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
     super.attributeChangedCallback(name, _old, next);
   }
 
+  #snapshotDraft() {
+    return JSON.stringify({
+      content_markdown: String(this.#draft.content_markdown ?? ''),
+      mood: String(this.#draft.mood ?? ''),
+      allow_comments: Boolean(this.#draft.allow_comments),
+      media_ids: Array.isArray(this.#draft.media_ids) ? [...this.#draft.media_ids] : [],
+    });
+  }
+
+  #markClean() {
+    this.#savedSnapshot = this.#snapshotDraft();
+    this.#lastDirty = false;
+    window.dispatchEvent(new Event('yukilog:dirty-change'));
+  }
+
+  #notifyDirty(force = false) {
+    const dirty = this.hasUnsavedChanges();
+    if (force || dirty !== this.#lastDirty) {
+      this.#lastDirty = dirty;
+      window.dispatchEvent(new Event('yukilog:dirty-change'));
+    }
+  }
+
+  hasUnsavedChanges() {
+    if (!this.#savedSnapshot) return false;
+    return this.#snapshotDraft() !== this.#savedSnapshot;
+  }
+
   async #syncDynamic() {
     const id = this.getAttribute('dynamic-id') || '';
     if (id === this.#loadedId) return;
@@ -132,6 +165,7 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
     this.#runDupCount = 0;
     this.#runFirstSimilar = null;
     this.#loadedId = id;
+    this.#savedSnapshot = '';
     this.#mode = 'write';
     this.#previewHtml = '';
     this.$('#dyn-back-pill')?.refresh?.();
@@ -139,6 +173,7 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
 
     if (!id) {
       this.#draft = this.#blankDraft();
+      this.#markClean();
       if (this.#mounted) this.#syncAllFields();
       return;
     }
@@ -157,12 +192,15 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
         created_at: cached.created_at,
         updated_at: cached.updated_at,
       };
+      this.#markClean();
       if (this.#mounted) this.#syncAllFields();
       return;
     }
 
+    this.#notifyDirty(true);
     try {
       const data = await adminApi.getDynamic(id);
+      if (this.#loadedId !== id) return;
       this.#draft = {
         id: data.id,
         short_id: data.short_id || shortDynamicId(data.id),
@@ -175,6 +213,7 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
         created_at: data.created_at,
         updated_at: data.updated_at,
       };
+      this.#markClean();
       if (this.#mounted) this.#syncAllFields();
     } catch (error) {
       toast.error(error?.message || ADMIN_COPY.dynamics.loadFailed);
@@ -230,12 +269,31 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
   }
 
   #syncBusyButtons() {
-    for (const sel of ['[data-act="save"]', '[data-act="publish"]']) {
+    for (const sel of ['#btn-save-draft', '#btn-publish', '#btn-save-update']) {
       const btn = this.$(sel);
       if (!btn) continue;
       if (this.#saving) btn.setAttribute('loading', '');
       else btn.removeAttribute('loading');
     }
+    const withdrawBtn = this.$('#btn-withdraw');
+    if (withdrawBtn) {
+      if (this.#withdrawing) withdrawBtn.setAttribute('loading', '');
+      else withdrawBtn.removeAttribute('loading');
+    }
+  }
+
+  #syncActionButtons() {
+    const isPub = Boolean(this.#draft.id && this.#draft.status === 'published');
+    const pubLink = this.$('#dyn-public-link');
+    if (pubLink) {
+      pubLink.classList.toggle('is-hidden', !isPub);
+      if (isPub) pubLink.setAttribute('href', dynamicSharePath(this.#draft));
+    }
+    this.$('#btn-withdraw')?.classList.toggle('is-hidden', !isPub);
+    this.$('#btn-save-update')?.classList.toggle('is-hidden', !isPub);
+    this.$('#btn-save-draft')?.classList.toggle('is-hidden', isPub);
+    this.$('#btn-publish')?.classList.toggle('is-hidden', isPub);
+    this.#syncBusyButtons();
   }
 
   #syncDropStatus() {
@@ -372,6 +430,7 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
         if (input) input.value = this.#draft.mood;
         this.#renderMoodPresets();
         if (this.#mode === 'preview') this.#renderPreviewCard();
+        this.#notifyDirty();
       });
     }
   }
@@ -457,6 +516,7 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
         this.#draft.media_ids = this.#draft.media_ids.filter((_, i) => i !== idx);
         this.#renderMediaGallery();
         if (this.#mode === 'preview') this.#renderPreviewCard();
+        this.#notifyDirty();
       });
     }
 
@@ -471,6 +531,7 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
         this.#draft.media_ids = next;
         this.#renderMediaGallery();
         if (this.#mode === 'preview') this.#renderPreviewCard();
+        this.#notifyDirty();
       });
     }
   }
@@ -548,6 +609,7 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
         adminStore.addMedia(created, { skipOverview: true });
         if (!this.#draft.media_ids.includes(created.id) && this.#draft.media_ids.length < MAX_MEDIA) {
           this.#draft.media_ids = [...this.#draft.media_ids, created.id];
+          this.#notifyDirty();
         }
         this.#renderMediaGallery();
       },
@@ -643,6 +705,7 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
     this.#syncCounters();
     this.#syncStatusFoot();
     this.#syncShareMenu();
+    this.#syncActionButtons();
     this.#renderMoodPresets();
     this.#renderMediaGallery();
 
@@ -664,7 +727,7 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
   }
 
   async #save(publishAfter = false) {
-    if (this.#saving) return;
+    if (this.#saving || this.#withdrawing) return;
     const c = ADMIN_COPY.dynamics;
     if (!this.#draft.content_markdown.trim()) {
       return toast.error(c.contentRequired);
@@ -695,19 +758,56 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
           saved = await adminApi.publishDynamic(saved.id);
         }
         this.#draft.short_id = saved.short_id || shortDynamicId(saved.id);
+        this.#draft.mood = saved.mood || '';
         this.#draft.status = saved.status;
         this.#draft.published_at = saved.published_at;
         this.#draft.created_at = saved.created_at;
         this.#draft.updated_at = saved.updated_at;
+        const moodInput = this.$('#mood-input');
+        if (moodInput && moodInput.value !== this.#draft.mood) moodInput.value = this.#draft.mood;
         adminStore.patchDynamic(saved);
+        this.#markClean();
         if (isCreate) {
           navigateHash(`#/dynamics/${saved.id}`, { replace: true });
         }
         this.#syncStatusFoot();
         this.#syncShareMenu();
+        this.#syncActionButtons();
       }, publishAfter ? c.savedAndPublishedToast : COMMON_COPY.status.saved);
     } finally {
       this.#saving = false;
+      this.#syncBusyButtons();
+    }
+  }
+
+  async #withdraw() {
+    if (this.#saving || this.#withdrawing || !this.#draft.id || this.#draft.status !== 'published') return;
+    const c = ADMIN_COPY.dynamics;
+    const ok = await confirmModal({
+      title: c.withdrawConfirmTitle,
+      message: c.withdrawConfirmMsg,
+      confirmText: c.withdrawDraft,
+      cancelText: COMMON_COPY.actions.cancel,
+      tone: 'danger',
+    });
+    if (!ok) return;
+
+    this.#withdrawing = true;
+    this.#syncBusyButtons();
+    try {
+      await adminStore.runQuiet(async () => {
+        const updated = await adminApi.withdrawDynamic(this.#draft.id);
+        this.#draft.status = updated.status || 'draft';
+        this.#draft.published_at = updated.published_at ?? null;
+        this.#draft.updated_at = updated.updated_at ?? this.#draft.updated_at;
+        adminStore.patchDynamic(updated);
+        this.#syncStatusFoot();
+        this.#syncShareMenu();
+        this.#syncActionButtons();
+        this.#notifyDirty(true);
+      }, c.withdrawnToast);
+    } finally {
+      this.#withdrawing = false;
       this.#syncBusyButtons();
     }
   }
@@ -726,6 +826,16 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
 
         <div class="topbar-right">
           <yukilog-segmented value="${this.#mode}" data-role="mode" memory-key="admin:dyn-editor-mode"></yukilog-segmented>
+          <a
+            class="public-btn is-hidden"
+            id="dyn-public-link"
+            href="/dynamics"
+            target="_blank"
+            rel="noopener"
+          >
+            <span>${c.viewPublic}</span>
+            <yukilog-icon name="arrow-up-right" size="13"></yukilog-icon>
+          </a>
           <yukilog-action-menu
             id="dyn-share-menu"
             class="is-hidden"
@@ -735,11 +845,17 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
             label="${COMMON_COPY.share.button}"
             aria-label="${COMMON_COPY.share.ariaLabel}"
           ></yukilog-action-menu>
-          <yukilog-button tone="secondary" size="sm" pill data-act="save">
+          <yukilog-button class="is-hidden" id="btn-withdraw" tone="secondary" size="sm" pill data-act="withdraw">
+            ${c.withdrawDraft}
+          </yukilog-button>
+          <yukilog-button id="btn-save-draft" tone="secondary" size="sm" pill data-act="save">
             ${c.saveDraft}
           </yukilog-button>
-          <yukilog-button tone="ink" size="sm" pill data-act="publish">
+          <yukilog-button id="btn-publish" tone="ink" size="sm" pill data-act="publish">
             ${c.saveAndPublish}
+          </yukilog-button>
+          <yukilog-button class="is-hidden" id="btn-save-update" tone="ink" size="sm" pill data-act="save-update">
+            ${c.saveUpdate}
           </yukilog-button>
         </div>
       </div>
@@ -853,6 +969,7 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
       (e) => {
         this.#draft.content_markdown = e.detail?.value ?? '';
         this.#syncCounters();
+        this.#notifyDirty();
       },
       { signal: this.signal },
     );
@@ -863,6 +980,7 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
         this.#draft.mood = e.detail?.value ?? '';
         this.#renderMoodPresets();
         if (this.#mode === 'preview') this.#renderPreviewCard();
+        this.#notifyDirty();
       },
       { signal: this.signal },
     );
@@ -875,6 +993,7 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
         if (input) input.value = '';
         this.#renderMoodPresets();
         if (this.#mode === 'preview') this.#renderPreviewCard();
+        this.#notifyDirty();
       },
       { signal: this.signal },
     );
@@ -964,14 +1083,19 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
     picker?.addEventListener(
       'pick',
       (e) => {
+        const rawList = e.detail?.mediaList || [];
         const next = [];
-        for (const m of e.detail?.mediaList || []) {
+        for (const m of rawList) {
           if (next.length >= MAX_MEDIA) break;
-          if (!next.includes(m.id)) next.push(m.id);
+          if (m?.id && !next.includes(m.id)) next.push(m.id);
+        }
+        if (rawList.length > MAX_MEDIA) {
+          toast.info(c.mediaLimitTrimmedToast(MAX_MEDIA));
         }
         this.#draft.media_ids = next;
         this.#renderMediaGallery();
         if (this.#mode === 'preview') this.#renderPreviewCard();
+        this.#notifyDirty();
       },
       { signal: this.signal },
     );
@@ -991,6 +1115,7 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
       'change',
       (e) => {
         this.#draft.allow_comments = Boolean(e.detail?.checked);
+        this.#notifyDirty();
       },
       { signal: this.signal },
     );
@@ -1033,7 +1158,9 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
     }
 
     this.$('[data-act="save"]')?.addEventListener('click', () => void this.#save(false), { signal: this.signal });
+    this.$('[data-act="save-update"]')?.addEventListener('click', () => void this.#save(false), { signal: this.signal });
     this.$('[data-act="publish"]')?.addEventListener('click', () => void this.#save(true), { signal: this.signal });
+    this.$('[data-act="withdraw"]')?.addEventListener('click', () => void this.#withdraw(), { signal: this.signal });
 
     this.#syncAllFields();
   }

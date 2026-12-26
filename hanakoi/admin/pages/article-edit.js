@@ -1,16 +1,20 @@
 /**
  * 管理端文章写作工作台：<yukilog-admin-article-edit>
- * - 持久化双模外壳：<yukilog-editor> 与 <yukilog-prose> 并存切换，写作 ↔ 预览绝不丢失光标与 Undo 历史；
- * - 7:3 一屏 100dvh 布局：右栏由紧凑封面横条卡与元数据面板组成，字段及写作检查共用面板滚动；
- * - 支持 Ctrl+S / Cmd+S 快捷保存，保存后原地同步 adminStore 不触发编辑器重建。
+ * - 持久化双模外壳：<yukilog-editor> 与含头图/标题/摘要刊头的 <yukilog-prose> 并存切换，写作 ↔ 预览同步滚动进度且绝不丢失光标与 Undo 历史；
+ * - 脏状态追踪 + 未保存离开守卫（hasUnsavedChanges / yukilog:dirty-change）+ localStorage 防抖本地草稿自动暂存与恢复；
+ * - 正文直插媒体闭环：顶栏「插入媒体」多选/直传弹窗 + 编辑区粘贴/拖拽图片/视频/音频占位符原地回填；
+ * - 发布态语义自适应顶栏（已发布：查看公开页 / 撤回草稿 / 保存更新；草稿：保存草稿 / 发布文章）+ 发布时间选择器 + 发布前错误检查二次确认；
+ * - 7:3 一屏 100dvh 布局 + Ctrl+S / Cmd+S 快捷保存 + 新建首存后无刷新更新 URL。
  */
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html, renderInto } from '../../shared/core/html.js';
 import { formatDate, slugify } from '../../shared/core/format.js';
+import { navigateHash } from '../../shared/core/router.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
 import { toast } from '../../shared/components/toast.js';
+import { confirmModal } from '../../shared/components/confirm-modal.js';
 import '../../shared/components/checkbox.js';
 import '../../shared/components/modal.js';
 import '../../shared/components/badge.js';
@@ -24,10 +28,132 @@ import {
   parseFrontMatter,
 } from '../state/front-matter.js';
 
+const LOCAL_DRAFT_DEBOUNCE_MS = 1200;
+const INLINE_MEDIA_EXT_RE = /\.(mp3|ogg|wav|flac|m4a|aac|mp4|webm)$/i;
+
 const sheet = await loadStyleSheet(new URL('./article-edit.css', import.meta.url));
 
 function countWords(text) {
   return String(text || '').replace(/\s+/g, '').length;
+}
+
+function isoToLocalInput(iso) {
+  if (!iso) return '';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  const hh = String(date.getHours()).padStart(2, '0');
+  const mm = String(date.getMinutes()).padStart(2, '0');
+  return `${y}-${m}-${d}T${hh}:${mm}`;
+}
+
+function localInputToIso(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  const match = raw.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/);
+  const date = match
+    ? new Date(
+        Number(match[1]),
+        Number(match[2]) - 1,
+        Number(match[3]),
+        Number(match[4]),
+        Number(match[5]),
+        Number(match[6] || 0),
+      )
+    : new Date(raw);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toISOString();
+}
+
+function stripUploadMeta(res) {
+  const { duplicated: _d, similar_media: _s, ...media } = res || {};
+  return media;
+}
+
+function formatMediaLy(item) {
+  const url = item?.url || (item?.storage_key ? `/media/${item.storage_key}` : '');
+  if (!url) return '';
+  const alt =
+    String(item?.original_name || '')
+      .replace(/\.[^.]+$/, '')
+      .replace(/[\[\]]/g, '')
+      .trim() || ADMIN_COPY.media.defaultAlt;
+  const mime = String(item?.media_type || '').toLowerCase();
+  if (mime.startsWith('video/')) return `![${alt}](${url}){type=video}`;
+  if (mime.startsWith('audio/')) return `![${alt}](${url}){type=audio}`;
+  return `![${alt}](${url})`;
+}
+
+function isSupportedInlineMedia(file) {
+  if (!file) return false;
+  const mime = String(file.type || '').toLowerCase();
+  if (mime.startsWith('image/')) return true;
+  if (mime === 'video/mp4' || mime === 'video/webm') return true;
+  if (mime.startsWith('audio/')) return true;
+  return INLINE_MEDIA_EXT_RE.test(String(file.name || ''));
+}
+
+function extractClipboardMediaFiles(clipboardData) {
+  if (!clipboardData) return [];
+  const direct = [...(clipboardData.files || [])];
+  if (direct.length) return direct.filter(isSupportedInlineMedia);
+  const fromItems = [...(clipboardData.items || [])]
+    .filter((item) => item.kind === 'file')
+    .map((item) => item.getAsFile())
+    .filter(Boolean);
+  return fromItems.filter(isSupportedInlineMedia);
+}
+
+function extractDropMediaFiles(dataTransfer) {
+  if (!dataTransfer) return [];
+  return [...(dataTransfer.files || [])].filter(isSupportedInlineMedia);
+}
+
+function dataTransferHasFiles(dataTransfer) {
+  return Array.from(dataTransfer?.types || []).includes('Files');
+}
+
+function sanitizePlaceholderName(name) {
+  return String(name || 'media')
+    .replace(/[\r\n]+/g, ' ')
+    .replace(/--+/g, '_')
+    .trim() || 'media';
+}
+
+function localDraftStorageKey(id) {
+  return `yukilog:article-draft:${id || 'new'}`;
+}
+
+function readLocalDraft(key) {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || !parsed.draft || typeof parsed.draft !== 'object') {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeLocalDraft(key, draft) {
+  try {
+    localStorage.setItem(key, JSON.stringify({ savedAt: Date.now(), draft }));
+  } catch {
+    // 忽略隐私模式或配额限制
+  }
+}
+
+function removeLocalDraft(key) {
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    // 忽略隐私模式限制
+  }
 }
 
 export class YukilogAdminArticleEdit extends YukilogElement {
@@ -37,6 +163,8 @@ export class YukilogAdminArticleEdit extends YukilogElement {
   #mounted = false;
   #mode = 'write'; // write | preview
   #previewHtml = '';
+  #pendingPreviewScrollRatio = null;
+  #previewUserScrolled = false;
   #detectedMatter = null;
   #matterPlan = null;
   #dismissedMatterKey = '';
@@ -49,8 +177,16 @@ export class YukilogAdminArticleEdit extends YukilogElement {
   #matterModalItems = [];
   #applyingMatter = false;
   #loadedId = '__init__';
+  #articleSessionEpoch = 0;
   #saving = false;
+  #withdrawing = false;
   #draft = this.#blankDraft();
+  #savedBaseline = null;
+  #savedSnapshot = '';
+  #lastDirty = false;
+  #localDraftTimer = 0;
+  #pendingLocalDraft = null;
+  #uploadTokenSeq = 0;
 
   #blankDraft() {
     return {
@@ -59,14 +195,195 @@ export class YukilogAdminArticleEdit extends YukilogElement {
       slug: '',
       category_id: adminStore.categories[0]?.id || '',
       series_id: null,
+      series_order: null,
+      series_title: null,
       cover_media_id: null,
       summary: '',
       body_markdown: '',
       allow_comments: true,
       tag_ids: [],
+      published_at: '',
       status: 'draft',
       updated_at: null,
     };
+  }
+
+  #pickTrackableDraft(d = this.#draft) {
+    return {
+      title: String(d.title || ''),
+      slug: String(d.slug || ''),
+      category_id: String(d.category_id || ''),
+      series_id: d.series_id || null,
+      cover_media_id: d.cover_media_id || null,
+      summary: String(d.summary || ''),
+      body_markdown: String(d.body_markdown || ''),
+      allow_comments: Boolean(d.allow_comments),
+      tag_ids: Array.isArray(d.tag_ids) ? [...new Set(d.tag_ids.filter(Boolean))] : [],
+      published_at: String(d.published_at || ''),
+    };
+  }
+
+  #serializeDraft(d = this.#draft) {
+    const tagIds = Array.isArray(d.tag_ids)
+      ? [...new Set(d.tag_ids.filter(Boolean))].sort()
+      : [];
+    return JSON.stringify({
+      title: String(d.title || ''),
+      slug: String(d.slug || ''),
+      category_id: String(d.category_id || ''),
+      series_id: d.series_id || null,
+      cover_media_id: d.cover_media_id || null,
+      summary: String(d.summary || ''),
+      body_markdown: String(d.body_markdown || ''),
+      allow_comments: Boolean(d.allow_comments),
+      tag_ids: tagIds,
+      published_at: isoToLocalInput(d.published_at),
+    });
+  }
+
+  #captureSavedBaseline(draft = this.#draft) {
+    this.#savedBaseline = this.#pickTrackableDraft(draft);
+    this.#savedSnapshot = this.#serializeDraft(this.#savedBaseline);
+    this.#notifyDirty({ scheduleBackup: false });
+  }
+
+  /** 供管理端全局未保存离开守卫查询。 */
+  hasUnsavedChanges() {
+    if (!this.#savedSnapshot) return false;
+    return this.#serializeDraft(this.#draft) !== this.#savedSnapshot;
+  }
+
+  #notifyDirty({ scheduleBackup = true } = {}) {
+    const dirty = this.hasUnsavedChanges();
+    if (dirty !== this.#lastDirty) {
+      this.#lastDirty = dirty;
+      window.dispatchEvent(new Event('yukilog:dirty-change'));
+    }
+    if (!scheduleBackup) return;
+    if (dirty) {
+      this.#scheduleLocalDraftBackup();
+    } else {
+      clearTimeout(this.#localDraftTimer);
+      this.#localDraftTimer = 0;
+      if (!this.#pendingLocalDraft) {
+        removeLocalDraft(localDraftStorageKey(this.#draft.id));
+      }
+    }
+  }
+
+  #scheduleLocalDraftBackup() {
+    clearTimeout(this.#localDraftTimer);
+    const key = localDraftStorageKey(this.#draft.id);
+    const epoch = this.#articleSessionEpoch;
+    this.#localDraftTimer = setTimeout(() => {
+      this.#localDraftTimer = 0;
+      if (!this.isConnected || epoch !== this.#articleSessionEpoch) return;
+      if (!this.hasUnsavedChanges()) return;
+      writeLocalDraft(key, this.#pickTrackableDraft(this.#draft));
+    }, LOCAL_DRAFT_DEBOUNCE_MS);
+  }
+
+  #checkLocalDraftBackup(id) {
+    const key = localDraftStorageKey(id);
+    const stored = readLocalDraft(key);
+    if (!stored?.draft) {
+      this.#pendingLocalDraft = null;
+      if (this.#mounted) this.#syncLocalDraftBanner();
+      return;
+    }
+
+    const candidate = {
+      ...this.#draft,
+      title: typeof stored.draft.title === 'string' ? stored.draft.title : this.#draft.title,
+      slug: typeof stored.draft.slug === 'string' ? stored.draft.slug : this.#draft.slug,
+      category_id:
+        typeof stored.draft.category_id === 'string'
+          ? stored.draft.category_id
+          : this.#draft.category_id,
+      series_id: stored.draft.series_id ?? null,
+      cover_media_id: stored.draft.cover_media_id ?? null,
+      summary: typeof stored.draft.summary === 'string' ? stored.draft.summary : this.#draft.summary,
+      body_markdown:
+        typeof stored.draft.body_markdown === 'string'
+          ? stored.draft.body_markdown
+          : this.#draft.body_markdown,
+      allow_comments:
+        typeof stored.draft.allow_comments === 'boolean'
+          ? stored.draft.allow_comments
+          : this.#draft.allow_comments,
+      tag_ids: Array.isArray(stored.draft.tag_ids)
+        ? stored.draft.tag_ids.filter(Boolean)
+        : this.#draft.tag_ids,
+      published_at:
+        typeof stored.draft.published_at === 'string'
+          ? stored.draft.published_at
+          : this.#draft.published_at,
+    };
+
+    if (this.#serializeDraft(candidate) === this.#savedSnapshot) {
+      removeLocalDraft(key);
+      this.#pendingLocalDraft = null;
+      if (this.#mounted) this.#syncLocalDraftBanner();
+      return;
+    }
+
+    this.#pendingLocalDraft = {
+      key,
+      savedAt: Number(stored.savedAt) || Date.now(),
+      draft: this.#pickTrackableDraft(candidate),
+    };
+    if (this.#mounted) this.#syncLocalDraftBanner();
+  }
+
+  #syncLocalDraftBanner() {
+    const host = this.$('#local-draft-host');
+    if (!host) return;
+    if (!this.#pendingLocalDraft) {
+      host.replaceChildren();
+      return;
+    }
+    const c = ADMIN_COPY.articles;
+    const savedTime = formatDate(new Date(this.#pendingLocalDraft.savedAt).toISOString(), {
+      withTime: true,
+    });
+    renderInto(
+      host,
+      html`
+        <div class="local-draft-banner" role="status">
+          <span class="local-draft-text">${c.localDraftFound(savedTime)}</span>
+          <div class="local-draft-ops">
+            <yukilog-button size="sm" tone="primary" pill data-act="restore-local-draft">
+              ${c.localDraftRestore}
+            </yukilog-button>
+            <yukilog-button size="sm" tone="ghost" pill data-act="discard-local-draft">
+              ${c.localDraftDiscard}
+            </yukilog-button>
+          </div>
+        </div>
+      `,
+    );
+
+    host.querySelector('[data-act="restore-local-draft"]')?.addEventListener('click', () => {
+      const restored = this.#pendingLocalDraft?.draft;
+      if (!restored) return;
+      const prevSeriesId = this.#draft.series_id;
+      Object.assign(this.#draft, restored);
+      if (this.#draft.series_id !== prevSeriesId) {
+        this.#draft.series_order = null;
+        this.#draft.series_title = null;
+      }
+      this.#pendingLocalDraft = null;
+      this.#syncLocalDraftBanner();
+      this.#syncAllFields();
+      this.#notifyDirty();
+      toast.success(c.localDraftRestoredToast);
+    });
+
+    host.querySelector('[data-act="discard-local-draft"]')?.addEventListener('click', () => {
+      if (this.#pendingLocalDraft?.key) removeLocalDraft(this.#pendingLocalDraft.key);
+      this.#pendingLocalDraft = null;
+      this.#syncLocalDraftBanner();
+    });
   }
 
   onConnect() {
@@ -78,6 +395,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
         if (this.#mounted) {
           this.#syncOptionsFromStore();
           this.#syncCoverStrip();
+          this.#syncPreviewMasthead();
           this.#refreshMatterDetection();
         }
       },
@@ -95,6 +413,14 @@ export class YukilogAdminArticleEdit extends YukilogElement {
       { signal: this.signal },
     );
 
+    window.addEventListener(
+      'dragend',
+      () => {
+        this.$('#editor-pane')?.classList.remove('is-dragover');
+      },
+      { signal: this.signal },
+    );
+
     void this.#syncArticle();
   }
 
@@ -102,6 +428,9 @@ export class YukilogAdminArticleEdit extends YukilogElement {
     clearTimeout(this.#matterTimer);
     this.#matterTimer = 0;
     clearTimeout(this.#checkTimer);
+    this.#checkTimer = 0;
+    clearTimeout(this.#localDraftTimer);
+    this.#localDraftTimer = 0;
     this.#checkAbort?.abort();
     this.#checkSource = null;
   }
@@ -117,15 +446,21 @@ export class YukilogAdminArticleEdit extends YukilogElement {
   async #syncArticle() {
     const id = this.getAttribute('article-id') || '';
     if (id === this.#loadedId) return;
+    const epoch = ++this.#articleSessionEpoch;
     this.#loadedId = id;
     this.#mode = 'write';
     this.#previewHtml = '';
+    this.#pendingPreviewScrollRatio = null;
+    this.#previewUserScrolled = false;
     clearTimeout(this.#matterTimer);
     this.#matterTimer = 0;
+    clearTimeout(this.#localDraftTimer);
+    this.#localDraftTimer = 0;
     this.#detectedMatter = null;
     this.#matterPlan = null;
     this.#dismissedMatterKey = '';
     this.#matterModalItems = [];
+    this.#pendingLocalDraft = null;
     const matterModal = this.$('#matter-modal');
     if (matterModal) matterModal.open = false;
 
@@ -133,27 +468,36 @@ export class YukilogAdminArticleEdit extends YukilogElement {
 
     if (!id) {
       this.#draft = this.#blankDraft();
+      this.#captureSavedBaseline(this.#draft);
+      this.#checkLocalDraftBackup('');
       if (this.#mounted) this.#syncAllFields();
       return;
     }
     try {
       const data = await adminApi.getArticle(id);
+      if (epoch !== this.#articleSessionEpoch || !this.isConnected) return;
       this.#draft = {
         id: data.id,
         title: data.title,
         slug: data.slug,
         category_id: data.category_id,
         series_id: data.series_id,
+        series_order: data.series_order ?? null,
+        series_title: data.series_title ?? null,
         cover_media_id: data.cover_media_id,
         summary: data.summary || '',
         body_markdown: data.body_markdown,
         allow_comments: data.allow_comments,
         tag_ids: data.tag_ids || [],
+        published_at: data.published_at || '',
         status: data.status,
         updated_at: data.updated_at,
       };
+      this.#captureSavedBaseline(this.#draft);
+      this.#checkLocalDraftBackup(id);
       if (this.#mounted) this.#syncAllFields();
     } catch (error) {
+      if (epoch !== this.#articleSessionEpoch || !this.isConnected) return;
       toast.error(error?.message || ADMIN_COPY.articles.loadFailed);
     }
   }
@@ -161,13 +505,130 @@ export class YukilogAdminArticleEdit extends YukilogElement {
   #syncModeView() {
     const modeSeg = this.$('[data-role="mode"]');
     if (modeSeg && modeSeg.value !== this.#mode) modeSeg.value = this.#mode;
-    this.$('#editor-pane')?.classList.toggle('is-hidden', this.#mode !== 'write');
-    this.$('#preview-pane')?.classList.toggle('is-hidden', this.#mode !== 'preview');
+    const isWrite = this.#mode === 'write';
+    this.$('#editor-pane')?.classList.toggle('is-hidden', !isWrite);
+    this.$('#preview-pane')?.classList.toggle('is-hidden', isWrite);
+    this.$('#insert-media-btn')?.classList.toggle('is-hidden', !isWrite);
   }
 
   #syncWordCount() {
     const el = this.$('#word-count');
     if (el) el.textContent = ADMIN_COPY.articles.wordCount(countWords(this.#draft.body_markdown));
+  }
+
+  #syncPublishedAtInput() {
+    const input = this.$('#published-at-input');
+    const clearBtn = this.$('#clear-published-at-btn');
+    const formatted = isoToLocalInput(this.#draft.published_at);
+    if (input && input.value !== formatted) {
+      input.value = formatted;
+    }
+    if (clearBtn) {
+      clearBtn.classList.toggle('is-hidden', !formatted);
+    }
+  }
+
+  #syncActionButtons() {
+    const host = this.$('#topbar-actions');
+    if (!host) return;
+    const c = ADMIN_COPY.articles;
+    const isPublished = this.#draft.status === 'published';
+
+    if (isPublished) {
+      renderInto(
+        host,
+        html`
+          ${this.#draft.slug
+            ? html`
+                <a
+                  class="topbar-public-link"
+                  href="/articles/${this.#draft.slug}"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-tip="${c.viewPublic}"
+                  data-tip-pos="bottom"
+                >
+                  <span>${c.viewPublic}</span>
+                  <yukilog-icon name="arrow-up-right" size="13"></yukilog-icon>
+                </a>
+              `
+            : ''}
+          <yukilog-button tone="secondary" size="sm" pill data-act="withdraw">
+            ${c.withdrawDraft}
+          </yukilog-button>
+          <yukilog-button tone="ink" size="sm" pill data-act="save">
+            ${c.saveUpdate}
+          </yukilog-button>
+        `,
+      );
+    } else {
+      renderInto(
+        host,
+        html`
+          <yukilog-button tone="secondary" size="sm" pill data-act="save">
+            ${c.saveDraft}
+          </yukilog-button>
+          <yukilog-button tone="ink" size="sm" pill data-act="publish">
+            ${c.publishNow}
+          </yukilog-button>
+        `,
+      );
+    }
+
+    this.#syncBusyButtons();
+  }
+
+  #syncPreviewMasthead() {
+    const host = this.$('#preview-masthead');
+    if (!host) return;
+    const cover = this.#draft.cover_media_id
+      ? adminStore.media.find((m) => m.id === this.#draft.cover_media_id)
+      : null;
+    const coverUrl = cover ? (cover.card_url || cover.url || '') : '';
+    const title = this.#draft.title.trim();
+    const summary = this.#draft.summary.trim();
+
+    if (!coverUrl && !title && !summary) {
+      host.replaceChildren();
+      return;
+    }
+
+    renderInto(
+      host,
+      html`
+        ${coverUrl
+          ? html`
+              <div class="preview-cover-wrap">
+                <yukilog-cover
+                  adaptive
+                  max-height="360px"
+                  src="${coverUrl}"
+                  alt="${title || ADMIN_COPY.articles.fieldCover}"
+                  seed="${this.#draft.slug || 'preview'}"
+                ></yukilog-cover>
+              </div>
+            `
+          : ''}
+        ${title ? html`<h1 class="preview-title">${title}</h1>` : ''}
+        ${summary ? html`<p class="preview-lead">${summary}</p>` : ''}
+      `,
+    );
+  }
+
+  #getPreviewScrollRatio() {
+    const pane = this.$('#preview-pane');
+    if (!pane) return 0;
+    const max = pane.scrollHeight - pane.clientHeight;
+    if (max <= 0) return 0;
+    return Math.max(0, Math.min(1, pane.scrollTop / max));
+  }
+
+  #applyPreviewScrollRatio(ratio) {
+    const pane = this.$('#preview-pane');
+    if (!pane || !Number.isFinite(ratio)) return;
+    const clamped = Math.max(0, Math.min(1, ratio));
+    const max = pane.scrollHeight - pane.clientHeight;
+    pane.scrollTop = max > 0 ? Math.round(max * clamped) : 0;
   }
 
   #scheduleMatterDetection() {
@@ -492,6 +953,10 @@ export class YukilogAdminArticleEdit extends YukilogElement {
           this.#draft.category_id = item.value;
           appliedCount += 1;
         } else if (item.key === 'series') {
+          if (this.#draft.series_id !== item.value) {
+            this.#draft.series_order = null;
+            this.#draft.series_title = null;
+          }
           this.#draft.series_id = item.value;
           appliedCount += 1;
         } else if (item.key === 'tags') {
@@ -500,7 +965,6 @@ export class YukilogAdminArticleEdit extends YukilogElement {
             nextIds.add(tag.id);
           }
           for (const name of item.missingTagNames) {
-            // 若在确认期间已存在（例如 SSE 同步），直接复用避免重名错误
             const existing = adminStore.tags.find(
               (t) => t.name.trim().toLowerCase() === name.trim().toLowerCase(),
             );
@@ -528,7 +992,6 @@ export class YukilogAdminArticleEdit extends YukilogElement {
       const modal = this.$('#matter-modal');
       if (modal) modal.open = false;
 
-      // 导入后若仍有未匹配的分类/系列，记下当前指纹避免弹窗刚关又持续弹横幅
       const fp = frontMatterFingerprint(this.#detectedMatter);
       this.#refreshMatterDetection(this.#detectedMatter);
       if (this.#matterPlan?.hasAnything && this.#matterPlan.actionableCount === 0) {
@@ -536,6 +999,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
       }
 
       this.#syncAllFields();
+      this.#notifyDirty();
       toast.success(c.matterSyncedDetail(appliedCount, createdTagCount));
     } catch (error) {
       toast.error(error?.message || COMMON_COPY.status.unknownError);
@@ -579,7 +1043,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
                   class="public-pill-link"
                   href="/articles/${this.#draft.slug}"
                   target="_blank"
-                  rel="noopener"
+                  rel="noopener noreferrer"
                   data-tip="${c.viewPublic}"
                 >
                   <span>${c.viewPublic}</span>
@@ -598,7 +1062,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
       `,
     );
 
-    const picker = this.$('yukilog-media-picker');
+    const picker = this.$('#cover-media-picker');
     for (const btn of host.querySelectorAll('[data-act="pick-cover"]')) {
       btn.addEventListener('click', () => {
         if (!picker) return;
@@ -610,6 +1074,8 @@ export class YukilogAdminArticleEdit extends YukilogElement {
     host.querySelector('[data-act="clear-cover"]')?.addEventListener('click', () => {
       this.#draft.cover_media_id = null;
       this.#syncCoverStrip();
+      this.#syncPreviewMasthead();
+      this.#notifyDirty();
     });
   }
 
@@ -620,7 +1086,12 @@ export class YukilogAdminArticleEdit extends YukilogElement {
     if (catSel) {
       catSel.options = adminStore.categories.map((cat) => ({ value: cat.id, label: cat.name }));
       if (!this.#draft.category_id && adminStore.categories[0]?.id) {
+        const wasDirty = this.hasUnsavedChanges();
         this.#draft.category_id = adminStore.categories[0].id;
+        // 首次异步拉取分类自动补齐默认主分类时，不误标未保存
+        if (!wasDirty && !this.#draft.id) {
+          this.#captureSavedBaseline(this.#draft);
+        }
       }
       catSel.value = this.#draft.category_id || '';
     }
@@ -640,14 +1111,21 @@ export class YukilogAdminArticleEdit extends YukilogElement {
       tagInput.value = this.#draft.tag_ids;
     }
 
-    const picker = this.$('yukilog-media-picker');
-    if (picker) picker.media = classifyMediaList(adminStore.media, adminStore);
+    const classified = classifyMediaList(adminStore.media, adminStore);
+    const coverPicker = this.$('#cover-media-picker');
+    if (coverPicker) coverPicker.media = classified;
+    const inlinePicker = this.$('#inline-media-picker');
+    if (inlinePicker) inlinePicker.media = classified;
   }
 
   #syncAllFields() {
     this.#syncModeView();
+    this.#syncActionButtons();
+    this.#syncLocalDraftBanner();
     this.#syncOptionsFromStore();
     this.#syncCoverStrip();
+    this.#syncPublishedAtInput();
+    this.#syncPreviewMasthead();
     this.#refreshMatterDetection();
     this.#syncWordCount();
 
@@ -676,35 +1154,170 @@ export class YukilogAdminArticleEdit extends YukilogElement {
   }
 
   #syncBusyButtons() {
-    const saveBtn = this.$('[data-act="save"]');
-    const pubBtn = this.$('[data-act="publish"]');
-    for (const btn of [saveBtn, pubBtn]) {
-      if (!btn) continue;
-      if (this.#saving) btn.setAttribute('loading', '');
-      else btn.removeAttribute('loading');
+    const saveBtn = this.$('#topbar-actions [data-act="save"]');
+    const pubBtn = this.$('#topbar-actions [data-act="publish"]');
+    const withdrawBtn = this.$('#topbar-actions [data-act="withdraw"]');
+
+    if (saveBtn) {
+      saveBtn.toggleAttribute('loading', this.#saving);
+      saveBtn.toggleAttribute('disabled', this.#withdrawing);
+    }
+    if (pubBtn) {
+      pubBtn.toggleAttribute('loading', this.#saving);
+      pubBtn.toggleAttribute('disabled', this.#withdrawing);
+    }
+    if (withdrawBtn) {
+      withdrawBtn.toggleAttribute('loading', this.#withdrawing);
+      withdrawBtn.toggleAttribute('disabled', this.#saving);
     }
   }
 
-  async #loadPreview() {
+  async #uploadFilesForPicker(files, onProgress) {
+    const release = adminStore.holdLocalMutation('media');
+    const uploaded = [];
+    let done = 0;
+    try {
+      for (const file of files) {
+        const res = await adminApi.uploadMedia(file);
+        const media = stripUploadMeta(res);
+        adminStore.addMedia(media, { skipOverview: true });
+        uploaded.push(media);
+        done += 1;
+        onProgress?.(done, files.length);
+      }
+      if (uploaded.length) void adminStore.refreshOverviewQuiet();
+      return uploaded;
+    } finally {
+      release();
+    }
+  }
+
+  async #uploadInlineMediaFiles(files) {
+    const editor = this.$('yukilog-editor');
+    if (!editor || !files.length) return;
+    const c = ADMIN_COPY.articles;
+    const epoch = this.#articleSessionEpoch;
+
+    const jobs = files.map((file) => {
+      const token = `${++this.#uploadTokenSeq}-${Math.random().toString(36).slice(2, 6)}`;
+      const safeName = sanitizePlaceholderName(file.name);
+      const placeholder = `<!-- uploading:${token}:${safeName} -->\n`;
+      return { file, placeholder };
+    });
+
+    editor.insertAtCursor(jobs.map((j) => j.placeholder).join(''));
+    toast.info(
+      c.uploadingInline(
+        files.length > 1 ? `${files[0].name} (+${files.length - 1})` : files[0].name,
+      ),
+    );
+
+    const release = adminStore.holdLocalMutation('media');
+    let okCount = 0;
+    try {
+      for (const job of jobs) {
+        try {
+          const res = await adminApi.uploadMedia(job.file);
+          const media = stripUploadMeta(res);
+          adminStore.addMedia(media, { skipOverview: true });
+          const snippet = formatMediaLy(media);
+          if (this.isConnected && epoch === this.#articleSessionEpoch) {
+            editor.replaceFirst(job.placeholder, snippet ? `${snippet}\n` : '');
+          }
+          okCount += 1;
+        } catch {
+          if (this.isConnected && epoch === this.#articleSessionEpoch) {
+            editor.replaceFirst(job.placeholder, '');
+          }
+          toast.error(c.uploadInlineFailed);
+        }
+      }
+      if (okCount > 0) {
+        void adminStore.refreshOverviewQuiet();
+        toast.success(c.uploadedInlineToast(okCount));
+      }
+    } finally {
+      release();
+    }
+  }
+
+  async #loadPreview(targetRatio = null) {
     const prose = this.$('yukilog-prose');
+    const epoch = this.#articleSessionEpoch;
+    this.#syncPreviewMasthead();
     if (!this.#draft.body_markdown.trim()) {
       this.#previewHtml = '';
       if (prose) prose.contentHtml = '';
       this.#refreshMatterDetection(null);
+      if (Number.isFinite(targetRatio) && this.#mode === 'preview' && !this.#previewUserScrolled) {
+        requestAnimationFrame(() => {
+          if (this.#mode === 'preview' && !this.#previewUserScrolled) {
+            this.#applyPreviewScrollRatio(targetRatio);
+          }
+        });
+      }
       return;
     }
     try {
       const res = await adminApi.previewMarkup(this.#draft.body_markdown);
+      if (epoch !== this.#articleSessionEpoch || !this.isConnected) return;
       this.#previewHtml = res.html;
       if (prose) prose.contentHtml = this.#previewHtml;
       this.#refreshMatterDetection(res.frontMatter || parseFrontMatter(this.#draft.body_markdown));
+      if (Number.isFinite(targetRatio) && this.#mode === 'preview' && !this.#previewUserScrolled) {
+        requestAnimationFrame(() => {
+          if (this.#mode === 'preview' && !this.#previewUserScrolled) {
+            this.#applyPreviewScrollRatio(targetRatio);
+          }
+        });
+      }
     } catch (error) {
+      if (epoch !== this.#articleSessionEpoch || !this.isConnected) return;
       toast.error(error?.message || ADMIN_COPY.articles.previewFailed);
     }
   }
 
+  async #withdraw() {
+    if (this.#saving || this.#withdrawing || !this.#draft.id) return;
+    const c = ADMIN_COPY.articles;
+    const confirmed = await confirmModal({
+      title: c.withdrawConfirmTitle,
+      message: c.withdrawConfirmMsg,
+      confirmText: c.withdrawDraft,
+      cancelText: COMMON_COPY.actions.cancel,
+      tone: 'danger',
+    });
+    if (!confirmed) return;
+
+    this.#withdrawing = true;
+    this.#syncBusyButtons();
+    try {
+      await adminStore.runQuiet(async () => {
+        const withdrawn = await adminApi.withdrawArticle(this.#draft.id);
+        this.#draft.status = withdrawn.status;
+        this.#draft.published_at = withdrawn.published_at || '';
+        this.#draft.updated_at = withdrawn.updated_at;
+        if (this.#savedBaseline) {
+          this.#savedBaseline = {
+            ...this.#savedBaseline,
+            published_at: this.#draft.published_at,
+          };
+          this.#savedSnapshot = this.#serializeDraft(this.#savedBaseline);
+        }
+        adminStore.patchArticle(withdrawn);
+        this.#syncPublishedAtInput();
+        this.#syncCoverStrip();
+        this.#syncActionButtons();
+        this.#notifyDirty({ scheduleBackup: false });
+      }, c.withdrawnToast);
+    } finally {
+      this.#withdrawing = false;
+      this.#syncBusyButtons();
+    }
+  }
+
   async #save(publishAfter = false) {
-    if (this.#saving) return;
+    if (this.#saving || this.#withdrawing) return;
     const c = ADMIN_COPY.articles;
     if (!this.#draft.title.trim()) return toast.error(c.titleRequired);
     if (!this.#draft.slug.trim()) {
@@ -715,16 +1328,34 @@ export class YukilogAdminArticleEdit extends YukilogElement {
     if (!this.#draft.category_id) return toast.error(c.categoryRequired);
     if (!this.#draft.body_markdown.trim()) return toast.error(c.bodyRequired);
 
+    if (publishAfter) {
+      const errCount = this.#checkIssues.filter((issue) => issue.severity === 'error').length;
+      if (errCount > 0) {
+        const confirmed = await confirmModal({
+          title: c.publishWithErrorsTitle,
+          message: c.publishWithErrorsConfirm(errCount),
+          confirmText: c.publishAnyway,
+          cancelText: COMMON_COPY.actions.cancel,
+          tone: 'danger',
+        });
+        if (!confirmed) return;
+      }
+    }
+
+    const isCreate = !this.#draft.id;
     const payload = {
       category_id: this.#draft.category_id,
       cover_media_id: this.#draft.cover_media_id || null,
       series_id: this.#draft.series_id || null,
+      series_order: this.#draft.series_id ? (this.#draft.series_order ?? null) : null,
+      series_title: this.#draft.series_id ? (this.#draft.series_title ?? null) : null,
       title: this.#draft.title.trim(),
       slug: this.#draft.slug.trim(),
       summary: this.#draft.summary.trim() || null,
       body_markdown: this.#draft.body_markdown,
       allow_comments: this.#draft.allow_comments,
       tag_ids: this.#draft.tag_ids,
+      published_at: this.#draft.published_at || null,
     };
 
     this.#saving = true;
@@ -739,13 +1370,69 @@ export class YukilogAdminArticleEdit extends YukilogElement {
           this.#draft.id = saved.id;
           this.#loadedId = saved.id;
         }
+
         if (publishAfter) {
-          saved = await adminApi.publishArticle(saved.id);
+          try {
+            saved = await adminApi.publishArticle(saved.id, this.#draft.published_at || null);
+          } catch (publishErr) {
+            // 若新建草稿已成功而发布接口失败，先固化草稿 ID 与 URL，避免重试创建重复文章
+            if (isCreate) {
+              this.#draft.status = saved.status;
+              this.#draft.updated_at = saved.updated_at;
+              clearTimeout(this.#localDraftTimer);
+              this.#localDraftTimer = 0;
+              removeLocalDraft(localDraftStorageKey(''));
+              this.#pendingLocalDraft = null;
+              this.#captureSavedBaseline(this.#draft);
+              adminStore.patchArticle(saved);
+              this.#syncLocalDraftBanner();
+              this.#syncCoverStrip();
+              this.#syncActionButtons();
+              navigateHash(`#/articles/${saved.id}`, { replace: true });
+            }
+            throw publishErr;
+          }
         }
+
+        this.#draft.title = saved.title;
+        this.#draft.slug = saved.slug;
+        this.#draft.summary = saved.summary || '';
         this.#draft.status = saved.status;
         this.#draft.updated_at = saved.updated_at;
+        this.#draft.series_order = saved.series_order ?? null;
+        this.#draft.series_title = saved.series_title ?? null;
+        if (saved.status === 'published') {
+          this.#draft.published_at = saved.published_at || '';
+        }
+
+        clearTimeout(this.#localDraftTimer);
+        this.#localDraftTimer = 0;
+        removeLocalDraft(localDraftStorageKey(''));
+        removeLocalDraft(localDraftStorageKey(saved.id));
+        this.#pendingLocalDraft = null;
+
+        // 必须在 navigateHash 之前刷新已保存基线，避免全局未保存路由守卫拦截
+        this.#captureSavedBaseline(this.#draft);
         adminStore.patchArticle(saved);
+
+        const titleInput = this.$('[data-field="title"]');
+        if (titleInput && titleInput.value !== this.#draft.title) titleInput.value = this.#draft.title;
+        const slugInput = this.$('[data-field="slug"]');
+        if (slugInput && slugInput.value !== this.#draft.slug) slugInput.value = this.#draft.slug;
+        const summaryInput = this.$('[data-field="summary"]');
+        if (summaryInput && summaryInput.value !== this.#draft.summary) {
+          summaryInput.value = this.#draft.summary;
+        }
+
+        this.#syncLocalDraftBanner();
+        this.#syncPublishedAtInput();
         this.#syncCoverStrip();
+        this.#syncActionButtons();
+        this.#syncPreviewMasthead();
+
+        if (isCreate) {
+          navigateHash(`#/articles/${saved.id}`, { replace: true });
+        }
       }, publishAfter ? c.savedAndPublishedToast : COMMON_COPY.status.saved);
     } finally {
       this.#saving = false;
@@ -766,15 +1453,23 @@ export class YukilogAdminArticleEdit extends YukilogElement {
         </div>
 
         <div class="topbar-right">
+          <yukilog-button
+            id="insert-media-btn"
+            tone="secondary"
+            size="sm"
+            pill
+            data-tip="${c.insertMediaTip}"
+            data-tip-pos="bottom"
+          >
+            <yukilog-icon name="media" size="13"></yukilog-icon>
+            <span>${c.insertMedia}</span>
+          </yukilog-button>
           <yukilog-segmented value="${this.#mode}" data-role="mode" memory-key="admin:editor-mode"></yukilog-segmented>
-          <yukilog-button tone="secondary" size="sm" pill data-act="save">
-            ${c.saveDraft}
-          </yukilog-button>
-          <yukilog-button tone="ink" size="sm" pill data-act="publish">
-            ${c.saveAndPublish}
-          </yukilog-button>
+          <div class="topbar-actions" id="topbar-actions"></div>
         </div>
       </div>
+
+      <div id="local-draft-host"></div>
 
       <div class="workspace">
         <div class="editor-col">
@@ -782,6 +1477,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
             <yukilog-editor placeholder="${c.sourcePlaceholder}"></yukilog-editor>
           </div>
           <div class="preview-box is-hidden" id="preview-pane">
+            <header class="preview-masthead" id="preview-masthead"></header>
             <yukilog-prose></yukilog-prose>
           </div>
         </div>
@@ -805,6 +1501,21 @@ export class YukilogAdminArticleEdit extends YukilogElement {
               <div class="summary-wrap">
                 <yukilog-textarea label="${c.fieldSummary}" rows="3" maxlength="500" data-field="summary"></yukilog-textarea>
               </div>
+
+              <div class="datetime-field">
+                <div class="datetime-head">
+                  <label class="datetime-label" for="published-at-input">${c.fieldPublishedAt}</label>
+                  <yukilog-button
+                    id="clear-published-at-btn"
+                    class="is-hidden"
+                    size="xs"
+                    tone="ghost"
+                    data-act="clear-published-at"
+                  >${c.clearPublishedAt}</yukilog-button>
+                </div>
+                <input id="published-at-input" class="datetime-control" type="datetime-local">
+                <span class="datetime-hint">${c.fieldPublishedAtHint}</span>
+              </div>
             </div>
 
             <section id="article-checks" class="article-checks"></section>
@@ -816,8 +1527,14 @@ export class YukilogAdminArticleEdit extends YukilogElement {
         </aside>
       </div>
 
-      <yukilog-media-picker images-only title="${c.pickCover}"></yukilog-media-picker>
-      <yukilog-modal id="matter-modal" size="md" title="${c.matterModalTitle}">
+      <yukilog-media-picker id="cover-media-picker" images-only heading="${c.pickCover}"></yukilog-media-picker>
+      <yukilog-media-picker
+        id="inline-media-picker"
+        multiple
+        allow-upload
+        heading="${c.insertMediaPickerTitle}"
+      ></yukilog-media-picker>
+      <yukilog-modal id="matter-modal" size="md" heading="${c.matterModalTitle}">
         <div id="matter-modal-body"></div>
         <div slot="footer" id="matter-modal-foot"></div>
       </yukilog-modal>
@@ -827,17 +1544,23 @@ export class YukilogAdminArticleEdit extends YukilogElement {
   onRendered() {
     const c = ADMIN_COPY.articles;
 
-    this.$('#article-checks')?.addEventListener('click', (event) => {
-      const target = event.target.closest('[data-check-line], [data-check-retry]');
-      if (!target) return;
-      if (target.hasAttribute('data-check-retry')) {
-        this.#scheduleChecks(true);
-        return;
-      }
-      this.#mode = 'write';
-      this.#syncModeView();
-      this.$('yukilog-editor')?.revealLine(Number(target.dataset.checkLine));
-    }, { signal: this.signal });
+    this.$('#article-checks')?.addEventListener(
+      'click',
+      (event) => {
+        const target = event.target.closest('[data-check-line], [data-check-retry]');
+        if (!target) return;
+        if (target.hasAttribute('data-check-retry')) {
+          this.#scheduleChecks(true);
+          return;
+        }
+        const line = Number(target.dataset.checkLine);
+        this.#pendingPreviewScrollRatio = null;
+        this.#mode = 'write';
+        this.#syncModeView();
+        requestAnimationFrame(() => this.$('yukilog-editor')?.revealLine(line));
+      },
+      { signal: this.signal },
+    );
 
     const modeSeg = this.$('[data-role="mode"]');
     if (modeSeg) {
@@ -849,13 +1572,60 @@ export class YukilogAdminArticleEdit extends YukilogElement {
       modeSeg.addEventListener(
         'change',
         (e) => {
-          this.#mode = e.detail?.value || 'write';
-          this.#syncModeView();
-          if (this.#mode === 'preview') void this.#loadPreview();
+          const nextMode = e.detail?.value || 'write';
+          if (nextMode === this.#mode) return;
+          if (nextMode === 'preview') {
+            const ratio = this.$('yukilog-editor')?.getScrollRatio?.() ?? 0;
+            this.#pendingPreviewScrollRatio = ratio;
+            this.#previewUserScrolled = false;
+            this.#mode = 'preview';
+            this.#syncModeView();
+            void this.#loadPreview(ratio);
+          } else {
+            const ratio = this.#getPreviewScrollRatio();
+            this.#pendingPreviewScrollRatio = null;
+            this.#mode = 'write';
+            this.#syncModeView();
+            requestAnimationFrame(() => this.$('yukilog-editor')?.setScrollRatio?.(ratio));
+          }
         },
         { signal: this.signal },
       );
     }
+
+    const previewPane = this.$('#preview-pane');
+    const markUserScrolled = () => {
+      this.#previewUserScrolled = true;
+    };
+    previewPane?.addEventListener('wheel', markUserScrolled, { passive: true, signal: this.signal });
+    previewPane?.addEventListener('touchstart', markUserScrolled, {
+      passive: true,
+      signal: this.signal,
+    });
+    previewPane?.addEventListener('pointerdown', markUserScrolled, {
+      passive: true,
+      signal: this.signal,
+    });
+
+    this.$('yukilog-prose')?.addEventListener(
+      'prose-ready',
+      () => {
+        if (
+          this.#mode === 'preview' &&
+          this.#pendingPreviewScrollRatio !== null &&
+          !this.#previewUserScrolled
+        ) {
+          const ratio = this.#pendingPreviewScrollRatio;
+          this.#pendingPreviewScrollRatio = null;
+          requestAnimationFrame(() => {
+            if (this.#mode === 'preview' && !this.#previewUserScrolled) {
+              this.#applyPreviewScrollRatio(ratio);
+            }
+          });
+        }
+      },
+      { signal: this.signal },
+    );
 
     const editor = this.$('yukilog-editor');
     editor?.addEventListener(
@@ -864,9 +1634,61 @@ export class YukilogAdminArticleEdit extends YukilogElement {
         this.#draft.body_markdown = e.detail?.value ?? '';
         this.#syncWordCount();
         this.#scheduleMatterDetection();
+        this.#notifyDirty();
       },
       { signal: this.signal },
     );
+
+    const editorPane = this.$('#editor-pane');
+    if (editorPane) {
+      editorPane.addEventListener(
+        'paste',
+        (e) => {
+          const files = extractClipboardMediaFiles(e.clipboardData);
+          if (!files.length) return;
+          e.preventDefault();
+          e.stopPropagation();
+          void this.#uploadInlineMediaFiles(files);
+        },
+        { capture: true, signal: this.signal },
+      );
+
+      const onDragOver = (e) => {
+        if (!dataTransferHasFiles(e.dataTransfer)) return;
+        e.preventDefault();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+        editorPane.classList.add('is-dragover');
+      };
+      editorPane.addEventListener('dragenter', onDragOver, { capture: true, signal: this.signal });
+      editorPane.addEventListener('dragover', onDragOver, { capture: true, signal: this.signal });
+      editorPane.addEventListener(
+        'dragleave',
+        (e) => {
+          const rect = editorPane.getBoundingClientRect();
+          if (
+            e.clientX <= rect.left ||
+            e.clientX >= rect.right ||
+            e.clientY <= rect.top ||
+            e.clientY >= rect.bottom
+          ) {
+            editorPane.classList.remove('is-dragover');
+          }
+        },
+        { capture: true, signal: this.signal },
+      );
+      editorPane.addEventListener(
+        'drop',
+        (e) => {
+          editorPane.classList.remove('is-dragover');
+          if (!dataTransferHasFiles(e.dataTransfer)) return;
+          e.preventDefault();
+          e.stopPropagation();
+          const files = extractDropMediaFiles(e.dataTransfer);
+          if (files.length) void this.#uploadInlineMediaFiles(files);
+        },
+        { capture: true, signal: this.signal },
+      );
+    }
 
     this.$('[data-field="title"]')?.addEventListener(
       'input',
@@ -877,7 +1699,9 @@ export class YukilogAdminArticleEdit extends YukilogElement {
           const slugEl = this.$('[data-field="slug"]');
           if (slugEl) slugEl.value = this.#draft.slug;
         }
+        this.#syncPreviewMasthead();
         this.#refreshMatterDetection();
+        this.#notifyDirty();
       },
       { signal: this.signal },
     );
@@ -887,6 +1711,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
       (e) => {
         this.#draft.slug = e.detail?.value ?? '';
         this.#refreshMatterDetection();
+        this.#notifyDirty();
       },
       { signal: this.signal },
     );
@@ -895,7 +1720,9 @@ export class YukilogAdminArticleEdit extends YukilogElement {
       'input',
       (e) => {
         this.#draft.summary = e.detail?.value ?? '';
+        this.#syncPreviewMasthead();
         this.#refreshMatterDetection();
+        this.#notifyDirty();
       },
       { signal: this.signal },
     );
@@ -905,6 +1732,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
       (e) => {
         this.#draft.category_id = e.detail?.value || '';
         this.#refreshMatterDetection();
+        this.#notifyDirty();
       },
       { signal: this.signal },
     );
@@ -912,8 +1740,14 @@ export class YukilogAdminArticleEdit extends YukilogElement {
     this.$('[data-field="series"]')?.addEventListener(
       'change',
       (e) => {
-        this.#draft.series_id = e.detail?.value || null;
+        const nextSeries = e.detail?.value || null;
+        if (nextSeries !== this.#draft.series_id) {
+          this.#draft.series_order = null;
+          this.#draft.series_title = null;
+        }
+        this.#draft.series_id = nextSeries;
         this.#refreshMatterDetection();
+        this.#notifyDirty();
       },
       { signal: this.signal },
     );
@@ -924,6 +1758,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
       (e) => {
         this.#draft.tag_ids = e.detail?.value || [];
         this.#refreshMatterDetection();
+        this.#notifyDirty();
       },
       { signal: this.signal },
     );
@@ -939,7 +1774,29 @@ export class YukilogAdminArticleEdit extends YukilogElement {
           this.#draft.tag_ids = [...new Set([...this.#draft.tag_ids, created.id])];
           this.#syncOptionsFromStore();
           this.#refreshMatterDetection();
+          this.#notifyDirty();
         }, ADMIN_COPY.articles.tagCreatedToast(name));
+      },
+      { signal: this.signal },
+    );
+
+    const publishedInput = this.$('#published-at-input');
+    const onPublishedInput = (e) => {
+      e.stopPropagation();
+      this.#draft.published_at = localInputToIso(publishedInput?.value || '');
+      this.#syncPublishedAtInput();
+      this.#notifyDirty();
+    };
+    publishedInput?.addEventListener('input', onPublishedInput, { signal: this.signal });
+    publishedInput?.addEventListener('change', onPublishedInput, { signal: this.signal });
+
+    this.$('#clear-published-at-btn')?.addEventListener(
+      'click',
+      () => {
+        this.#draft.published_at = '';
+        if (publishedInput) publishedInput.value = '';
+        this.#syncPublishedAtInput();
+        this.#notifyDirty();
       },
       { signal: this.signal },
     );
@@ -948,22 +1805,68 @@ export class YukilogAdminArticleEdit extends YukilogElement {
       'change',
       (e) => {
         this.#draft.allow_comments = Boolean(e.detail?.checked);
+        this.#notifyDirty();
       },
       { signal: this.signal },
     );
 
-    const picker = this.$('yukilog-media-picker');
-    picker?.addEventListener(
+    const coverPicker = this.$('#cover-media-picker');
+    coverPicker?.addEventListener(
       'pick',
       (e) => {
         this.#draft.cover_media_id = e.detail?.media?.id || null;
         this.#syncCoverStrip();
+        this.#syncPreviewMasthead();
+        this.#notifyDirty();
       },
       { signal: this.signal },
     );
 
-    this.$('[data-act="save"]')?.addEventListener('click', () => void this.#save(false), { signal: this.signal });
-    this.$('[data-act="publish"]')?.addEventListener('click', () => void this.#save(true), { signal: this.signal });
+    const inlinePicker = this.$('#inline-media-picker');
+    if (inlinePicker) {
+      inlinePicker.uploadHandler = (files, onProgress) =>
+        this.#uploadFilesForPicker(files, onProgress);
+      inlinePicker.addEventListener(
+        'pick',
+        (e) => {
+          const list = Array.isArray(e.detail?.mediaList) && e.detail.mediaList.length
+            ? e.detail.mediaList
+            : e.detail?.media
+              ? [e.detail.media]
+              : [];
+          const snippet = list.map(formatMediaLy).filter(Boolean).join('\n\n');
+          if (!snippet) return;
+          const ed = this.$('yukilog-editor');
+          ed?.insertAtCursor(snippet);
+          ed?.focus();
+        },
+        { signal: this.signal },
+      );
+    }
+
+    this.$('#insert-media-btn')?.addEventListener(
+      'click',
+      () => {
+        if (!inlinePicker) return;
+        inlinePicker.media = classifyMediaList(adminStore.media, adminStore);
+        inlinePicker.setSelected([]);
+        inlinePicker.open = true;
+      },
+      { signal: this.signal },
+    );
+
+    this.$('#topbar-actions')?.addEventListener(
+      'click',
+      (e) => {
+        const actEl = e.target.closest('[data-act]');
+        if (!actEl) return;
+        const act = actEl.dataset.act;
+        if (act === 'save') void this.#save(false);
+        else if (act === 'publish') void this.#save(true);
+        else if (act === 'withdraw') void this.#withdraw();
+      },
+      { signal: this.signal },
+    );
 
     this.#syncAllFields();
   }

@@ -11,7 +11,6 @@ import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core
 import { html, renderInto } from '../../shared/core/html.js';
 import { formatBytes } from '../../shared/core/format.js';
 import { animateStagger } from '../../shared/core/motion.js';
-import { navigateHash } from '../../shared/core/router.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
 import { toast } from '../../shared/components/toast.js';
@@ -19,6 +18,7 @@ import { openImageViewer } from '../../shared/components/image-viewer.js';
 import { confirmModal } from '../../shared/components/confirm-modal.js';
 import { adminApi } from '../api/client.js';
 import { observePageFit } from '../components/page-fit.js';
+import { readHashParams, writeHashParams } from '../state/hash-query.js';
 import { adminStore } from '../state/store.js';
 import { createMediaUploadQueue } from '../state/upload-batch.js';
 import {
@@ -34,8 +34,28 @@ const BULK_DELETE_CONCURRENCY = 3;
 const FIT_STORAGE_KEY = 'yukilog:admin:media-fit';
 
 const EXT_FILTER_ORDER = Object.freeze(['all', 'image', 'gif', 'video', 'audio', 'article', 'dynamic']);
+const QUERY_DEFAULTS = Object.freeze({
+  tab: 'library',
+  cat: 'all',
+  kind: 'all',
+  sort: 'newest',
+  q: '',
+  page: 1,
+  extFilter: 'all',
+  extQ: '',
+  extPage: 1,
+});
+const VALID_TABS = new Set(['library', 'external']);
+const VALID_KINDS = new Set(['all', 'image', 'video', 'audio']);
+const VALID_SORTS = new Set(['newest', 'size_desc', 'size_asc']);
+const VALID_EXT_FILTERS = new Set(EXT_FILTER_ORDER);
 
 const sheet = await loadStyleSheet(new URL('./media.css', import.meta.url));
+
+function parsePageParam(raw) {
+  const n = Number.parseInt(raw || '', 10);
+  return Number.isFinite(n) && n >= 1 ? n : 1;
+}
 
 function readStoredFitMode() {
   try {
@@ -262,6 +282,10 @@ export class YukilogAdminMedia extends YukilogElement {
 
   #libFit = null;
   #extFit = null;
+  #libFitReady = false;
+  #extFitReady = false;
+  #pinnedLibPage = 0;
+  #pinnedExtPage = 0;
 
   #fetchUrl = '';
   #fetchPreviewOpen = false;
@@ -278,9 +302,110 @@ export class YukilogAdminMedia extends YukilogElement {
   #pendingSimilar = null;
   #previewTimer = 0;
 
+  #applyParams(params, { fallbackTab = 'library', pinPages = false } = {}) {
+    const rawTab = params.get('tab') || '';
+    const nextTab = VALID_TABS.has(rawTab)
+      ? rawTab
+      : VALID_TABS.has(fallbackTab)
+        ? fallbackTab
+        : QUERY_DEFAULTS.tab;
+    const nextCat = params.get('cat') || QUERY_DEFAULTS.cat;
+    const rawKind = params.get('kind') || '';
+    const nextKind = VALID_KINDS.has(rawKind) ? rawKind : QUERY_DEFAULTS.kind;
+    const rawSort = params.get('sort') || '';
+    const nextSort = VALID_SORTS.has(rawSort) ? rawSort : QUERY_DEFAULTS.sort;
+    const nextQuery = params.get('q') || QUERY_DEFAULTS.q;
+    const nextPage = parsePageParam(params.get('page'));
+
+    const rawExtFilter = params.get('extFilter') || '';
+    const nextExtFilter = VALID_EXT_FILTERS.has(rawExtFilter) ? rawExtFilter : QUERY_DEFAULTS.extFilter;
+    const nextExtQuery = params.get('extQ') || QUERY_DEFAULTS.extQ;
+    const nextExtPage = parsePageParam(params.get('extPage'));
+
+    const tabChanged = nextTab !== this.#tab;
+    const libChanged =
+      nextCat !== this.#category ||
+      nextKind !== this.#mediaKind ||
+      nextSort !== this.#sort ||
+      nextQuery !== this.#query ||
+      nextPage !== this.#page;
+    const extChanged =
+      nextExtFilter !== this.#extFilter ||
+      nextExtQuery !== this.#extQuery ||
+      nextExtPage !== this.#extPage;
+
+    this.#tab = nextTab;
+    this.#category = nextCat;
+    this.#mediaKind = nextKind;
+    this.#sort = nextSort;
+    this.#query = nextQuery;
+    this.#page = nextPage;
+    this.#extFilter = nextExtFilter;
+    this.#extQuery = nextExtQuery;
+    this.#extPage = nextExtPage;
+    this.#pinnedLibPage = pinPages && nextPage > 1 ? nextPage : 0;
+    this.#pinnedExtPage = pinPages && nextExtPage > 1 ? nextExtPage : 0;
+
+    return { tabChanged, libChanged, extChanged };
+  }
+
+  #syncHash() {
+    writeHashParams(
+      '#/media',
+      {
+        tab: this.#tab,
+        cat: this.#category,
+        kind: this.#mediaKind,
+        sort: this.#sort,
+        q: this.#query,
+        page: this.#page,
+        extFilter: this.#extFilter,
+        extQ: this.#extQuery,
+        extPage: this.#extPage,
+      },
+      QUERY_DEFAULTS,
+    );
+  }
+
+  #syncLibraryControls() {
+    const sortSelect = this.$('#media-sort');
+    if (sortSelect && sortSelect.value !== this.#sort) sortSelect.value = this.#sort;
+    const kindSeg = this.$('#media-kind-seg');
+    if (kindSeg && kindSeg.value !== this.#mediaKind) kindSeg.value = this.#mediaKind;
+    const search = this.$('#media-search');
+    if (this.#tab === 'library' && search && search.value !== this.#query) {
+      search.value = this.#query;
+    }
+  }
+
+  onRouteQueryChange(params) {
+    const diff = this.#applyParams(params);
+    if (!this.#mounted) return;
+    if (!diff.tabChanged && !diff.libChanged && !diff.extChanged) return;
+
+    if (diff.tabChanged) {
+      this.#closeFetchPreview();
+      this.#syncTabs();
+      this.#syncTabPanes();
+      this.#syncLibraryControls();
+      if (this.#tab === 'external') void this.#loadExternalRefs();
+      else this.#renderLibrary(0, false);
+      this.#remeasureActiveTab();
+      return;
+    }
+
+    if (this.#tab === 'library' && diff.libChanged) {
+      this.#syncLibraryControls();
+      this.#renderLibrary(0, true);
+    } else if (this.#tab === 'external' && diff.extChanged) {
+      this.#syncTabPanes();
+      this.#renderExternal(0, true);
+    }
+  }
+
   onConnect() {
-    const initTab = this.getAttribute('tab');
-    if (initTab === 'external') this.#tab = 'external';
+    const initTab = this.getAttribute('tab') === 'external' ? 'external' : 'library';
+    this.#applyParams(readHashParams(), { fallbackTab: initTab, pinPages: true });
 
     adminStore.addEventListener(
       'change',
@@ -403,24 +528,35 @@ export class YukilogAdminMedia extends YukilogElement {
   #remeasureActiveTab() {
     requestAnimationFrame(() => {
       if (!this.isConnected) return;
-      if (this.#tab === 'external') this.#extFit?.measure();
-      else this.#libFit?.measure();
+      if (this.#tab === 'external') {
+        this.#extFit?.measure();
+        this.#extFitReady = true;
+        if (this.#externalRefs !== null) this.#pinnedExtPage = 0;
+      } else {
+        this.#libFit?.measure();
+        this.#libFitReady = true;
+        this.#pinnedLibPage = 0;
+      }
     });
   }
 
   #goPage(next) {
+    this.#pinnedLibPage = 0;
     const clamped = Math.max(1, Math.min(this.#totalPages, next));
     if (clamped === this.#page) return;
     const dir = clamped > this.#page ? 1 : -1;
     this.#page = clamped;
+    this.#syncHash();
     this.#renderLibrary(dir, true);
   }
 
   #goExtPage(next) {
+    this.#pinnedExtPage = 0;
     const clamped = Math.max(1, Math.min(this.#extTotalPages, next));
     if (clamped === this.#extPage) return;
     const dir = clamped > this.#extPage ? 1 : -1;
     this.#extPage = clamped;
+    this.#syncHash();
     this.#renderExternal(dir, true);
   }
 
@@ -599,8 +735,10 @@ export class YukilogAdminMedia extends YukilogElement {
           this.#pendingSimilar = null;
           if (modal) modal.open = false;
           this.#markFresh(pair.right.id);
+          this.#pinnedLibPage = 0;
           this.#category = 'all';
           this.#page = 1;
+          this.#syncHash();
           this.#renderLibrary(0, false);
         }, c.similarReusedToast);
         return;
@@ -620,8 +758,10 @@ export class YukilogAdminMedia extends YukilogElement {
         if (modal) modal.open = false;
         adminStore.setMedia(refreshed);
         if (decision === 'confirmed') {
+          this.#pinnedLibPage = 0;
           this.#category = 'confirmed';
           this.#page = 1;
+          this.#syncHash();
           this.#renderLibrary(0, false);
         }
       }, toastMsg);
@@ -718,8 +858,10 @@ export class YukilogAdminMedia extends YukilogElement {
           }
         }
         this.#markFresh(media.id);
+        this.#pinnedLibPage = 0;
         this.#category = 'all';
         this.#page = 1;
+        this.#syncHash();
         adminStore.addMedia(media, { skipOverview: true });
       },
       onAutoResume: (count) => {
@@ -806,8 +948,10 @@ export class YukilogAdminMedia extends YukilogElement {
       if (urlInput) urlInput.value = '';
       this.#closeFetchPreview();
       this.#markFresh(media.id);
+      this.#pinnedLibPage = 0;
       this.#category = 'all';
       this.#page = 1;
+      this.#syncHash();
       adminStore.addMedia(media);
       if (res.duplicated) {
         const refsText = describeMediaRefs(this.#findClassifiedById(media.id));
@@ -1584,8 +1728,10 @@ export class YukilogAdminMedia extends YukilogElement {
       btn.addEventListener('click', () => {
         const next = btn.dataset.cat || 'all';
         if (next === this.#category) return;
+        this.#pinnedLibPage = 0;
         this.#category = next;
         this.#page = 1;
+        this.#syncHash();
         this.#renderLibrary(0, true);
       });
     }
@@ -1647,7 +1793,11 @@ export class YukilogAdminMedia extends YukilogElement {
     const total = filtered.length;
     const totalPages = Math.max(1, Math.ceil(total / pageSize));
     this.#totalPages = totalPages;
+    const prevPage = this.#page;
     if (this.#page > totalPages) this.#page = totalPages;
+    if (this.#libFitReady && !this.#pinnedLibPage && this.#page !== prevPage) {
+      this.#syncHash();
+    }
 
     if (!total) {
       this.#lastPageItems = [];
@@ -1759,8 +1909,10 @@ export class YukilogAdminMedia extends YukilogElement {
       pill.addEventListener('click', (e) => {
         e.stopPropagation();
         if (this.#category !== 'confirmed') {
+          this.#pinnedLibPage = 0;
           this.#category = 'confirmed';
           this.#page = 1;
+          this.#syncHash();
           this.#renderLibrary(0, true);
           return;
         }
@@ -1882,8 +2034,10 @@ export class YukilogAdminMedia extends YukilogElement {
       btn.addEventListener('click', () => {
         const next = btn.dataset.extFilter || 'all';
         if (next === this.#extFilter) return;
+        this.#pinnedExtPage = 0;
         this.#extFilter = next;
         this.#extPage = 1;
+        this.#syncHash();
         this.#renderExternal(0, true);
       });
     }
@@ -1907,7 +2061,11 @@ export class YukilogAdminMedia extends YukilogElement {
     const total = filtered.length;
     const totalPages = Math.max(1, Math.ceil(total / extPageSize));
     this.#extTotalPages = totalPages;
+    const prevPage = this.#extPage;
     if (this.#extPage > totalPages) this.#extPage = totalPages;
+    if (this.#extFitReady && !this.#pinnedExtPage && this.#extPage !== prevPage) {
+      this.#syncHash();
+    }
 
     if (!total) {
       renderInto(
@@ -2202,8 +2360,10 @@ export class YukilogAdminMedia extends YukilogElement {
         (e) => {
           const next = e.detail?.value || 'all';
           if (next === this.#mediaKind) return;
+          this.#pinnedLibPage = 0;
           this.#mediaKind = next;
           this.#page = 1;
+          this.#syncHash();
           this.#renderLibrary(0, true);
         },
         { signal: this.signal },
@@ -2224,8 +2384,10 @@ export class YukilogAdminMedia extends YukilogElement {
         (e) => {
           const next = e.detail?.value || 'newest';
           if (next === this.#sort) return;
+          this.#pinnedLibPage = 0;
           this.#sort = next;
           this.#page = 1;
+          this.#syncHash();
           this.#renderLibrary(0, true);
         },
         { signal: this.signal },
@@ -2274,10 +2436,10 @@ export class YukilogAdminMedia extends YukilogElement {
     this.#syncTabs();
     this.#syncTabPanes();
     this.#syncExtRescanButton();
-    if (this.#tab === 'external') void this.#loadExternalRefs();
-    else this.#renderLibrary(0, false);
 
     // 动态视口容量计算：优先读取首张真实卡片像素高度，精准吃满各类屏幕 100dvh 且不溢出截断
+    this.#libFitReady = false;
+    this.#extFitReady = false;
     this.#libFit?.disconnect();
     this.#libFit = observePageFit(
       this.$('#media-library-body'),
@@ -2296,17 +2458,21 @@ export class YukilogAdminMedia extends YukilogElement {
       (next) => {
         const oldSize = this.#libPageSize || DEFAULT_LIB_PAGE_SIZE;
         if (next === oldSize) return;
-        const anchorIdx = Math.max(0, (this.#page - 1) * oldSize);
         this.#libPageSize = next;
-        this.#page = Math.floor(anchorIdx / next) + 1;
+        if (!this.#libFitReady) return;
+        if (this.#pinnedLibPage > 0) {
+          this.#page = this.#pinnedLibPage;
+          this.#pinnedLibPage = 0;
+        } else {
+          const anchorIdx = Math.max(0, (this.#page - 1) * oldSize);
+          this.#page = Math.floor(anchorIdx / next) + 1;
+          if (this.#tab === 'library') this.#syncHash();
+        }
         if (this.#mounted && this.#tab === 'library') {
           this.#renderLibrary(0, false);
         }
       },
     );
-    requestAnimationFrame(() => {
-      if (this.isConnected && this.#tab === 'library') this.#libFit?.measure();
-    });
 
     this.#extFit?.disconnect();
     this.#extFit = observePageFit(
@@ -2324,14 +2490,37 @@ export class YukilogAdminMedia extends YukilogElement {
       (next) => {
         const oldSize = this.#extPageSize || DEFAULT_EXT_PAGE_SIZE;
         if (next === oldSize) return;
-        const anchorIdx = Math.max(0, (this.#extPage - 1) * oldSize);
         this.#extPageSize = next;
-        this.#extPage = Math.floor(anchorIdx / next) + 1;
+        if (!this.#extFitReady) return;
+        if (this.#pinnedExtPage > 0) {
+          this.#extPage = this.#pinnedExtPage;
+          this.#pinnedExtPage = 0;
+        } else {
+          const anchorIdx = Math.max(0, (this.#extPage - 1) * oldSize);
+          this.#extPage = Math.floor(anchorIdx / next) + 1;
+          if (this.#tab === 'external') this.#syncHash();
+        }
         if (this.#mounted && this.#tab === 'external') {
           this.#renderExternal(0, false);
         }
       },
     );
+
+    if (this.#tab === 'external') {
+      this.#extFit.measure();
+      this.#extFitReady = true;
+      void this.#loadExternalRefs();
+    } else {
+      this.#libFit.measure();
+      this.#libFitReady = true;
+      this.#renderLibrary(0, false);
+      requestAnimationFrame(() => {
+        if (this.isConnected && this.#tab === 'library') {
+          this.#libFit?.measure();
+          this.#pinnedLibPage = 0;
+        }
+      });
+    }
 
     this.$('#media-tabs')?.addEventListener(
       'change',
@@ -2341,7 +2530,7 @@ export class YukilogAdminMedia extends YukilogElement {
         this.#tab = next;
         this.#closeFetchPreview();
         this.#syncTabPanes();
-        navigateHash(this.#tab === 'external' ? '#/media?tab=external' : '#/media', { replace: true });
+        this.#syncHash();
         if (this.#tab === 'external') void this.#loadExternalRefs();
         else this.#renderLibrary(0, false);
         this.#remeasureActiveTab();
@@ -2354,12 +2543,16 @@ export class YukilogAdminMedia extends YukilogElement {
       (e) => {
         const val = e.detail?.value ?? '';
         if (this.#tab === 'library') {
+          this.#pinnedLibPage = 0;
           this.#query = val;
           this.#page = 1;
+          this.#syncHash();
           this.#renderLibrary(0, false);
         } else {
+          this.#pinnedExtPage = 0;
           this.#extQuery = val;
           this.#extPage = 1;
+          this.#syncHash();
           this.#renderExternal(0, false);
         }
       },

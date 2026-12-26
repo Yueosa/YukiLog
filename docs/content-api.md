@@ -8,7 +8,10 @@
 
 - `/api/admin/categories`：分类列表与创建；
 - `/api/admin/categories/{id}`：分类修改与删除；
+- `POST /api/admin/categories/{id}/migrate`：单事务原子将该分类下全部文章迁往 `target_category_id`，返回 `{ moved_count }`；
 - `/api/admin/tags`、`/api/admin/tags/{id}`：标签 CRUD；
+- `POST /api/admin/tags/{id}/merge`：单事务原子将原标签合并至 `target_tag_id`（自动去重并删除原标签），返回 `{ moved_count }`；
+- `POST /api/admin/tags/clean-unused`：原子删除全部未被引用的闲置标签，返回 `{ deleted_count }`；
 - `/api/admin/series`（GET 列表 / POST 创建）、`/api/admin/series/{id}`
   （PATCH 修改 / DELETE 删除；注意系列用的是 PATCH，与分类标签的 PUT 不同）：
   系列 CRUD，写请求体 `{ name, slug, description | null, cover_media_id | null
@@ -26,8 +29,8 @@
   并兼容 camelCase 别名 `coverMediaId`；文章写请求体另接受可选
   `series_id`（可传 null 清空）、`series_order`（≥0，同系列内唯一）、
   `series_title`（去空白后为空存 null）——三者均兼容 camelCase 别名
-  `seriesId`/`seriesOrder`/`seriesTitle`，`series_id` 必须指向存在的系列，
-  否则 422；文章响应带同名字段；
+  `seriesId`/`seriesOrder`/`seriesTitle`，以及可选 `published_at`（alias `publishedAt`，已发布文章支持微调发布时间），`series_id` 必须指向存在的系列，
+  否则 422；文章响应带同名字段以及批量加载的 `view_count`、`like_count` 指标；
 - `/api/admin/articles/{id}/publish|withdraw`：发布与撤回；
 - `PUT /api/admin/articles/{id}/featured`：设置或取消精选，请求体
   `{ "featured": true|false }`，响应中的文章带 `featured_at`；撤回文章会同时清空精选；
@@ -37,7 +40,8 @@
   `pending` / `visible` / `hidden`，非法值返回 `400`；列表与状态更新响应含
   `parent_id`（楼中楼父评论）、`email`、`website`、`user_agent` 与可选 `images: [{ url, thumb_url, media_type, width, height }]`（评论表不存
   IP，无从返回）；删除评论同步清理关联评论附图磁盘文件；
-- `/api/admin/friend-links`、`/api/admin/friend-links/{id}`：友链 CRUD（响应包含健康巡检状态字段 `next_check_at`、`last_checked_at`、`last_check_status`、`last_check_error`、`consecutive_failures`、`auto_hidden`）；
+- `/api/admin/friend-links`、`/api/admin/friend-links/{id}`：友链 CRUD（支持 `is_special_bond` 布尔标记并在开启时事务内互斥清空旧人选；响应包含 `is_special_bond` 与健康巡检状态字段 `next_check_at`、`last_checked_at`、`last_check_status`、`last_check_error`、`consecutive_failures`、`auto_hidden`）；
+- `POST /api/admin/friend-links/{id}/reject`：拒审并移除友链申请，接受可选 JSON `{ reason?: string, send_email?: bool }`；若开启发信、存在 `application_email` 且发信通道启用，则向申请者发送礼貌拒审邮件（SMTP 异常不阻断删除），返回 `{ deleted, email_sent, email_error }`；
 - `POST /api/admin/friend-links/{id}/check`：立即执行一次单条友链可达性探测（复用公网 IP 防 SSRF 校验，并按连续失败 3 次自动隐藏 / 恢复自动上架规则更新状态与站内通知）；
 - `GET /api/admin/media`：媒体选择列表（含 `origin`（`upload`/`fetched`）、
   `source_url`、`perceptual_hash`、`similar_peers`（后端多维视觉指纹算出的高度相似媒体引
