@@ -528,6 +528,8 @@ export const PUBLIC_COPY = Object.freeze({
     nicknameRequiredToast: '请先输入昵称再提交成绩',
     scoreZeroToast: '还没有得分，先合并一对夜樱方块再提交吧',
     movesUnit: (n) => `${n} 步`,
+    scoreUnit: (formatted) => `${formatted} 分`,
+    maxTileUnit: (n) => `方块 ${n}`,
     rankLabel: (rank) => `#${rank}`,
     mineBadge: '刚刚上榜',
     myOutsideHint: '你的本次成绩',

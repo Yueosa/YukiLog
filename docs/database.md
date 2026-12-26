@@ -190,7 +190,8 @@ Slug 历史表。部分索引 `articles_featured_idx` 只覆盖已发布且带�
 | `id` | 评论 UUID。 |
 | `article_id` | 被评论文章；与 `dynamic_id` 必须且只能有一个。 |
 | `dynamic_id` | 被评论动态；与 `article_id` 必须且只能有一个。 |
-| `parent_id` | 可选父评论；回复时写。 |
+| `parent_id` | 可选父评论（归一化为根评论 UUID）；回复时写。 |
+| `reply_to_comment_id` | 可选精确被回复评论 UUID（`ON DELETE SET NULL`，迁移 `015_comment_reply_to.sql` 新增），支持楼中楼三级回复精准展示 `@对象` 与定向发送回复提醒邮件。 |
 | `display_name` | 访客公开昵称；提交时写，评论区读取。 |
 | `email` | 可选邮箱；提交时写，填了随评论公开展示，并用于派生 QQ 头像 / Cravatar / WeAvatar 候选链。可空；非空时受 `comments_email_shape` 约束（3–254 字符且含非首尾 `@`）。 |
 | `website` | 可选公开网站；提交时写，另作为头像候选链末尾 `https://{host}/favicon.ico` 兜底。 |
@@ -217,7 +218,25 @@ Slug 历史表。部分索引 `articles_featured_idx` 只覆盖已发布且带�
 | `sort_order` | 顺序 0–2（单条评论最多 3 张）。 |
 | `created_at` | 创建时间。 |
 
-删除评论（或删除关联文章/动态）时，后端先收集受影响的 `comment_media` 行再执行数据库删除，并同步清理磁盘文件。
+删除评论（或删除关联文章/动态）时，后端先通过迭代查询收集受影响评论及其全部级联子回复的 `comment_media` 行再执行数据库删除，并同步清理磁盘文件。
+
+### `arcade_scores`
+
+治愈系 `/404` 页面《夜樱 2048（8×8 扩展版）》全站真实排行榜表（迁移 `014_arcade_scores.sql` 新增，零 `localStorage` 榜单存储）。
+
+| 字段 | 含义与读写 |
+| --- | --- |
+| `id` | 成绩记录 UUID。 |
+| `game` | 小游戏标识（默认 `'2048'`）。 |
+| `nickname` | 玩家提交昵称（1–24 Unicode 字符，剔除控制字符）。 |
+| `score` | 最终或当前得分（偶数，受合理性与上界约束）。 |
+| `max_tile` | 最大合成方块值（2 的幂，4–1048576）。 |
+| `moves` | 有效步数（与 `max_tile`/`score` 联合校验合法性）。 |
+| `board_size` | 棋盘规格（默认 `8`，支持 `4` 或 `8`）。 |
+| `ip_hash` | 加盐 SHA-256 哈希，仅用于风控留痕不存明文 IP。 |
+| `created_at` | 上榜时间。 |
+
+复合索引 `idx_arcade_scores_leaderboard (game, board_size, score DESC, max_tile DESC, created_at ASC)` 支撑 Top 10 毫秒级实时榜单与精确名次计算。
 
 ### `article_metrics`
 
@@ -421,7 +440,9 @@ URL 协议与 SSRF、JSON 组件 schema、限流及把约束错误转换为可�
 - `011_media_visual_pairs.sql`：新建 `media_visual_pairs` 缓存三级视觉复核结果与人工「非重复 / 确认同图」裁决；
 - `012_friend_bond_config.sql`：为 `friend_links` 新增 `is_special_bond` 与全站单选部分唯一索引（默认 `false`，由站长后台手动配置）；
 - `013_dispatch_manager.sql`：为 `subscribers` 新增偏好变更二次确认列 `pending_subscribe_*`，新建统一推送批次表 `dispatch_events`，并为 `email_deliveries` 新增 `dispatch_id`/`series_id`、扩展 10 种投递类型与按批次去重索引；
-- 后续所有改动一律追加 `014_xxx.sql`……禁止修改已发布版本 SQL。
+- `014_arcade_scores.sql`：新建治愈系 `/404`《夜樱 2048（8×8）》全站排行榜表 `arcade_scores` 及排名复合索引；
+- `015_comment_reply_to.sql`：为 `comments` 新增 `reply_to_comment_id`（`ON DELETE SET NULL`）与部分索引，支持楼中楼三级回复精准定位与定向通知；
+- 后续所有改动一律追加 `016_xxx.sql`……禁止修改已发布版本 SQL。
 
 版本元数据自标注于 `yukilog_schema_migrations (version, name, checksum, applied_at)`。
 迁移执行器（`yukilog-migration up|status|verify` 与纯 `psql` 入口 `database/scripts/migrate.sh`）

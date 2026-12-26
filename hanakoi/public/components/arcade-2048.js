@@ -499,8 +499,8 @@ export class YukilogArcade2048 extends YukilogElement {
           <span class="lb-moves">${c.movesUnit(entry.moves)}</span>
         </div>
         <div class="lb-stats">
-          <span class="lb-score">${formatNumber(entry.score)}</span>
-          <yukilog-badge size="xs" tone="${maxTileBadgeTone(entry.maxTile)}">${entry.maxTile}</yukilog-badge>
+          <span class="lb-score">${c.scoreUnit(formatNumber(entry.score))}</span>
+          <yukilog-badge size="xs" tone="${maxTileBadgeTone(entry.maxTile)}">${c.maxTileUnit(entry.maxTile)}</yukilog-badge>
         </div>
       </li>
     `;
