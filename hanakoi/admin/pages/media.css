@@ -297,8 +297,28 @@ input[type='file'] {
   color: var(--yk-color-ink);
 }
 
-/* ===== 控制工具行（分类筛选 + 排序 + 适配模式 / 外链筛选 + 重新扫描） ===== */
-.library-controls,
+/* ===== 控制工具行（用途分类 + 格式分段 + 排序 + 适配模式 / 外链筛选 + 重新扫描） ===== */
+.library-controls {
+  position: relative;
+  z-index: 15;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--yk-space-2-5);
+}
+
+.library-subbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--yk-space-2-5);
+}
+
+.kind-seg {
+  flex: none;
+}
+
 .ext-controls {
   position: relative;
   z-index: 15;

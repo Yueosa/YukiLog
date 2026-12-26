@@ -241,6 +241,7 @@ export class YukilogAdminMedia extends YukilogElement {
   #mounted = false;
   #tab = 'library';
   #category = 'all';
+  #mediaKind = 'all';
   #sort = 'newest';
   #fitMode = readStoredFitMode();
   #query = '';
@@ -1520,12 +1521,35 @@ export class YukilogAdminMedia extends YukilogElement {
     }
 
     const q = this.#query.trim().toLowerCase();
-    let filtered = classified.filter((item) => {
+    const baseFiltered = classified.filter((item) => {
       if (!matchesMediaCategory(item, this.#category)) return false;
       if (q) {
         const hay = `${item.original_name || ''} ${item.source_url || ''} ${(item._refs || []).join(' ')}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
+      return true;
+    });
+
+    const kindSeg = this.$('#media-kind-seg');
+    if (kindSeg) {
+      const imgCount = baseFiltered.filter((i) => String(i.media_type || '').startsWith('image/')).length;
+      const vidCount = baseFiltered.filter((i) => String(i.media_type || '').startsWith('video/')).length;
+      const audCount = baseFiltered.filter((i) => String(i.media_type || '').startsWith('audio/')).length;
+      kindSeg.options = [
+        { value: 'all', label: c.kindFilter.all, count: baseFiltered.length },
+        { value: 'image', label: c.kindFilter.image, count: imgCount },
+        { value: 'video', label: c.kindFilter.video, count: vidCount },
+        { value: 'audio', label: c.kindFilter.audio, count: audCount },
+      ];
+      kindSeg.value = this.#mediaKind;
+    }
+
+    let filtered = baseFiltered.filter((item) => {
+      if (this.#mediaKind === 'all') return true;
+      const mime = String(item.media_type || '');
+      if (this.#mediaKind === 'image') return mime.startsWith('image/');
+      if (this.#mediaKind === 'video') return mime.startsWith('video/');
+      if (this.#mediaKind === 'audio') return mime.startsWith('audio/');
       return true;
     });
 
@@ -2034,15 +2058,23 @@ export class YukilogAdminMedia extends YukilogElement {
 
         <div class="library-controls">
           <div class="cat-bar-host" id="media-cat-bar"></div>
-          <div class="library-tools">
-            <yukilog-select class="sort-select" id="media-sort" align="right"></yukilog-select>
+          <div class="library-subbar">
             <yukilog-segmented
-              class="fit-seg"
-              id="media-fit-seg"
-              value="${this.#fitMode}"
-              memory-key="admin:media-fit"
-              data-tip="${c.fitToggleTip}"
+              class="kind-seg"
+              id="media-kind-seg"
+              value="${this.#mediaKind}"
+              memory-key="admin:media-kind"
             ></yukilog-segmented>
+            <div class="library-tools">
+              <yukilog-select class="sort-select" id="media-sort" align="right"></yukilog-select>
+              <yukilog-segmented
+                class="fit-seg"
+                id="media-fit-seg"
+                value="${this.#fitMode}"
+                memory-key="admin:media-fit"
+                data-tip="${c.fitToggleTip}"
+              ></yukilog-segmented>
+            </div>
           </div>
         </div>
 
@@ -2080,6 +2112,22 @@ export class YukilogAdminMedia extends YukilogElement {
 
   onRendered() {
     const c = ADMIN_COPY.media;
+
+    // 媒体格式分段筛选（全部 / 图片 / 视频 / 音频，与完整适配同款毛玻璃胶囊滑块）
+    const kindSeg = this.$('#media-kind-seg');
+    if (kindSeg) {
+      kindSeg.addEventListener(
+        'change',
+        (e) => {
+          const next = e.detail?.value || 'all';
+          if (next === this.#mediaKind) return;
+          this.#mediaKind = next;
+          this.#page = 1;
+          this.#renderLibrary(0, true);
+        },
+        { signal: this.signal },
+      );
+    }
 
     // 排序选择器
     const sortSelect = this.$('#media-sort');
@@ -2148,17 +2196,19 @@ export class YukilogAdminMedia extends YukilogElement {
     if (this.#tab === 'external') void this.#loadExternalRefs();
     else this.#renderLibrary(0, false);
 
-    // 动态视口容量计算：让媒体库与正文外链扫描两栏在各类屏幕/缩放下均恰好填满 100dvh，且翻页锚点稳定不漂移
+    // 动态视口容量计算：优先读取首张真实卡片像素高度，精准吃满各类屏幕 100dvh 且不溢出截断
     this.#libFit?.disconnect();
     this.#libFit = observePageFit(
       this.$('#media-library-body'),
       {
         getColumns: (w) => (window.innerWidth <= 640 ? 2 : Math.max(2, Math.floor((w + 14) / (210 + 14)))),
-        rowHeight: 306,
+        getRowHeight: (w, cols) => Math.round(((w - (cols - 1) * 14) / cols) * 0.75 + 90),
+        itemSelector: '.media-card',
         rowGap: 14,
+        footReserve: 74,
         minRows: 2,
         min: 6,
-        max: 36,
+        max: 48,
         fallback: DEFAULT_LIB_PAGE_SIZE,
         signal: this.signal,
       },
@@ -2173,6 +2223,9 @@ export class YukilogAdminMedia extends YukilogElement {
         }
       },
     );
+    requestAnimationFrame(() => {
+      if (this.isConnected && this.#tab === 'library') this.#libFit?.measure();
+    });
 
     this.#extFit?.disconnect();
     this.#extFit = observePageFit(

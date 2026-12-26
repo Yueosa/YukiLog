@@ -647,6 +647,12 @@ export const ADMIN_COPY = Object.freeze({
     extPullReplacePartial: (ok, fail) => `已入库，正文替换成功 ${ok} 处、失败 ${fail} 处`,
     similarBatchNotice: (count, topPct) => `本次上传有 ${count} 张图片与媒体库高度相似（最高 ${topPct}%），已先为你打开首组对照，其余可在「疑似重复」分类复核。`,
     inUseHint: '请点击下方引用入口解除绑定后再删除。',
+    kindFilter: Object.freeze({
+      all: '全部',
+      image: '图片',
+      video: '视频',
+      audio: '音频',
+    }),
     usageLabels: Object.freeze({
       siteAvatar: '站点头像',
       articleCover: (title) => `文章封面：${title}`,
@@ -667,7 +673,7 @@ export const ADMIN_COPY = Object.freeze({
       article_cover: '文章封面',
       series_cover: '系列封面',
       dynamic: '动态配图',
-      inline: '正文插图',
+      inline: '正文媒体',
       avatar: '头像',
     }),
   }),

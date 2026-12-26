@@ -12,6 +12,8 @@ export function observePageFit(
   {
     getColumns = () => 1,
     rowHeight = 72,
+    getRowHeight = null,
+    itemSelector = '',
     rowGap = 12,
     footReserve = 72,
     minRows = 1,
@@ -30,16 +32,30 @@ export function observePageFit(
   let lastSize = 0;
   let timer = 0;
 
+  const resolveRowHeight = (width, cols) => {
+    if (itemSelector) {
+      const sample = stageEl.querySelector(itemSelector);
+      const measured = sample ? sample.getBoundingClientRect().height : 0;
+      if (measured > 24 && measured < 1200) return measured;
+    }
+    if (typeof getRowHeight === 'function') {
+      const dyn = Number(getRowHeight(width, cols));
+      if (dyn > 24 && dyn < 1200) return dyn;
+    }
+    return rowHeight;
+  };
+
   const compute = () => {
     const rect = stageEl.getBoundingClientRect();
     const width = stageEl.clientWidth || rect.width;
     if (!width || !window.innerHeight) return lastSize || fallback;
 
     const cols = Math.max(1, Number(getColumns(width)) || 1);
+    const effectiveRowH = resolveRowHeight(width, cols);
     // rect.top 在页面滚过顶栏后可能变小甚至为负，取合理顶距下限（至少不低于顶栏 + 控制条高度 76px）
     const topEdge = Math.max(76, rect.top);
-    const availH = Math.max(rowHeight, window.innerHeight - topEdge - footReserve);
-    const rawRows = Math.floor((availH + rowGap) / (rowHeight + rowGap));
+    const availH = Math.max(effectiveRowH, window.innerHeight - topEdge - footReserve);
+    const rawRows = Math.floor((availH + rowGap) / (effectiveRowH + rowGap));
     const rows = Math.max(minRows, Math.min(maxRows, rawRows));
     const computed = Math.max(min, Math.min(max, cols * rows));
     return computed;
