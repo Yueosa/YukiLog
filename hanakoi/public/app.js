@@ -45,6 +45,7 @@ const ROUTE_LOADERS = Object.freeze({
   dynamics: () => import('./pages/dynamics.js'),
   friends: () => import('./pages/friends.js'),
   search: () => import('./pages/search.js'),
+  'not-found': () => import('./pages/not-found.js'),
 });
 
 const routeModulePromises = new Map();
@@ -87,7 +88,8 @@ function matchRoute(pathname) {
   }
   if (path === '/friends') return { name: 'friends' };
   if (path === '/search') return { name: 'search' };
-  return { name: 'home' };
+  if (path === '/404') return { name: 'not-found', missingPath: '' };
+  return { name: 'not-found', missingPath: path };
 }
 
 const sheet = await loadStyleSheet(new URL('./app.css', import.meta.url));
@@ -550,7 +552,8 @@ export class YukilogApp extends YukilogElement {
       case 'dynamics': return ['yukilog-page-dynamics', null];
       case 'friends': return ['yukilog-page-friends', null];
       case 'search': return ['yukilog-page-search', null];
-      default: return ['yukilog-page-home', null];
+      case 'not-found': return ['yukilog-page-not-found', null];
+      default: return ['yukilog-page-not-found', null];
     }
   }
 
@@ -612,12 +615,19 @@ export class YukilogApp extends YukilogElement {
               if (this.#route.focus) existing.setAttribute('focus', this.#route.focus);
               else existing.removeAttribute('focus');
             }
+            if (this.#route.name === 'not-found') {
+              if (this.#route.missingPath) existing.setAttribute('missing-path', this.#route.missingPath);
+              else existing.removeAttribute('missing-path');
+            }
           } else {
             const el = document.createElement(tag);
             if (this.#coverMountHeld) el.setMorphHold?.(true);
             if (slug !== null) el.setAttribute('slug', slug);
             if (this.#route.name === 'dynamics' && this.#route.focus) {
               el.setAttribute('focus', this.#route.focus);
+            }
+            if (this.#route.name === 'not-found' && this.#route.missingPath) {
+              el.setAttribute('missing-path', this.#route.missingPath);
             }
             content.replaceChildren(el);
           }
@@ -644,6 +654,15 @@ export class YukilogApp extends YukilogElement {
         if ((page.getAttribute('focus') || '') !== nextFocus) {
           if (nextFocus) page.setAttribute('focus', nextFocus);
           else page.removeAttribute('focus');
+        }
+      }
+    } else if (this.#route.name === 'not-found') {
+      const page = this.$('.content')?.firstElementChild;
+      if (page?.tagName?.toLowerCase() === 'yukilog-page-not-found') {
+        const nextMissing = this.#route.missingPath || '';
+        if ((page.getAttribute('missing-path') || '') !== nextMissing) {
+          if (nextMissing) page.setAttribute('missing-path', nextMissing);
+          else page.removeAttribute('missing-path');
         }
       }
     }

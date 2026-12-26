@@ -208,4 +208,8 @@ export const publicApi = Object.freeze({
   applyFriendLink: (body) =>
     apiRequest('/api/friend-link-applications', { method: 'POST', body }),
   subscribe: (body) => apiRequest('/api/subscriptions', { method: 'POST', body }),
+
+  /* 404 夜樱 2048 排行榜端点（实时直连数据库，零前端本地存储） */
+  arcade2048Scores: () => apiRequest('/api/public/arcade/2048/scores'),
+  submitArcade2048Score: (body) => apiRequest('/api/public/arcade/2048/scores', { method: 'POST', body }),
 });
