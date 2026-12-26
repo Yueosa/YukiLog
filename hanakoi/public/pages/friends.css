@@ -538,9 +538,3 @@
 .inner-page.is-staging .friends-stage {
   opacity: 0;
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .inner-page.is-staging .friends-stage {
-    opacity: 1;
-  }
-}

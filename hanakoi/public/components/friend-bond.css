@@ -504,27 +504,3 @@
     padding: 15px 16px;
   }
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .bond-aura,
-  .bond-slot.is-left,
-  .bond-slot.is-right,
-  .ecg-glow,
-  .ecg-pulse,
-  .bond-heart-btn.is-hopping .bond-heart-svg,
-  .bond-heart-btn.is-hopping .bond-heart-ripple,
-  .bond-glyph {
-    animation: none !important;
-  }
-
-  .ecg-base {
-    opacity: 0.55;
-  }
-
-  .ecg-glow,
-  .ecg-pulse {
-    stroke-dasharray: none;
-    stroke-dashoffset: 0;
-    opacity: 0.45;
-  }
-}

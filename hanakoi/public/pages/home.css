@@ -470,12 +470,3 @@
 .grid-feed-rail.is-staging .rail-sub {
   opacity: 0;
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .grid-feed-rail.is-staging .masthead-minimal,
-  .grid-feed-rail.is-staging #feed-body,
-  .grid-feed-rail.is-staging .rail-panel,
-  .grid-feed-rail.is-staging .rail-sub {
-    opacity: 1;
-  }
-}

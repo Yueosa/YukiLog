@@ -225,11 +225,3 @@
 .inner-page.is-staging .pager-host {
   opacity: 0;
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .inner-page.is-staging .toolbar-row,
-  .inner-page.is-staging .shelf-wrap,
-  .inner-page.is-staging .pager-host {
-    opacity: 1;
-  }
-}

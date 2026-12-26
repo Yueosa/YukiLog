@@ -434,16 +434,32 @@ async fn spa_shell(state: &AppState, uri: &Uri) -> Result<Option<Html<String>>, 
     Ok(Some(Html(render_shell(&site, assets, current))))
 }
 
+fn js_string_literal(value: &str) -> String {
+    serde_json::to_string(value)
+        .unwrap_or_else(|_| "\"/?ssr=1&compat_fallback=1\"".to_owned())
+        .replace("</", "<\\/")
+        .replace('\u{2028}', "\\u2028")
+        .replace('\u{2029}', "\\u2029")
+}
+
 fn render_shell(site: &SiteView, assets: &ShellAssets, current: &str) -> String {
     let (path, query) = current.split_once('?').unwrap_or((current, ""));
-    let mut params: Vec<_> = query
+    let base_params: Vec<_> = query
         .split('&')
         .filter(|part| {
-            !part.is_empty() && !part.starts_with("ssr=") && !part.starts_with("render_preference=")
+            !part.is_empty()
+                && !part.starts_with("ssr=")
+                && !part.starts_with("render_preference=")
+                && !part.starts_with("compat_fallback=")
         })
         .collect();
-    params.push("ssr=1");
-    let ssr_link = format!("{path}?{}", params.join("&"));
+    let mut ssr_params = base_params.clone();
+    ssr_params.push("ssr=1");
+    let ssr_link = format!("{path}?{}", ssr_params.join("&"));
+    let mut compat_params = base_params;
+    compat_params.push("ssr=1");
+    compat_params.push("compat_fallback=1");
+    let ssr_compat_link = format!("{path}?{}", compat_params.join("&"));
     let favicon = if site.favicon_url.is_empty() {
         String::new()
     } else {
@@ -459,6 +475,14 @@ fn render_shell(site: &SiteView, assets: &ShellAssets, current: &str) -> String 
         .collect::<String>();
     let root_tag = assets.root_tag;
     let site_title = escape_html(&site.title);
+    let compat_gate = if root_tag == "yukilog-app" {
+        format!(
+            r#"<script>(function(){{var u={};try{{var ok='customElements' in window&&'attachShadow' in Element.prototype&&'adoptedStyleSheets' in Document.prototype&&typeof CSSStyleSheet==='function'&&'replaceSync' in CSSStyleSheet.prototype&&window.CSS&&typeof CSS.supports==='function'&&CSS.supports('color','color-mix(in srgb,#000 50%,#fff)')&&typeof Element.prototype.animate==='function'&&typeof ResizeObserver==='function'&&typeof IntersectionObserver==='function'&&typeof fetch==='function'&&'noModule' in document.createElement('script');var q=window.location.search||'';var explicit=/[?&](ssr=0|render_preference=spa)(?:&|$)/.test(q)||/(?:^|;\s*)yukilog_view=spa(?:;|$)/.test(document.cookie||'');var saveData=!explicit&&navigator.connection&&navigator.connection.saveData===true;if(!ok||saveData){{window.location.replace(u+(window.location.hash||''));}}}}catch(_){{window.location.replace(u+(window.location.hash||''));}}}})();</script>"#,
+            js_string_literal(&ssr_compat_link),
+        )
+    } else {
+        String::new()
+    };
     let boot_prelude = if root_tag == "yukilog-app" {
         format!(
             r#"<div id="yk-boot-prelude" class="yk-boot-prelude" role="status" aria-label="正在进入站点">
@@ -494,6 +518,7 @@ fn render_shell(site: &SiteView, assets: &ShellAssets, current: &str) -> String 
   <meta name="description" content="{}">
   {favicon}
   <title>{site_title}</title>
+  {compat_gate}
   {css}
   <style>html,body{{margin:0;padding:0;background:#f7f8f7}}</style>
   <link rel="modulepreload" href="/static/shared/core/element.js">
@@ -754,7 +779,11 @@ mod tests {
         assert!(html.contains(r#"id="yk-boot-prelude""#));
         assert!(html.contains("<yukilog-app></yukilog-app>"));
         assert!(html.contains(r#"href="/articles?page=2&amp;ssr=1""#));
-        let html = render_shell(&site_view(), &assets, "/friends");
+        assert!(html.contains(r#"var u="/articles?page=2&ssr=1&compat_fallback=1";"#));
+        assert!(html.contains("adoptedStyleSheets"));
+        assert!(html.contains("color-mix(in srgb,#000 50%,#fff)"));
+        let html = render_shell(&site_view(), &assets, "/friends?compat_fallback=1");
         assert!(html.contains(r#"href="/friends?ssr=1""#));
+        assert!(html.contains(r#"var u="/friends?ssr=1&compat_fallback=1";"#));
     }
 }

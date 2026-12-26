@@ -20,6 +20,10 @@ export const PUBLIC_COPY = Object.freeze({
     subscribeUpdates: '订阅更新',
     traitsAria: '站点特质',
     backToTop: '回到顶部',
+    immersiveNoticePrefix: '已进入沉浸版，如遇显示或交互异常可查看',
+    immersiveNoticeLink: '《浏览本站时遇到的问题》',
+    immersiveNoticeHref: '/articles/browsing-issues',
+    dismissNotice: '关闭提示',
   }),
   navOrigins: Object.freeze({
     home: '返回首页',

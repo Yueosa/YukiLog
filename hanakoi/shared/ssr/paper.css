@@ -162,6 +162,37 @@ textarea {
   color: var(--surface);
 }
 
+/* ---------- 环境降级横幅（?compat_fallback=1 自动切入书简版时展示） ---------- */
+
+.compat-notice {
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+
+.compat-notice[hidden] {
+  display: none;
+}
+
+.compat-notice-inner {
+  width: min(100% - 40px, 920px);
+  margin: 0 auto;
+  padding: 10px 0;
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--muted);
+}
+
+.compat-notice a {
+  color: var(--accent);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.compat-notice a:hover {
+  color: var(--vermilion);
+}
+
 /* ---------- 主容器 ---------- */
 
 .page {

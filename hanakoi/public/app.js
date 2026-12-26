@@ -108,6 +108,10 @@ export class YukilogApp extends YukilogElement {
   #idlePreloadScheduled = false;
   #idlePreloadTimer = 0;
   #idlePreloadCallback = 0;
+  #immersiveNoticePending = false;
+  #immersiveNoticeTimer = 0;
+  #immersiveNoticeShowTimer = 0;
+  #immersiveNoticeHideTimer = 0;
 
   #scheduleIdleRoutePreload() {
     if (this.#idlePreloadScheduled) return;
@@ -138,7 +142,6 @@ export class YukilogApp extends YukilogElement {
     if (!corners) return;
     clearTimeout(this.#navChoreoTimer);
     corners.classList.remove('is-waiting', 'is-choreo');
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     void corners.offsetWidth;
     corners.classList.add('is-choreo');
     this.#navChoreoTimer = setTimeout(() => {
@@ -151,6 +154,40 @@ export class YukilogApp extends YukilogElement {
     if (this.#idlePreloadCallback) window.cancelIdleCallback?.(this.#idlePreloadCallback);
     this.#idlePreloadScheduled = false;
     clearTimeout(this.#navChoreoTimer);
+    clearTimeout(this.#immersiveNoticeTimer);
+    clearTimeout(this.#immersiveNoticeShowTimer);
+    clearTimeout(this.#immersiveNoticeHideTimer);
+  }
+
+  #armImmersiveNoticeDismiss() {
+    clearTimeout(this.#immersiveNoticeTimer);
+    this.#immersiveNoticeTimer = setTimeout(() => {
+      this.#dismissImmersiveNotice();
+    }, 12000);
+  }
+
+  #revealImmersiveNotice() {
+    const el = this.$('.mode-notice');
+    if (!el || !this.isConnected) return;
+    clearTimeout(this.#immersiveNoticeHideTimer);
+    el.hidden = false;
+    requestAnimationFrame(() => {
+      if (!this.isConnected || el.hidden) return;
+      el.classList.add('show');
+    });
+    this.#armImmersiveNoticeDismiss();
+  }
+
+  #dismissImmersiveNotice() {
+    const el = this.$('.mode-notice');
+    clearTimeout(this.#immersiveNoticeTimer);
+    clearTimeout(this.#immersiveNoticeShowTimer);
+    clearTimeout(this.#immersiveNoticeHideTimer);
+    if (!el || el.hidden) return;
+    el.classList.remove('show');
+    this.#immersiveNoticeHideTimer = setTimeout(() => {
+      if (this.isConnected) el.hidden = true;
+    }, 280);
   }
 
   onConnect() {
@@ -675,12 +712,16 @@ export class YukilogApp extends YukilogElement {
     const owner = this.#site?.ownerName || PUBLIC_COPY.identity.defaultOwner;
     const navCopy = PUBLIC_COPY.nav;
     const url = new URL(window.location.href);
-    const fromSsrSwitch = url.searchParams.get('render_preference') === 'spa';
-    if (fromSsrSwitch) {
+    const fromRenderPref = url.searchParams.get('render_preference') === 'spa';
+    const fromSsrSwitch = fromRenderPref || url.searchParams.get('ssr') === '0';
+    if (fromRenderPref) {
       url.searchParams.delete('render_preference');
       const clean = `${url.pathname}${url.search}${url.hash}`;
       window.history.replaceState(null, '', clean);
     }
+    this.#immersiveNoticePending =
+      fromSsrSwitch &&
+      !(this.#route.name === 'article' && this.#route.slug === 'browsing-issues');
     const showPrelude = !isReducedMotion() && window.__yukilogPreludeState !== 'done';
     const isHomePrelude = this.#route.name === 'home' && window.scrollY < 40;
     if (showPrelude && !isHomePrelude) {
@@ -769,6 +810,27 @@ export class YukilogApp extends YukilogElement {
         <yukilog-icon name="arrow-up" size="18"></yukilog-icon>
       </button>
 
+      <aside class="mode-notice" role="status" aria-live="polite" hidden>
+        <span class="mode-notice-icon" aria-hidden="true">
+          <yukilog-icon name="book" size="15"></yukilog-icon>
+        </span>
+        <span class="mode-notice-text">
+          ${navCopy.immersiveNoticePrefix}
+          <a class="mode-notice-link" href="${navCopy.immersiveNoticeHref}" data-spa data-act="mode-notice-link">
+            <span>${navCopy.immersiveNoticeLink}</span>
+            <yukilog-icon name="arrow-up-right" size="13"></yukilog-icon>
+          </a>
+        </span>
+        <button
+          class="mode-notice-close"
+          type="button"
+          data-act="dismiss-mode-notice"
+          aria-label="${navCopy.dismissNotice}"
+        >
+          <yukilog-icon name="close" size="14"></yukilog-icon>
+        </button>
+      </aside>
+
       <yukilog-transition-stage></yukilog-transition-stage>
       <yukilog-cursor></yukilog-cursor>
       <yukilog-subscribe-modal></yukilog-subscribe-modal>
@@ -814,6 +876,40 @@ export class YukilogApp extends YukilogElement {
     this.$('[data-act="open-subscribe"]')?.addEventListener('click', () => {
       void openSubscribeModal();
     }, { signal: this.signal });
+
+    const modeNotice = this.$('.mode-notice');
+    if (modeNotice) {
+      modeNotice.addEventListener('pointerenter', () => clearTimeout(this.#immersiveNoticeTimer), {
+        passive: true,
+        signal: this.signal,
+      });
+      modeNotice.addEventListener('pointerleave', () => {
+        if (modeNotice.classList.contains('show')) this.#armImmersiveNoticeDismiss();
+      }, { passive: true, signal: this.signal });
+      this.$('[data-act="dismiss-mode-notice"]')?.addEventListener('click', () => {
+        this.#dismissImmersiveNotice();
+      }, { signal: this.signal });
+      this.$('[data-act="mode-notice-link"]')?.addEventListener('click', () => {
+        this.#dismissImmersiveNotice();
+      }, { signal: this.signal });
+    }
+    if (this.#immersiveNoticePending) {
+      this.#immersiveNoticePending = false;
+      const scheduleReveal = (delay) => {
+        clearTimeout(this.#immersiveNoticeShowTimer);
+        this.#immersiveNoticeShowTimer = setTimeout(() => {
+          this.#revealImmersiveNotice();
+        }, delay);
+      };
+      if (window.__yukilogPreludeState === 'done') {
+        scheduleReveal(280);
+      } else {
+        window.addEventListener('yukilog:prelude-done', () => scheduleReveal(780), {
+          once: true,
+          signal: this.signal,
+        });
+      }
+    }
 
     for (const a of this.$$('a[data-spa]')) {
       const warmTarget = () => {

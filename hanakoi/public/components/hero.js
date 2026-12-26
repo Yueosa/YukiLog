@@ -183,7 +183,7 @@ export class YukilogHero extends YukilogElement {
   }
 
   #reducedMotion() {
-    return matchMedia('(prefers-reduced-motion: reduce)').matches;
+    return false;
   }
 
   #resetParallaxToRest(hero) {

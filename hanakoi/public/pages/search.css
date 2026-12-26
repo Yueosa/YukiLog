@@ -736,13 +736,3 @@ mark.hit {
     box-shadow: 0 14px 36px -16px color-mix(in srgb, var(--yk-color-primary) 42%, transparent);
   }
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .inner-page.is-staging .search-shell,
-  .inner-page.is-staging .results-host {
-    opacity: 1;
-  }
-  .search-box.is-halo-wake {
-    animation: none;
-  }
-}

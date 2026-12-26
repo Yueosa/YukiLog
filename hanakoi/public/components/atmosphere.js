@@ -205,7 +205,7 @@ export class YukilogAtmosphere extends YukilogElement {
   }
 
   #reducedMotion() {
-    return matchMedia('(prefers-reduced-motion: reduce)').matches;
+    return false;
   }
 
   #resize() {

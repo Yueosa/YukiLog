@@ -2105,18 +2105,3 @@
 .inner-page.is-morph-cover-only .post-toc {
   opacity: 0;
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .inner-page.is-staging .post-masthead,
-  .inner-page.is-staging .article-page,
-  .inner-page.is-staging .post-toc,
-  .inner-page.is-morph-holding .post-masthead,
-  .inner-page.is-morph-holding .article-page,
-  .inner-page.is-morph-holding .post-toc,
-  .inner-page.is-morph-cover-only .masthead-top,
-  .inner-page.is-morph-cover-only .masthead-copy,
-  .inner-page.is-morph-cover-only .article-page,
-  .inner-page.is-morph-cover-only .post-toc {
-    opacity: 1;
-  }
-}

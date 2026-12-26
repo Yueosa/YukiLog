@@ -37,7 +37,7 @@ const [showcaseSheet, sheet] = await Promise.all([
   loadStyleSheet(new URL('../components/article-showcase.css', import.meta.url)),
   loadStyleSheet(new URL('./series.css', import.meta.url)),
 ]);
-const REDUCED = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const REDUCED = () => false;
 const PAGE_SIZE = 6;
 
 export class YukilogPageSeries extends YukilogElement {

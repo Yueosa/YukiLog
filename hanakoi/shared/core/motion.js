@@ -15,7 +15,9 @@
  * 11. armBookFlip / consumeBookFlip — 同系列文章内部轻盈左右翻篇方向传递
  */
 
-const REDUCED = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+// 沉浸版（?ssr=0）始终保持完整动效，不被 Windows「调整为最佳性能 / 关闭窗口动画」系统开关意外清零；
+// 偏好无动画纯纸面阅读或旧环境访客统一由网关 / 准入检测分流至 ?ssr=1 书简版。
+const REDUCED = () => false;
 const EASE_SPRING = 'cubic-bezier(0.22, 1, 0.36, 1)';
 
 /** 内页斜切后入场节奏倍率（0.8x 播速 = 1.25x 时长与错落间隔）及斜切揭示触发时机。 */

@@ -11,7 +11,10 @@
 3. User-Agent 匹配爬虫标记（Googlebot/Baiduspider/TelegramBot 等）→ SSR 书简版；
 4. 其余人类访客 → 纯原生互动版 SPA 壳。
 
-壳 HTML 由后端直接拼出 `<title>`、`<meta name="description">`、真实站点头像 favicon、`/static/shared/tokens/tokens.css`、`/static/public/styles.css`、首帧 0ms 纯 HTML/CSS 开屏加载幕 `#yk-boot-prelude`（消除云端冷启脚本下载期白屏，JS 就绪后由 `<yukilog-prelude>` 原位无缝接管）、`<script type="module" src="/static/public/app.js">` 与 `<yukilog-app></yukilog-app>`，并在 `<noscript>` 内隐藏开屏并提供当前路径的 `?ssr=1` 无脚本降级链接。
+壳 HTML 由后端直接拼出 `<title>`、`<meta name="description">`、真实站点头像 favicon、同步 ES5 浏览器能力探针、`/static/shared/tokens/tokens.css`、`/static/public/styles.css`、首帧 0ms 纯 HTML/CSS 开屏加载幕 `#yk-boot-prelude`（消除云端冷启脚本下载期白屏，JS 就绪后由 `<yukilog-prelude>` 原位无缝接管）、`<script type="module" src="/static/public/app.js">` 与 `<yukilog-app></yukilog-app>`，并在 `<noscript>` 内隐藏开屏并提供当前路径的 `?ssr=1` 无脚本降级链接。
+
+- **客户端能力门禁与双向引导**：沉浸版 `<head>` 首条同步 ES5 脚本会检测 Web Components / Shadow DOM / `adoptedStyleSheets` / CSS `color-mix()` / Web Animations API / `ResizeObserver` / `IntersectionObserver` / `fetch` / ES Modules（以及未显式选择沉浸版时的省流模式 `saveData`），不满足条件时即刻通过 `location.replace` 携带 `?ssr=1&compat_fallback=1` 无闪屏降级至书简版；书简版顶部 `#ssr-compat-notice` 横幅（以及页脚常驻入口）会引导访客阅读 `/articles/browsing-issues?ssr=1`（《浏览本站时遇到的问题》）；访客从书简版点击「沉浸版 ↗」（`?render_preference=spa` 或 `?ssr=0`）切回沉浸版后，开屏结束后会在底部平滑滑出可关闭的毛玻璃指引胶囊 `.mode-notice`，点击直达 `/articles/browsing-issues`。
+- **动效策略**：沉浸版刻意忽略操作系统性能选项触发的 `prefers-reduced-motion: reduce`（避免 Windows 开启「最佳性能 / 关闭窗口动画」后 Chrome/Firefox 丢失全部转场与入场动画），且不在站内提供动效开关；不满足沉浸版能力的环境统一由书简版承载零动效纯阅读体验。
 
 ## 前端模块结构（`hanakoi/public/`）
 
@@ -20,7 +23,7 @@
 - `components/`：公开站独立轻量 `<yukilog-*>` 组件（均 `.js` + `.css` 彻底分离）：
   - `prelude.{js,css}`（`<yukilog-prelude mode="home|page">`）：自研「夜航启幕」全站冷入开屏加载控制器（原位接管服务端 0ms `#yk-boot-prelude` 零闪屏不重播；覆盖首页与全部内页直达 URL——首页等待首图解码就绪触发水波纹展开，任意内页直达进入 `stagePageReveal` 并在幕后并发拉取数据，数据就绪后立刻退幕无缝播放完整分幕入场，可点按跳过）；
   - `atmosphere.{js,css}`（`<yukilog-atmosphere>`）：独立可复用「樱雪流萤」Canvas 2D 氛围粒子组件（实时读取 `tokens.css` 冰蓝/樱粉/雪白色板并预烘焙 5 色离屏 Sprite 贴图、DPR 封顶 `1.5`，滚出视口/切后台/路由转场期间自动停绘零功耗）；
-  - `cursor.{js,css}`（`<yukilog-cursor>`）：精细指针设备专属工业级矢量 SVG 光标（「夜航星刃」双折面金属光感指针 + 精密 I-Beam 输入标；`pointermove` 合并至单帧 rAF 并缓存顶层命中节点，避免高回报率鼠标重复扫描选择器；搭配非 Top Layer 叠层灯箱 `--yk-z-lightbox: 400 < --yk-z-cursor: 900`，打开灯箱全程清晰可见；模块顶层预加载外置 `shared/tokens/cursor-hide.css` 穿透全站 Shadow DOM / Light DOM，管理端零开销；左键点击爆发 12 颗强阻力减速实心圆粒与双层触点环）；
+  - `cursor.{js,css}`（`<yukilog-cursor>`）：精细指针设备专属操作系统硬件级 SVG 光标与点击粒子组件——通过外置 `shared/tokens/cursor-hide.css` 将默认态与交互态直接绑定至静态 `32×32` SVG 资源 `shared/assets/cursors/blade.svg` / `blade-pointer.svg`（输入控件保留原生 `text`、禁用态保留 `not-allowed`），彻底告别 `cursor: none` 与 JS/DOM 追踪在 macOS WebKit 下的指针冻结以及 Windows 高回报率鼠标下的卡顿乱跳/边缘回卷，在灯箱、视频控件与滚动条上全程零延迟可见；`<yukilog-cursor>` 仅保留左键点击时唤醒的 Canvas 12 颗强阻力减速实心圆粒与双层触点环，静止零后台 rAF 消耗；
   - `transition-stage.{js,css}`（`<yukilog-transition-stage>`）：全屏转场与共享变形舞台——包含「壁纸樱雪斜切」（GPU 同构缓存视口固定首屏壁纸 + 实时矩阵锁帧 + 纯 `clip-path` 统一左→右单向冰蓝樱粉斜刃裁切）、「首屏水波纹揭示」（开屏退场、返回首页或回到首屏顶时三圈发光水波纹从容荡开），以及「纯 GPU 合成层共享封面 FLIP 变形层」（`runCoverMorph` 与 `runCoverReturn` 外层卡片锚定终点矩形做 `translate3d + scale`、内层 `.morph-media-inner` 同步做 16 步反比等比补偿缩放，0 Layout / 0 Paint / 0 拉伸畸变，配合 `nextFrames(2)` 零闪烁像素级交接）；
   - `hero.{js,css}`（`<yukilog-hero>`）：沉浸式全屏首屏（跨路由模块级 GPU 解码缓存与持久壁纸索引、首图就绪后延后至空闲期串行低优先级预载其余壁纸绝不抢占首屏带宽、`1400ms` 交叉渐变轮播、电影级慢呼吸 Ken Burns、三层独立惯性光标 3D 视差、`<yukilog-atmosphere>`、悬停主标题往返跳波、通透深玻璃语录卡与 8 秒回删重打字机、微磁吸社交图标、三层无缝波浪、点击空白收起/恢复首屏 UI）；
   - `series-spot.{js,css}`（`<yukilog-series-spot>`）：全幅沉浸式海报/书封卡（文字与「去阅读 →」按钮直接叠加在封面柔暗幕上；首页 `variant="banner"` 高度克制在 252~296px，`/series` 书架页自动探测横/竖屏封面分别占 2 列宽幅海报与 1 列立式精装书封）；

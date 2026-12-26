@@ -304,19 +304,6 @@ h1 {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .page-head.is-staging,
-  .page-head.is-staging .head-main > *,
-  .page-head.is-staging .head-aside > *,
-  .page-head.is-staging::after {
-    opacity: 1 !important;
-  }
-  .page-head.is-entering,
-  .page-head.is-entering *,
-  .page-head.is-entering::after {
-    animation: none !important;
-  }
-}
 
 @media (max-width: 760px) {
   .page-head {

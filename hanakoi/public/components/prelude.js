@@ -26,8 +26,7 @@ export class YukilogPrelude extends YukilogElement {
 
   onConnect() {
     this.#bootEl = document.getElementById('yk-boot-prelude');
-    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (window.__yukilogPreludeState === 'done' || reduced) {
+    if (window.__yukilogPreludeState === 'done') {
       window.__yukilogPreludeState = 'done';
       this.#done = true;
       this.#bootEl?.remove();

@@ -456,6 +456,98 @@
   stroke-dashoffset: 125.66;
 }
 
+/* 切换沉浸版后的可关闭指引胶囊（链接至「浏览本站时遇到的问题」） */
+.mode-notice {
+  position: fixed;
+  z-index: calc(var(--yk-z-nav) + 10);
+  left: 50%;
+  bottom: 24px;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--yk-space-2);
+  width: max-content;
+  max-width: min(720px, calc(100vw - 128px));
+  padding: 9px 12px 9px 14px;
+  border: 1px solid color-mix(in srgb, var(--yk-color-primary) 34%, var(--yk-color-border));
+  border-radius: var(--yk-radius-pill);
+  background: var(--yk-color-surface-glass);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  box-shadow: var(--yk-shadow-md);
+  color: var(--yk-color-ink);
+  font-size: var(--yk-text-sm);
+  line-height: 1.5;
+  opacity: 0;
+  transform: translate3d(-50%, 14px, 0);
+  transition:
+    opacity var(--yk-dur-normal) var(--yk-ease-out),
+    transform var(--yk-dur-normal) var(--yk-ease-out);
+}
+
+.mode-notice[hidden] {
+  display: none;
+}
+
+.mode-notice.show {
+  opacity: 1;
+  transform: translate3d(-50%, 0, 0);
+}
+
+.mode-notice-icon {
+  display: inline-grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  flex: none;
+  border-radius: 50%;
+  background: var(--yk-color-primary-soft);
+  color: var(--yk-color-primary-strong);
+}
+
+.mode-notice-text {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  color: var(--yk-color-ink-muted);
+}
+
+.mode-notice-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--yk-color-primary-strong);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--yk-color-primary-strong) 42%, transparent);
+  text-underline-offset: 3px;
+  transition: color var(--yk-dur-fast) ease, text-decoration-color var(--yk-dur-fast) ease;
+}
+
+.mode-notice-link:hover {
+  color: var(--yk-color-secondary-strong);
+  text-decoration-color: currentColor;
+}
+
+.mode-notice-close {
+  display: inline-grid;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  place-items: center;
+  flex: none;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--yk-color-ink-faint);
+  transition: background var(--yk-dur-fast) ease, color var(--yk-dur-fast) ease;
+}
+
+.mode-notice-close:hover {
+  background: var(--yk-color-surface-muted);
+  color: var(--yk-color-ink);
+}
+
 @media (max-width: 1180px) {
   .nav-pill-traits {
     display: none;
@@ -492,5 +584,17 @@
   }
   .nav-pill-center .nav-hamburger {
     display: grid;
+  }
+  .mode-notice {
+    left: 16px;
+    right: 16px;
+    bottom: calc(76px + env(safe-area-inset-bottom));
+    width: auto;
+    max-width: none;
+    border-radius: var(--yk-radius-lg);
+    transform: translate3d(0, 14px, 0);
+  }
+  .mode-notice.show {
+    transform: translate3d(0, 0, 0);
   }
 }

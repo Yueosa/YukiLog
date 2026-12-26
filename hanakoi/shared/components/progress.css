@@ -83,15 +83,3 @@
     transform: translateX(100%);
   }
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .fill {
-    transition: none;
-  }
-
-  :host([indeterminate]) .fill::after,
-  :host([processing]) .fill::after {
-    animation: none;
-    opacity: 0;
-  }
-}
