@@ -4,9 +4,9 @@ import './public.js';
 import './input.js';
 import './textarea.js';
 import './toggle.js';
-import './badge.js';
 import './card.js';
 import './modal.js';
+import './confirm-modal.js';
 import './tag-input.js';
 import './tabs.js';
 import './prose.js';
@@ -15,3 +15,4 @@ import './media-picker.js';
 import './focal-picker.js';
 
 export { resolveSocialIcon, toast, openImageViewer } from './public.js';
+export { confirmModal } from './confirm-modal.js';

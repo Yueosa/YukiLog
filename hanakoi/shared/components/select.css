@@ -5,7 +5,7 @@
 .field {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--yk-space-1-5);
 }
 .label {
   font-size: var(--yk-text-sm);
@@ -68,7 +68,7 @@
   z-index: var(--yk-z-dropdown);
   max-height: 260px;
   overflow: auto;
-  padding: 4px;
+  padding: var(--yk-space-1);
   border: 1px solid var(--yk-color-border);
   border-radius: var(--yk-radius-md);
   background: var(--yk-color-surface);
@@ -94,7 +94,7 @@
   justify-content: space-between;
   gap: var(--yk-space-2);
   width: 100%;
-  padding: 8px 10px;
+  padding: var(--yk-space-2) var(--yk-space-2-5);
   border: 0;
   border-radius: var(--yk-radius-xs);
   background: transparent;
@@ -107,6 +107,7 @@
   transition: background var(--yk-dur-fast) var(--yk-ease-out);
 }
 .opt:hover,
+.opt.active,
 .opt.is-focused {
   background: var(--yk-color-surface-muted);
 }
@@ -114,6 +115,10 @@
   background: var(--yk-color-primary-soft);
   color: var(--yk-color-primary-strong);
   font-weight: 600;
+}
+.opt.is-selected.active,
+.opt.is-selected:hover {
+  background: color-mix(in srgb, var(--yk-color-primary) 22%, var(--yk-color-primary-soft));
 }
 .meta {
   font-family: var(--yk-font-mono);

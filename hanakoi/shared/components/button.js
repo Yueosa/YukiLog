@@ -1,4 +1,4 @@
-/** <yukilog-button tone="primary|secondary|danger|ghost" size="sm|md|lg" loading disabled href> */
+/** <yukilog-button tone="primary|ink|secondary|danger|ghost" size="xs|sm|md|lg" icon pill full loading disabled href> */
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../core/element.js';
 import { html } from '../core/html.js';
@@ -8,7 +8,18 @@ const sheet = await loadStyleSheet(new URL('./button.css', import.meta.url));
 
 export class YukilogButton extends YukilogElement {
   static styles = [sheet];
-  static observedAttributes = ['tone', 'size', 'type', 'disabled', 'loading', 'href', 'pill', 'full'];
+  static observedAttributes = [
+    'tone',
+    'size',
+    'type',
+    'disabled',
+    'loading',
+    'href',
+    'pill',
+    'full',
+    'icon',
+    'aria-label',
+  ];
 
   get disabled() {
     return this.hasAttribute('disabled') || this.hasAttribute('loading');
@@ -24,6 +35,13 @@ export class YukilogButton extends YukilogElement {
     this.toggleAttribute('loading', Boolean(val));
   }
 
+  get icon() {
+    return this.hasAttribute('icon');
+  }
+  set icon(val) {
+    this.toggleAttribute('icon', Boolean(val));
+  }
+
   template() {
     const tone = this.getAttribute('tone') || 'secondary';
     const size = this.getAttribute('size') || 'md';
@@ -31,7 +49,9 @@ export class YukilogButton extends YukilogElement {
     const href = this.getAttribute('href');
     const pill = this.hasAttribute('pill') ? ' pill' : '';
     const full = this.hasAttribute('full') ? ' full' : '';
-    const cls = `btn tone-${tone} size-${size}${pill}${full}`;
+    const icon = this.hasAttribute('icon') ? ' icon' : '';
+    const loading = this.loading ? ' is-loading' : '';
+    const cls = `btn tone-${tone} size-${size}${icon}${pill}${full}${loading}`;
 
     if (href) {
       return html`<a class="${cls}" href="${href}" aria-disabled="${this.disabled ? 'true' : 'false'}"><slot></slot></a>`;
@@ -46,6 +66,10 @@ export class YukilogButton extends YukilogElement {
 
   onRendered() {
     const link = this.$('a');
+    const btn = this.$('button');
+    const ariaLabel = this.getAttribute('aria-label');
+    if (ariaLabel) (btn || link)?.setAttribute('aria-label', ariaLabel);
+
     if (link && this.hasAttribute('data-spa')) {
       link.addEventListener(
         'click',
@@ -57,7 +81,6 @@ export class YukilogButton extends YukilogElement {
         { signal: this.signal },
       );
     }
-    const btn = this.$('button');
     if (btn && this.getAttribute('type') === 'submit') {
       btn.addEventListener(
         'click',

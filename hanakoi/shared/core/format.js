@@ -29,9 +29,8 @@ export function formatMonthDay(iso) {
 }
 
 export function textFromHtml(htmlText) {
-  const div = document.createElement('div');
-  div.innerHTML = String(htmlText ?? '');
-  return (div.textContent || '').replace(/\s+/g, ' ').trim();
+  const doc = new DOMParser().parseFromString(String(htmlText ?? ''), 'text/html');
+  return (doc.body?.textContent || '').replace(/\s+/g, ' ').trim();
 }
 
 export function relTime(iso) {

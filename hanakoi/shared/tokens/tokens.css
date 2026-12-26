@@ -5,6 +5,7 @@
 
 :root {
   /* ===== 色彩语义 Token ===== */
+  --yk-color-white: #ffffff;
   --yk-color-page: #f7f8f7;
   --yk-color-surface: #ffffff;
   --yk-color-surface-muted: #eef2f5;
@@ -64,6 +65,7 @@
   --yk-font-serif: 'Fira Code Latin', 'ChillRoundF', Georgia, serif, var(--yk-font-emoji);
   --yk-font-mono: 'Fira Code', 'ChillRoundF', ui-monospace, 'SFMono-Regular', Consolas, monospace, var(--yk-font-emoji);
 
+  --yk-text-2xs: 10.5px;
   --yk-text-xs: 11.5px;
   --yk-text-sm: 13px;
   --yk-text-md: 14.5px;
@@ -79,8 +81,11 @@
 
   /* ===== 间距阶梯 Token ===== */
   --yk-space-1: 4px;
+  --yk-space-1-5: 6px;
   --yk-space-2: 8px;
+  --yk-space-2-5: 10px;
   --yk-space-3: 12px;
+  --yk-space-3-5: 14px;
   --yk-space-4: 16px;
   --yk-space-5: 20px;
   --yk-space-6: 24px;
@@ -101,6 +106,8 @@
   --yk-shadow-sm: 0 6px 18px rgb(28 39 51 / 7%);
   --yk-shadow-md: 0 12px 32px rgb(28 39 51 / 11%);
   --yk-shadow-lg: 0 24px 64px rgb(16 22 29 / 24%);
+  --yk-shadow-primary: 0 10px 26px -6px rgb(74 147 194 / 26%);
+  --yk-shadow-secondary: 0 10px 26px -6px rgb(213 127 149 / 28%);
   --yk-shadow-hero-text: 0 6px 40px rgb(0 0 0 / 50%);
 
   /* ===== 流式布局与层级 Token（兼顾 80% / 100% 缩放） ===== */
@@ -114,9 +121,11 @@
   --yk-z-sticky: 30;
   --yk-z-nav: 60;
   --yk-z-dropdown: 120;
+  --yk-z-drawer: 220;
   --yk-z-modal: 300;
   --yk-z-transition: 360;
   --yk-z-lightbox: 400;
+  --yk-z-prelude: 420;
   --yk-z-toast: 500;
   --yk-z-cursor: 900;
 

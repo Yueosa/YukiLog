@@ -23,6 +23,12 @@ function heroIdOf(item) {
   return typeof item === 'string' ? item : item?.mediaId || '';
 }
 
+function cssUrl(url) {
+  if (!url) return '';
+  const safe = String(url).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\r|\n/g, '');
+  return `url("${safe}")`;
+}
+
 function renderAccentTitle(title, accent) {
   const text = String(title || '');
   const marks = new Set([...String(accent || '')]);
@@ -167,7 +173,7 @@ export class YukilogAdminSettings extends YukilogElement {
       html`
         <div
           class="live-stage"
-          style="${bgUrl ? `background-image:url('${bgUrl}');background-position:${pos};background-size:${size};` : ''}"
+          data-bg-src="${bgUrl}"
         >
           <div class="live-scrim" aria-hidden="true"></div>
           <span class="live-tag">HERO PREVIEW</span>
@@ -178,6 +184,13 @@ export class YukilogAdminSettings extends YukilogElement {
         </div>
       `,
     );
+
+    const stage = host.querySelector('.live-stage');
+    if (stage && bgUrl) {
+      stage.style.backgroundImage = cssUrl(bgUrl);
+      stage.style.backgroundPosition = pos;
+      stage.style.backgroundSize = size;
+    }
   }
 
   #renderHeroGrid() {
@@ -229,7 +242,9 @@ export class YukilogAdminSettings extends YukilogElement {
                 >
                   <div
                     class="hero-thumb-bg"
-                    style="${imgUrl ? `background-image:url('${imgUrl}');background-position:${pos || '50% 50%'};background-size:${size || 'cover'};` : ''}"
+                    data-bg-src="${imgUrl}"
+                    data-bg-pos="${pos || '50% 50%'}"
+                    data-bg-size="${size || 'cover'}"
                   ></div>
                   <span class="hero-idx">${String(idx + 1).padStart(2, '0')}</span>
                   ${hasFocal
@@ -285,6 +300,15 @@ export class YukilogAdminSettings extends YukilogElement {
         </div>
       `,
     );
+
+    for (const bgEl of host.querySelectorAll('.hero-thumb-bg[data-bg-src]')) {
+      const src = bgEl.dataset.bgSrc;
+      if (src) {
+        bgEl.style.backgroundImage = cssUrl(src);
+        bgEl.style.backgroundPosition = bgEl.dataset.bgPos || '50% 50%';
+        bgEl.style.backgroundSize = bgEl.dataset.bgSize || 'cover';
+      }
+    }
 
     for (const btn of host.querySelectorAll('[data-hero-zoom]')) {
       btn.addEventListener('click', () => {
@@ -633,10 +657,8 @@ export class YukilogAdminSettings extends YukilogElement {
       <!-- 改密弹窗内部表单仅在打开时按需挂载，彻底防止浏览器把前面的“首屏语录”误认成登录用户名自动填入 -->
       <yukilog-modal id="pw-modal" title="${ADMIN_COPY.auth.changePassword}" size="sm">
         <div id="pw-form-host"></div>
-        <div slot="footer" class="modal-ops">
-          <yukilog-button tone="ghost" pill data-act="close-pw">${COMMON_COPY.actions.cancel}</yukilog-button>
-          <yukilog-button id="btn-do-pw" tone="ink" pill>${COMMON_COPY.actions.confirm}</yukilog-button>
-        </div>
+        <yukilog-button slot="footer" tone="ghost" pill data-act="close-pw">${COMMON_COPY.actions.cancel}</yukilog-button>
+        <yukilog-button slot="footer" id="btn-do-pw" tone="ink" pill>${COMMON_COPY.actions.confirm}</yukilog-button>
       </yukilog-modal>
     `;
   }

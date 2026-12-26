@@ -1,4 +1,4 @@
-/** <yukilog-card> & <yukilog-panel>：统一卡片与分区面板容器（样式独立在 card.css）。 */
+/** <yukilog-card padding="none|sm|md|lg" interactive> & <yukilog-panel title subtitle count padding="none|sm|md|lg" interactive>：统一卡片与分区面板容器（样式独立在 card.css）。 */
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../core/element.js';
 import { html } from '../core/html.js';
@@ -18,7 +18,7 @@ export class YukilogCard extends YukilogElement {
 
 export class YukilogPanel extends YukilogElement {
   static styles = [sheet];
-  static observedAttributes = ['title', 'heading', 'subtitle', 'count'];
+  static observedAttributes = ['title', 'heading', 'subtitle', 'count', 'padding', 'interactive'];
 
   #title = '';
 
@@ -48,9 +48,11 @@ export class YukilogPanel extends YukilogElement {
     const title = this.#title;
     const subtitle = this.getAttribute('subtitle') || '';
     const count = this.getAttribute('count');
+    const padding = this.getAttribute('padding') || 'md';
+    const interactive = this.hasAttribute('interactive') ? ' is-interactive' : '';
 
     return html`
-      <section class="panel">
+      <section class="panel pad-${padding}${interactive}">
         ${title
           ? html`<header class="head">
               <div>
@@ -64,8 +66,23 @@ export class YukilogPanel extends YukilogElement {
             </header>`
           : ''}
         <div class="body"><slot></slot></div>
+        <footer class="foot" hidden><slot name="footer"></slot></footer>
       </section>
     `;
+  }
+
+  onRendered() {
+    const foot = this.$('.foot');
+    const footSlot = this.$('slot[name="footer"]');
+    if (!foot || !footSlot) return;
+    const syncFoot = () => {
+      const hasContent = footSlot
+        .assignedNodes({ flatten: true })
+        .some((node) => node.nodeType === Node.ELEMENT_NODE || (node.nodeType === Node.TEXT_NODE && node.textContent.trim() !== ''));
+      foot.hidden = !hasContent;
+    };
+    syncFoot();
+    footSlot.addEventListener('slotchange', syncFoot, { signal: this.signal });
   }
 }
 

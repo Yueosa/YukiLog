@@ -1,0 +1,71 @@
+:host {
+  display: block;
+}
+
+.comment-images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--yk-space-2);
+  margin-top: var(--yk-space-2);
+}
+
+.comment-img-btn {
+  position: relative;
+  display: block;
+  width: var(--yk-comment-img-size, 92px);
+  height: var(--yk-comment-img-size, 92px);
+  padding: 0;
+  border: 1px solid var(--yk-color-border);
+  border-radius: var(--yk-radius-md);
+  background: var(--yk-color-surface-subtle);
+  overflow: hidden;
+  cursor: zoom-in;
+  flex: none;
+  transition:
+    transform var(--yk-dur-fast) var(--yk-ease-out),
+    border-color var(--yk-dur-fast) var(--yk-ease-out),
+    box-shadow var(--yk-dur-fast) var(--yk-ease-out);
+}
+
+:host([compact]) .comment-img-btn {
+  width: var(--yk-comment-img-size, 74px);
+  height: var(--yk-comment-img-size, 74px);
+}
+
+.comment-img-btn:hover {
+  border-color: var(--yk-color-primary);
+  box-shadow: var(--yk-shadow-primary);
+  transform: translateY(-1px);
+}
+
+.comment-img-btn img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.cm-gif-tag {
+  position: absolute;
+  left: var(--yk-space-1);
+  bottom: var(--yk-space-1);
+  padding: 1px var(--yk-space-1);
+  border-radius: var(--yk-radius-xs);
+  background: var(--yk-color-backdrop);
+  color: var(--yk-color-white);
+  font-family: var(--yk-font-mono);
+  font-size: var(--yk-text-2xs);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1.3;
+  pointer-events: none;
+}
+
+@media (max-width: 640px) {
+  .comment-img-btn {
+    width: var(--yk-comment-img-size, 78px);
+    height: var(--yk-comment-img-size, 78px);
+  }
+}

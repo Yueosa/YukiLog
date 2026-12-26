@@ -10,6 +10,12 @@ import { isReducedMotion, scaleEnterMs } from '../../shared/core/motion.js';
 
 const sheet = await loadStyleSheet(new URL('./page-head.css', import.meta.url));
 
+function cssUrl(url) {
+  if (!url) return '';
+  const safe = String(url).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\r|\n/g, '');
+  return `url("${safe}")`;
+}
+
 export class YukilogPageHead extends YukilogElement {
   static styles = [sheet];
   static observedAttributes = ['kicker', 'title', 'heading', 'lead', 'bg', 'center', 'compact', 'staged'];
@@ -52,7 +58,10 @@ export class YukilogPageHead extends YukilogElement {
         const bg = newVal || '';
         header.classList.toggle('has-bg', Boolean(bg));
         const bgEl = header.querySelector('.head-bg');
-        if (bgEl) bgEl.style.backgroundImage = bg ? `url('${bg}')` : '';
+        if (bgEl) {
+          bgEl.dataset.bgSrc = bg;
+          bgEl.style.backgroundImage = cssUrl(bg);
+        }
         return;
       }
     }
@@ -86,7 +95,7 @@ export class YukilogPageHead extends YukilogElement {
 
     return html`
       <header class="${cls}">
-        <div class="head-bg" style="${bg ? `background-image:url('${bg}')` : ''}" aria-hidden="true"></div>
+        <div class="head-bg" data-bg-src="${bg}" aria-hidden="true"></div>
         <div class="head-sheen" aria-hidden="true"></div>
         <div class="head-main">
           ${kicker ? html`<p class="kicker">${kicker}</p>` : ''}
@@ -99,6 +108,13 @@ export class YukilogPageHead extends YukilogElement {
         </div>
       </header>
     `;
+  }
+
+  onRendered() {
+    const bgEl = this.$('.head-bg');
+    if (bgEl) {
+      bgEl.style.backgroundImage = cssUrl(bgEl.dataset.bgSrc || '');
+    }
   }
 }
 

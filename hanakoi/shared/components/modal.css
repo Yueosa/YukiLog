@@ -1,7 +1,9 @@
 :host {
   display: contents;
 }
-dialog {
+
+dialog,
+.panel {
   width: min(var(--modal-w, 560px), calc(100vw - 32px));
   max-height: calc(100dvh - 48px);
   padding: 0;
@@ -12,14 +14,53 @@ dialog {
   box-shadow: var(--yk-shadow-lg);
   overflow: hidden;
 }
+
 dialog::backdrop {
   background: var(--yk-color-backdrop);
   backdrop-filter: blur(4px);
 }
+
 dialog[open] {
   display: flex;
   flex-direction: column;
 }
+
+/* 非 Top Layer 遮罩层模式（保留自定义光标与 Toast 层级可见） */
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--yk-z-modal);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--yk-space-6) var(--yk-space-4);
+  background: var(--yk-color-backdrop);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+.overlay[hidden] {
+  display: none;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  outline: none;
+  animation: yk-modal-in var(--yk-dur-normal) var(--yk-ease-out);
+}
+
+@keyframes yk-modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 .size-sm { --modal-w: 420px; }
 .size-md { --modal-w: 560px; }
 .size-lg { --modal-w: 760px; }
@@ -70,6 +111,7 @@ dialog[open] {
   border-top: 1px solid var(--yk-color-border);
   background: var(--yk-color-surface-subtle);
 }
+.foot[hidden],
 .foot:empty {
   display: none;
 }

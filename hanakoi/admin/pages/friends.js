@@ -1,7 +1,7 @@
 /**
  * 管理端友链管理页：<yukilog-admin-friends>
- * - 单栏控制条：实时搜索 + 状态分段（全部 / 已上架 / 待审核 / 异常下架）+ 一键探测全部 + 添加友链；
- * - 桌面端 100dvh 零滚动 2×4 双列卡片展柜（每页 8 个，共享 <yukilog-pager> 与键盘 ←/→ 翻页）；
+ * - 单栏控制条：实时搜索 + 状态分段（全部 / 已上架 / 待审核 / 异常下架）+ 公开友链页直达 + 一键探测全部 + 添加友链；
+ * - 全分辨率自适应双列卡片展柜（每页 8 个，自然高度卡片 + 贴底分页，支持键盘 ←/→ 翻页）；
  * - 每张友链卡展示真实圆形头像（本地媒体优先 + 外链回退 + 首字渐变兜底）、24h 健康状态、待审申请邮箱、一键通过上架/暂隐与单卡原地无闪烁探测；
  * - 编辑弹窗支持本地媒体库选头像与外链 URL 实时预览，新建自动递增展示顺位。
  */
@@ -304,7 +304,9 @@ export class YukilogAdminFriends extends YukilogElement {
 
     const urlLink = card.querySelector('.friend-url');
     if (urlLink) {
-      urlLink.textContent = item.url;
+      const urlText = urlLink.querySelector('.friend-url-text');
+      if (urlText) urlText.textContent = item.url;
+      else urlLink.textContent = item.url;
       urlLink.setAttribute('href', item.url);
     }
 
@@ -556,12 +558,15 @@ export class YukilogAdminFriends extends YukilogElement {
       renderInto(
         gridHost,
         html`
-          <div class="empty-box">
-            <yukilog-empty text="${this.#hasActiveFilters() ? c.emptyFiltered : COMMON_COPY.status.empty}"></yukilog-empty>
+          <yukilog-empty
+            class="stage-empty"
+            variant="surface"
+            text="${this.#hasActiveFilters() ? c.emptyFiltered : COMMON_COPY.status.empty}"
+          >
             ${this.#hasActiveFilters()
               ? html`<yukilog-button size="sm" pill data-act="empty-reset">${c.resetFilters}</yukilog-button>`
               : ''}
-          </div>
+          </yukilog-empty>
         `,
       );
       renderInto(footHost, html`<span class="foot-count">${c.resultSummary(0, 1, 1)}</span>`);
@@ -597,7 +602,10 @@ export class YukilogAdminFriends extends YukilogElement {
                     </div>
 
                     <div class="friend-url-row">
-                      <a class="friend-url" href="${item.url}" target="_blank" rel="noopener">${item.url}</a>
+                      <a class="friend-url" href="${item.url}" target="_blank" rel="noopener">
+                        <span class="friend-url-text">${item.url}</span>
+                        <yukilog-icon name="arrow-up-right" size="12"></yukilog-icon>
+                      </a>
                       <span class="friend-checked ${item.last_checked_at ? '' : 'is-hidden'}">
                         ${item.last_checked_at ? c.lastChecked(formatDate(item.last_checked_at, { withTime: true })) : ''}
                       </span>
@@ -842,6 +850,15 @@ export class YukilogAdminFriends extends YukilogElement {
           >
             <yukilog-icon name="close" size="14"></yukilog-icon>
           </button>
+          <a
+            class="toolbar-public-link"
+            href="/friends"
+            target="_blank"
+            rel="noopener"
+          >
+            <span>${c.viewPublicPage}</span>
+            <yukilog-icon name="arrow-up-right" size="13"></yukilog-icon>
+          </a>
           <yukilog-button id="btn-check-all" tone="secondary" pill>
             ${c.checkAll}
           </yukilog-button>
@@ -867,18 +884,14 @@ export class YukilogAdminFriends extends YukilogElement {
           <yukilog-input label="${c.fieldDesc}" data-ff="description"></yukilog-input>
           <yukilog-toggle id="friend-visible-toggle" label="${c.fieldVisible}"></yukilog-toggle>
         </div>
-        <div slot="footer" class="modal-ops">
-          <yukilog-button tone="ghost" pill data-act="close-edit">${COMMON_COPY.actions.cancel}</yukilog-button>
-          <yukilog-button id="btn-save-friend" tone="ink" pill>${COMMON_COPY.actions.save}</yukilog-button>
-        </div>
+        <yukilog-button slot="footer" tone="ghost" pill data-act="close-edit">${COMMON_COPY.actions.cancel}</yukilog-button>
+        <yukilog-button slot="footer" id="btn-save-friend" tone="ink" pill>${COMMON_COPY.actions.save}</yukilog-button>
       </yukilog-modal>
 
       <yukilog-modal id="friend-delete-modal" size="sm" title="${c.deleteTitle}">
         <p class="delete-msg" id="friend-delete-msg"></p>
-        <div slot="footer" class="modal-ops">
-          <yukilog-button tone="ghost" data-act="cancel-delete">${COMMON_COPY.actions.cancel}</yukilog-button>
-          <yukilog-button tone="danger" data-act="confirm-delete">${COMMON_COPY.actions.delete}</yukilog-button>
-        </div>
+        <yukilog-button slot="footer" tone="ghost" data-act="cancel-delete">${COMMON_COPY.actions.cancel}</yukilog-button>
+        <yukilog-button slot="footer" tone="danger" data-act="confirm-delete">${COMMON_COPY.actions.delete}</yukilog-button>
       </yukilog-modal>
 
       <yukilog-media-picker images-only title="${c.pickAvatar}"></yukilog-media-picker>

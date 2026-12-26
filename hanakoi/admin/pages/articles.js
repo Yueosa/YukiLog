@@ -1,7 +1,7 @@
 /**
  * 管理端文章列表页：<yukilog-admin-articles>
  * - 单栏紧凑控制条（搜索 / 状态分段 / 分类 / 系列 / 排序 / 重置 / 写新文章），持久化不丢焦；
- * - 桌面端 100dvh 零滚动 4×2 精致封面展柜（每页 8 篇，支持键盘 ←/→ 翻页）；
+ * - 全分辨率自适应弹性展柜（每页 12 篇，自然高度卡片 + 4/3/2/1 响应式列数 + 贴底分页，支持键盘 ←/→ 翻页）；
  * - 精选/发布/撤回走单卡原地 DOM 更新，绝不触发整页重绘与封面闪烁。
  */
 
@@ -15,7 +15,7 @@ import { COMMON_COPY } from '../../shared/copy/common.js';
 import { adminApi } from '../api/client.js';
 import { adminStore } from '../state/store.js';
 
-const PAGE_SIZE = 8;
+const PAGE_SIZE = 12;
 const NONE_SERIES = '__none__';
 
 const sheet = await loadStyleSheet(new URL('./articles.css', import.meta.url));
@@ -375,12 +375,15 @@ export class YukilogAdminArticles extends YukilogElement {
       renderInto(
         gridHost,
         html`
-          <div class="empty-box">
-            <yukilog-empty text="${this.#hasActiveFilters() ? c.emptyFiltered : COMMON_COPY.status.empty}"></yukilog-empty>
+          <yukilog-empty
+            class="stage-empty"
+            variant="surface"
+            text="${this.#hasActiveFilters() ? c.emptyFiltered : COMMON_COPY.status.empty}"
+          >
             ${this.#hasActiveFilters()
               ? html`<yukilog-button size="sm" pill data-act="empty-reset">${c.resetFilters}</yukilog-button>`
               : ''}
-          </div>
+          </yukilog-empty>
         `,
       );
       renderInto(footHost, html`<span class="foot-count">${c.resultSummary(0, 1, 1)}</span>`);
@@ -631,10 +634,8 @@ export class YukilogAdminArticles extends YukilogElement {
 
       <yukilog-modal id="art-delete-modal" size="sm" title="${c.deleteTitle}">
         <p class="delete-msg" id="art-delete-msg"></p>
-        <div slot="footer" class="modal-ops">
-          <yukilog-button tone="ghost" data-act="cancel-delete">${COMMON_COPY.actions.cancel}</yukilog-button>
-          <yukilog-button tone="danger" data-act="confirm-delete">${COMMON_COPY.actions.delete}</yukilog-button>
-        </div>
+        <yukilog-button slot="footer" tone="ghost" data-act="cancel-delete">${COMMON_COPY.actions.cancel}</yukilog-button>
+        <yukilog-button slot="footer" tone="danger" data-act="confirm-delete">${COMMON_COPY.actions.delete}</yukilog-button>
       </yukilog-modal>
     `;
   }

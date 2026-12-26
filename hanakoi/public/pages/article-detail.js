@@ -73,6 +73,12 @@ function noteDisplayLabel(anchor) {
   return raw.includes('.') ? raw : raw.padStart(2, '0');
 }
 
+function cssUrl(url) {
+  if (!url) return '';
+  const safe = String(url).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\r|\n/g, '');
+  return `url("${safe}")`;
+}
+
 export class YukilogPageArticle extends YukilogElement {
   static styles = [sheet, commentMediaSheet];
   static observedAttributes = ['slug'];
@@ -1330,10 +1336,6 @@ export class YukilogPageArticle extends YukilogElement {
     const fallbackBackLabel = art.series?.slug ? PUBLIC_COPY.series.backToList : c.backToList;
     const authorName = this.#site?.ownerName || this.#site?.siteTitle || COMMON_COPY.brand;
     const canonicalUrl = `${window.location.origin}/articles/${art.slug}`;
-
-    const navBgStyle = (link) => (link.coverUrl
-      ? `background-image:url('${link.coverUrl}')`
-      : `background:${paletteFor(link.slug)}`);
     const hasCover = Boolean(art.coverUrl);
 
     return html`
@@ -1532,16 +1534,19 @@ export class YukilogPageArticle extends YukilogElement {
 
           ${art.series
             ? (() => {
-                const serBg = art.series.coverUrl
-                  ? `background-image:url('${art.series.coverUrl}')`
-                  : `background:${paletteFor(art.series.slug)}`;
                 const progressPct = currentPos && art.series.total
                   ? Math.min(100, Math.max(4, Math.round((currentPos / art.series.total) * 100)))
                   : 0;
                 return html`
                   <section class="series-box">
                     <a class="series-box-head" href="/series/${encodeURIComponent(art.series.slug)}" data-spa>
-                      <span class="series-box-bg" style="${serBg}" aria-hidden="true"></span>
+                      <span
+                        class="series-box-bg"
+                        ${art.series.coverUrl
+                          ? html`data-bg-src="${art.series.coverUrl}"`
+                          : html`style="background:${paletteFor(art.series.slug)}"`}
+                        aria-hidden="true"
+                      ></span>
                       ${art.series.coverUrl
                         ? html`<img class="series-box-thumb" src="${art.series.coverUrl}" alt="${art.series.name}" loading="lazy">`
                         : html`<span class="series-box-thumb-fallback" style="background:${paletteFor(art.series.slug)}">${art.series.name.slice(0, 1)}</span>`}
@@ -1576,7 +1581,13 @@ export class YukilogPageArticle extends YukilogElement {
                   ${art.next
                     ? html`
                         <a class="post-nav-item" data-nav-slug="${art.next.slug}" data-nav-cover="${art.next.coverUrl || ''}" href="/articles/${encodeURIComponent(art.next.slug)}" data-spa>
-                          <span class="post-nav-bg" style="${navBgStyle(art.next)}" aria-hidden="true"></span>
+                          <span
+                            class="post-nav-bg"
+                            ${art.next.coverUrl
+                              ? html`data-bg-src="${art.next.coverUrl}"`
+                              : html`style="background:${paletteFor(art.next.slug)}"`}
+                            aria-hidden="true"
+                          ></span>
                           <span class="post-nav-kicker">← ${c.prevArticle}</span>
                           <span class="post-nav-title">${art.next.title}</span>
                         </a>
@@ -1585,7 +1596,13 @@ export class YukilogPageArticle extends YukilogElement {
                   ${art.prev
                     ? html`
                         <a class="post-nav-item older" data-nav-slug="${art.prev.slug}" data-nav-cover="${art.prev.coverUrl || ''}" href="/articles/${encodeURIComponent(art.prev.slug)}" data-spa>
-                          <span class="post-nav-bg" style="${navBgStyle(art.prev)}" aria-hidden="true"></span>
+                          <span
+                            class="post-nav-bg"
+                            ${art.prev.coverUrl
+                              ? html`data-bg-src="${art.prev.coverUrl}"`
+                              : html`style="background:${paletteFor(art.prev.slug)}"`}
+                            aria-hidden="true"
+                          ></span>
                           <span class="post-nav-kicker">${c.nextArticle} →</span>
                           <span class="post-nav-title">${art.prev.title}</span>
                         </a>
@@ -1767,6 +1784,11 @@ export class YukilogPageArticle extends YukilogElement {
 
   onRendered() {
     if (!this.#article) return;
+
+    for (const bgEl of this.$$('[data-bg-src]')) {
+      const src = bgEl.dataset.bgSrc;
+      if (src) bgEl.style.backgroundImage = cssUrl(src);
+    }
 
     const prose = this.$('yukilog-prose');
     if (prose) {

@@ -1,5 +1,6 @@
 :host {
-  display: block;
+  display: flex;
+  flex-direction: column;
   min-height: 100dvh;
   background: var(--yk-color-page);
   color: var(--yk-color-ink);
@@ -8,7 +9,10 @@
 
 /* ===== 工作台雪霁微光底纸与主舞台 ===== */
 .admin-shell {
+  flex: 1 1 auto;
   min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
   background:
     radial-gradient(62% 48% at 10% 0%, rgb(126 182 217 / 12%) 0%, transparent 66%),
     radial-gradient(52% 42% at 92% 4%, rgb(232 164 180 / 11%) 0%, transparent 64%),
@@ -222,27 +226,39 @@
   transform: scale(0.97);
 }
 
-/* 主内容区：与顶栏三胶囊完全同宽居中，自然窗口滚动 */
+/* 主内容区：与顶栏三胶囊完全同宽居中，全链路纵向 Flex 撑满 100dvh */
 .admin-main {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
   width: min(var(--yk-container-main), calc(100% - 40px));
   margin: 0 auto;
-  padding: 84px 0 48px;
+  padding: 84px 0 var(--yk-space-8);
 }
 
 .admin-main.is-editor,
 .admin-main.is-showcase {
   padding-top: 76px;
-  padding-bottom: 18px;
+  padding-bottom: var(--yk-space-5);
 }
 
 .admin-stage {
+  flex: 1 1 auto;
+  min-height: 0;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.admin-stage > * {
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
 /* ===== 窄屏底部弹出导航抽屉（与公开站同源） ===== */
 .mobile-menu-overlay {
   position: fixed;
-  z-index: 220;
+  z-index: var(--yk-z-drawer);
   inset: 0;
   display: flex;
   align-items: flex-end;
@@ -546,18 +562,39 @@ a.login-pill:hover {
 }
 
 /* ===== 响应式自适应 ===== */
-@media (max-width: 1280px) {
+@media (max-width: 1360px) {
   .admin-pill-center .nav-item {
-    padding: 0 10px;
+    padding: 0 9px;
     font-size: 12.5px;
   }
 }
 
-@media (max-width: 1120px) {
+@media (max-width: 1180px) {
   .admin-nav-bar {
     width: calc(100% - 28px);
-    gap: 10px;
+    gap: var(--yk-space-2);
   }
+  .admin-pill-identity {
+    padding: 5px 10px 5px 6px;
+    gap: var(--yk-space-2);
+  }
+  .pill-handle,
+  .pill-visit-arrow {
+    display: none;
+  }
+  .admin-pill-center .nav-item {
+    padding: 0 7px;
+    font-size: 12px;
+  }
+  .admin-pill-logout {
+    padding: 0 12px;
+  }
+  .admin-main {
+    width: calc(100% - 28px);
+  }
+}
+
+@media (max-width: 960px) {
   .admin-pill-center .nav-links,
   .admin-pill-center .yk-pill-thumb {
     display: none;
@@ -566,8 +603,12 @@ a.login-pill:hover {
     display: inline-flex;
   }
   .admin-main {
-    width: calc(100% - 28px);
-    padding: 78px 0 36px;
+    padding: 78px 0 var(--yk-space-6);
+  }
+  .admin-main.is-editor,
+  .admin-main.is-showcase {
+    padding-top: 74px;
+    padding-bottom: var(--yk-space-5);
   }
 }
 

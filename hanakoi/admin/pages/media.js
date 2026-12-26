@@ -1,9 +1,10 @@
 /**
  * 管理端媒体库页：<yukilog-admin-media>
  * - 顶栏：毛玻璃胶囊滑块 <yukilog-tabs>（媒体库 / 正文外链扫描）+ 双 Tab 通用实时搜索；
- * - 媒体库：等高双联入库舱（左点击/拖拽/粘贴多文件上传、右 URL 悬浮完整无裁切预览框）+ 用途分类 + 100dvh 6×3 网格与共享翻页；
- * - 正文外链扫描：自动按后缀区分图片/视频/音频做预览退避（零破图）、合并去重引用出处（支持点击直达编辑）、
- *   支持类型与来源筛选 + 2×4 网格与共享 <yukilog-pager> 翻页，桌面 100dvh 无多余横纵滚动条。
+ * - 媒体库：等高双联入库舱（左点击/拖拽/粘贴多文件上传、右 URL 悬浮完整无裁切预览框）+ 用途分类 / 排序 / 完整适配与铺满裁切切换 +
+ *   24 项响应式自适应 4:3 画框网格（零横竖图冲突）+ 未使用媒体批量勾选删除 + 恒定沉底共享翻页；
+ * - 正文外链扫描：自动按后缀区分图片/视频/音频做预览退避（零破图）、合并去重引用出处（文章/动态均直达编辑页）、
+ *   支持重新扫描、一键「拉取并替换正文」与「拉取入库」双闭环操作。
  */
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
@@ -15,27 +16,41 @@ import { ADMIN_COPY } from '../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
 import { toast } from '../../shared/components/toast.js';
 import { openImageViewer } from '../../shared/components/image-viewer.js';
+import { confirmModal } from '../../shared/components/confirm-modal.js';
 import { adminApi } from '../api/client.js';
 import { adminStore } from '../state/store.js';
 import { uploadMediaBatch } from '../state/upload-batch.js';
 import {
-  MEDIA_GROUP_ORDER,
   buildMediaCategoryOptions,
   classifyMediaList,
   describeMediaRefs,
   matchesMediaCategory,
 } from '../state/media-usage.js';
 
-const PAGE_SIZE = 18;
+const PAGE_SIZE = 24;
 const EXT_PAGE_SIZE = 8;
-
-const GROUP_RANK = Object.freeze(
-  Object.fromEntries(MEDIA_GROUP_ORDER.map((key, idx) => [key, idx])),
-);
+const BULK_DELETE_CONCURRENCY = 3;
+const FIT_STORAGE_KEY = 'yukilog:admin:media-fit';
 
 const EXT_FILTER_ORDER = Object.freeze(['all', 'image', 'gif', 'video', 'audio', 'article', 'dynamic']);
 
 const sheet = await loadStyleSheet(new URL('./media.css', import.meta.url));
+
+function readStoredFitMode() {
+  try {
+    return sessionStorage.getItem(FIT_STORAGE_KEY) === 'cover' ? 'cover' : 'contain';
+  } catch {
+    return 'contain';
+  }
+}
+
+function writeStoredFitMode(mode) {
+  try {
+    sessionStorage.setItem(FIT_STORAGE_KEY, mode === 'cover' ? 'cover' : 'contain');
+  } catch {
+    // 忽略隐私模式存储限制
+  }
+}
 
 function parseHttpUrl(raw) {
   const s = String(raw || '').trim();
@@ -103,6 +118,90 @@ function buildLySnippet(item) {
   return `![${alt}](${item.url})`;
 }
 
+/** 根据原始宽高解析直观构图标签（横图 / 竖图 / 方图）。 */
+function resolveAspectHint(width, height) {
+  const w = Number(width);
+  const h = Number(height);
+  if (!(w > 0 && h > 0)) return null;
+  const ratio = w / h;
+  if (ratio > 1.08) return { key: 'landscape', label: ADMIN_COPY.media.ratioLandscape };
+  if (ratio < 0.92) return { key: 'portrait', label: ADMIN_COPY.media.ratioPortrait };
+  return { key: 'square', label: ADMIN_COPY.media.ratioSquare };
+}
+
+/** 收集媒体被引用的精确来源与可直达解绑入口链接。 */
+function collectMediaRefLinks(item, store) {
+  if (!item?.id) return [];
+  const u = ADMIN_COPY.media.usageLabels;
+  const cats = ADMIN_COPY.media.categories;
+  const links = [];
+  const seen = new Set();
+  const push = (label, href) => {
+    if (!label) return;
+    const key = `${href}|${label}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    links.push({ label, href });
+  };
+
+  const settings = store?.settings;
+  if (settings) {
+    const heroList = Array.isArray(settings.heroBackgroundMediaIds) ? settings.heroBackgroundMediaIds : [];
+    for (const entry of heroList) {
+      const id = typeof entry === 'string' ? entry : entry?.mediaId;
+      if (id === item.id) push(cats.hero, '#/settings');
+    }
+    if (settings.mastheadMediaId === item.id) {
+      push(cats.masthead, '#/settings');
+    }
+    if (settings.avatarMediaId === item.id) {
+      push(u.siteAvatar, '#/settings');
+    }
+  }
+
+  for (const art of store?.articles || []) {
+    if (art.cover_media_id === item.id) {
+      push(u.articleCover(art.title), `#/articles/${art.id}`);
+    }
+  }
+
+  for (const s of store?.series || []) {
+    if (s.cover_media_id === item.id) {
+      push(u.seriesCover(s.name), `#/series/${s.id}`);
+    }
+  }
+
+  for (const dyn of store?.dynamics || []) {
+    const snippet = String(dyn.content_markdown || '').replace(/\s+/g, ' ').slice(0, 18);
+    if ((dyn.media || []).some((m) => m.id === item.id)) {
+      push(u.dynamicMedia(snippet || dyn.id.slice(0, 8)), `#/dynamics/${dyn.id}`);
+    }
+  }
+
+  for (const fr of store?.friends || []) {
+    if (fr.avatar_media_id === item.id) {
+      push(u.friendAvatar(fr.name), '#/friends');
+    }
+  }
+
+  const needles = [item.url, item.card_url, item.thumb_url].filter(Boolean);
+  if (needles.length) {
+    for (const art of store?.articles || []) {
+      if (art.body_markdown && needles.some((n) => art.body_markdown.includes(n))) {
+        push(u.articleBody(art.title), `#/articles/${art.id}`);
+      }
+    }
+    for (const dyn of store?.dynamics || []) {
+      if (dyn.content_markdown && needles.some((n) => dyn.content_markdown.includes(n))) {
+        const snippet = dyn.content_markdown.replace(/\s+/g, ' ').slice(0, 18);
+        push(u.dynamicBody(snippet || dyn.id.slice(0, 8)), `#/dynamics/${dyn.id}`);
+      }
+    }
+  }
+
+  return links;
+}
+
 export class YukilogAdminMedia extends YukilogElement {
   static styles = [sheet];
   static observedAttributes = ['tab'];
@@ -110,14 +209,21 @@ export class YukilogAdminMedia extends YukilogElement {
   #mounted = false;
   #tab = 'library';
   #category = 'all';
+  #sort = 'newest';
+  #fitMode = readStoredFitMode();
   #query = '';
   #page = 1;
   #totalPages = 1;
+
+  #selectedUnused = new Set();
+  #bulkDeleting = false;
+  #lastPageItems = [];
 
   #extFilter = 'all';
   #extQuery = '';
   #extPage = 1;
   #extTotalPages = 1;
+  #replacingUrls = new Set();
 
   #fetchUrl = '';
   #fetchPreviewOpen = false;
@@ -127,7 +233,6 @@ export class YukilogAdminMedia extends YukilogElement {
   #freshIds = new Set();
   #externalRefs = null;
   #loadingExternal = false;
-  #pendingDelete = null;
   #pendingSimilar = null;
   #previewTimer = 0;
 
@@ -170,7 +275,13 @@ export class YukilogAdminMedia extends YukilogElement {
           return;
         }
         if (e.metaKey || e.ctrlKey || e.altKey) return;
-        if (this.$('#media-delete-modal')?.open || this.$('#media-similar-modal')?.open) return;
+        if (
+          document.querySelector('yukilog-confirm-modal[open]') ||
+          this.$('#media-similar-modal')?.open ||
+          this.$('#media-video-modal')?.open
+        ) {
+          return;
+        }
         const target = e.composedPath?.()[0];
         const tag = target?.tagName || '';
         if (tag === 'INPUT' || tag === 'TEXTAREA' || target?.isContentEditable) return;
@@ -277,6 +388,23 @@ export class YukilogAdminMedia extends YukilogElement {
     return media;
   }
 
+  #syncFitMode() {
+    const stage = this.$('#media-library-body');
+    stage?.classList.toggle('is-fit-cover', this.#fitMode === 'cover');
+    const seg = this.$('#media-fit-seg');
+    if (seg && seg.value !== this.#fitMode) seg.value = this.#fitMode;
+  }
+
+  #syncExtRescanButton() {
+    const btn = this.$('#ext-rescan-btn');
+    const icon = this.$('#ext-rescan-icon');
+    const label = this.$('#ext-rescan-label');
+    const c = ADMIN_COPY.media;
+    if (btn) btn.toggleAttribute('loading', this.#loadingExternal);
+    icon?.classList.toggle('is-hidden', this.#loadingExternal);
+    if (label) label.textContent = this.#loadingExternal ? c.extRescanning : c.extRescan;
+  }
+
   #openSimilarModal(uploadedItem, similarList) {
     const best = Array.isArray(similarList) ? similarList[0] : null;
     if (!uploadedItem || !best) return;
@@ -286,14 +414,32 @@ export class YukilogAdminMedia extends YukilogElement {
     });
   }
 
+  #configurePairFooterButtons(specs) {
+    const btns = [this.$('#pair-btn-1'), this.$('#pair-btn-2'), this.$('#pair-btn-3')];
+    btns.forEach((btn, idx) => {
+      if (!btn) return;
+      const spec = specs[idx];
+      if (!spec) {
+        btn.classList.add('is-hidden');
+        btn.dataset.pairAct = '';
+        btn.removeAttribute('loading');
+        return;
+      }
+      btn.classList.remove('is-hidden');
+      btn.setAttribute('tone', spec.tone);
+      btn.textContent = spec.label;
+      btn.dataset.pairAct = spec.act;
+      btn.removeAttribute('loading');
+    });
+  }
+
   #openPairReviewModal(leftItem, rightItem, { mode = 'similar', similarity = 0, groupNo = 0 } = {}) {
     if (!leftItem || !rightItem) return;
     this.#pendingSimilar = { left: leftItem, right: rightItem, mode, groupNo };
 
     const host = this.$('#media-similar-body');
     const modal = this.$('#media-similar-modal');
-    const footer = this.$('#media-similar-footer');
-    if (!host || !modal || !footer) return;
+    if (!host || !modal) return;
     const c = ADMIN_COPY.media;
 
     const classifiedLeft = this.#findClassifiedById(leftItem.id) || leftItem;
@@ -314,7 +460,7 @@ export class YukilogAdminMedia extends YukilogElement {
       ? c.similarRightLabel
       : c.similarExistingLabel(similarity);
 
-    modal.setAttribute('title', title);
+    modal.heading = title;
 
     renderInto(
       host,
@@ -348,31 +494,22 @@ export class YukilogAdminMedia extends YukilogElement {
     );
 
     if (mode === 'confirmed') {
-      renderInto(
-        footer,
-        html`
-          <yukilog-button tone="ghost" data-pair-act="close">${COMMON_COPY.actions.close}</yukilog-button>
-          <yukilog-button tone="danger" data-pair-act="clear">${c.similarUngroup}</yukilog-button>
-        `,
-      );
+      this.#configurePairFooterButtons([
+        { act: 'close', tone: 'ghost', label: COMMON_COPY.actions.close },
+        { act: 'clear', tone: 'danger', label: c.similarUngroup },
+      ]);
     } else if (mode === 'upload') {
-      renderInto(
-        footer,
-        html`
-          <yukilog-button tone="ghost" data-pair-act="ignore">${c.similarMarkNotDup}</yukilog-button>
-          <yukilog-button tone="secondary" data-pair-act="confirm">${c.similarMarkConfirmed}</yukilog-button>
-          <yukilog-button tone="danger" data-pair-act="reuse">${c.similarUseExisting}</yukilog-button>
-        `,
-      );
+      this.#configurePairFooterButtons([
+        { act: 'ignore', tone: 'ghost', label: c.similarMarkNotDup },
+        { act: 'confirm', tone: 'secondary', label: c.similarMarkConfirmed },
+        { act: 'reuse', tone: 'danger', label: c.similarUseExisting },
+      ]);
     } else {
-      renderInto(
-        footer,
-        html`
-          <yukilog-button tone="ghost" data-pair-act="close">${COMMON_COPY.actions.close}</yukilog-button>
-          <yukilog-button tone="secondary" data-pair-act="ignore">${c.similarMarkNotDup}</yukilog-button>
-          <yukilog-button tone="ink" data-pair-act="confirm">${c.similarMarkConfirmed}</yukilog-button>
-        `,
-      );
+      this.#configurePairFooterButtons([
+        { act: 'close', tone: 'ghost', label: COMMON_COPY.actions.close },
+        { act: 'ignore', tone: 'secondary', label: c.similarMarkNotDup },
+        { act: 'confirm', tone: 'ink', label: c.similarMarkConfirmed },
+      ]);
     }
 
     const gallery = [
@@ -382,17 +519,13 @@ export class YukilogAdminMedia extends YukilogElement {
     host.querySelector('[data-sim-zoom="left"]')?.addEventListener('click', () => openImageViewer(gallery, 0));
     host.querySelector('[data-sim-zoom="right"]')?.addEventListener('click', () => openImageViewer(gallery, 1));
 
-    for (const btn of footer.querySelectorAll('[data-pair-act]')) {
-      btn.addEventListener('click', () => void this.#handlePairModalAction(btn.dataset.pairAct, btn));
-    }
-
     modal.open = true;
   }
 
   async #handlePairModalAction(action, triggerBtn) {
     const pair = this.#pendingSimilar;
     const modal = this.$('#media-similar-modal');
-    if (!pair) return;
+    if (!pair || !action) return;
     if (action === 'close') {
       this.#pendingSimilar = null;
       if (modal) modal.open = false;
@@ -444,7 +577,7 @@ export class YukilogAdminMedia extends YukilogElement {
     const modal = this.$('#media-video-modal');
     const body = this.$('#media-video-body');
     if (!modal || !body || !item) return;
-    modal.setAttribute('title', item.original_name || ADMIN_COPY.media.videoPreviewTitle);
+    modal.heading = item.original_name || ADMIN_COPY.media.videoPreviewTitle;
     const poster = item.card_url || item.thumb_url || '';
     renderInto(
       body,
@@ -469,7 +602,7 @@ export class YukilogAdminMedia extends YukilogElement {
     let freshCount = 0;
     let dupCount = 0;
     let singleDupItem = null;
-    let firstSimilar = null;
+    const similarMatches = [];
 
     this.#uploadAbort = new AbortController();
     const signal = this.#uploadAbort.signal;
@@ -488,8 +621,8 @@ export class YukilogAdminMedia extends YukilogElement {
             singleDupItem = media;
           } else {
             freshCount += 1;
-            if (!firstSimilar && res.similar_media?.length) {
-              firstSimilar = { uploaded: media, similar: res.similar_media };
+            if (res.similar_media?.length) {
+              similarMatches.push({ uploaded: media, similar: res.similar_media });
             }
           }
           this.#markFresh(media.id);
@@ -513,8 +646,19 @@ export class YukilogAdminMedia extends YukilogElement {
         else toast.success(msg);
       }
 
-      if (firstSimilar && !summary.aborted) {
-        this.#openSimilarModal(firstSimilar.uploaded, firstSimilar.similar);
+      if (similarMatches.length > 0 && !summary.aborted) {
+        const first = similarMatches[0];
+        this.#openSimilarModal(first.uploaded, first.similar);
+        if (similarMatches.length > 1) {
+          let maxPct = 0;
+          for (const match of similarMatches) {
+            for (const peer of match.similar || []) {
+              const pct = Number(peer?.similarity) || 0;
+              if (pct > maxPct) maxPct = pct;
+            }
+          }
+          toast.info(c.similarBatchNotice(similarMatches.length, maxPct));
+        }
       }
     } catch (error) {
       toast.error(error?.message || c.uploadFailed);
@@ -568,10 +712,12 @@ export class YukilogAdminMedia extends YukilogElement {
   async #loadExternalRefs(force = false) {
     if (this.#loadingExternal) return;
     if (!force && this.#externalRefs !== null) {
+      this.#syncExtRescanButton();
       this.#renderExternal(0, false);
       return;
     }
     this.#loadingExternal = true;
+    this.#syncExtRescanButton();
     this.#renderExternal(0, false);
     try {
       const raw = await adminApi.externalMediaRefs();
@@ -592,8 +738,121 @@ export class YukilogAdminMedia extends YukilogElement {
       this.#externalRefs = [];
     } finally {
       this.#loadingExternal = false;
+      this.#syncExtRescanButton();
       this.#syncTabs();
       if (this.#tab === 'external') this.#renderExternal(0, false);
+    }
+  }
+
+  async #pullAndReplaceExternal(ref, triggerBtn) {
+    if (!ref?.url || this.#replacingUrls.has(ref.url)) return;
+    const c = ADMIN_COPY.media;
+
+    this.#replacingUrls.add(ref.url);
+    if (triggerBtn) {
+      triggerBtn.setAttribute('loading', '');
+      triggerBtn.textContent = c.extPullReplacing;
+      const siblingFetch = triggerBtn.closest('.ext-ops')?.querySelector('[data-ext-fetch]');
+      siblingFetch?.setAttribute('disabled', '');
+    }
+
+    const releaseMedia = adminStore.holdLocalMutation('media');
+    const releaseArticles = adminStore.holdLocalMutation('articles');
+    const releaseDynamics = adminStore.holdLocalMutation('dynamics');
+
+    try {
+      const res = await adminApi.fetchMediaUrl(ref.url);
+      const media = this.#stripUploadMeta(res);
+      const localUrl = media.url || (media.storage_key ? `/media/${media.storage_key}` : '');
+      if (!localUrl) throw new Error(c.fetchFailed);
+
+      this.#markFresh(media.id);
+      adminStore.addMedia(media, { skipOverview: true });
+
+      let okCount = 0;
+      let failCount = 0;
+
+      for (const u of ref.usages || []) {
+        if (u.kind === 'article') {
+          try {
+            const art = await adminApi.getArticle(u.id);
+            const body = String(art.body_markdown || '');
+            if (body.includes(ref.url)) {
+              const nextBody = body.replaceAll(ref.url, localUrl);
+              // 严格按后端 ArticleWrite (#[serde(deny_unknown_fields)]) 保留全部元数据字段
+              const payload = {
+                category_id: art.category_id,
+                cover_media_id: art.cover_media_id ?? null,
+                series_id: art.series_id ?? null,
+                series_order: art.series_order ?? null,
+                series_title: art.series_title ?? null,
+                title: art.title,
+                slug: art.slug,
+                summary: art.summary ?? null,
+                body_markdown: nextBody,
+                allow_comments: Boolean(art.allow_comments),
+                tag_ids: Array.isArray(art.tag_ids) ? art.tag_ids : [],
+              };
+              const saved = await adminApi.updateArticle(u.id, payload);
+              adminStore.patchArticle(saved);
+              okCount += 1;
+            }
+          } catch {
+            failCount += 1;
+          }
+        } else if (u.kind === 'dynamic') {
+          try {
+            const dyn = await adminApi.getDynamic(u.id);
+            const content = String(dyn.content_markdown || '');
+            if (content.includes(ref.url)) {
+              const nextContent = content.replaceAll(ref.url, localUrl);
+              const payload = {
+                content_markdown: nextContent,
+                mood: dyn.mood ?? null,
+                allow_comments: Boolean(dyn.allow_comments),
+                media_ids: Array.isArray(dyn.media) ? dyn.media.map((m) => m.id) : [],
+              };
+              const saved = await adminApi.updateDynamic(u.id, payload);
+              adminStore.patchDynamic(saved);
+              okCount += 1;
+            }
+          } catch {
+            failCount += 1;
+          }
+        }
+      }
+
+      try {
+        const refreshedMedia = await adminApi.listMedia();
+        adminStore.setMedia(refreshedMedia);
+      } catch {
+        // 保留已原地加入的媒体项
+      }
+      void adminStore.refreshOverviewQuiet();
+
+      this.#replacingUrls.delete(ref.url);
+      await this.#loadExternalRefs(true);
+
+      if (failCount > 0) {
+        toast.info(c.extPullReplacePartial(okCount, failCount));
+      } else if (okCount > 0) {
+        toast.success(c.extPullReplacedToast(okCount));
+      } else {
+        toast.success(c.fetchedToast);
+      }
+    } catch (error) {
+      toast.error(error?.message || c.fetchFailed);
+    } finally {
+      this.#replacingUrls.delete(ref.url);
+      releaseDynamics();
+      releaseArticles();
+      releaseMedia();
+      if (triggerBtn?.isConnected) {
+        triggerBtn.removeAttribute('loading');
+        triggerBtn.textContent = c.extPullReplace;
+        const siblingFetch = triggerBtn.closest('.ext-ops')?.querySelector('[data-ext-fetch]');
+        siblingFetch?.removeAttribute('disabled');
+      }
     }
   }
 
@@ -742,11 +1001,11 @@ export class YukilogAdminMedia extends YukilogElement {
             ${kind === 'video'
               ? html`<video class="fetch-thumb-media" src="${href}" muted controls preload="metadata"></video>`
               : kind === 'audio'
-                ? html`<span class="kind-fallback is-audio"><yukilog-icon name="music" size="24"></yukilog-icon><span>AUDIO</span></span>`
+                ? html`<span class="kind-fallback is-audio"><yukilog-icon name="music" size="24"></yukilog-icon><span>${c.extKindAudio}</span></span>`
                 : html`<img class="fetch-thumb-media is-loading" id="fetch-preview-img" src="${href}" referrerpolicy="no-referrer" alt="${c.previewAlt}">`}
           </div>
           <div class="fetch-preview-info">
-            <div class="fetch-host">${parsed.hostname}${kind === 'gif' ? ' · GIF' : ''}</div>
+            <div class="fetch-host">${parsed.hostname}${kind === 'gif' ? ` · ${c.gifBadge}` : ''}</div>
             <div class="fetch-status" id="fetch-status-text">${imgLike ? c.fetchPreviewLoading : c.fetchPreviewReady(0, 0)}</div>
           </div>
           <button class="pop-close" type="button" data-close-pop aria-label="${COMMON_COPY.actions.close}">
@@ -787,32 +1046,184 @@ export class YukilogAdminMedia extends YukilogElement {
     });
   }
 
-  #openDeleteModal(item) {
-    this.#pendingDelete = item;
-    const modal = this.$('#media-delete-modal');
-    const msg = this.$('#media-delete-msg');
-    const refsHost = this.$('#media-delete-refs');
-    const confirmBtn = this.$('[data-act="confirm-delete"]');
-    if (msg) msg.textContent = ADMIN_COPY.media.deleteConfirm(item.original_name);
-    if (refsHost) {
-      if (item._refs?.length) {
-        renderInto(
-          refsHost,
-          html`
-            <div class="in-use-box">
-              <div class="in-use-title">${ADMIN_COPY.media.inUseTitle}</div>
-              <ul class="in-use-list">
-                ${item._refs.map((r) => html`<li>${r}</li>`)}
-              </ul>
-            </div>
-          `,
-        );
+  async #openDeleteModal(item) {
+    if (!item) return;
+    const c = ADMIN_COPY.media;
+    const refLinks = collectMediaRefLinks(item, adminStore);
+    const fallbackLinks = !refLinks.length && item._refs?.length
+      ? item._refs.map((label) => ({ label, href: '' }))
+      : [];
+    const links = refLinks.length ? refLinks : fallbackLinks;
+    const inUse = links.length > 0 || Boolean(item._isUsed);
+
+    const confirmed = await confirmModal({
+      title: c.deleteTitle,
+      message: inUse ? c.inUseTitle : c.deleteConfirm(item.original_name),
+      detail: inUse ? c.inUseHint : '',
+      links: inUse ? links : [],
+      confirmText: COMMON_COPY.actions.delete,
+      cancelText: COMMON_COPY.actions.cancel,
+      tone: 'danger',
+      confirmDisabled: inUse,
+    });
+
+    if (inUse || !confirmed) return;
+
+    await adminStore.runQuiet(async () => {
+      await adminApi.deleteMedia(item.id);
+      this.#selectedUnused.delete(item.id);
+      adminStore.removeMedia(item.id);
+    }, COMMON_COPY.status.deleted);
+  }
+
+  #syncVisibleUnusedCheckboxes() {
+    const bodyHost = this.$('#media-library-body');
+    if (!bodyHost) return;
+    for (const box of bodyHost.querySelectorAll('yukilog-checkbox[data-select-id]')) {
+      const id = box.dataset.selectId;
+      const checked = this.#selectedUnused.has(id);
+      if (box.checked !== checked) box.checked = checked;
+      box.closest('.media-card')?.classList.toggle('is-selected', checked);
+    }
+  }
+
+  #renderBulkBar(pageItems) {
+    const bar = this.$('#media-bulk-bar');
+    if (!bar) return;
+    const show = this.#category === 'unused' && pageItems.length > 0;
+    bar.classList.toggle('is-hidden', !show);
+    if (!show) {
+      bar.replaceChildren();
+      return;
+    }
+
+    const c = ADMIN_COPY.media;
+    const selectedCount = this.#selectedUnused.size;
+    const allPageSelected = pageItems.every((item) => this.#selectedUnused.has(item.id));
+
+    renderInto(
+      bar,
+      html`
+        <div class="bulk-bar-left">
+          <yukilog-button
+            size="sm"
+            tone="secondary"
+            pill
+            data-bulk-act="toggle-page"
+            ${this.#bulkDeleting ? 'disabled' : ''}
+          >
+            ${allPageSelected ? c.clearSelectUnused : c.selectAllUnused}
+          </yukilog-button>
+          ${selectedCount > 0 && !allPageSelected
+            ? html`<yukilog-button
+                size="sm"
+                tone="ghost"
+                pill
+                data-bulk-act="clear-all"
+                ${this.#bulkDeleting ? 'disabled' : ''}
+              >
+                ${c.clearSelectUnused}
+              </yukilog-button>`
+            : ''}
+        </div>
+        <div class="bulk-bar-right">
+          <yukilog-button
+            size="sm"
+            tone="danger"
+            pill
+            data-bulk-act="delete"
+            ${selectedCount === 0 || this.#bulkDeleting ? 'disabled' : ''}
+            ${this.#bulkDeleting ? 'loading' : ''}
+          >
+            ${c.bulkDeleteUnused(selectedCount)}
+          </yukilog-button>
+        </div>
+      `,
+    );
+
+    bar.querySelector('[data-bulk-act="toggle-page"]')?.addEventListener('click', () => {
+      if (allPageSelected) {
+        this.#selectedUnused.clear();
       } else {
-        refsHost.replaceChildren();
+        for (const item of pageItems) this.#selectedUnused.add(item.id);
+      }
+      this.#syncVisibleUnusedCheckboxes();
+      this.#renderBulkBar(pageItems);
+    });
+
+    bar.querySelector('[data-bulk-act="clear-all"]')?.addEventListener('click', () => {
+      this.#selectedUnused.clear();
+      this.#syncVisibleUnusedCheckboxes();
+      this.#renderBulkBar(pageItems);
+    });
+
+    bar.querySelector('[data-bulk-act="delete"]')?.addEventListener('click', () => {
+      void this.#bulkDeleteUnused();
+    });
+  }
+
+  async #bulkDeleteUnused() {
+    if (this.#bulkDeleting || !this.#selectedUnused.size) return;
+    const c = ADMIN_COPY.media;
+    const ids = [...this.#selectedUnused];
+
+    const confirmed = await confirmModal({
+      title: c.bulkDeleteTitle,
+      message: c.bulkDeleteConfirm(ids.length),
+      confirmText: COMMON_COPY.actions.delete,
+      cancelText: COMMON_COPY.actions.cancel,
+      tone: 'danger',
+    });
+    if (!confirmed) return;
+
+    this.#bulkDeleting = true;
+    this.#renderBulkBar(this.#lastPageItems);
+
+    const releaseLock = adminStore.holdLocalMutation('media');
+    let ok = 0;
+    let fail = 0;
+    const deletedIds = new Set();
+
+    try {
+      let cursor = 0;
+      const runWorker = async () => {
+        while (cursor < ids.length) {
+          const id = ids[cursor++];
+          try {
+            await adminApi.deleteMedia(id);
+            ok += 1;
+            deletedIds.add(id);
+            this.#selectedUnused.delete(id);
+          } catch {
+            fail += 1;
+          }
+        }
+      };
+
+      const workerCount = Math.min(BULK_DELETE_CONCURRENCY, ids.length);
+      await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+
+      if (deletedIds.size > 0) {
+        try {
+          const refreshed = await adminApi.listMedia();
+          adminStore.setMedia(refreshed);
+        } catch {
+          for (const id of deletedIds) adminStore.removeMedia(id);
+        }
+        void adminStore.refreshOverviewQuiet();
+      }
+
+      const msg = c.bulkDeletedToast(ok, fail);
+      if (fail > 0 && ok === 0) toast.error(msg);
+      else if (fail > 0) toast.info(msg);
+      else toast.success(msg);
+    } finally {
+      releaseLock();
+      this.#bulkDeleting = false;
+      if (this.#mounted && this.#tab === 'library') {
+        this.#renderLibrary(0, false);
       }
     }
-    if (confirmBtn) confirmBtn.removeAttribute('disabled');
-    if (modal) modal.open = true;
   }
 
   #renderCard(item, galleryIdx) {
@@ -823,12 +1234,18 @@ export class YukilogAdminMedia extends YukilogElement {
     const src = item.thumb_url || item.card_url || item.url;
     const extraUsageCount = Math.max(0, (item._usages?.length || 1) - 1);
     const isUnused = item._primaryCategory === 'unused';
+    const isUnusedBulkMode = this.#category === 'unused';
+    const isSelected = isUnusedBulkMode && this.#selectedUnused.has(item.id);
     const isFresh = this.#freshIds.has(item.id);
     const usageTip = item._refs?.length ? item._refs.join(' · ') : '';
     const isConfirmedView = this.#category === 'confirmed' && item._confirmedGroup > 0;
+    const aspect = resolveAspectHint(item.width, item.height);
 
     return html`
-      <article class="media-card ${isFresh ? 'is-fresh' : ''} ${isConfirmedView ? 'is-confirmed-group' : ''}" data-media-id="${item.id}">
+      <article
+        class="media-card ${isFresh ? 'is-fresh' : ''} ${isSelected ? 'is-selected' : ''} ${isConfirmedView ? 'is-confirmed-group' : ''}"
+        data-media-id="${item.id}"
+      >
         <div
           class="thumb-box ${isVideo ? (hasVideoPoster ? 'is-video-poster' : 'is-video') : ''}"
           ${!isVideo ? html`data-gallery-idx="${galleryIdx}"` : hasVideoPoster ? html`data-video-id="${item.id}"` : ''}
@@ -842,12 +1259,23 @@ export class YukilogAdminMedia extends YukilogElement {
               : html`<video class="thumb" src="${item.url}" muted controls preload="metadata"></video>`
             : html`<img class="thumb" src="${src}" alt="${item.original_name}" loading="lazy">`}
 
-          <span
-            class="usage-pill ${isUnused ? 'is-unused' : ''}"
-            ${usageTip ? html`data-tip="${usageTip}" data-tip-pos="bottom"` : ''}
-          >
-            ${item._primaryLabel}${extraUsageCount ? ` +${extraUsageCount}` : ''}
-          </span>
+          ${isUnusedBulkMode
+            ? html`
+                <div class="card-select-wrap" data-select-stop>
+                  <yukilog-checkbox
+                    data-select-id="${item.id}"
+                    ${isSelected ? 'checked' : ''}
+                  ></yukilog-checkbox>
+                </div>
+              `
+            : html`
+                <span
+                  class="usage-pill ${isUnused ? 'is-unused' : ''}"
+                  ${usageTip ? html`data-tip="${usageTip}" data-tip-pos="bottom"` : ''}
+                >
+                  ${item._primaryLabel}${extraUsageCount ? ` +${extraUsageCount}` : ''}
+                </span>
+              `}
 
           <div class="corner-tags">
             ${item._bestSimilarity
@@ -881,7 +1309,10 @@ export class YukilogAdminMedia extends YukilogElement {
             <div class="card-name">${item.original_name}</div>
           </div>
           <div class="card-sub">
-            ${item.width && item.height ? `${item.width}×${item.height} · ` : ''}${formatBytes(item.byte_size)}
+            <span class="card-sub-text">
+              ${item.width && item.height ? `${item.width}×${item.height} · ` : ''}${formatBytes(item.byte_size)}
+            </span>
+            ${aspect ? html`<span class="ratio-chip is-${aspect.key}">${aspect.label}</span>` : ''}
           </div>
           <div class="card-ops">
             <button type="button" class="card-op-btn" data-copy-url="${item.url}" data-tip="${c.copyUrl}">
@@ -919,6 +1350,15 @@ export class YukilogAdminMedia extends YukilogElement {
     if (!catOpts.some((opt) => opt.key === this.#category)) {
       this.#category = 'all';
       this.#page = 1;
+    }
+
+    if (this.#category !== 'unused') {
+      this.#selectedUnused.clear();
+    } else if (this.#selectedUnused.size > 0) {
+      const validUnused = new Set(classified.filter((i) => !i._isUsed).map((i) => i.id));
+      for (const id of [...this.#selectedUnused]) {
+        if (!validUnused.has(id)) this.#selectedUnused.delete(id);
+      }
     }
 
     renderInto(
@@ -961,7 +1401,11 @@ export class YukilogAdminMedia extends YukilogElement {
       return true;
     });
 
-    if (this.#category === 'similar') {
+    if (this.#sort === 'size_desc') {
+      filtered = [...filtered].sort((a, b) => (Number(b.byte_size) || 0) - (Number(a.byte_size) || 0));
+    } else if (this.#sort === 'size_asc') {
+      filtered = [...filtered].sort((a, b) => (Number(a.byte_size) || 0) - (Number(b.byte_size) || 0));
+    } else if (this.#category === 'similar') {
       filtered = [...filtered].sort((a, b) => {
         if (a._similarCluster !== b._similarCluster) return a._similarCluster - b._similarCluster;
         return (b._isUsed ? 1 : 0) - (a._isUsed ? 1 : 0);
@@ -971,14 +1415,10 @@ export class YukilogAdminMedia extends YukilogElement {
         if (a._confirmedGroup !== b._confirmedGroup) return a._confirmedGroup - b._confirmedGroup;
         return (Number(b.byte_size) || 0) - (Number(a.byte_size) || 0);
       });
-    } else if (this.#category === 'all') {
-      filtered = [...filtered].sort((a, b) => {
-        const freshDiff = (this.#freshIds.has(b.id) ? 1 : 0) - (this.#freshIds.has(a.id) ? 1 : 0);
-        if (freshDiff) return freshDiff;
-        const ra = GROUP_RANK[a._primaryCategory] ?? 99;
-        const rb = GROUP_RANK[b._primaryCategory] ?? 99;
-        return ra - rb;
-      });
+    } else {
+      filtered = [...filtered].sort(
+        (a, b) => (this.#freshIds.has(b.id) ? 1 : 0) - (this.#freshIds.has(a.id) ? 1 : 0),
+      );
     }
 
     const total = filtered.length;
@@ -987,9 +1427,11 @@ export class YukilogAdminMedia extends YukilogElement {
     if (this.#page > totalPages) this.#page = totalPages;
 
     if (!total) {
+      this.#lastPageItems = [];
+      this.#renderBulkBar([]);
       renderInto(
         bodyHost,
-        html`<div class="empty-card"><yukilog-empty text="${c.emptyCategory}"></yukilog-empty></div>`,
+        html`<yukilog-empty variant="surface" text="${c.emptyCategory}"></yukilog-empty>`,
       );
       renderInto(footHost, html`<span class="foot-count">${c.resultSummary(0, 1, 1)}</span>`);
       return;
@@ -997,7 +1439,10 @@ export class YukilogAdminMedia extends YukilogElement {
 
     const start = (this.#page - 1) * PAGE_SIZE;
     const pageItems = filtered.slice(start, start + PAGE_SIZE);
+    this.#lastPageItems = pageItems;
     const byId = new Map(pageItems.map((item) => [item.id, item]));
+
+    this.#renderBulkBar(pageItems);
 
     const gallery = [];
     const galleryIndexById = new Map();
@@ -1016,6 +1461,7 @@ export class YukilogAdminMedia extends YukilogElement {
         </div>
       `,
     );
+    this.#syncFitMode();
 
     renderInto(
       footHost,
@@ -1030,16 +1476,33 @@ export class YukilogAdminMedia extends YukilogElement {
 
     const allById = new Map(classified.map((item) => [item.id, item]));
 
+    for (const wrap of bodyHost.querySelectorAll('[data-select-stop]')) {
+      wrap.addEventListener('click', (e) => e.stopPropagation());
+    }
+
+    for (const box of bodyHost.querySelectorAll('yukilog-checkbox[data-select-id]')) {
+      box.addEventListener('change', (e) => {
+        e.stopPropagation();
+        const id = box.dataset.selectId;
+        if (!id) return;
+        const checked = Boolean(e.detail?.checked);
+        if (checked) this.#selectedUnused.add(id);
+        else this.#selectedUnused.delete(id);
+        box.closest('.media-card')?.classList.toggle('is-selected', checked);
+        this.#renderBulkBar(pageItems);
+      });
+    }
+
     for (const box of bodyHost.querySelectorAll('[data-gallery-idx]')) {
       box.addEventListener('click', (e) => {
-        if (e.target.closest('[data-review-similar], [data-review-confirmed]')) return;
+        if (e.target.closest('[data-review-similar], [data-review-confirmed], [data-select-stop]')) return;
         openImageViewer(gallery, Number(box.dataset.galleryIdx) || 0);
       });
     }
 
     for (const box of bodyHost.querySelectorAll('[data-video-id]')) {
       box.addEventListener('click', (e) => {
-        if (e.target.closest('[data-review-similar], [data-review-confirmed]')) return;
+        if (e.target.closest('[data-review-similar], [data-review-confirmed], [data-select-stop]')) return;
         const item = byId.get(box.dataset.videoId);
         if (item) this.#openVideoPreviewModal(item);
       });
@@ -1098,7 +1561,7 @@ export class YukilogAdminMedia extends YukilogElement {
     for (const btn of bodyHost.querySelectorAll('[data-del-id]')) {
       btn.addEventListener('click', () => {
         const item = byId.get(btn.dataset.delId);
-        if (item) this.#openDeleteModal(item);
+        if (item) void this.#openDeleteModal(item);
       });
     }
 
@@ -1140,7 +1603,7 @@ export class YukilogAdminMedia extends YukilogElement {
       catHost.replaceChildren();
       renderInto(
         bodyHost,
-        html`<div class="empty-card"><yukilog-skeleton lines="4" height="24"></yukilog-skeleton></div>`,
+        html`<yukilog-skeleton variant="grid" cols="2" count="4" height="84"></yukilog-skeleton>`,
       );
       footHost.replaceChildren();
       return;
@@ -1151,7 +1614,7 @@ export class YukilogAdminMedia extends YukilogElement {
       catHost.replaceChildren();
       renderInto(
         bodyHost,
-        html`<div class="empty-card"><yukilog-empty text="${c.emptyExternal}"></yukilog-empty></div>`,
+        html`<yukilog-empty variant="surface" text="${c.emptyExternal}"></yukilog-empty>`,
       );
       renderInto(footHost, html`<span class="foot-count">${c.extResultSummary(0, 1, 1)}</span>`);
       return;
@@ -1216,7 +1679,7 @@ export class YukilogAdminMedia extends YukilogElement {
     if (!total) {
       renderInto(
         bodyHost,
-        html`<div class="empty-card"><yukilog-empty text="${c.extEmptyFiltered}"></yukilog-empty></div>`,
+        html`<yukilog-empty variant="surface" text="${c.extEmptyFiltered}"></yukilog-empty>`,
       );
       renderInto(footHost, html`<span class="foot-count">${c.extResultSummary(0, 1, 1)}</span>`);
       return;
@@ -1224,6 +1687,7 @@ export class YukilogAdminMedia extends YukilogElement {
 
     const start = (this.#extPage - 1) * EXT_PAGE_SIZE;
     const pageItems = filtered.slice(start, start + EXT_PAGE_SIZE);
+    const refByUrl = new Map(pageItems.map((r) => [r.url, r]));
 
     // 灯箱画廊收录图片与 GIF 动图，音视频不进图片灯箱
     const imageGallery = [];
@@ -1241,6 +1705,7 @@ export class YukilogAdminMedia extends YukilogElement {
         <div class="ext-grid">
           ${pageItems.map((ref) => {
             const imgIdx = imageIdxByUrl.get(ref.url);
+            const isReplacing = this.#replacingUrls.has(ref.url);
             return html`
               <article class="ext-card">
                 ${ref.kind === 'audio'
@@ -1264,7 +1729,7 @@ export class YukilogAdminMedia extends YukilogElement {
                   </div>
                   <div class="ext-usages">
                     ${ref.usages.map((u) => {
-                      const href = u.kind === 'article' ? `#/articles/${u.id}` : '#/dynamics';
+                      const href = u.kind === 'article' ? `#/articles/${u.id}` : `#/dynamics/${u.id}`;
                       return html`<a class="ext-usage-link is-${u.kind}" href="${href}">
                         ${u.kind === 'article' ? c.refKindArticle : c.refKindDynamic} · ${u.label}
                       </a>`;
@@ -1274,9 +1739,24 @@ export class YukilogAdminMedia extends YukilogElement {
 
                 <div class="ext-ops">
                   ${ref.fetchable
-                    ? html`<yukilog-button size="sm" tone="secondary" data-ext-fetch="${ref.url}">
-                        ${c.fetchExternalOne}
-                      </yukilog-button>`
+                    ? html`
+                        <yukilog-button
+                          size="sm"
+                          tone="primary"
+                          data-ext-pull-replace="${ref.url}"
+                          ${isReplacing ? 'loading' : ''}
+                        >
+                          ${isReplacing ? c.extPullReplacing : c.extPullReplace}
+                        </yukilog-button>
+                        <yukilog-button
+                          size="sm"
+                          tone="secondary"
+                          data-ext-fetch="${ref.url}"
+                          ${isReplacing ? 'disabled' : ''}
+                        >
+                          ${c.fetchExternalOne}
+                        </yukilog-button>
+                      `
                     : html`<a class="ext-open-pill" href="${ref.url}" target="_blank" rel="noopener">
                         <span>${c.extOpenLink}</span>
                         <yukilog-icon name="arrow-up-right" size="13"></yukilog-icon>
@@ -1317,6 +1797,13 @@ export class YukilogAdminMedia extends YukilogElement {
       btn.addEventListener('click', () => {
         if (btn.classList.contains('is-broken')) return;
         openImageViewer(imageGallery, Number(btn.dataset.extZoom) || 0);
+      });
+    }
+
+    for (const btn of bodyHost.querySelectorAll('[data-ext-pull-replace]')) {
+      btn.addEventListener('click', () => {
+        const ref = refByUrl.get(btn.dataset.extPullReplace);
+        if (ref) void this.#pullAndReplaceExternal(ref, btn);
       });
     }
 
@@ -1399,40 +1886,119 @@ export class YukilogAdminMedia extends YukilogElement {
           </div>
         </div>
 
-        <div id="media-cat-bar"></div>
+        <div class="library-controls">
+          <div class="cat-bar-host" id="media-cat-bar"></div>
+          <div class="library-tools">
+            <yukilog-select class="sort-select" id="media-sort" align="right"></yukilog-select>
+            <yukilog-segmented
+              class="fit-seg"
+              id="media-fit-seg"
+              value="${this.#fitMode}"
+              memory-key="admin:media-fit"
+              data-tip="${c.fitToggleTip}"
+            ></yukilog-segmented>
+          </div>
+        </div>
+
+        <div class="bulk-bar is-hidden" id="media-bulk-bar"></div>
         <div class="library-stage" id="media-library-body"></div>
         <footer class="media-foot" id="media-foot-host"></footer>
       </section>
 
       <section class="external-pane is-hidden" id="external-pane">
-        <div id="ext-filter-bar"></div>
+        <div class="ext-controls">
+          <div class="cat-bar-host" id="ext-filter-bar"></div>
+          <div class="ext-tools">
+            <yukilog-button id="ext-rescan-btn" size="sm" tone="secondary" pill>
+              <yukilog-icon id="ext-rescan-icon" name="refresh" size="13"></yukilog-icon>
+              <span id="ext-rescan-label">${c.extRescan}</span>
+            </yukilog-button>
+          </div>
+        </div>
         <div class="ext-stage" id="ext-body-host"></div>
-        <footer class="media-foot" id="ext-foot-host"></footer>
+        <footer class="media-foot ext-foot" id="ext-foot-host"></footer>
       </section>
 
-      <yukilog-modal id="media-delete-modal" size="sm" title="${c.deleteTitle}">
-        <p class="delete-msg" id="media-delete-msg"></p>
-        <div id="media-delete-refs"></div>
-        <div slot="footer" class="modal-ops">
-          <yukilog-button tone="ghost" data-act="cancel-delete">${COMMON_COPY.actions.cancel}</yukilog-button>
-          <yukilog-button tone="danger" data-act="confirm-delete">${COMMON_COPY.actions.delete}</yukilog-button>
-        </div>
-      </yukilog-modal>
-
-      <yukilog-modal id="media-similar-modal" size="md" title="${c.similarModalTitle}">
+      <yukilog-modal id="media-similar-modal" size="md" heading="${c.similarModalTitle}">
         <div id="media-similar-body"></div>
-        <div slot="footer" class="modal-ops" id="media-similar-footer"></div>
+        <yukilog-button slot="footer" id="pair-btn-1" tone="ghost"></yukilog-button>
+        <yukilog-button slot="footer" id="pair-btn-2" tone="secondary"></yukilog-button>
+        <yukilog-button slot="footer" id="pair-btn-3" tone="danger"></yukilog-button>
       </yukilog-modal>
 
-      <yukilog-modal id="media-video-modal" size="md" title="${c.videoPreviewTitle}">
+      <yukilog-modal id="media-video-modal" size="md" heading="${c.videoPreviewTitle}">
         <div id="media-video-body"></div>
       </yukilog-modal>
     `;
   }
 
   onRendered() {
+    const c = ADMIN_COPY.media;
+
+    // 排序选择器
+    const sortSelect = this.$('#media-sort');
+    if (sortSelect) {
+      sortSelect.options = [
+        { value: 'newest', label: c.sortNewest },
+        { value: 'size_desc', label: c.sortSizeDesc },
+        { value: 'size_asc', label: c.sortSizeAsc },
+      ];
+      sortSelect.value = this.#sort;
+      sortSelect.addEventListener(
+        'change',
+        (e) => {
+          const next = e.detail?.value || 'newest';
+          if (next === this.#sort) return;
+          this.#sort = next;
+          this.#page = 1;
+          this.#renderLibrary(0, true);
+        },
+        { signal: this.signal },
+      );
+    }
+
+    // 完整适配 / 铺满裁切一键切换
+    const fitSeg = this.$('#media-fit-seg');
+    if (fitSeg) {
+      fitSeg.options = [
+        { value: 'contain', label: c.fitContain },
+        { value: 'cover', label: c.fitCover },
+      ];
+      fitSeg.value = this.#fitMode;
+      fitSeg.addEventListener(
+        'change',
+        (e) => {
+          const next = e.detail?.value === 'cover' ? 'cover' : 'contain';
+          if (next === this.#fitMode) return;
+          this.#fitMode = next;
+          writeStoredFitMode(next);
+          this.#syncFitMode();
+        },
+        { signal: this.signal },
+      );
+    }
+    this.#syncFitMode();
+
+    // 外链重新扫描
+    this.$('#ext-rescan-btn')?.addEventListener(
+      'click',
+      () => void this.#loadExternalRefs(true),
+      { signal: this.signal },
+    );
+
+    // 相似图对照弹窗操作按钮（直插 slot="footer"）
+    for (const id of ['#pair-btn-1', '#pair-btn-2', '#pair-btn-3']) {
+      const btn = this.$(id);
+      btn?.addEventListener(
+        'click',
+        () => void this.#handlePairModalAction(btn.dataset.pairAct, btn),
+        { signal: this.signal },
+      );
+    }
+
     this.#syncTabs();
     this.#syncTabPanes();
+    this.#syncExtRescanButton();
     if (this.#tab === 'external') void this.#loadExternalRefs();
     else this.#renderLibrary(0, false);
 
@@ -1564,35 +2130,6 @@ export class YukilogAdminMedia extends YukilogElement {
       { signal: this.signal },
     );
     this.$('#fetch-submit')?.addEventListener('click', () => void this.#doFetchUrl(), { signal: this.signal });
-
-    // 删除确认弹窗
-    const modal = this.$('#media-delete-modal');
-    this.$('[data-act="cancel-delete"]')?.addEventListener(
-      'click',
-      () => {
-        this.#pendingDelete = null;
-        if (modal) modal.open = false;
-      },
-      { signal: this.signal },
-    );
-    this.$('[data-act="confirm-delete"]')?.addEventListener(
-      'click',
-      () => {
-        const target = this.#pendingDelete;
-        if (!target) return;
-        const confirmBtn = this.$('[data-act="confirm-delete"]');
-        confirmBtn?.setAttribute('loading', '');
-        void adminStore
-          .runQuiet(async () => {
-            await adminApi.deleteMedia(target.id);
-            this.#pendingDelete = null;
-            if (modal) modal.open = false;
-            adminStore.removeMedia(target.id);
-          }, COMMON_COPY.status.deleted)
-          .finally(() => confirmBtn?.removeAttribute('loading'));
-      },
-      { signal: this.signal },
-    );
 
     // 关闭视频预览窗时立即停止播放，防止音频后台继续响
     const videoModal = this.$('#media-video-modal');

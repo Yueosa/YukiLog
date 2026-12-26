@@ -6,6 +6,7 @@
  */
 
 import '../shared/components/index.js';
+import './components/index.js';
 import './pages/dashboard.js';
 import './pages/articles.js';
 import './pages/article-edit.js';

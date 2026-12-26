@@ -48,7 +48,7 @@
 .btn.tone-primary {
   border-color: var(--yk-color-primary-strong);
   background: var(--yk-color-primary-strong);
-  color: #ffffff;
+  color: var(--yk-color-white);
 }
 .btn.tone-primary:hover:not(:disabled) {
   background: color-mix(in srgb, var(--yk-color-primary-strong) 88%, #000);
@@ -58,7 +58,7 @@
 .btn.tone-ink {
   border-color: var(--yk-color-ink);
   background: var(--yk-color-ink);
-  color: #ffffff;
+  color: var(--yk-color-white);
 }
 .btn.tone-ink:hover:not(:disabled) {
   border-color: var(--yk-color-primary-strong);
@@ -79,7 +79,7 @@
 .btn.tone-danger:hover:not(:disabled) {
   border-color: var(--yk-color-danger);
   background: var(--yk-color-danger);
-  color: #ffffff;
+  color: var(--yk-color-white);
 }
 
 .btn.tone-ghost {
@@ -92,6 +92,13 @@
   color: var(--yk-color-ink);
 }
 
+.btn.size-xs {
+  min-height: 28px;
+  padding: 0 var(--yk-space-2-5);
+  gap: var(--yk-space-1-5);
+  border-radius: var(--yk-radius-xs);
+  font-size: var(--yk-text-xs);
+}
 .btn.size-sm {
   min-height: 30px;
   padding: 0 var(--yk-space-3);
@@ -102,6 +109,34 @@
   padding: 0 var(--yk-space-6);
   font-size: var(--yk-text-md);
 }
+
+.btn.icon {
+  width: 36px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0;
+  gap: 0;
+  flex-shrink: 0;
+}
+.btn.icon.size-xs {
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+}
+.btn.icon.size-sm {
+  width: 30px;
+  height: 30px;
+  min-height: 30px;
+}
+.btn.icon.size-lg {
+  width: 42px;
+  height: 42px;
+  min-height: 42px;
+}
+.btn.icon.is-loading slot {
+  display: none;
+}
+
 .btn.pill {
   border-radius: var(--yk-radius-pill);
 }
@@ -116,6 +151,10 @@
   border-right-color: transparent;
   border-radius: 50%;
   animation: yk-spin 650ms linear infinite;
+}
+.btn.size-xs .spinner {
+  width: 12px;
+  height: 12px;
 }
 @keyframes yk-spin {
   to { transform: rotate(360deg); }

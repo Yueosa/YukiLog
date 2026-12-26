@@ -254,8 +254,9 @@
 }
 
 .pager-wrap {
+  margin-top: auto;
   flex: none;
-  padding-top: 16px;
+  padding-top: var(--yk-space-4);
 }
 
 @media (max-width: 1023px), (max-height: 739px) {
@@ -263,8 +264,8 @@
     display: none;
   }
   .shelf-wrap {
-    flex: none;
-    min-height: auto;
+    flex: 1 0 auto;
+    min-height: 0;
   }
   .shelf.layout-grid-3,
   .shelf.layout-grid-2 {

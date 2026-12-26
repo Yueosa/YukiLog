@@ -1,11 +1,10 @@
 :host {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-}
-
-.is-hidden {
-  display: none !important;
+  flex: 1 1 auto;
+  min-height: 100%;
+  min-width: 0;
+  gap: var(--yk-space-3-5);
 }
 
 /* ===== 顶栏操作条（彻底取代底部丑吸底灰条） ===== */
@@ -566,20 +565,7 @@
 .pw-stack {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-}
-
-.modal-ops {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-}
-
-/* ===== 桌面大屏 100dvh 双栏独立平滑滚轴 ===== */
-@media (min-width: 1100px) and (min-height: 700px) {
-  :host {
-    height: calc(100dvh - 94px);
-  }
+  gap: var(--yk-space-3);
 }
 
 @media (max-width: 1260px) {

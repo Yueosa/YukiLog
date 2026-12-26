@@ -1,7 +1,10 @@
 :host {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  flex: 1 1 auto;
+  min-height: 100%;
+  min-width: 0;
+  gap: var(--yk-space-4);
 }
 
 /* ===== 顶部单栏紧凑控制舱 ===== */
@@ -12,11 +15,11 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
-  padding: 9px 12px;
+  gap: var(--yk-space-2-5);
+  padding: var(--yk-space-2) var(--yk-space-3);
   border: 1px solid var(--yk-color-border);
   border-radius: var(--yk-radius-card);
-  background: rgb(255 255 255 / 92%);
+  background: var(--yk-color-surface-glass);
   box-shadow: var(--yk-shadow-xs);
   backdrop-filter: blur(12px);
 }
@@ -51,7 +54,7 @@
   place-items: center;
   border: 1px solid color-mix(in srgb, var(--yk-color-secondary) 46%, var(--yk-color-border));
   border-radius: 50%;
-  background: color-mix(in srgb, var(--yk-color-secondary-soft) 72%, #ffffff);
+  background: color-mix(in srgb, var(--yk-color-secondary-soft) 72%, var(--yk-color-white));
   color: var(--yk-color-secondary-strong);
   transition: background var(--yk-dur-fast) ease, transform var(--yk-dur-fast) ease;
 }
@@ -61,36 +64,39 @@
   transform: scale(1.05);
 }
 
-.reset-icon-btn.is-hidden {
-  display: none;
-}
-
-/* ===== 4×2 封面卡片展柜 ===== */
+/* ===== 响应式自然高度封面卡片展柜 ===== */
 .stage-host {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  min-height: 0;
+}
+
+.stage-empty {
+  flex: 1 1 auto;
 }
 
 .card-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 14px;
+  gap: var(--yk-space-3-5);
+  align-content: start;
 }
 
 .series-card {
   display: flex;
   flex-direction: column;
-  min-height: 0;
+  min-width: 0;
   border: 1px solid var(--yk-color-border);
   border-radius: var(--yk-radius-card);
-  background: rgb(255 255 255 / 94%);
+  background: var(--yk-color-surface);
   box-shadow: var(--yk-shadow-xs);
   user-select: none;
   transition:
-    border-color 220ms var(--yk-ease-out),
-    box-shadow 220ms var(--yk-ease-out),
-    transform 220ms var(--yk-ease-out);
+    border-color var(--yk-dur-normal) var(--yk-ease-out),
+    box-shadow var(--yk-dur-normal) var(--yk-ease-out),
+    transform var(--yk-dur-normal) var(--yk-ease-out);
 }
 
 .series-card:hover {
@@ -178,24 +184,26 @@
   width: 28px;
   height: 28px;
   place-items: center;
-  border: 1px solid rgb(255 255 255 / 38%);
+  border: 1px solid color-mix(in srgb, var(--yk-color-white) 38%, transparent);
   border-radius: 50%;
   background: rgb(16 24 34 / 52%);
   backdrop-filter: blur(10px);
-  color: #ffffff;
-  opacity: 0;
-  transform: translateY(-2px);
-  transition: opacity 180ms ease, transform 180ms var(--yk-ease-out), background 160ms ease;
+  color: var(--yk-color-white);
+  opacity: 0.85;
+  transition:
+    opacity var(--yk-dur-fast) ease,
+    transform var(--yk-dur-fast) var(--yk-ease-out),
+    background var(--yk-dur-fast) ease;
 }
 
 .series-card:hover .cover-public-link,
 .cover-public-link:focus-visible {
   opacity: 1;
-  transform: translateY(0);
 }
 
 .cover-public-link:hover {
   background: rgb(16 24 34 / 82%);
+  transform: translate(1px, -1px);
 }
 
 /* 中部信息 */
@@ -291,13 +299,14 @@
   color: var(--yk-color-danger);
 }
 
-/* 底部翻页栏 */
+/* 底部翻页栏（始终贴底） */
 .showcase-foot {
+  margin-top: auto;
   flex: none;
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  gap: 12px;
+  gap: var(--yk-space-3);
   min-height: 44px;
 }
 
@@ -312,19 +321,6 @@
   justify-self: end;
 }
 
-.empty-box {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 14px;
-  padding: 48px 20px;
-  border: 1px solid var(--yk-color-border);
-  border-radius: var(--yk-radius-lg);
-  background: rgb(255 255 255 / 88%);
-}
-
 .delete-msg {
   margin: 0;
   font-size: var(--yk-text-sm);
@@ -332,40 +328,14 @@
   color: var(--yk-color-ink-muted);
 }
 
-.modal-ops {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-}
-
-/* ===== 桌面大屏 100dvh 零滚动锁定 4×2 展柜 ===== */
-@media (min-width: 1120px) and (min-height: 700px) {
-  :host {
-    height: calc(100dvh - 94px);
-  }
-  .stage-host {
-    flex: 1;
-    min-height: 0;
-  }
-  .card-grid {
-    flex: 1;
-    min-height: 0;
-    grid-template-rows: repeat(2, minmax(0, 1fr));
-  }
-  .card-cover {
-    aspect-ratio: auto;
-    flex: 1 1 0;
-    min-height: 92px;
-  }
-}
-
-@media (max-width: 1119px) {
+/* ===== 响应式自适应（4 / 3 / 2 / 1 列，全比例自然卡片高度） ===== */
+@media (max-width: 1439px) {
   .card-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
-@media (max-width: 840px) {
+@media (max-width: 899px) {
   .card-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -379,7 +349,7 @@
   }
 }
 
-@media (max-width: 560px) {
+@media (max-width: 579px) {
   .toolbar-row > * {
     max-width: 100%;
   }

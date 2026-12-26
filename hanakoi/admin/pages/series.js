@@ -1,7 +1,7 @@
 /**
  * 管理端系列列表页：<yukilog-admin-series>
  * - 单栏紧凑控制条（搜索 / 精选分段 / 排序 / 重置 / 新建系列），持久化不丢焦；
- * - 桌面端 100dvh 零滚动 4×2 封面展柜（每页 8 个，共享 <yukilog-pager> 与键盘 ←/→ 翻页）；
+ * - 全分辨率自适应弹性展柜（每页 12 个，自然高度卡片 + 4/3/2/1 响应式列数 + 贴底分页，支持键盘 ←/→ 翻页）；
  * - 切换精选走单卡原地 DOM 更新，点击进入独立编辑与可视化分章编排工作台（#/series/:id）。
  */
 
@@ -14,7 +14,7 @@ import { COMMON_COPY } from '../../shared/copy/common.js';
 import { adminApi } from '../api/client.js';
 import { adminStore } from '../state/store.js';
 
-const PAGE_SIZE = 8;
+const PAGE_SIZE = 12;
 
 const sheet = await loadStyleSheet(new URL('./series.css', import.meta.url));
 
@@ -259,15 +259,18 @@ export class YukilogAdminSeries extends YukilogElement {
       renderInto(
         gridHost,
         html`
-          <div class="empty-box">
-            <yukilog-empty text="${this.#hasActiveFilters() ? c.emptyFiltered : COMMON_COPY.status.empty}"></yukilog-empty>
+          <yukilog-empty
+            class="stage-empty"
+            variant="surface"
+            text="${this.#hasActiveFilters() ? c.emptyFiltered : COMMON_COPY.status.empty}"
+          >
             ${this.#hasActiveFilters()
               ? html`<yukilog-button size="sm" pill data-act="empty-reset">${c.resetFilters}</yukilog-button>`
               : html`<yukilog-button tone="ink" size="sm" pill data-act="empty-new">
                   <yukilog-icon name="plus" size="14"></yukilog-icon>
                   ${c.newSeries}
                 </yukilog-button>`}
-          </div>
+          </yukilog-empty>
         `,
       );
       renderInto(footHost, html`<span class="foot-count">${c.resultSummary(0, 1, 1)}</span>`);
@@ -426,10 +429,8 @@ export class YukilogAdminSeries extends YukilogElement {
 
       <yukilog-modal id="series-delete-modal" size="sm" title="${c.deleteTitle}">
         <p class="delete-msg" id="series-delete-msg"></p>
-        <div slot="footer" class="modal-ops">
-          <yukilog-button tone="ghost" data-act="cancel-delete">${COMMON_COPY.actions.cancel}</yukilog-button>
-          <yukilog-button tone="danger" data-act="confirm-delete">${COMMON_COPY.actions.delete}</yukilog-button>
-        </div>
+        <yukilog-button slot="footer" tone="ghost" data-act="cancel-delete">${COMMON_COPY.actions.cancel}</yukilog-button>
+        <yukilog-button slot="footer" tone="danger" data-act="confirm-delete">${COMMON_COPY.actions.delete}</yukilog-button>
       </yukilog-modal>
     `;
   }
