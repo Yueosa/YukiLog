@@ -31,6 +31,39 @@ const LAUNCH_DURATION_MS = 680;
 const TAU = Math.PI * 2;
 const DEG = Math.PI / 180;
 const SVG_NS = 'http://www.w3.org/2000/svg';
+const WHIP_IMPULSE = 2.4;
+const MAX_SPIN = 13.0;
+const SPIN_INJECT_RATE = 6.5;
+const SPIN_DRAG_RATE = 0.18;
+const FAST_SPIN_THRESHOLD = 0.55;
+
+const BUBBLE_JELLY_KEYFRAMES = Object.freeze([
+  { opacity: 0, transform: 'translateY(16px) scale(0.58, 1.24)', offset: 0 },
+  { opacity: 1, transform: 'translateY(-7px) scale(1.1, 0.88)', offset: 0.34 },
+  { opacity: 1, transform: 'translateY(3px) scale(0.95, 1.06)', offset: 0.6 },
+  { opacity: 1, transform: 'translateY(-1px) scale(1.02, 0.99)', offset: 0.8 },
+  { opacity: 1, transform: 'translateY(0) scale(1, 1)', offset: 1 },
+]);
+
+const BUBBLE_BOUNCE_KEYFRAMES = Object.freeze([
+  { transform: 'translateY(0) scale(1, 1)', offset: 0 },
+  { transform: 'translateY(-5px) scale(1.08, 0.9)', offset: 0.32 },
+  { transform: 'translateY(2px) scale(0.96, 1.05)', offset: 0.65 },
+  { transform: 'translateY(0) scale(1, 1)', offset: 1 },
+]);
+
+const PAT_SQUISH_KEYFRAMES = Object.freeze([
+  { transform: 'scale(1, 1)', offset: 0 },
+  { transform: 'scale(1.12, 0.84) translateY(4px)', offset: 0.28 },
+  { transform: 'scale(0.93, 1.07) translateY(-3px)', offset: 0.62 },
+  { transform: 'scale(1, 1)', offset: 1 },
+]);
+
+const HEART_HOP_KEYFRAMES = Object.freeze([
+  { transform: 'scale(1) rotate(0deg)', offset: 0 },
+  { transform: 'scale(1.26) rotate(-14deg) translateY(-3px)', offset: 0.42 },
+  { transform: 'scale(1) rotate(0deg)', offset: 1 },
+]);
 
 /**
  * 6 条真实多倾角卫星轨道预设：
@@ -74,13 +107,15 @@ export class YukilogPageNotFound extends YukilogElement {
   #patCount = 0;
   #randomLoading = false;
   #patTimer = 0;
-  #bubbleTimer = 0;
+  #patAnim = null;
+  #heartAnim = null;
+  #bubbleAnim = null;
   #particleTimers = new Set();
 
   /* 多倾角卫星星座引擎状态（仅发射 ≥ 1 颗卫星且前台可见时运行 rAF） */
   #satellites = [];
   #caughtCount = 0;
-  #boostFactor = 0;
+  #boostCursor = 0;
   #rafId = 0;
   #lastFrameTs = 0;
   #stageBounds = { cx: 640, cy: 460, maxHalfW: 480, maxHalfH: 310, compact: false };
@@ -107,7 +142,9 @@ export class YukilogPageNotFound extends YukilogElement {
     this.#resizeObserver?.disconnect();
     this.#resizeObserver = null;
     clearTimeout(this.#patTimer);
-    clearTimeout(this.#bubbleTimer);
+    this.#patAnim?.cancel();
+    this.#heartAnim?.cancel();
+    this.#bubbleAnim?.cancel();
     for (const timer of this.#particleTimers) clearTimeout(timer);
     this.#particleTimers.clear();
   }
@@ -185,7 +222,7 @@ export class YukilogPageNotFound extends YukilogElement {
     this.#popBubble(PUBLIC_COPY.notFound.patLines[0]);
   }
 
-  /** 在头像正上方以 Q 弹果冻动画弹出/更新对话气泡（绝对定位，零中心位移）。 */
+  /** 在头像正上方以 Q 弹果冻动画弹出/更新对话气泡（纯合成器 WAAPI，零布局重排、零中心位移）。 */
   #popBubble(text) {
     const bubble = this.$('#pat-bubble');
     const textEl = this.$('#pat-bubble-text');
@@ -202,14 +239,19 @@ export class YukilogPageNotFound extends YukilogElement {
       }
     }
 
+    const wasHidden = bubble.hidden;
     bubble.hidden = false;
-    clearTimeout(this.#bubbleTimer);
-    bubble.classList.remove('is-popping');
-    void bubble.offsetWidth;
-    bubble.classList.add('is-popping');
-    this.#bubbleTimer = setTimeout(() => {
-      bubble.classList.remove('is-popping');
-    }, 620);
+    if (!isReducedMotion() && typeof bubble.animate === 'function') {
+      this.#bubbleAnim?.cancel();
+      this.#bubbleAnim = bubble.animate(
+        wasHidden ? BUBBLE_JELLY_KEYFRAMES : BUBBLE_BOUNCE_KEYFRAMES,
+        {
+          duration: wasHidden ? 560 : 380,
+          easing: 'cubic-bezier(0.22, 0.61, 0.36, 1)',
+          fill: 'none',
+        },
+      );
+    }
   }
 
   #handlePat() {
@@ -219,12 +261,28 @@ export class YukilogPageNotFound extends YukilogElement {
     const trigger = this.$('#pat-trigger');
     if (trigger) {
       clearTimeout(this.#patTimer);
-      trigger.classList.remove('is-patted');
-      void trigger.offsetWidth;
       trigger.classList.add('is-patted');
       this.#patTimer = setTimeout(() => {
         trigger.classList.remove('is-patted');
       }, 450);
+
+      if (!isReducedMotion() && typeof trigger.animate === 'function') {
+        this.#patAnim?.cancel();
+        this.#patAnim = trigger.animate(PAT_SQUISH_KEYFRAMES, {
+          duration: 380,
+          easing: 'cubic-bezier(0.2, 0.75, 0.3, 1)',
+          fill: 'none',
+        });
+        const heart = trigger.querySelector('.pat-heart-pill');
+        if (heart && typeof heart.animate === 'function') {
+          this.#heartAnim?.cancel();
+          this.#heartAnim = heart.animate(HEART_HOP_KEYFRAMES, {
+            duration: 380,
+            easing: 'cubic-bezier(0.2, 0.75, 0.3, 1)',
+            fill: 'none',
+          });
+        }
+      }
     }
 
     const lineIdx = this.#patCount % c.patLines.length;
@@ -294,9 +352,8 @@ export class YukilogPageNotFound extends YukilogElement {
     const trackSvg = this.$('#orbit-track-svg');
     if (!orbitLayer || !sites.length) return;
 
-    this.#measureStage();
-
     if (this.#satellites.length < sites.length) {
+      if (!this.#satellites.length) this.#measureStage();
       const idx = this.#satellites.length;
       const site = sites[idx];
       const preset = ORBIT_PRESETS[idx % ORBIT_PRESETS.length];
@@ -322,6 +379,10 @@ export class YukilogPageNotFound extends YukilogElement {
         tiltRad: preset.tiltDeg * DEG,
         angle: preset.startAngle,
         omega: preset.speed,
+        spin: 0,
+        whipQueue: 0,
+        catchBlend: 1,
+        isFast: false,
         launchStartedAt: performance.now(),
         caught: false,
       };
@@ -331,12 +392,20 @@ export class YukilogPageNotFound extends YukilogElement {
 
       this.#startOrbitLoop();
     } else {
-      // 全部 6 颗卫星已在轨：再摸头给整个星系一阵轻盈星光加速脉冲
-      this.#boostFactor = 1.15;
-      for (const sat of this.#satellites) {
-        sat.el.classList.remove('is-shimmer');
-        void sat.el.offsetWidth;
-        sat.el.classList.add('is-shimmer');
+      // 全部 6 颗卫星已在轨：像抽陀螺一样轮流为单颗未被抓住的卫星叠加平滑加速冲量，越抽越快、零回弹顿挫
+      const total = this.#satellites.length;
+      let target = null;
+      for (let i = 0; i < total; i += 1) {
+        const candidate = this.#satellites[(this.#boostCursor + i) % total];
+        if (!candidate.caught) {
+          target = candidate;
+          this.#boostCursor = (this.#boostCursor + i + 1) % total;
+          break;
+        }
+      }
+      if (target) {
+        const headroom = Math.max(0, MAX_SPIN - target.spin);
+        target.whipQueue = Math.min(headroom, target.whipQueue + WHIP_IMPULSE);
       }
       this.#startOrbitLoop();
     }
@@ -427,21 +496,42 @@ export class YukilogPageNotFound extends YukilogElement {
     const dt = Math.min(0.05, Math.max(0.001, (now - this.#lastFrameTs) / 1000));
     this.#lastFrameTs = now;
 
-    this.#boostFactor *= Math.exp(-2.8 * dt);
-    if (this.#boostFactor < 0.005) this.#boostFactor = 0;
-
     const { cx, cy } = this.#stageBounds;
     const anyCaught = this.#caughtCount > 0;
 
     for (const sat of this.#satellites) {
-      // 被鼠标抓到的那颗星丝滑刹停至 0；其余不同轨道的卫星同步放慢成轻盈梦境漂浮
-      const targetOmega = sat.caught
-        ? 0
-        : sat.preset.speed * (anyCaught ? 0.28 : 1 + this.#boostFactor);
-      const rate = sat.caught ? 16 : 5;
-      sat.omega += (targetOmega - sat.omega) * (1 - Math.exp(-rate * dt));
-      if (sat.caught && Math.abs(sat.omega) < 0.0015) sat.omega = 0;
+      // 真实抽陀螺惯性物理：柔和释放鞭打冲量（单调提速零顿挫），停手后极轻阻尼顺滑滑行回落
+      if (sat.caught) {
+        sat.whipQueue = 0;
+        sat.spin *= Math.exp(-14 * dt);
+        if (sat.spin < 0.01) sat.spin = 0;
+      } else {
+        if (sat.whipQueue > 0) {
+          const inject = sat.whipQueue * (1 - Math.exp(-SPIN_INJECT_RATE * dt));
+          sat.spin = Math.min(MAX_SPIN, sat.spin + inject);
+          sat.whipQueue -= inject;
+          if (sat.whipQueue < 0.005) sat.whipQueue = 0;
+        }
+        if (sat.spin > 0) {
+          sat.spin *= Math.exp(-SPIN_DRAG_RATE * dt);
+          if (sat.spin < 0.008) sat.spin = 0;
+        }
+      }
 
+      // 仅在抓星/放星时平滑混合制动系数，正常高速旋转期零额外弹簧滞后
+      const targetBlend = sat.caught ? 0 : anyCaught ? 0.28 : 1;
+      sat.catchBlend += (targetBlend - sat.catchBlend) * (1 - Math.exp(-(sat.caught ? 16 : 6) * dt));
+      if (sat.caught && sat.catchBlend < 0.002) sat.catchBlend = 0;
+
+      // 仅在高速/常态边界翻转一次类，避免逐帧写 DOM
+      const nextFast = !sat.caught && sat.spin >= FAST_SPIN_THRESHOLD;
+      if (nextFast !== sat.isFast) {
+        sat.isFast = nextFast;
+        sat.el.classList.toggle('is-boosted', nextFast);
+        sat.trackEl?.classList.toggle('is-boosted', nextFast);
+      }
+
+      sat.omega = sat.preset.speed * (1 + sat.spin) * sat.catchBlend;
       sat.angle = (sat.angle + sat.omega * dt) % TAU;
 
       const launchRaw = Math.min(1, (now - sat.launchStartedAt) / LAUNCH_DURATION_MS);
@@ -514,7 +604,9 @@ export class YukilogPageNotFound extends YukilogElement {
   #spawnPatParticles() {
     const host = this.$('#pat-particles');
     if (!host) return;
-    const count = 4 + Math.floor(Math.random() * 3);
+    const room = 24 - host.childElementCount;
+    if (room <= 0) return;
+    const count = Math.min(room, 3 + Math.floor(Math.random() * 3));
     for (let i = 0; i < count; i += 1) {
       const span = document.createElement('span');
       const tone = PARTICLE_TONES[(this.#patCount + i) % PARTICLE_TONES.length];

@@ -80,6 +80,12 @@
   stroke: color-mix(in srgb, var(--yk-color-accent) 26%, var(--yk-color-border));
 }
 
+.orbit-track-ring.is-boosted {
+  opacity: 0.86;
+  stroke: color-mix(in srgb, var(--yk-color-secondary-strong) 62%, var(--yk-color-secondary));
+  stroke-width: 1.5;
+}
+
 .orbit-track-ring.is-caught {
   opacity: 1;
   stroke: var(--yk-color-secondary-strong);
@@ -133,22 +139,9 @@
   outline: none;
 }
 
-.orbit-satellite.is-shimmer {
-  animation: sat-shimmer var(--yk-dur-slow) var(--yk-ease-out);
-}
-
-@keyframes sat-shimmer {
-  0% {
-    box-shadow: var(--yk-shadow-sm);
-  }
-  40% {
-    box-shadow:
-      0 0 0 5px color-mix(in srgb, var(--yk-color-primary) 26%, transparent),
-      var(--yk-shadow-primary);
-  }
-  100% {
-    box-shadow: var(--yk-shadow-sm);
-  }
+.orbit-satellite.is-boosted {
+  border-color: var(--yk-color-secondary);
+  box-shadow: var(--yk-shadow-secondary);
 }
 
 .sat-star-spark {
@@ -200,6 +193,14 @@
 
 .sat-favicon.is-loaded {
   opacity: 1;
+}
+
+.sat-fallback-icon {
+  transition: opacity var(--yk-dur-fast) var(--yk-ease-out);
+}
+
+.sat-fallback-icon.is-hidden {
+  opacity: 0;
 }
 
 .sat-text {
@@ -348,32 +349,7 @@
   background: var(--yk-color-surface);
 }
 
-.pat-bubble.is-popping {
-  animation: bubble-jelly-pop calc(var(--yk-dur-slow) * 1.42) var(--yk-ease-out);
-}
-
-@keyframes bubble-jelly-pop {
-  0% {
-    opacity: 0;
-    transform: translateY(16px) scale(0.58, 1.24);
-  }
-  34% {
-    opacity: 1;
-    transform: translateY(-7px) scale(1.1, 0.88);
-  }
-  60% {
-    opacity: 1;
-    transform: translateY(3px) scale(0.95, 1.06);
-  }
-  80% {
-    opacity: 1;
-    transform: translateY(-1px) scale(1.02, 0.99);
-  }
-  100% {
-    opacity: 1;
-    transform: translateY(0) scale(1, 1);
-  }
-}
+/* 气泡 Q 弹动效由 JS 纯合成器 WAAPI 驱动，避免连点强制布局重排 */
 
 /* ===== 中央可摸头头像球 ===== */
 .pat-orb {
@@ -396,25 +372,6 @@
 
 .pat-orb:active {
   transform: scale(0.94);
-}
-
-.pat-orb.is-patted {
-  animation: pat-squish var(--yk-dur-slow) var(--yk-ease-spring);
-}
-
-@keyframes pat-squish {
-  0% {
-    transform: scale(1, 1);
-  }
-  28% {
-    transform: scale(1.12, 0.84) translateY(4px);
-  }
-  62% {
-    transform: scale(0.93, 1.07) translateY(-3px);
-  }
-  100% {
-    transform: scale(1, 1);
-  }
 }
 
 .pat-halo-ring {
@@ -517,22 +474,6 @@
 
 .pat-orb:hover .pat-heart-pill {
   transform: scale(1.1) rotate(-8deg);
-}
-
-.pat-orb.is-patted .pat-heart-pill {
-  animation: pat-heart-hop var(--yk-dur-slow) var(--yk-ease-spring);
-}
-
-@keyframes pat-heart-hop {
-  0% {
-    transform: scale(1) rotate(0deg);
-  }
-  42% {
-    transform: scale(1.26) rotate(-14deg) translateY(-3px);
-  }
-  100% {
-    transform: scale(1) rotate(0deg);
-  }
 }
 
 /* 摸摸头飘落星心粒子 */
