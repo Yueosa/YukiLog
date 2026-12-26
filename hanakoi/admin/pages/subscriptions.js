@@ -1,8 +1,13 @@
 /**
- * 管理端订阅与投递页：<yukilog-admin-subscriptions>
+ * 管理端订阅与推送管理页：<yukilog-admin-subscriptions>
  * - 顶栏：毛玻璃胶囊滑块 <yukilog-tabs>（订阅者 / 投递记录）+ 双 Tab 通用实时搜索；
- * - 订阅者 Tab：状态分段 + 频道（文章/系列/动态）筛选 + 视口自适应双列展柜（QQ 数字邮箱自动拉取真实头像 + 首字渐变兜底 + 点击投递数直达该邮箱记录）+ 吸底 <yukilog-pager>；
- * - 投递记录 Tab：状态分段 + 邮件类型筛选 + 清晰展示收件人/关联文章或动态/发送时间与错误 + 单行原地重试/取消 + 视口自适应列表与吸底 <yukilog-pager>（键盘 ←/→ 翻页）。
+ * - 订阅者 Tab：状态分段 + 频道筛选 + 视口自适应双列展柜（QQ 真头像 + 首字渐变兜底 + 变更待确认徽章 + 精准历史投递数直达过滤）+ 吸底 <yukilog-pager>；
+ * - 投递记录 Tab（聚合推送管理器）：
+ *   - 服务端真分页（GET /api/admin/dispatches）+ 请求序列防竞态 + 220ms 搜索防抖 + observePageFit 动态页容量；
+ *   - 频道 × 性质双维统计与筛选面板（文章/系列/动态自带「首推 X · 更新 Y」子统计）+ 状态分段 + 推送性质下拉；
+ *   - 聚合批次卡片：蓄水池 1 秒原地倒计时（到期静默单次刷新）、更新附言预览、多维进度徽章、立即发出 / 取消批次 / 重试失败（含 uncertain 强二次确认）；
+ *   - 点击平滑展开收件人明细抽屉（GET /api/admin/dispatches/deliveries），支持单人原地重试（含 uncertain 强确认）/ 取消并同步刷新父批次统计；
+ *   - 订阅 adminStore dispatches-changed / sse-sync / delivery-patch 实时增量同步。
  */
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
@@ -11,9 +16,12 @@ import { formatDate } from '../../shared/core/format.js';
 import { animateStagger } from '../../shared/core/motion.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
+import { confirmModal } from '../../shared/components/confirm-modal.js';
 import { openImageViewer } from '../../shared/components/image-viewer.js';
 import { paletteFor } from '../../shared/components/cover.js';
+import { toast } from '../../shared/components/toast.js';
 import { adminApi } from '../api/client.js';
+import { formatCountdown } from '../components/dispatch-modal.js';
 import { observePageFit } from '../components/page-fit.js';
 import { readHashParams, writeHashParams } from '../state/hash-query.js';
 import { adminStore } from '../state/store.js';
@@ -28,21 +36,45 @@ const SUB_QUERY_DEFAULTS = Object.freeze({
 const DEL_QUERY_DEFAULTS = Object.freeze({
   tab: 'subscribers',
   delStatus: 'all',
-  delKind: 'all',
+  delChannel: 'all',
+  delAction: 'all',
   q: '',
   page: 1,
 });
 const VALID_TABS = new Set(['subscribers', 'deliveries']);
 const VALID_SUB_STATUS = new Set(['all', 'active', 'pending', 'unsubscribed']);
-const VALID_CHANNELS = new Set(['all', 'articles', 'series', 'dynamics']);
+const VALID_SUB_CHANNELS = new Set(['all', 'articles', 'series', 'dynamics']);
 const VALID_DEL_STATUS = new Set(['all', 'sent', 'pending', 'problem', 'cancelled']);
-const VALID_DEL_KIND = new Set(['all', 'confirmation', 'reply', 'article', 'dynamic']);
+const VALID_DEL_CHANNEL = new Set(['all', 'article', 'series', 'dynamic', 'confirm', 'reply']);
+const VALID_DEL_ACTION = new Set(['all', 'created', 'updated']);
+const SEARCH_DEBOUNCE_MS = 220;
+const DUE_REFRESH_DELAY_MS = 1500;
 
 const sheet = await loadStyleSheet(new URL('./subscriptions.css', import.meta.url));
 
 function parsePageParam(raw) {
   const n = Number.parseInt(raw || '', 10);
   return Number.isFinite(n) && n >= 1 ? n : 1;
+}
+
+function normalizeDelChannel(raw) {
+  const normalized = String(raw || '').trim().toLowerCase();
+  if (normalized === 'confirmation') return 'confirm';
+  return VALID_DEL_CHANNEL.has(normalized) ? normalized : 'all';
+}
+
+function isTransactionalChannel(channel) {
+  return channel === 'confirm' || channel === 'reply';
+}
+
+function isContentBatch(batch) {
+  return Boolean(batch?.dispatch_id || batch?.is_legacy || !batch?.delivery_id);
+}
+
+function resolveTargetHref(batch) {
+  const href = String(batch?.target_href || '').trim();
+  if (!href) return { href: '', external: false };
+  return { href, external: !href.startsWith('#') };
 }
 
 function splitEmail(email) {
@@ -66,30 +98,66 @@ function avatarUrlsForEmail(email) {
   };
 }
 
-function cleanSnippet(raw) {
-  return String(raw || '')
-    .replace(/!\[[^\]]*\]\([^)]+\)/g, COMMON_COPY.mediaToken.imagePlaceholder)
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 42);
+function channelBadgeMeta(channel) {
+  const c = ADMIN_COPY.subscriptions;
+  switch (channel) {
+    case 'article':
+      return { label: c.kindBadgeArticle, cls: 'is-sky' };
+    case 'series':
+      return { label: c.kindBadgeSeries, cls: 'is-indigo' };
+    case 'dynamic':
+      return { label: c.kindBadgeDynamic, cls: 'is-rose' };
+    case 'reply':
+      return { label: c.kindBadgeReply, cls: 'is-amber' };
+    case 'confirm':
+    default:
+      return { label: c.kindBadgeConfirm, cls: 'is-muted' };
+  }
 }
 
-function isConfirmDelivery(del) {
-  return del?.kind === 'confirm_subscription' || del?.kind === 'confirmation';
+function batchStatusMeta(status) {
+  const c = ADMIN_COPY.subscriptions;
+  switch (status) {
+    case 'sent':
+      return { label: c.delStatusSent, cls: 'is-pub' };
+    case 'pending':
+      return { label: c.delStatusPending, cls: 'is-sky' };
+    case 'problem':
+      return { label: c.delStatusProblem, cls: 'is-danger' };
+    case 'cancelled':
+      return { label: c.delStatusCancelled, cls: 'is-muted' };
+    default:
+      return { label: COMMON_COPY.status[status] || status, cls: 'is-muted' };
+  }
 }
 
-function isReplyDelivery(del) {
-  return del?.kind === 'comment_reply';
+function subStatusLabel(status) {
+  const c = ADMIN_COPY.subscriptions;
+  if (status === 'active') return c.subStatusActive;
+  if (status === 'pending') return c.subStatusPending;
+  if (status === 'unsubscribed') return c.subStatusUnsub;
+  return COMMON_COPY.status[status] || status;
 }
 
-function isArticleDelivery(del) {
-  if (isConfirmDelivery(del) || isReplyDelivery(del)) return false;
-  return del?.kind === 'article_published' || Boolean(del?.article_id);
-}
-
-function isDynamicDelivery(del) {
-  if (isConfirmDelivery(del) || isReplyDelivery(del)) return false;
-  return del?.kind === 'dynamic_published' || Boolean(del?.dynamic_id);
+function deliveryStatusMeta(status) {
+  const c = ADMIN_COPY.subscriptions;
+  const cls =
+    status === 'sent'
+      ? 'is-pub'
+      : status === 'failed'
+        ? 'is-danger'
+        : status === 'cancelled'
+          ? 'is-muted'
+          : status === 'pending' || status === 'sending'
+            ? 'is-sky'
+            : 'is-warn';
+  const label =
+    status === 'pending'
+      ? c.rowStatusPending
+      : status === 'uncertain'
+        ? c.rowStatusUncertain
+        : COMMON_COPY.status[status] || status;
+  return { label, cls };
 }
 
 export class YukilogAdminSubscriptions extends YukilogElement {
@@ -98,28 +166,50 @@ export class YukilogAdminSubscriptions extends YukilogElement {
   #mounted = false;
   #tab = 'subscribers'; // subscribers | deliveries
 
+  // Tab 1: 订阅者状态
   #subStatus = 'all'; // all | active | pending | unsubscribed
   #subChannel = 'all'; // all | articles | series | dynamics
   #subQuery = '';
   #subPage = 1;
   #subPageSize = 8;
   #subFit = null;
+  #subFitReady = false;
   #subTotalPages = 1;
+  #pinnedSubPage = 0;
 
+  // Tab 2: 聚合推送管理器状态
   #delStatus = 'all'; // all | sent | pending | problem | cancelled
-  #delKind = 'all'; // all | confirmation | reply | article | dynamic
+  #delChannel = 'all'; // all | article | series | dynamic | confirm | reply
+  #delAction = 'all'; // all | created | updated
   #delQuery = '';
   #delPage = 1;
   #delPageSize = 10;
-  #delFit = null;
+  #delTotal = 0;
   #delTotalPages = 1;
-  #subFitReady = false;
+  #delFit = null;
   #delFitReady = false;
-  #pinnedSubPage = 0;
   #pinnedDelPage = 0;
-  #switchingTab = false;
+  #lastDelViewport = { w: 0, h: 0 };
 
-  #pendingDeleteSub = null;
+  #dispatches = [];
+  #dispatchStats = null;
+  #dispatchesLoaded = false;
+  #dispatchesLoading = false;
+  #dispatchesError = '';
+  #fetchSeq = 0;
+  #statsSeq = 0;
+  #searchTimer = 0;
+
+  #expandedKeys = new Set();
+  #recipientCache = new Map(); // batch_key -> { status: 'loading'|'loaded'|'error', items: [], error?: string, refreshing?: boolean, seq: number }
+  #recipientSeq = 0;
+
+  #countdownTimer = 0;
+  #dueRefreshTimer = 0;
+  #dueRefreshedKeys = new Set();
+
+  #switchingTab = false;
+  #suppressDeliveryPatch = false;
 
   #applyParams(params, { pinPages = false } = {}) {
     const rawTab = params.get('tab') || '';
@@ -127,7 +217,8 @@ export class YukilogAdminSubscriptions extends YukilogElement {
     const rawStatus = params.get('status') || '';
     const rawDelStatus = params.get('delStatus') || '';
     const rawChannel = params.get('channel') || '';
-    const rawDelKind = params.get('delKind') || params.get('kind') || '';
+    const rawDelChannel = params.get('delChannel') || params.get('delKind') || params.get('kind') || '';
+    const rawDelAction = params.get('delAction') || params.get('action') || '';
     const rawQ = params.get('q') || '';
     const rawPage = parsePageParam(params.get('page'));
 
@@ -136,7 +227,8 @@ export class YukilogAdminSubscriptions extends YukilogElement {
     let nextSubQuery = this.#subQuery;
     let nextSubPage = this.#subPage;
     let nextDelStatus = this.#delStatus;
-    let nextDelKind = this.#delKind;
+    let nextDelChannel = this.#delChannel;
+    let nextDelAction = this.#delAction;
     let nextDelQuery = this.#delQuery;
     let nextDelPage = this.#delPage;
 
@@ -146,20 +238,28 @@ export class YukilogAdminSubscriptions extends YukilogElement {
         : VALID_DEL_STATUS.has(rawStatus)
           ? rawStatus
           : 'all';
-      nextDelKind = VALID_DEL_KIND.has(rawDelKind) ? rawDelKind : 'all';
+      nextDelChannel = normalizeDelChannel(rawDelChannel);
+      nextDelAction =
+        !isTransactionalChannel(nextDelChannel) && VALID_DEL_ACTION.has(rawDelAction)
+          ? rawDelAction
+          : 'all';
       nextDelQuery = rawQ;
       nextDelPage = rawPage;
       nextSubStatus = rawDelStatus && VALID_SUB_STATUS.has(rawStatus) ? rawStatus : 'all';
-      nextSubChannel = VALID_CHANNELS.has(rawChannel) ? rawChannel : 'all';
+      nextSubChannel = VALID_SUB_CHANNELS.has(rawChannel) ? rawChannel : 'all';
       nextSubQuery = '';
       nextSubPage = 1;
     } else {
       nextSubStatus = VALID_SUB_STATUS.has(rawStatus) ? rawStatus : 'all';
-      nextSubChannel = VALID_CHANNELS.has(rawChannel) ? rawChannel : 'all';
+      nextSubChannel = VALID_SUB_CHANNELS.has(rawChannel) ? rawChannel : 'all';
       nextSubQuery = rawQ;
       nextSubPage = rawPage;
       nextDelStatus = VALID_DEL_STATUS.has(rawDelStatus) ? rawDelStatus : 'all';
-      nextDelKind = VALID_DEL_KIND.has(rawDelKind) ? rawDelKind : 'all';
+      nextDelChannel = normalizeDelChannel(rawDelChannel);
+      nextDelAction =
+        !isTransactionalChannel(nextDelChannel) && VALID_DEL_ACTION.has(rawDelAction)
+          ? rawDelAction
+          : 'all';
       nextDelQuery = '';
       nextDelPage = 1;
     }
@@ -172,7 +272,8 @@ export class YukilogAdminSubscriptions extends YukilogElement {
       nextSubPage !== this.#subPage;
     const delChanged =
       nextDelStatus !== this.#delStatus ||
-      nextDelKind !== this.#delKind ||
+      nextDelChannel !== this.#delChannel ||
+      nextDelAction !== this.#delAction ||
       nextDelQuery !== this.#delQuery ||
       nextDelPage !== this.#delPage;
 
@@ -182,7 +283,8 @@ export class YukilogAdminSubscriptions extends YukilogElement {
     this.#subQuery = nextSubQuery;
     this.#subPage = nextSubPage;
     this.#delStatus = nextDelStatus;
-    this.#delKind = nextDelKind;
+    this.#delChannel = nextDelChannel;
+    this.#delAction = nextDelAction;
     this.#delQuery = nextDelQuery;
     this.#delPage = nextDelPage;
     this.#pinnedSubPage = pinPages && nextTab === 'subscribers' && nextSubPage > 1 ? nextSubPage : 0;
@@ -198,7 +300,8 @@ export class YukilogAdminSubscriptions extends YukilogElement {
         {
           tab: 'deliveries',
           delStatus: this.#delStatus,
-          delKind: this.#delKind,
+          delChannel: this.#delChannel,
+          delAction: isTransactionalChannel(this.#delChannel) ? 'all' : this.#delAction,
           q: this.#delQuery,
           page: this.#delPage,
         },
@@ -224,9 +327,11 @@ export class YukilogAdminSubscriptions extends YukilogElement {
     if (!this.#mounted) return;
     if (!diff.tabChanged && !diff.subChanged && !diff.delChanged) return;
 
+    this.#clearSearchTimer();
     this.#syncTabs();
     this.#syncTabPanes();
     if (this.#tab === 'subscribers') {
+      this.#stopCountdownTicker();
       this.#syncSubControls();
       this.#switchingTab = true;
       try {
@@ -237,6 +342,7 @@ export class YukilogAdminSubscriptions extends YukilogElement {
       }
       this.#renderSubscribers(0, true);
     } else {
+      this.#expandedKeys.clear();
       this.#syncDelControls();
       this.#switchingTab = true;
       try {
@@ -245,7 +351,7 @@ export class YukilogAdminSubscriptions extends YukilogElement {
       } finally {
         this.#switchingTab = false;
       }
-      this.#renderDeliveries(0, true);
+      void this.#fetchDispatches({ animate: true });
     }
   }
 
@@ -261,17 +367,68 @@ export class YukilogAdminSubscriptions extends YukilogElement {
           this.requestRender();
           return;
         }
-        this.#syncTabs();
-        if (kind === 'delivery-patch') {
-          this.#handleDeliveryPatch(event.detail.delivery);
+
+        if (kind === 'dispatches-changed') {
+          if (this.#tab === 'deliveries') {
+            void this.#fetchDispatches({ silent: true, animate: false, invalidateRecipients: true });
+          } else {
+            this.#recipientCache.clear();
+            void this.#fetchDispatchStatsOnly();
+          }
           return;
         }
-        if (this.#tab === 'subscribers') {
-          this.#syncSubControls();
-          this.#renderSubscribers(0, false);
-        } else {
-          this.#syncDelControls();
-          this.#renderDeliveries(0, false);
+
+        if (kind === 'delivery-patch') {
+          if (this.#suppressDeliveryPatch) return;
+          if (this.#tab === 'deliveries') {
+            void this.#fetchDispatches({ silent: true, animate: false, invalidateRecipients: true });
+          } else {
+            this.#recipientCache.clear();
+            void this.#fetchDispatchStatsOnly();
+          }
+          return;
+        }
+
+        if (kind === 'subscriber-remove') {
+          this.#syncTabs();
+          if (this.#tab === 'subscribers') {
+            this.#syncSubControls();
+            this.#renderSubscribers(0, false);
+          }
+          return;
+        }
+
+        if (kind === 'sse-sync') {
+          const scopes = Array.isArray(event?.detail?.scopes) ? event.detail.scopes : [];
+          const touchedSubs = scopes.includes('subscriptions');
+          const touchedDeliveries = touchedSubs || scopes.includes('deliveries');
+          if (!touchedSubs && !touchedDeliveries) return;
+
+          this.#syncTabs();
+          if (touchedSubs && this.#tab === 'subscribers') {
+            this.#syncSubControls();
+            this.#renderSubscribers(0, false);
+          }
+          if (touchedDeliveries) {
+            if (this.#tab === 'deliveries') {
+              void this.#fetchDispatches({ silent: true, animate: false, invalidateRecipients: true });
+            } else {
+              this.#recipientCache.clear();
+              void this.#fetchDispatchStatsOnly();
+            }
+          }
+          return;
+        }
+
+        if (kind === 'full') {
+          this.#syncTabs();
+          if (this.#tab === 'subscribers') {
+            this.#syncSubControls();
+            this.#renderSubscribers(0, false);
+            void this.#fetchDispatchStatsOnly();
+          } else {
+            void this.#fetchDispatches({ silent: true, animate: false, invalidateRecipients: true });
+          }
         }
       },
       { signal: this.signal },
@@ -281,7 +438,7 @@ export class YukilogAdminSubscriptions extends YukilogElement {
       'keydown',
       (e) => {
         if (e.metaKey || e.ctrlKey || e.altKey) return;
-        if (this.$('#sub-delete-modal')?.open) return;
+        if (document.querySelector('yukilog-confirm-modal[open]')) return;
         const target = e.composedPath?.()[0];
         const tag = target?.tagName || '';
         if (tag === 'INPUT' || tag === 'TEXTAREA' || target?.isContentEditable) return;
@@ -308,6 +465,89 @@ export class YukilogAdminSubscriptions extends YukilogElement {
     );
   }
 
+  onDisconnect() {
+    this.#clearSearchTimer();
+    this.#stopCountdownTicker();
+  }
+
+  #clearSearchTimer() {
+    if (this.#searchTimer) {
+      clearTimeout(this.#searchTimer);
+      this.#searchTimer = 0;
+    }
+  }
+
+  #stopCountdownTicker() {
+    if (this.#countdownTimer) {
+      clearInterval(this.#countdownTimer);
+      this.#countdownTimer = 0;
+    }
+    if (this.#dueRefreshTimer) {
+      clearTimeout(this.#dueRefreshTimer);
+      this.#dueRefreshTimer = 0;
+    }
+  }
+
+  #syncCountdownTicker() {
+    const hasReservoir =
+      this.#tab === 'deliveries' && this.#dispatches.some((b) => Boolean(b.in_reservoir));
+
+    // 清理已离开蓄水池的到期标记
+    const activeReservoirKeys = new Set(
+      this.#dispatches.filter((b) => b.in_reservoir).map((b) => b.batch_key),
+    );
+    for (const key of [...this.#dueRefreshedKeys]) {
+      if (!activeReservoirKeys.has(key)) this.#dueRefreshedKeys.delete(key);
+    }
+
+    if (!hasReservoir) {
+      this.#stopCountdownTicker();
+      return;
+    }
+    if (!this.#countdownTimer) {
+      this.#countdownTimer = setInterval(() => this.#tickCountdowns(), 1000);
+    }
+  }
+
+  #tickCountdowns() {
+    if (this.#tab !== 'deliveries' || !this.isConnected) {
+      this.#stopCountdownTicker();
+      return;
+    }
+    const c = ADMIN_COPY.subscriptions;
+    const nowMs = Date.now();
+    const els = new Map();
+    for (const el of this.$$('[data-countdown-for]')) {
+      const key = el.dataset.countdownFor;
+      if (key) els.set(key, el);
+    }
+
+    let anyJustHitDue = false;
+    for (const batch of this.#dispatches) {
+      if (!batch.in_reservoir) continue;
+      const mmss = formatCountdown(batch.scheduled_at, nowMs);
+      const nextText = mmss ? c.reservoirBadge(mmss) : c.reservoirDueBadge;
+      const el = els.get(batch.batch_key);
+      if (el) {
+        if (el.textContent !== nextText) el.textContent = nextText;
+        el.classList.toggle('is-due', !mmss);
+      }
+      if (!mmss && !this.#dueRefreshedKeys.has(batch.batch_key)) {
+        this.#dueRefreshedKeys.add(batch.batch_key);
+        anyJustHitDue = true;
+      }
+    }
+
+    if (anyJustHitDue && !this.#dueRefreshTimer) {
+      this.#dueRefreshTimer = setTimeout(() => {
+        this.#dueRefreshTimer = 0;
+        if (this.isConnected && this.#tab === 'deliveries') {
+          void this.#fetchDispatches({ silent: true, animate: false, invalidateRecipients: true });
+        }
+      }, DUE_REFRESH_DELAY_MS);
+    }
+  }
+
   #goSubPage(next) {
     this.#pinnedSubPage = 0;
     const clamped = Math.max(1, Math.min(this.#subTotalPages, next));
@@ -324,8 +564,9 @@ export class YukilogAdminSubscriptions extends YukilogElement {
     if (clamped === this.#delPage) return;
     const dir = clamped > this.#delPage ? 1 : -1;
     this.#delPage = clamped;
+    this.#expandedKeys.clear();
     this.#syncHash();
-    this.#renderDeliveries(dir, true);
+    void this.#fetchDispatches({ direction: dir, animate: true });
   }
 
   #renderEmailAvatar(email, size = 'md') {
@@ -382,9 +623,10 @@ export class YukilogAdminSubscriptions extends YukilogElement {
     const tabs = this.$('#subs-tabs');
     if (!tabs) return;
     const c = ADMIN_COPY.subscriptions;
+    const delCount = this.#dispatchStats?.total_batches ?? adminStore.deliveries.length;
     tabs.items = [
       { value: 'subscribers', label: c.tabSubscribers, count: adminStore.subscribers.length },
-      { value: 'deliveries', label: c.tabDeliveries, count: adminStore.deliveries.length },
+      { value: 'deliveries', label: c.tabDeliveries, count: delCount },
     ];
     tabs.value = this.#tab;
   }
@@ -464,7 +706,7 @@ export class YukilogAdminSubscriptions extends YukilogElement {
       return;
     }
 
-    // 统计每位订阅者的投递次数
+    // 兜底计数（优先采用后端精准统计的 sub.delivery_count）
     const delCountBySub = new Map();
     for (const del of adminStore.deliveries) {
       if (del.subscriber_id) {
@@ -482,7 +724,7 @@ export class YukilogAdminSubscriptions extends YukilogElement {
           ${pageItems.map((sub) => {
             const { local, domain } = splitEmail(sub.email);
             const statusTone = sub.status === 'active' ? 'is-pub' : sub.status === 'pending' ? 'is-warn' : 'is-muted';
-            const delCount = delCountBySub.get(sub.id) || 0;
+            const delCount = sub.delivery_count ?? (delCountBySub.get(sub.id) || 0);
             return html`
               <article class="sub-card">
                 <div class="sub-top">
@@ -493,18 +735,21 @@ export class YukilogAdminSubscriptions extends YukilogElement {
                       <span class="sub-email">
                         <strong>${local}</strong><span class="sub-domain">${domain}</span>
                       </span>
-                      <span class="s-badge ${statusTone}">${COMMON_COPY.status[sub.status] || sub.status}</span>
+                      <span class="s-badge ${statusTone}">${subStatusLabel(sub.status)}</span>
+                      ${sub.has_pending_change
+                        ? html`<yukilog-badge size="xs" tone="warn">${c.subPendingChangeBadge}</yukilog-badge>`
+                        : ''}
                     </div>
 
                     <div class="sub-channels">
                       ${sub.subscribe_articles
-                        ? html`<button class="chan-pill is-sky ${this.#subChannel === 'articles' ? 'is-active' : ''}" type="button" data-pick-chan="articles">${c.channelArticles}</button>`
+                        ? html`<button class="chan-pill is-sky is-filter-btn ${this.#subChannel === 'articles' ? 'is-active' : ''}" type="button" data-pick-chan="articles">${c.channelArticles}</button>`
                         : ''}
                       ${sub.subscribe_series
-                        ? html`<button class="chan-pill is-indigo ${this.#subChannel === 'series' ? 'is-active' : ''}" type="button" data-pick-chan="series">${c.channelSeries}</button>`
+                        ? html`<button class="chan-pill is-indigo is-filter-btn ${this.#subChannel === 'series' ? 'is-active' : ''}" type="button" data-pick-chan="series">${c.channelSeries}</button>`
                         : ''}
                       ${sub.subscribe_dynamics
-                        ? html`<button class="chan-pill is-rose ${this.#subChannel === 'dynamics' ? 'is-active' : ''}" type="button" data-pick-chan="dynamics">${c.channelDynamics}</button>`
+                        ? html`<button class="chan-pill is-rose is-filter-btn ${this.#subChannel === 'dynamics' ? 'is-active' : ''}" type="button" data-pick-chan="dynamics">${c.channelDynamics}</button>`
                         : ''}
                     </div>
                   </div>
@@ -574,12 +819,15 @@ export class YukilogAdminSubscriptions extends YukilogElement {
     for (const btn of host.querySelectorAll('[data-view-del-email]')) {
       btn.addEventListener('click', () => {
         const email = btn.dataset.viewDelEmail || '';
+        this.#clearSearchTimer();
         this.#pinnedDelPage = 0;
         this.#tab = 'deliveries';
         this.#delQuery = email;
         this.#delStatus = 'all';
-        this.#delKind = 'all';
+        this.#delChannel = 'all';
+        this.#delAction = 'all';
         this.#delPage = 1;
+        this.#expandedKeys.clear();
         this.#syncHash();
         this.#syncTabs();
         this.#syncTabPanes();
@@ -591,17 +839,16 @@ export class YukilogAdminSubscriptions extends YukilogElement {
         } finally {
           this.#switchingTab = false;
         }
-        this.#renderDeliveries(0, true);
+        void this.#fetchDispatches({ animate: true });
       });
     }
 
     for (const btn of host.querySelectorAll('[data-del-sub]')) {
       btn.addEventListener('click', () => {
-        this.#pendingDeleteSub = { id: btn.dataset.delSub, email: btn.dataset.email || '' };
-        const msg = this.$('#sub-delete-msg');
-        if (msg) msg.textContent = c.deleteSubscriberConfirm(this.#pendingDeleteSub.email);
-        const modal = this.$('#sub-delete-modal');
-        if (modal) modal.open = true;
+        const id = btn.dataset.delSub || '';
+        const email = btn.dataset.email || '';
+        if (!id) return;
+        void this.#confirmDeleteSubscriber(id, email);
       });
     }
 
@@ -614,186 +861,809 @@ export class YukilogAdminSubscriptions extends YukilogElement {
     }
   }
 
-  // ===== Tab 2: 投递记录 =====
-
-  #deliveryContext(del, subMap, artMap, dynMap) {
+  async #confirmDeleteSubscriber(id, email) {
     const c = ADMIN_COPY.subscriptions;
-    const recipient = del.recipient_email || subMap.get(del.subscriber_id)?.email || c.unknownRecipient;
-    if (isConfirmDelivery(del)) {
-      return {
-        recipient,
-        kindLabel: c.kindBadgeConfirm,
-        kindTone: 'is-muted',
-        targetText: c.confirmMailDesc,
-        targetHref: '',
-      };
-    }
-    if (isReplyDelivery(del)) {
-      const art = del.article_id ? artMap.get(del.article_id) : null;
-      const dyn = del.dynamic_id ? dynMap.get(del.dynamic_id) : null;
-      const targetText = art
-        ? `${c.replyMailDesc} · 《${art.title}》`
-        : dyn
-          ? `${c.replyMailDesc} · ${cleanSnippet(dyn.content_markdown) || c.deletedDynamic}`
-          : c.replyMailDesc;
-      const targetHref = art ? `#/articles/${art.id}` : dyn ? `#/dynamics/${dyn.id}` : '#/comments';
-      return {
-        recipient,
-        kindLabel: c.kindBadgeReply,
-        kindTone: 'is-amber',
-        targetText,
-        targetHref,
-      };
-    }
-    if (del.article_id) {
-      const art = artMap.get(del.article_id);
-      const isSeries = Boolean(art?.series_id);
-      return {
-        recipient,
-        kindLabel: isSeries ? c.kindBadgeSeries : c.kindBadgeArticle,
-        kindTone: isSeries ? 'is-indigo' : 'is-sky',
-        targetText: art ? `《${art.title}》` : c.deletedArticle,
-        targetHref: art ? `#/articles/${art.id}` : '',
-      };
-    }
-    if (del.dynamic_id) {
-      const dyn = dynMap.get(del.dynamic_id);
-      return {
-        recipient,
-        kindLabel: c.kindBadgeDynamic,
-        kindTone: 'is-rose',
-        targetText: dyn ? cleanSnippet(dyn.content_markdown) : c.deletedDynamic,
-        targetHref: dyn ? `#/dynamics/${dyn.id}` : '',
-      };
-    }
-    return {
-      recipient,
-      kindLabel: del.kind,
-      kindTone: 'is-muted',
-      targetText: '',
-      targetHref: '',
-    };
+    const ok = await confirmModal({
+      title: c.deleteTitle,
+      message: c.deleteSubscriberConfirm(email),
+      confirmText: COMMON_COPY.actions.delete,
+      cancelText: COMMON_COPY.actions.cancel,
+      tone: 'danger',
+    });
+    if (!ok) return;
+    void adminStore.runQuiet(async () => {
+      await adminApi.deleteSubscriber(id);
+      adminStore.removeSubscriber(id);
+    }, COMMON_COPY.status.deleted);
   }
 
-  #matchesDelFilters(del, ctx) {
-    if (this.#delStatus === 'sent' && del.status !== 'sent') return false;
-    if (this.#delStatus === 'pending' && !['pending', 'sending'].includes(del.status)) return false;
-    if (this.#delStatus === 'problem' && !['failed', 'uncertain'].includes(del.status)) return false;
-    if (this.#delStatus === 'cancelled' && del.status !== 'cancelled') return false;
+  // ===== Tab 2: 投递记录（聚合推送管理器） =====
 
-    if (this.#delKind === 'confirmation' && !isConfirmDelivery(del)) return false;
-    if (this.#delKind === 'reply' && !isReplyDelivery(del)) return false;
-    if (this.#delKind === 'article' && !isArticleDelivery(del)) return false;
-    if (this.#delKind === 'dynamic' && !isDynamicDelivery(del)) return false;
-
-    const q = this.#delQuery.trim().toLowerCase();
-    if (q) {
-      const hay = `${ctx.recipient} ${ctx.targetText} ${del.last_error || ''}`.toLowerCase();
-      if (!hay.includes(q)) return false;
+  async #fetchDispatchStatsOnly() {
+    const seq = ++this.#statsSeq;
+    const seenFetchSeq = this.#fetchSeq;
+    try {
+      const res = await adminApi.listDispatches({ page: 1, page_size: 1 });
+      if (seq !== this.#statsSeq || seenFetchSeq !== this.#fetchSeq || !this.isConnected) return;
+      if (res?.stats) {
+        this.#dispatchStats = res.stats;
+        this.#syncTabs();
+        if (this.#tab === 'deliveries') this.#syncDelControls();
+      }
+    } catch {
+      // 仅用于 Tab 徽章计数，静默忽略
     }
-    return true;
+  }
+
+  #prepareInvalidateRecipients(invalidate) {
+    if (!invalidate) return;
+    for (const [key, entry] of [...this.#recipientCache.entries()]) {
+      if (this.#expandedKeys.has(key) && entry?.status === 'loaded') {
+        this.#recipientCache.set(key, { ...entry, stale: true });
+      } else {
+        this.#recipientCache.delete(key);
+      }
+    }
+  }
+
+  async #fetchDispatches({
+    direction = 0,
+    animate = true,
+    silent = false,
+    invalidateRecipients = false,
+  } = {}) {
+    const seq = ++this.#fetchSeq;
+    this.#prepareInvalidateRecipients(invalidateRecipients);
+
+    if (!silent) {
+      this.#dispatchesLoading = true;
+      this.#dispatchesError = '';
+      if (!this.#dispatchesLoaded) {
+        this.#renderDeliveries(0, false);
+      } else {
+        this.$('#del-list-host')?.classList.add('is-fetching');
+      }
+    }
+
+    try {
+      const res = await adminApi.listDispatches({
+        page: this.#delPage,
+        page_size: this.#delPageSize,
+        channel: this.#delChannel,
+        action: isTransactionalChannel(this.#delChannel) ? 'all' : this.#delAction,
+        status: this.#delStatus,
+        q: this.#delQuery,
+      });
+
+      if (seq !== this.#fetchSeq || !this.isConnected) return;
+
+      const total = Number(res?.total) || 0;
+      const totalPages = Math.max(1, Number(res?.total_pages) || 1);
+
+      // 若当前页码超出筛选后总页数，自动回落至有效末页并同步 hash
+      if (total > 0 && this.#delPage > totalPages) {
+        this.#delPage = totalPages;
+        this.#delTotal = total;
+        this.#delTotalPages = totalPages;
+        if (res?.stats) this.#dispatchStats = res.stats;
+        this.#syncHash();
+        void this.#fetchDispatches({ direction: 0, animate: false, silent, invalidateRecipients: false });
+        return;
+      }
+
+      this.#dispatches = Array.isArray(res?.items) ? res.items : [];
+      this.#delTotal = total;
+      this.#delTotalPages = totalPages;
+      this.#dispatchStats = res?.stats || this.#dispatchStats;
+      this.#dispatchesLoaded = true;
+      this.#dispatchesLoading = false;
+      this.#dispatchesError = '';
+      this.$('#del-list-host')?.classList.remove('is-fetching');
+
+      this.#syncTabs();
+      this.#syncDelControls();
+      this.#renderDeliveries(direction, animate);
+      this.#syncCountdownTicker();
+
+      // 静默同步后自动刷新当前仍处于展开状态的非蓄水批次明细
+      if (invalidateRecipients) {
+        for (const batch of this.#dispatches) {
+          if (this.#expandedKeys.has(batch.batch_key) && !batch.in_reservoir) {
+            const cached = this.#recipientCache.get(batch.batch_key);
+            if (!cached || cached.stale) {
+              void this.#loadBatchRecipients(batch.batch_key, { force: true, silent: true });
+            }
+          }
+        }
+      }
+    } catch (err) {
+      if (seq !== this.#fetchSeq || !this.isConnected) return;
+      this.#dispatchesLoading = false;
+      this.$('#del-list-host')?.classList.remove('is-fetching');
+      for (const b of this.$$('#del-list-host yukilog-button[loading]')) {
+        b.removeAttribute('loading');
+      }
+      if (!silent) {
+        this.#dispatchesError = err?.message || COMMON_COPY.status.networkError;
+        this.#renderDeliveries(0, false);
+      }
+    }
   }
 
   #syncDelControls() {
     const c = ADMIN_COPY.subscriptions;
-    const all = adminStore.deliveries;
+    const stats = this.#dispatchStats;
+    const byCh = stats?.by_channel;
+    const byCa = stats?.by_channel_action;
+    const bySt = stats?.by_status;
+    const byAct = stats?.by_action;
 
+    // 事务型频道不支持创建/更新性质筛选，自动归零并隐藏下拉
+    const transactional = isTransactionalChannel(this.#delChannel);
+    if (transactional && this.#delAction !== 'all') {
+      this.#delAction = 'all';
+    }
+
+    // Row 1: 频道 × 性质双维统计芯片条
+    const stripHost = this.$('#del-channel-strip');
+    if (stripHost) {
+      const chips = [
+        { key: 'all', label: c.delChannelAll, tone: 'is-neutral', total: byCh?.all, sub: null },
+        {
+          key: 'article',
+          label: c.delChannelArticle,
+          tone: 'is-sky',
+          total: byCh?.article,
+          sub: byCa ? [c.statCreatedShort(byCa.article_created ?? 0), c.statUpdatedShort(byCa.article_updated ?? 0)] : null,
+        },
+        {
+          key: 'series',
+          label: c.delChannelSeries,
+          tone: 'is-indigo',
+          total: byCh?.series,
+          sub: byCa ? [c.statCreatedShort(byCa.series_created ?? 0), c.statUpdatedShort(byCa.series_updated ?? 0)] : null,
+        },
+        {
+          key: 'dynamic',
+          label: c.delChannelDynamic,
+          tone: 'is-rose',
+          total: byCh?.dynamic,
+          sub: byCa ? [c.statCreatedShort(byCa.dynamic_created ?? 0), c.statUpdatedShort(byCa.dynamic_updated ?? 0)] : null,
+        },
+        { key: 'confirm', label: c.delChannelConfirm, tone: 'is-muted', total: byCh?.confirm, sub: null },
+        { key: 'reply', label: c.delChannelReply, tone: 'is-amber', total: byCh?.reply, sub: null },
+      ];
+
+      renderInto(
+        stripHost,
+        html`
+          <div class="channel-chips" role="group">
+            ${chips.map((chip) => {
+              const active = this.#delChannel === chip.key;
+              return html`
+                <button
+                  class="ch-chip ${chip.tone} ${active ? 'is-active' : ''}"
+                  type="button"
+                  data-del-channel="${chip.key}"
+                  aria-pressed="${active ? 'true' : 'false'}"
+                >
+                  <span class="ch-chip-top">
+                    <span class="ch-dot" aria-hidden="true"></span>
+                    <span class="ch-label">${chip.label}</span>
+                    ${chip.total !== undefined && chip.total !== null
+                      ? html`<span class="ch-count">${chip.total}</span>`
+                      : ''}
+                  </span>
+                  ${chip.sub
+                    ? html`<span class="ch-chip-sub">${chip.sub[0]} · ${chip.sub[1]}</span>`
+                    : ''}
+                </button>
+              `;
+            })}
+          </div>
+          ${stats
+            ? html`<span class="dispatch-total-meta">${c.statTotalBatches(stats.total_batches ?? 0, stats.total_deliveries ?? 0)}</span>`
+            : ''}
+        `,
+      );
+
+      for (const btn of stripHost.querySelectorAll('[data-del-channel]')) {
+        btn.addEventListener('click', () => {
+          const next = btn.dataset.delChannel || 'all';
+          if (next === this.#delChannel) return;
+          this.#pinnedDelPage = 0;
+          this.#delChannel = next;
+          if (isTransactionalChannel(next)) this.#delAction = 'all';
+          this.#delPage = 1;
+          this.#expandedKeys.clear();
+          this.#syncHash();
+          this.#syncDelControls();
+          void this.#fetchDispatches({ animate: true });
+        });
+      }
+    }
+
+    // Row 2: 状态分段 + 推送性质选择
     const seg = this.$('#del-status');
     if (seg) {
       seg.options = [
-        { value: 'all', label: c.delStatusAll, count: all.length },
-        { value: 'sent', label: c.delStatusSent, count: all.filter((d) => d.status === 'sent').length },
-        { value: 'pending', label: c.delStatusPending, count: all.filter((d) => ['pending', 'sending'].includes(d.status)).length },
-        { value: 'problem', label: c.delStatusProblem, count: all.filter((d) => ['failed', 'uncertain'].includes(d.status)).length },
-        { value: 'cancelled', label: c.delStatusCancelled, count: all.filter((d) => d.status === 'cancelled').length },
+        { value: 'all', label: c.delStatusAll, count: bySt ? bySt.all : undefined },
+        { value: 'sent', label: c.delStatusSent, count: bySt ? bySt.sent : undefined },
+        { value: 'pending', label: c.delStatusPending, count: bySt ? bySt.pending : undefined },
+        { value: 'problem', label: c.delStatusProblem, count: bySt ? bySt.problem : undefined },
+        { value: 'cancelled', label: c.delStatusCancelled, count: bySt ? bySt.cancelled : undefined },
       ];
       seg.value = this.#delStatus;
     }
 
-    const kindSel = this.$('#del-kind');
-    if (kindSel) {
-      kindSel.options = [
-        { value: 'all', label: c.delKindAll, meta: String(all.length) },
-        { value: 'article', label: c.delKindArticle, meta: String(all.filter(isArticleDelivery).length) },
-        { value: 'dynamic', label: c.delKindDynamic, meta: String(all.filter(isDynamicDelivery).length) },
-        { value: 'reply', label: c.delKindReply, meta: String(all.filter(isReplyDelivery).length) },
-        { value: 'confirmation', label: c.delKindConfirm, meta: String(all.filter(isConfirmDelivery).length) },
+    const actionSel = this.$('#del-action');
+    if (actionSel) {
+      actionSel.options = [
+        { value: 'all', label: c.delActionAll, meta: byAct ? String(byAct.all ?? 0) : '' },
+        { value: 'created', label: c.delActionCreated, meta: byAct ? String(byAct.created ?? 0) : '' },
+        { value: 'updated', label: c.delActionUpdated, meta: byAct ? String(byAct.updated ?? 0) : '' },
       ];
-      kindSel.value = this.#delKind;
+      actionSel.value = this.#delAction;
+      actionSel.toggleAttribute('disabled', transactional);
+      actionSel.classList.toggle('is-hidden', transactional);
     }
   }
 
-  #renderDelStatusBadge(del) {
-    const cls =
-      del.status === 'sent'
-        ? 'is-pub'
-        : del.status === 'failed'
-          ? 'is-danger'
-          : del.status === 'cancelled'
-            ? 'is-muted'
-            : del.status === 'pending' || del.status === 'sending'
-              ? 'is-sky'
-              : 'is-warn';
-    return html`<span class="s-badge ${cls}">${COMMON_COPY.status[del.status] || del.status}</span>`;
-  }
-
-  #renderDelOps(del) {
+  #renderBatchProgress(batch) {
     const c = ADMIN_COPY.subscriptions;
+    const counts = batch.counts || { total: 0, sent: 0, pending: 0, failed: 0, uncertain: 0, cancelled: 0 };
+
+    if (batch.in_reservoir) {
+      const mmss = formatCountdown(batch.scheduled_at);
+      const text = mmss ? c.reservoirBadge(mmss) : c.reservoirDueBadge;
+      return html`
+        <span
+          class="prog-pill is-reservoir ${mmss ? '' : 'is-due'}"
+          data-countdown-for="${batch.batch_key}"
+        >${text}</span>
+        <span class="prog-pill is-audience">${c.reservoirAudience(batch.estimated_recipients || 0)}</span>
+      `;
+    }
+
+    if (!counts.total) {
+      return html`<span class="prog-pill is-muted">${c.batchEmptyRecipients}</span>`;
+    }
+
+    const allSent = counts.sent === counts.total;
     return html`
-      ${del.status !== 'sent' && del.status !== 'sending'
-        ? html`<yukilog-button size="sm" tone="secondary" data-retry="${del.id}">${c.retry}</yukilog-button>`
-        : ''}
-      ${del.status !== 'sent' && del.status !== 'cancelled'
-        ? html`<yukilog-button size="sm" tone="danger" data-cancel="${del.id}">${c.cancel}</yukilog-button>`
-        : ''}
+      <span class="prog-pill ${allSent ? 'is-success' : 'is-neutral'}">${c.batchProgress(counts.sent, counts.total)}</span>
+      ${counts.pending > 0 ? html`<span class="prog-pill is-sky">${c.batchPendingCount(counts.pending)}</span>` : ''}
+      ${counts.failed > 0 ? html`<span class="prog-pill is-danger">${c.batchFailedCount(counts.failed)}</span>` : ''}
+      ${counts.uncertain > 0 ? html`<span class="prog-pill is-warn">${c.batchUncertainCount(counts.uncertain)}</span>` : ''}
+      ${counts.cancelled > 0 ? html`<span class="prog-pill is-muted">${c.batchCancelledCount(counts.cancelled)}</span>` : ''}
     `;
   }
 
-  #handleDeliveryPatch(del) {
-    if (this.#tab !== 'deliveries') return;
-    this.#syncDelControls();
-    const row = this.$(`article.del-row[data-del-id="${del.id}"]`);
-    const subMap = new Map(adminStore.subscribers.map((s) => [s.id, s]));
-    const artMap = new Map(adminStore.articles.map((a) => [a.id, a]));
-    const dynMap = new Map(adminStore.dynamics.map((d) => [d.id, d]));
-    const ctx = this.#deliveryContext(del, subMap, artMap, dynMap);
-
-    if (row && this.#matchesDelFilters(del, ctx)) {
-      const statusSlot = row.querySelector('.del-status-slot');
-      if (statusSlot) renderInto(statusSlot, this.#renderDelStatusBadge(del));
-      const opsSlot = row.querySelector('.del-ops');
-      if (opsSlot) {
-        renderInto(opsSlot, this.#renderDelOps(del));
-        this.#bindDelOps(opsSlot);
-      }
-      return;
+  #renderBatchTimestamp(batch) {
+    const c = ADMIN_COPY.subscriptions;
+    if (batch.in_reservoir) {
+      return html`
+        ${batch.scheduled_at
+          ? html`<span>${c.scheduledAt(formatDate(batch.scheduled_at, { withTime: true }))}</span><span aria-hidden="true">·</span>`
+          : ''}
+        <span>${c.createdAt(formatDate(batch.created_at, { withTime: true }))}</span>
+      `;
     }
-    this.#renderDeliveries(0, false);
+    if (batch.dispatched_at) {
+      const label =
+        batch.delivery_id && !batch.dispatch_id
+          ? c.sentAt(formatDate(batch.dispatched_at, { withTime: true }))
+          : c.dispatchedAt(formatDate(batch.dispatched_at, { withTime: true }));
+      return html`<span>${label}</span>`;
+    }
+    return html`<span>${c.createdAt(formatDate(batch.created_at, { withTime: true }))}</span>`;
   }
 
-  #bindDelOps(scope) {
+  #renderBatchOps(batch) {
     const c = ADMIN_COPY.subscriptions;
-    for (const btn of scope.querySelectorAll('[data-retry]')) {
+    const counts = batch.counts || { total: 0, sent: 0, pending: 0, failed: 0, uncertain: 0, cancelled: 0 };
+    const failedTotal = (counts.failed || 0) + (counts.uncertain || 0);
+
+    // 1. 蓄水池待展开批次
+    if (batch.in_reservoir && batch.dispatch_id) {
+      return html`
+        <yukilog-button
+          size="xs"
+          tone="primary"
+          data-act="send-now"
+          data-batch-key="${batch.batch_key}"
+        >${c.batchSendNow}</yukilog-button>
+        <yukilog-button
+          size="xs"
+          tone="danger"
+          data-act="cancel-batch"
+          data-batch-key="${batch.batch_key}"
+        >${c.batchCancel}</yukilog-button>
+      `;
+    }
+
+    // 2. 已展开正式批次
+    if (!batch.in_reservoir && batch.dispatch_id) {
+      return html`
+        ${failedTotal > 0
+          ? html`<yukilog-button
+              size="xs"
+              tone="secondary"
+              data-act="retry-batch"
+              data-batch-key="${batch.batch_key}"
+            >${c.batchRetryFailed(failedTotal)}</yukilog-button>`
+          : ''}
+        ${counts.pending > 0
+          ? html`<yukilog-button
+              size="xs"
+              tone="danger"
+              data-act="cancel-batch"
+              data-batch-key="${batch.batch_key}"
+            >${c.batchCancel}</yukilog-button>`
+          : ''}
+      `;
+    }
+
+    // 3. 单条事务性投递（确认信 / 评论回复 / 孤儿单行）
+    if (batch.delivery_id && !batch.dispatch_id) {
+      return html`
+        ${batch.status !== 'sent'
+          ? html`<yukilog-button
+              size="xs"
+              tone="secondary"
+              data-act="retry-single"
+              data-batch-key="${batch.batch_key}"
+            >${c.retry}</yukilog-button>`
+          : ''}
+        ${batch.status !== 'sent' && batch.status !== 'cancelled'
+          ? html`<yukilog-button
+              size="xs"
+              tone="danger"
+              data-act="cancel-single"
+              data-batch-key="${batch.batch_key}"
+            >${c.cancel}</yukilog-button>`
+          : ''}
+      `;
+    }
+
+    return '';
+  }
+
+  #renderDrawerContent(batch) {
+    const c = ADMIN_COPY.subscriptions;
+
+    if (batch.in_reservoir) {
+      return html`<p class="drawer-notice">${c.batchNoRecipientsYet}</p>`;
+    }
+
+    const entry = this.#recipientCache.get(batch.batch_key);
+    if (!entry || entry.status === 'loading') {
+      return html`
+        <div class="drawer-loading">
+          <yukilog-skeleton lines="3" height="28"></yukilog-skeleton>
+          <span>${c.batchLoadingRecipients}</span>
+        </div>
+      `;
+    }
+
+    if (entry.status === 'error') {
+      return html`
+        <div class="drawer-error">
+          <span>${entry.error || COMMON_COPY.status.networkError}</span>
+          <yukilog-button
+            size="xs"
+            tone="secondary"
+            data-act="reload-drawer"
+            data-batch-key="${batch.batch_key}"
+          >${COMMON_COPY.actions.refresh}</yukilog-button>
+        </div>
+      `;
+    }
+
+    const items = entry.items || [];
+    if (!items.length) {
+      return html`<p class="drawer-notice">${c.batchNoRecipientsDispatched}</p>`;
+    }
+
+    return html`
+      <div class="recip-list">
+        ${items.map((del) => {
+          const email = del.recipient_email || c.unknownRecipient;
+          const { local, domain } = splitEmail(email);
+          const st = deliveryStatusMeta(del.status);
+          const canRetry = del.status !== 'sent' && del.status !== 'sending';
+          const canCancel = del.status !== 'sent' && del.status !== 'cancelled';
+          return html`
+            <div class="recip-row" data-delivery-id="${del.id}">
+              ${this.#renderEmailAvatar(email, 'sm')}
+
+              <div class="recip-main">
+                <div class="recip-top">
+                  <span class="recip-email"><strong>${local}</strong><span class="sub-domain">${domain}</span></span>
+                  <span class="recip-meta">
+                    <span>${c.attempts(del.attempt_count)}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>${del.sent_at
+                      ? c.sentAt(formatDate(del.sent_at, { withTime: true }))
+                      : c.createdAt(formatDate(del.created_at, { withTime: true }))}</span>
+                  </span>
+                </div>
+                ${del.last_error ? html`<p class="recip-err">${del.last_error}</p>` : ''}
+              </div>
+
+              <div class="recip-right">
+                <span class="s-badge ${st.cls}">${st.label}</span>
+                <div class="recip-ops">
+                  ${canRetry
+                    ? html`<yukilog-button
+                        size="xs"
+                        tone="secondary"
+                        data-act="retry-recip"
+                        data-batch-key="${batch.batch_key}"
+                        data-delivery-id="${del.id}"
+                      >${c.retry}</yukilog-button>`
+                    : ''}
+                  ${canCancel
+                    ? html`<yukilog-button
+                        size="xs"
+                        tone="danger"
+                        data-act="cancel-recip"
+                        data-batch-key="${batch.batch_key}"
+                        data-delivery-id="${del.id}"
+                      >${c.cancel}</yukilog-button>`
+                    : ''}
+                </div>
+              </div>
+            </div>
+          `;
+        })}
+      </div>
+    `;
+  }
+
+  #findBatch(batchKey) {
+    return this.#dispatches.find((b) => b.batch_key === batchKey) || null;
+  }
+
+  #findDrawerHost(batchKey) {
+    const host = this.$('#del-list-host');
+    if (!host) return null;
+    for (const el of host.querySelectorAll('[data-drawer-body]')) {
+      if (el.dataset.drawerBody === batchKey) return el;
+    }
+    return null;
+  }
+
+  #renderDrawerSlot(batchKey) {
+    const drawerHost = this.#findDrawerHost(batchKey);
+    const batch = this.#findBatch(batchKey);
+    if (!drawerHost || !batch) return;
+    renderInto(drawerHost, this.#renderDrawerContent(batch));
+    this.#bindAvatarEvents(drawerHost);
+    this.#bindDrawerEvents(drawerHost, batchKey);
+  }
+
+  async #loadBatchRecipients(batchKey, { force = false, silent = false } = {}) {
+    const existing = this.#recipientCache.get(batchKey);
+    if (!force && existing && existing.status === 'loaded' && !existing.stale) {
+      return;
+    }
+    const seq = ++this.#recipientSeq;
+    const preserveLoaded = silent && existing?.status === 'loaded';
+    this.#recipientCache.set(batchKey, {
+      status: preserveLoaded ? 'loaded' : 'loading',
+      items: preserveLoaded ? existing.items : [],
+      refreshing: true,
+      stale: false,
+      seq,
+    });
+    if (!preserveLoaded) {
+      this.#renderDrawerSlot(batchKey);
+    }
+
+    try {
+      const items = await adminApi.listBatchDeliveries(batchKey);
+      const cur = this.#recipientCache.get(batchKey);
+      if (!this.isConnected || (cur && cur.seq !== seq)) return;
+      this.#recipientCache.set(batchKey, {
+        status: 'loaded',
+        items: Array.isArray(items) ? items : [],
+        refreshing: false,
+        stale: false,
+        seq,
+      });
+      if (this.#expandedKeys.has(batchKey)) {
+        this.#renderDrawerSlot(batchKey);
+      }
+    } catch (err) {
+      const cur = this.#recipientCache.get(batchKey);
+      if (!this.isConnected || (cur && cur.seq !== seq)) return;
+      if (!preserveLoaded) {
+        this.#recipientCache.set(batchKey, {
+          status: 'error',
+          items: [],
+          error: err?.message || COMMON_COPY.status.networkError,
+          refreshing: false,
+          stale: false,
+          seq,
+        });
+        if (this.#expandedKeys.has(batchKey)) {
+          this.#renderDrawerSlot(batchKey);
+        }
+      }
+    }
+  }
+
+  #toggleBatchDrawer(batchKey, btn) {
+    const batch = this.#findBatch(batchKey);
+    if (!batch) return;
+    const c = ADMIN_COPY.subscriptions;
+    const card = btn.closest('.batch-card');
+    const wrap = card?.querySelector('.batch-drawer-wrap');
+    const willOpen = !this.#expandedKeys.has(batchKey);
+
+    if (willOpen) {
+      this.#expandedKeys.add(batchKey);
+      if (card) card.classList.add('is-expanded');
+      if (wrap) wrap.removeAttribute('inert');
+      btn.classList.add('is-open');
+      btn.setAttribute('aria-expanded', 'true');
+      const labelEl = btn.querySelector('.expand-label');
+      if (labelEl) labelEl.textContent = c.batchCollapse;
+
+      this.#renderDrawerSlot(batchKey);
+      if (!batch.in_reservoir) {
+        void this.#loadBatchRecipients(batchKey);
+      }
+    } else {
+      this.#expandedKeys.delete(batchKey);
+      if (card) card.classList.remove('is-expanded');
+      if (wrap) wrap.setAttribute('inert', '');
+      btn.classList.remove('is-open');
+      btn.setAttribute('aria-expanded', 'false');
+      const labelEl = btn.querySelector('.expand-label');
+      if (labelEl) labelEl.textContent = c.batchExpand;
+    }
+  }
+
+  async #handleSendNow(batch, btn) {
+    if (!batch?.dispatch_id) return;
+    const c = ADMIN_COPY.subscriptions;
+    const ok = await confirmModal({
+      title: c.batchSendNowConfirmTitle,
+      message: c.batchSendNowConfirmMsg(batch.target_title, batch.estimated_recipients || 0),
+      confirmText: c.batchSendNow,
+      cancelText: COMMON_COPY.actions.cancel,
+      tone: 'primary',
+    });
+    if (!ok) return;
+
+    btn.setAttribute('loading', '');
+    try {
+      await adminStore.runQuiet(async () => {
+        const updated = await adminApi.sendDispatchNow(batch.dispatch_id);
+        adminStore.notifyDispatchesChanged(updated);
+      }, c.batchSentNowToast);
+    } catch {
+      btn.removeAttribute('loading');
+    }
+  }
+
+  async #handleCancelBatch(batch, btn) {
+    if (!batch?.dispatch_id) return;
+    const c = ADMIN_COPY.subscriptions;
+    const ok = await confirmModal({
+      title: c.batchCancelConfirmTitle,
+      message: c.batchCancelConfirmMsg(Boolean(batch.in_reservoir)),
+      confirmText: c.batchCancel,
+      cancelText: COMMON_COPY.actions.cancel,
+      tone: 'danger',
+    });
+    if (!ok) return;
+
+    btn.setAttribute('loading', '');
+    try {
+      await adminStore.runQuiet(async () => {
+        const updated = await adminApi.cancelDispatch(batch.dispatch_id);
+        adminStore.notifyDispatchesChanged(updated);
+      }, c.batchCancelledToast);
+    } catch {
+      btn.removeAttribute('loading');
+    }
+  }
+
+  async #handleRetryBatch(batch, btn) {
+    if (!batch?.dispatch_id) return;
+    const c = ADMIN_COPY.subscriptions;
+    const counts = batch.counts || {};
+    const uncertain = Number(counts.uncertain) || 0;
+    const failedTotal = (Number(counts.failed) || 0) + uncertain;
+
+    if (uncertain > 0) {
+      const ok = await confirmModal({
+        title: c.batchRetryUncertainTitle,
+        message: c.batchRetryUncertainMsg(uncertain, failedTotal),
+        confirmText: c.batchRetryFailed(failedTotal),
+        cancelText: COMMON_COPY.actions.cancel,
+        tone: 'danger',
+      });
+      if (!ok) return;
+    }
+
+    btn.setAttribute('loading', '');
+    try {
+      await adminStore.runQuiet(async () => {
+        const res = await adminApi.retryFailedDispatch(batch.dispatch_id);
+        toast.success(c.batchRetryOkToast(Number(res?.retried_count) || 0));
+        adminStore.notifyDispatchesChanged(res?.batch || null);
+      });
+    } catch {
+      btn.removeAttribute('loading');
+    }
+  }
+
+  async #handleRetrySingle(batch, btn) {
+    if (!batch?.delivery_id) return;
+    const c = ADMIN_COPY.subscriptions;
+    const uncertain = Number(batch.counts?.uncertain) || 0;
+
+    if (uncertain > 0) {
+      const ok = await confirmModal({
+        title: c.singleRetryUncertainTitle,
+        message: c.singleRetryUncertainMsg,
+        confirmText: c.retry,
+        cancelText: COMMON_COPY.actions.cancel,
+        tone: 'danger',
+      });
+      if (!ok) return;
+    }
+
+    btn.setAttribute('loading', '');
+    try {
+      await adminStore.runQuiet(async () => {
+        const updated = await adminApi.retryDelivery(batch.delivery_id);
+        adminStore.patchDelivery(updated);
+      }, c.retriedToast);
+    } catch {
+      btn.removeAttribute('loading');
+    }
+  }
+
+  async #handleCancelSingle(batch, btn) {
+    if (!batch?.delivery_id) return;
+    const c = ADMIN_COPY.subscriptions;
+    btn.setAttribute('loading', '');
+    try {
+      await adminStore.runQuiet(async () => {
+        const updated = await adminApi.cancelDelivery(batch.delivery_id);
+        adminStore.patchDelivery(updated);
+      }, c.cancelledToast);
+    } catch {
+      btn.removeAttribute('loading');
+    }
+  }
+
+  async #handleRetryRecipient(batchKey, del, btn) {
+    const c = ADMIN_COPY.subscriptions;
+    if (del.status === 'uncertain') {
+      const ok = await confirmModal({
+        title: c.singleRetryUncertainTitle,
+        message: c.singleRetryUncertainMsg,
+        confirmText: c.retry,
+        cancelText: COMMON_COPY.actions.cancel,
+        tone: 'danger',
+      });
+      if (!ok) return;
+    }
+
+    btn.setAttribute('loading', '');
+    this.#suppressDeliveryPatch = true;
+    try {
+      await adminStore.runQuiet(async () => {
+        const updated = await adminApi.retryDelivery(del.id);
+        adminStore.patchDelivery(updated);
+      }, c.retriedToast);
+      void this.#loadBatchRecipients(batchKey, { force: true, silent: true });
+      void this.#fetchDispatches({ silent: true, animate: false });
+    } catch {
+      btn.removeAttribute('loading');
+    } finally {
+      this.#suppressDeliveryPatch = false;
+    }
+  }
+
+  async #handleCancelRecipient(batchKey, del, btn) {
+    const c = ADMIN_COPY.subscriptions;
+    btn.setAttribute('loading', '');
+    this.#suppressDeliveryPatch = true;
+    try {
+      await adminStore.runQuiet(async () => {
+        const updated = await adminApi.cancelDelivery(del.id);
+        adminStore.patchDelivery(updated);
+      }, c.cancelledToast);
+      void this.#loadBatchRecipients(batchKey, { force: true, silent: true });
+      void this.#fetchDispatches({ silent: true, animate: false });
+    } catch {
+      btn.removeAttribute('loading');
+    } finally {
+      this.#suppressDeliveryPatch = false;
+    }
+  }
+
+  #bindDrawerEvents(scope, batchKey) {
+    const entry = this.#recipientCache.get(batchKey);
+    const itemsMap = new Map((entry?.items || []).map((d) => [d.id, d]));
+
+    for (const btn of scope.querySelectorAll('[data-act="reload-drawer"]')) {
       btn.addEventListener('click', () => {
-        btn.setAttribute('loading', '');
-        void adminStore
-          .runQuiet(async () => {
-            const updated = await adminApi.retryDelivery(btn.dataset.retry);
-            adminStore.patchDelivery(updated);
-          }, c.retriedToast)
-          .catch(() => btn.removeAttribute('loading'));
+        void this.#loadBatchRecipients(batchKey, { force: true, silent: false });
       });
     }
-    for (const btn of scope.querySelectorAll('[data-cancel]')) {
+    for (const btn of scope.querySelectorAll('[data-act="retry-recip"]')) {
       btn.addEventListener('click', () => {
-        btn.setAttribute('loading', '');
-        void adminStore
-          .runQuiet(async () => {
-            const updated = await adminApi.cancelDelivery(btn.dataset.cancel);
-            adminStore.patchDelivery(updated);
-          }, c.cancelledToast)
-          .catch(() => btn.removeAttribute('loading'));
+        const del = itemsMap.get(btn.dataset.deliveryId);
+        if (del) void this.#handleRetryRecipient(batchKey, del, btn);
       });
+    }
+    for (const btn of scope.querySelectorAll('[data-act="cancel-recip"]')) {
+      btn.addEventListener('click', () => {
+        const del = itemsMap.get(btn.dataset.deliveryId);
+        if (del) void this.#handleCancelRecipient(batchKey, del, btn);
+      });
+    }
+  }
+
+  #bindBatchEvents(host) {
+    for (const btn of host.querySelectorAll('[data-act="send-now"]')) {
+      btn.addEventListener('click', () => {
+        const batch = this.#findBatch(btn.dataset.batchKey);
+        if (batch) void this.#handleSendNow(batch, btn);
+      });
+    }
+    for (const btn of host.querySelectorAll('[data-act="cancel-batch"]')) {
+      btn.addEventListener('click', () => {
+        const batch = this.#findBatch(btn.dataset.batchKey);
+        if (batch) void this.#handleCancelBatch(batch, btn);
+      });
+    }
+    for (const btn of host.querySelectorAll('[data-act="retry-batch"]')) {
+      btn.addEventListener('click', () => {
+        const batch = this.#findBatch(btn.dataset.batchKey);
+        if (batch) void this.#handleRetryBatch(batch, btn);
+      });
+    }
+    for (const btn of host.querySelectorAll('[data-act="retry-single"]')) {
+      btn.addEventListener('click', () => {
+        const batch = this.#findBatch(btn.dataset.batchKey);
+        if (batch) void this.#handleRetrySingle(batch, btn);
+      });
+    }
+    for (const btn of host.querySelectorAll('[data-act="cancel-single"]')) {
+      btn.addEventListener('click', () => {
+        const batch = this.#findBatch(btn.dataset.batchKey);
+        if (batch) void this.#handleCancelSingle(batch, btn);
+      });
+    }
+    for (const btn of host.querySelectorAll('[data-act="toggle-drawer"]')) {
+      btn.addEventListener('click', () => {
+        const key = btn.dataset.batchKey;
+        if (key) this.#toggleBatchDrawer(key, btn);
+      });
+    }
+    for (const head of host.querySelectorAll('.batch-card.is-expandable .batch-head')) {
+      head.addEventListener('click', (e) => {
+        if (e.target.closest('a, button, yukilog-button, .batch-ops')) return;
+        if (window.getSelection?.()?.toString()) return;
+        const btn = head.querySelector('[data-act="toggle-drawer"]');
+        const key = btn?.dataset.batchKey;
+        if (key && btn) this.#toggleBatchDrawer(key, btn);
+      });
+    }
+    for (const drawerHost of host.querySelectorAll('[data-drawer-body]')) {
+      const key = drawerHost.dataset.drawerBody;
+      if (key && this.#expandedKeys.has(key)) {
+        this.#bindDrawerEvents(drawerHost, key);
+      }
     }
   }
 
@@ -803,70 +1673,163 @@ export class YukilogAdminSubscriptions extends YukilogElement {
     if (!host || !footHost) return;
 
     const c = ADMIN_COPY.subscriptions;
-    const subMap = new Map(adminStore.subscribers.map((s) => [s.id, s]));
-    const artMap = new Map(adminStore.articles.map((a) => [a.id, a]));
-    const dynMap = new Map(adminStore.dynamics.map((d) => [d.id, d]));
 
-    const enriched = adminStore.deliveries
-      .map((del) => ({ del, ctx: this.#deliveryContext(del, subMap, artMap, dynMap) }))
-      .filter(({ del, ctx }) => this.#matchesDelFilters(del, ctx));
-
-    const total = enriched.length;
-    const totalPages = Math.max(1, Math.ceil(total / this.#delPageSize));
-    this.#delTotalPages = totalPages;
-    const prevPage = this.#delPage;
-    if (this.#delPage > totalPages) this.#delPage = totalPages;
-    if (this.#delFitReady && !this.#pinnedDelPage && this.#tab === 'deliveries' && this.#delPage !== prevPage) {
-      this.#syncHash();
-    }
-
-    if (!total) {
+    if (this.#dispatchesLoading && !this.#dispatchesLoaded) {
       renderInto(
         host,
-        html`<yukilog-empty class="stage-empty" variant="surface" text="${this.#delQuery || this.#delStatus !== 'all' || this.#delKind !== 'all' ? c.emptyFiltered : COMMON_COPY.status.empty}"></yukilog-empty>`,
+        html`<div class="del-loading"><yukilog-skeleton lines="5" height="76"></yukilog-skeleton></div>`,
+      );
+      renderInto(footHost, html`<span class="foot-count">${COMMON_COPY.status.loading}</span>`);
+      return;
+    }
+
+    if (this.#dispatchesError && !this.#dispatches.length) {
+      renderInto(
+        host,
+        html`
+          <div class="del-error-stage">
+            <yukilog-empty class="stage-empty" variant="surface" text="${this.#dispatchesError}"></yukilog-empty>
+            <yukilog-button size="sm" tone="secondary" data-act="reload-dispatches">
+              ${COMMON_COPY.actions.refresh}
+            </yukilog-button>
+          </div>
+        `,
+      );
+      host.querySelector('[data-act="reload-dispatches"]')?.addEventListener('click', () => {
+        void this.#fetchDispatches({ animate: true });
+      });
+      renderInto(footHost, html`<span class="foot-count">${c.delSummary(0, 1, 1)}</span>`);
+      return;
+    }
+
+    const total = this.#delTotal;
+    const totalPages = this.#delTotalPages;
+
+    if (!total || !this.#dispatches.length) {
+      const isFiltered = Boolean(
+        this.#delQuery.trim() ||
+          this.#delStatus !== 'all' ||
+          this.#delChannel !== 'all' ||
+          this.#delAction !== 'all',
+      );
+      renderInto(
+        host,
+        html`<yukilog-empty class="stage-empty" variant="surface" text="${isFiltered ? c.emptyFiltered : COMMON_COPY.status.empty}"></yukilog-empty>`,
       );
       renderInto(footHost, html`<span class="foot-count">${c.delSummary(0, 1, 1)}</span>`);
       return;
     }
 
-    const start = (this.#delPage - 1) * this.#delPageSize;
-    const pageItems = enriched.slice(start, start + this.#delPageSize);
-
     renderInto(
       host,
       html`
-        <div class="del-list">
-          ${pageItems.map(({ del, ctx }) => {
-            const { local, domain } = splitEmail(ctx.recipient);
-            return html`
-              <article class="del-row" data-del-id="${del.id}">
-                ${this.#renderEmailAvatar(ctx.recipient, 'sm')}
+        <div class="batch-list">
+          ${this.#dispatches.map((batch) => {
+            const chan = channelBadgeMeta(batch.channel);
+            const st = batchStatusMeta(batch.status);
+            const expandable = isContentBatch(batch);
+            const isExpanded = expandable && this.#expandedKeys.has(batch.batch_key);
+            const { href, external } = resolveTargetHref(batch);
+            const cardState = batch.in_reservoir
+              ? 'is-reservoir'
+              : batch.status === 'problem'
+                ? 'is-problem'
+                : batch.status === 'cancelled'
+                  ? 'is-cancelled'
+                  : '';
+            const showSeriesChip = Boolean(
+              batch.channel === 'series' && batch.article_id && batch.series_name,
+            );
+            const showInlineEmail = Boolean(batch.recipient_email);
+            const inlineEmailParts = showInlineEmail ? splitEmail(batch.recipient_email) : null;
+            const errTip = batch.last_error && batch.last_error.length > 90
+              ? batch.last_error.slice(0, 260)
+              : '';
 
-                <div class="del-main">
-                  <div class="del-top">
-                    <span class="chan-pill ${ctx.kindTone}">${ctx.kindLabel}</span>
-                    <span class="del-recipient"><strong>${local}</strong><span class="sub-domain">${domain}</span></span>
-                    ${ctx.targetText
-                      ? ctx.targetHref
-                        ? html`<a class="del-target" href="${ctx.targetHref}">${ctx.targetText}</a>`
-                        : html`<span class="del-target is-plain">${ctx.targetText}</span>`
+            return html`
+              <article class="batch-card ${cardState} ${expandable ? 'is-expandable' : ''} ${isExpanded ? 'is-expanded' : ''}" data-batch-key="${batch.batch_key}">
+                <div class="batch-head">
+                  <div class="batch-main">
+                    <div class="batch-title-row">
+                      <span class="chan-pill ${chan.cls}">${chan.label}</span>
+                      ${batch.action === 'created'
+                        ? html`<span class="act-pill is-created">${c.actionBadgeCreated}</span>`
+                        : batch.action === 'updated'
+                          ? html`<span class="act-pill is-updated">${c.actionBadgeUpdated}</span>`
+                          : ''}
+                      ${batch.is_legacy
+                        ? html`<span class="act-pill is-legacy">${c.legacyBadge}</span>`
+                        : ''}
+                      ${href
+                        ? external
+                          ? html`<a class="batch-title is-link" href="${href}" target="_blank" rel="noopener noreferrer">${batch.target_title}</a>`
+                          : html`<a class="batch-title is-link" href="${href}">${batch.target_title}</a>`
+                        : html`<span class="batch-title">${batch.target_title}</span>`}
+                      ${showSeriesChip
+                        ? html`
+                            <span class="series-chip">
+                              <yukilog-icon name="series" size="11"></yukilog-icon>
+                              <span>${batch.series_name}</span>
+                            </span>
+                          `
+                        : ''}
+                      ${inlineEmailParts
+                        ? html`
+                            <span class="batch-inline-email">
+                              <strong>${inlineEmailParts.local}</strong><span class="sub-domain">${inlineEmailParts.domain}</span>
+                            </span>
+                          `
+                        : ''}
+                    </div>
+
+                    ${batch.update_note
+                      ? html`<p class="batch-note"><span class="batch-note-prefix">${c.notePrefix}</span>${batch.update_note}</p>`
+                      : ''}
+
+                    <div class="batch-meta">
+                      ${this.#renderBatchTimestamp(batch)}
+                      <span aria-hidden="true">·</span>
+                      ${this.#renderBatchProgress(batch)}
+                    </div>
+
+                    ${batch.last_error
+                      ? errTip
+                        ? html`<p class="batch-err" data-tip="${errTip}">${batch.last_error}</p>`
+                        : html`<p class="batch-err">${batch.last_error}</p>`
                       : ''}
                   </div>
 
-                  <div class="del-meta">
-                    <span>${c.attempts(del.attempt_count)}</span>
-                    <span>·</span>
-                    <span>${del.sent_at
-                      ? c.sentAt(formatDate(del.sent_at, { withTime: true }))
-                      : c.createdAt(formatDate(del.created_at, { withTime: true }))}</span>
-                    ${del.last_error ? html`<span class="del-err">· ${del.last_error}</span>` : ''}
+                  <div class="batch-right">
+                    <span class="s-badge ${st.cls}">${st.label}</span>
+                    <div class="batch-ops">${this.#renderBatchOps(batch)}</div>
+                    ${expandable
+                      ? html`
+                          <button
+                            class="batch-expand-btn ${isExpanded ? 'is-open' : ''}"
+                            type="button"
+                            data-act="toggle-drawer"
+                            data-batch-key="${batch.batch_key}"
+                            aria-expanded="${isExpanded ? 'true' : 'false'}"
+                          >
+                            <span class="expand-label">${isExpanded ? c.batchCollapse : c.batchExpand}</span>
+                            <yukilog-icon class="expand-chevron" name="chevron-down" size="13"></yukilog-icon>
+                          </button>
+                        `
+                      : ''}
                   </div>
                 </div>
 
-                <div class="del-right">
-                  <span class="del-status-slot">${this.#renderDelStatusBadge(del)}</span>
-                  <div class="del-ops">${this.#renderDelOps(del)}</div>
-                </div>
+                ${expandable
+                  ? html`
+                      <div class="batch-drawer-wrap" ${isExpanded ? '' : 'inert'}>
+                        <div class="batch-drawer-inner">
+                          <div class="batch-drawer" data-drawer-body="${batch.batch_key}">
+                            ${isExpanded ? this.#renderDrawerContent(batch) : ''}
+                          </div>
+                        </div>
+                      </div>
+                    `
+                  : ''}
               </article>
             `;
           })}
@@ -886,16 +1849,14 @@ export class YukilogAdminSubscriptions extends YukilogElement {
     );
 
     this.#bindAvatarEvents(host);
-    for (const ops of host.querySelectorAll('.del-ops')) {
-      this.#bindDelOps(ops);
-    }
+    this.#bindBatchEvents(host);
 
     footHost.querySelector('yukilog-pager')?.addEventListener('page-change', (e) => {
       this.#goDelPage(Number(e.detail?.page) || 1);
     });
 
     if (animate) {
-      animateStagger(host.querySelectorAll('.del-row'), { direction, stagger: 18, distance: 10, duration: 220 });
+      animateStagger(host.querySelectorAll('.batch-card'), { direction, stagger: 18, distance: 10, duration: 220 });
     }
   }
 
@@ -924,21 +1885,18 @@ export class YukilogAdminSubscriptions extends YukilogElement {
         <footer class="showcase-foot" id="sub-foot-host"></footer>
       </section>
 
-      <!-- Tab 2: 投递记录 -->
+      <!-- Tab 2: 投递记录（聚合推送管理器） -->
       <section class="tab-pane ${this.#tab === 'deliveries' ? '' : 'is-hidden'}" id="del-pane">
-        <div class="filter-bar">
-          <yukilog-segmented id="del-status" value="${this.#delStatus}" memory-key="admin:del-status"></yukilog-segmented>
-          <yukilog-select class="filter-sel" id="del-kind" align="right" placeholder="${c.delKindAll}"></yukilog-select>
+        <div class="dispatch-filter-card">
+          <div class="channel-strip" id="del-channel-strip"></div>
+          <div class="filter-subrow">
+            <yukilog-segmented id="del-status" value="${this.#delStatus}" memory-key="admin:del-status"></yukilog-segmented>
+            <yukilog-select class="filter-sel" id="del-action" align="right" placeholder="${c.delActionAll}"></yukilog-select>
+          </div>
         </div>
         <div class="pane-stage" id="del-list-host"></div>
         <footer class="showcase-foot" id="del-foot-host"></footer>
       </section>
-
-      <yukilog-modal id="sub-delete-modal" size="sm" title="${c.deleteTitle}">
-        <p class="delete-msg" id="sub-delete-msg"></p>
-        <yukilog-button slot="footer" tone="ghost" data-act="cancel-delete">${COMMON_COPY.actions.cancel}</yukilog-button>
-        <yukilog-button slot="footer" tone="danger" data-act="confirm-delete">${COMMON_COPY.actions.delete}</yukilog-button>
-      </yukilog-modal>
     `;
   }
 
@@ -950,6 +1908,8 @@ export class YukilogAdminSubscriptions extends YukilogElement {
 
     this.#subFitReady = false;
     this.#delFitReady = false;
+    this.#lastDelViewport = { w: window.innerWidth, h: window.innerHeight };
+
     this.#subFit = observePageFit(
       this.$('#sub-grid-host'),
       {
@@ -984,16 +1944,17 @@ export class YukilogAdminSubscriptions extends YukilogElement {
         }
       },
     );
+
     this.#delFit = observePageFit(
       this.$('#del-list-host'),
       {
         getColumns: () => 1,
-        rowHeight: 68,
-        rowGap: 8,
+        rowHeight: 88,
+        rowGap: 10,
         footReserve: 80,
         minRows: 4,
         min: 5,
-        max: 30,
+        max: 25,
         fallback: 10,
         signal: this.signal,
       },
@@ -1003,6 +1964,13 @@ export class YukilogAdminSubscriptions extends YukilogElement {
           this.#delPageSize = nextSize;
           return;
         }
+        const viewportUnchanged =
+          window.innerWidth === this.#lastDelViewport.w &&
+          window.innerHeight === this.#lastDelViewport.h;
+        this.#lastDelViewport = { w: window.innerWidth, h: window.innerHeight };
+        // 抽屉展开期间若仅因高度变化触发 ResizeObserver，避免打断当前阅读重拉列表
+        if (this.#expandedKeys.size > 0 && viewportUnchanged) return;
+
         if (this.#pinnedDelPage > 0) {
           this.#delPageSize = nextSize;
           this.#delPage = this.#pinnedDelPage;
@@ -1014,7 +1982,7 @@ export class YukilogAdminSubscriptions extends YukilogElement {
           if (this.#tab === 'deliveries') this.#syncHash();
         }
         if (this.#tab === 'deliveries') {
-          this.#renderDeliveries(0, false);
+          void this.#fetchDispatches({ silent: true, animate: false });
         }
       },
     );
@@ -1025,7 +1993,7 @@ export class YukilogAdminSubscriptions extends YukilogElement {
       requestAnimationFrame(() => {
         this.#pinnedDelPage = 0;
       });
-      this.#renderDeliveries(0, true);
+      void this.#fetchDispatches({ animate: true });
     } else {
       this.#subFit.measure();
       this.#subFitReady = true;
@@ -1033,6 +2001,8 @@ export class YukilogAdminSubscriptions extends YukilogElement {
         this.#pinnedSubPage = 0;
       });
       this.#renderSubscribers(0, true);
+      // 落入订阅者页时也静默拉一次批次统计，使 Tab 2 徽章即刻显示真实批次数
+      void this.#fetchDispatchStatsOnly();
     }
 
     this.$('#subs-tabs')?.addEventListener(
@@ -1040,10 +2010,12 @@ export class YukilogAdminSubscriptions extends YukilogElement {
       (e) => {
         const next = e.detail?.value || 'subscribers';
         if (next === this.#tab) return;
+        this.#clearSearchTimer();
         this.#tab = next;
         this.#syncTabPanes();
         this.#syncHash();
         if (this.#tab === 'subscribers') {
+          this.#stopCountdownTicker();
           this.#syncSubControls();
           this.#switchingTab = true;
           try {
@@ -1062,7 +2034,7 @@ export class YukilogAdminSubscriptions extends YukilogElement {
           } finally {
             this.#switchingTab = false;
           }
-          this.#renderDeliveries(0, true);
+          void this.#fetchDispatches({ animate: true });
         }
       },
       { signal: this.signal },
@@ -1082,8 +2054,15 @@ export class YukilogAdminSubscriptions extends YukilogElement {
           this.#pinnedDelPage = 0;
           this.#delQuery = val;
           this.#delPage = 1;
+          this.#expandedKeys.clear();
           this.#syncHash();
-          this.#renderDeliveries(0, false);
+          this.#clearSearchTimer();
+          this.#searchTimer = setTimeout(() => {
+            this.#searchTimer = 0;
+            if (this.isConnected && this.#tab === 'deliveries') {
+              void this.#fetchDispatches({ animate: false });
+            }
+          }, SEARCH_DEBOUNCE_MS);
         }
       },
       { signal: this.signal },
@@ -1119,44 +2098,22 @@ export class YukilogAdminSubscriptions extends YukilogElement {
         this.#pinnedDelPage = 0;
         this.#delStatus = e.detail?.value || 'all';
         this.#delPage = 1;
+        this.#expandedKeys.clear();
         this.#syncHash();
-        this.#renderDeliveries(0, true);
+        void this.#fetchDispatches({ animate: true });
       },
       { signal: this.signal },
     );
 
-    this.$('#del-kind')?.addEventListener(
+    this.$('#del-action')?.addEventListener(
       'change',
       (e) => {
         this.#pinnedDelPage = 0;
-        this.#delKind = e.detail?.value || 'all';
+        this.#delAction = e.detail?.value || 'all';
         this.#delPage = 1;
+        this.#expandedKeys.clear();
         this.#syncHash();
-        this.#renderDeliveries(0, true);
-      },
-      { signal: this.signal },
-    );
-
-    const modal = this.$('#sub-delete-modal');
-    this.$('[data-act="cancel-delete"]')?.addEventListener(
-      'click',
-      () => {
-        this.#pendingDeleteSub = null;
-        if (modal) modal.open = false;
-      },
-      { signal: this.signal },
-    );
-    this.$('[data-act="confirm-delete"]')?.addEventListener(
-      'click',
-      () => {
-        const target = this.#pendingDeleteSub;
-        this.#pendingDeleteSub = null;
-        if (modal) modal.open = false;
-        if (!target) return;
-        void adminStore.runQuiet(async () => {
-          await adminApi.deleteSubscriber(target.id);
-          adminStore.removeSubscriber(target.id);
-        }, COMMON_COPY.status.deleted);
+        void this.#fetchDispatches({ animate: true });
       },
       { signal: this.signal },
     );

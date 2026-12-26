@@ -316,7 +316,10 @@ Slug 历史表。部分索引 `articles_featured_idx` 只覆盖已发布且带�
 | `email` | 不区分大小写的唯一邮箱；仅订阅系统和管理员可见。 |
 | `subscribe_articles` | 是否接收新文章。 |
 | `subscribe_dynamics` | 是否接收新动态。 |
-| `subscribe_series` | 是否接收连载系列更新（新系列文章与已有系列新篇，与文章订阅共享唯一键防重复投递）。 |
+| `subscribe_series` | 是否接收连载系列更新（新系列文章、已有系列新篇与纯系列更新公告）。 |
+| `pending_subscribe_articles` | 已确认订阅者申请变更偏好时的待确认文章开关（迁移 `013_dispatch_manager.sql` 新增，三列同为空或同非空且至少一项为 true，点击确认信后生效）。 |
+| `pending_subscribe_dynamics` | 待确认动态订阅开关。 |
+| `pending_subscribe_series` | 待确认系列订阅开关。 |
 | `status` | `pending`、`active` 或 `unsubscribed`。 |
 | `token_nonce` | 16 字节随机 nonce；重新订阅时轮换，使旧签名链接失效。 |
 | `confirmation_sent_at` | 最近确认邮件发送时间。 |
@@ -328,18 +331,42 @@ Slug 历史表。部分索引 `articles_featured_idx` 只覆盖已发布且带�
 至少订阅文章、系列或动态中的一种。确认与退订令牌由订阅者 UUID、用途和 nonce 经
 HMAC-SHA-256 签名生成；数据库不保存令牌明文或可直接使用的链接。
 
+### `dispatch_events`（迁移 `013_dispatch_manager.sql` 新增）
+
+统一推送管理器蓄水与批次主表：所有文章/动态自动首推与手动更新补推先落此表，到期或站长手动「立即发出」时再展开为 `email_deliveries`。
+
+| 字段 | 含义与读写 |
+| --- | --- |
+| `id` | 推送批次 UUID。 |
+| `channel` | 推送频道：`article`、`series` 或 `dynamic`（窗口内文章归属系列变更时动态切换）。 |
+| `action` | 推送性质：`created`（首次发布）或 `updated`（手动更新补推）。 |
+| `article_id` | 关联文章（`ON DELETE CASCADE`）。 |
+| `series_id` | 关联系列（`ON DELETE SET NULL`）。 |
+| `dynamic_id` | 关联动态（`ON DELETE CASCADE`）。 |
+| `target_title` | 目标标题快照（≤ 240 字，便于历史回溯）。 |
+| `update_note` | 站长可选更新附言（≤ 500 字，同目标窗口内重推直接覆盖）。 |
+| `status` | `pending`（合并蓄水中）、`dispatched`（已展开至投递队列）或 `cancelled`（已取消）。 |
+| `scheduled_at` | 预定展开时间（随新入池事件向后滑动）。 |
+| `max_scheduled_at` | 滑动上限时间（默认不超过 30 分钟，防止无限延后）。 |
+| `dispatched_at` | 实际展开时间（`status = 'dispatched'` 时非空）。 |
+| `created_at` / `updated_at` | 创建与更新时间（触发器维护）。 |
+
+部分唯一索引 `dispatch_events_pending_{article,dynamic,series}_uidx` 保证同一目标在蓄水池中至多一条 `pending` 批次。
+
 ### `email_deliveries`
 
 | 字段 | 含义与读写 |
 | --- | --- |
 | `id` | 投递 UUID。 |
+| `dispatch_id` | 关联的 `dispatch_events` 批次外键（迁移 `013` 新增；历史数据与确认信/评论回复为 NULL）。 |
 | `subscriber_id` | 接收订阅者；`comment_reply` 类型为 NULL（收件人走 `recipient_email`）。 |
-| `kind` | 确认订阅、新文章、新动态或评论回复通知（`comment_reply`）。 |
-| `article_id` | 新文章目标；仅文章通知填写（`comment_reply` 按被回复内容归属二选一）。 |
-| `dynamic_id` | 新动态目标；仅动态通知填写。 |
+| `kind` | `confirm_subscription`、`comment_reply`、新批次类型（`article_created` / `article_updated` / `series_created` / `series_updated` / `dynamic_created` / `dynamic_updated`）及兼容历史 `article_published` / `dynamic_published`。 |
+| `article_id` | 关联文章（`comment_reply` 按被回复内容归属二选一）。 |
+| `series_id` | 关联系列（迁移 `013` 新增；系列文章或纯系列更新填写）。 |
+| `dynamic_id` | 关联动态。 |
 | `comment_id` | 触发通知的回复评论；仅 `comment_reply` 填写，投递时加载内容与上下文。 |
 | `recipient_email` | 非订阅者收件人邮箱；仅 `comment_reply` 填写（citext）。 |
-| `status` | `pending`、`sending`、`sent`、`failed` 或 `cancelled`。 |
+| `status` | `pending`、`sending`、`sent`、`failed`、`cancelled` 或 `uncertain`。 |
 | `attempt_count` | 已尝试次数。 |
 | `next_attempt_at` | 首次发送或下次重试时间。 |
 | `locked_at` | worker 领取时间；用于回收崩溃后遗留的 `sending` 任务。 |
@@ -347,13 +374,7 @@ HMAC-SHA-256 签名生成；数据库不保存令牌明文或可直接使用的�
 | `created_at` | 任务创建时间。 |
 | `sent_at` | 成功发送时间。 |
 
-提交订阅时生成确认邮件任务；发布内容的事务直接为活跃订阅者生成通知任务。
-管理端审核**通过**一条"回复别人的评论"时，若被回复者留了邮箱（且与回复者
-不同），队列一条 `comment_reply` 任务；唯一索引保证同一回复只发一封。回复或
-被回复评论在投递前被隐藏/删除，任务自动取消。评论回复通知是事务性单次邮件，
-无退订链接。
-数据库保证任务类型与内容目标匹配，同一订阅者对同一内容最多一条任务。初始系统
-不建立通用 outbox。
+批次投递通过 `email_deliveries_dispatch_subscriber_uidx`（`dispatch_id, subscriber_id`）实现单批次内严格去重，同时允许同一篇内容在后续多次「更新补推」中生成独立批次；历史无 `dispatch_id` 记录继续保留 `email_deliveries_legacy_subscriber_{article,dynamic}_uidx`。
 
 ## 基线种子
 
@@ -397,7 +418,10 @@ URL 协议与 SSRF、JSON 组件 schema、限流及把约束错误转换为可�
 - `008_comment_media.sql`：放宽 `comments.comments_content_length` 约束以允许纯图评论，并新建独立 `comment_media` 评论附图表；
 - `009_system_alert_notifications.sql`：为 `admin_accounts` 新增 `notify_on_system_alerts` 开关，并在 `admin_notifications` 中放行 `kind = 'system_alert'`（指向 `/admin#/status`）；
 - `010_system_alert_thresholds.sql`：新建单行表 `system_alert_thresholds` 持久化 8 项预警阈值（内存、主进程 RSS、磁盘、待审评论图张数/体积、15 分钟 429 限流/登录失败/5xx 报错，填 `0` 关闭对应告警）；
-- 后续所有改动一律追加 `011_xxx.sql`……禁止修改已发布版本 SQL。
+- `011_media_visual_pairs.sql`：新建 `media_visual_pairs` 缓存三级视觉复核结果与人工「非重复 / 确认同图」裁决；
+- `012_friend_bond_config.sql`：为 `friend_links` 新增 `is_special_bond` 与全站单选部分唯一索引（默认 `false`，由站长后台手动配置）；
+- `013_dispatch_manager.sql`：为 `subscribers` 新增偏好变更二次确认列 `pending_subscribe_*`，新建统一推送批次表 `dispatch_events`，并为 `email_deliveries` 新增 `dispatch_id`/`series_id`、扩展 10 种投递类型与按批次去重索引；
+- 后续所有改动一律追加 `014_xxx.sql`……禁止修改已发布版本 SQL。
 
 版本元数据自标注于 `yukilog_schema_migrations (version, name, checksum, applied_at)`。
 迁移执行器（`yukilog-migration up|status|verify` 与纯 `psql` 入口 `database/scripts/migrate.sh`）

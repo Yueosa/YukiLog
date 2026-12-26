@@ -2,3 +2,4 @@
 
 import './list-page.js';
 import './filter-bar.js';
+import './dispatch-modal.js';

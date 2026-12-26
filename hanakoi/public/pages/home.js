@@ -67,6 +67,7 @@ export class YukilogPageHome extends YukilogElement {
   #visitedFeed = false;
   #subEmail = '';
   #subArticles = true;
+  #subSeries = true;
   #subDynamics = false;
 
   set site(value) {
@@ -625,6 +626,7 @@ export class YukilogPageHome extends YukilogElement {
             <div class="sub-row">
               <div class="sub-checks">
                 <yukilog-checkbox label="${PUBLIC_COPY.subscribe.articles}" data-sc="articles" ${this.#subArticles ? 'checked' : ''}></yukilog-checkbox>
+                <yukilog-checkbox label="${PUBLIC_COPY.subscribe.series}" data-sc="series" ${this.#subSeries ? 'checked' : ''}></yukilog-checkbox>
                 <yukilog-checkbox label="${PUBLIC_COPY.subscribe.dynamics}" data-sc="dynamics" ${this.#subDynamics ? 'checked' : ''}></yukilog-checkbox>
               </div>
               <button class="sub-submit" type="submit">${PUBLIC_COPY.subscribe.submit}</button>
@@ -637,14 +639,16 @@ export class YukilogPageHome extends YukilogElement {
     if (subForm) {
       subForm.querySelector('input[type="email"]')?.addEventListener('input', (e) => { this.#subEmail = e.target.value; }, { signal: this.signal });
       subForm.querySelector('[data-sc="articles"]')?.addEventListener('change', (e) => { this.#subArticles = e.detail.checked; }, { signal: this.signal });
+      subForm.querySelector('[data-sc="series"]')?.addEventListener('change', (e) => { this.#subSeries = e.detail.checked; }, { signal: this.signal });
       subForm.querySelector('[data-sc="dynamics"]')?.addEventListener('change', (e) => { this.#subDynamics = e.detail.checked; }, { signal: this.signal });
       subForm.addEventListener('submit', async (event) => {
         event.preventDefault();
-        if (!this.#subArticles && !this.#subDynamics) return toast.error(PUBLIC_COPY.subscribe.selectOne);
+        if (!this.#subArticles && !this.#subSeries && !this.#subDynamics) return toast.error(PUBLIC_COPY.subscribe.selectOne);
         try {
           await publicApi.subscribe({
             email: this.#subEmail.trim(),
             subscribe_articles: this.#subArticles,
+            subscribe_series: this.#subSeries,
             subscribe_dynamics: this.#subDynamics,
           });
           this.#subEmail = '';

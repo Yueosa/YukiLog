@@ -1,18 +1,26 @@
-# 邮件订阅
+# 邮件订阅与统一推送管理器
 
-公开页面和 `POST /api/subscriptions` 都可以提交邮箱以及文章/系列/动态三项独立偏好
-（`subscribe_articles`、`subscribe_series`、`subscribe_dynamics`，至少勾选一项）。响应始终只
-表示“请求已接受”，不会暴露邮箱是否已经订阅。相同 IP 与邮箱组合一分钟只能提交
-一次。写入事务先按规范化邮箱获取 PostgreSQL transaction advisory lock，避免多个
-Web 实例同时首次创建同一地址时竞争。
+公开页面（首页内联订阅盒与全站 `<yukilog-subscribe-modal>`）和 `POST /api/subscriptions` 都可以提交邮箱以及文章/系列/动态三项独立偏好（`subscribe_articles`、`subscribe_series`、`subscribe_dynamics`，至少勾选一项；邮箱本地部分支持单字符如 `i@yeastar.xin`）。响应始终只表示“请求已接受”，不会暴露邮箱是否已经订阅。相同 IP 与邮箱组合一分钟只能提交一次。写入事务先按规范化邮箱获取 PostgreSQL transaction advisory lock，避免多个 Web 实例同时首次创建同一地址时竞争。
 
-## 独立系列订阅与防风暴合并
+- **已激活订阅者偏好变更二次确认**：若已确认（`active`）的订阅者再次提交不同的频道勾选组合，系统不会静默吞掉、也不会在确认前篡改现有偏好，而是将新偏好暂存于 `subscribers.pending_subscribe_*` 并补发一封偏好变更确认信；点击确认链接后方才原子生效（若勾选未变或仍在 10 分钟确认信冷却期内则静默幂等跳过）。
 
-- 同时勾选「文章更新」与「系列更新」的订阅者，在系列文章发布时依靠 `email_deliveries`
-  的 `(subscriber_id, article_id)` 唯一约束天然去重，绝不会收到两封重复邮件。
-- 为防止批量发布文章或动态时刷屏打扰读者，内容发布入队时会进入静默合并窗口（默认由
-  `YUKILOG_MAIL_DIGEST_DELAY_SECS=600` 控制，支持环境变量调整），同一订阅者短时间内的多条
-  到期通知会在发信时自动整合为一封更新合集邮件。
+## 两阶段统一推送管理器（Dispatch Manager，`service/dispatch.rs`）
+
+全部文章、系列与动态的自动创建首推和站长手动更新补推统一由一等公民表 `dispatch_events` 与 `service/dispatch.rs` 编排，彻底解耦内容写入与具体收件人展开：
+
+1. **阶段一 · 蓄水池与滑动防风暴（`status = 'pending'`）**：
+   - 文章/动态首次发布（`action = 'created'`）或站长在后台点击「推送更新通知」（`action = 'updated'`，支持已发布文章、含已发布文章的系列、已发布动态，可附最长 500 字 `update_note`）时，仅写入一条 `dispatch_events` 批次并进入合并窗口（默认 `YUKILOG_MAIL_DIGEST_DELAY_SECS=600` 秒即 10 分钟）；
+   - 窗口内连续入池多个事件时，同池全部 `pending` 事件的 `scheduled_at` 同步向后滑动，但受 `max_scheduled_at`（默认 3 倍窗口、上限 30 分钟）封顶防止无限延后；
+   - **同目标复用与附言覆盖**：同一目标在窗口内再次点击「推送更新」会复现已有 `update_note` 供编辑，再次提交直接**覆盖原附言**并复用同一 `pending` 批次（绝不拼接、绝不双发）；窗口内撤回草稿自动取消该 `pending` 批次；
+   - **动态归属裁决**：独立文章首次发布入池为 `article · created`，若 10 分钟窗口内经文章编辑页或系列章节编排被收纳进某个系列，该 `pending` 批次自动升级为 `series · created`（移出系列则自动降级回 `article · created`），手动更新补推同理联动；新建空系列或整理历史已发布老文进系列**绝不**自动创建推送；
+   - **逃生舱操作**：蓄水期内站长可在弹窗或 `#/subscriptions?tab=deliveries` 实时查看倒计时与预计受众人数，随时一键「立即发出」（跳过剩余窗口立刻展开入队）或「取消批次」。
+2. **阶段二 · 到期展开与分节合批（`yukilog-mailer`）**：
+   - `MailWorker::run_batch()` 每轮先调用 `service::dispatch::expand_due_events` 原子认领所有到期 `pending` 批次，二次核对目标实时发布状态与 `series_id` 后，按频道受众规则批量展开至 `email_deliveries`（`next_attempt_at = now()`）：
+     - 独立文章（`channel = 'article'`）：`subscribe_articles`；
+     - 系列内文章（`channel = 'series'` 且带 `article_id`）：`subscribe_articles OR subscribe_series`（由 `(dispatch_id, subscriber_id)` 唯一索引严格去重，绝不双发）；
+     - 纯系列更新（`channel = 'series'` 且无 `article_id`）：仅 `subscribe_series`；
+     - 动态（`channel = 'dynamic'`）：仅 `subscribe_dynamics`；
+   - 同一订阅者在窗口内命中的多条到期内容（含新发布与更新补推）由 `MailWorker` 自动整合为一封分节清晰的更新合集邮件（按「系列更新 / 文章更新 / 动态更新」分区），单篇与合集邮件均在正文醒目展示站长填写的 `update_note` 附言。
 
 ## 令牌
 

@@ -115,12 +115,36 @@ export const adminApi = Object.freeze({
   putNotificationSettings: (body) =>
     apiRequest('/api/admin/notification-settings', { method: 'PUT', body }),
 
-  /* 订阅与投递 */
+  /* 订阅、推送管理器与投递 */
   listSubscribers: () => apiRequest('/api/admin/subscribers'),
   deleteSubscriber: (id) => apiRequest(`/api/admin/subscribers/${id}`, { method: 'DELETE' }),
   listDeliveries: () => apiRequest('/api/admin/deliveries'),
   retryDelivery: (id) => apiRequest(`/api/admin/deliveries/${id}/retry`, { method: 'POST' }),
   cancelDelivery: (id) => apiRequest(`/api/admin/deliveries/${id}/cancel`, { method: 'POST' }),
+  listDispatches: (params = {}) => {
+    const sp = new URLSearchParams();
+    if (params.page && Number(params.page) > 1) sp.set('page', String(params.page));
+    if (params.page_size) sp.set('page_size', String(params.page_size));
+    if (params.channel && params.channel !== 'all') sp.set('channel', params.channel);
+    if (params.action && params.action !== 'all') sp.set('action', params.action);
+    if (params.status && params.status !== 'all') sp.set('status', params.status);
+    if (params.q && String(params.q).trim()) sp.set('q', String(params.q).trim());
+    const qs = sp.toString();
+    return apiRequest(`/api/admin/dispatches${qs ? `?${qs}` : ''}`);
+  },
+  previewDispatch: (targetType, targetId) => {
+    const sp = new URLSearchParams({ target_type: targetType, target_id: targetId });
+    return apiRequest(`/api/admin/dispatches/preview?${sp.toString()}`);
+  },
+  createDispatch: (body) => apiRequest('/api/admin/dispatches', { method: 'POST', body }),
+  listBatchDeliveries: (batchKey) => {
+    const sp = new URLSearchParams({ batch_key: batchKey });
+    return apiRequest(`/api/admin/dispatches/deliveries?${sp.toString()}`);
+  },
+  sendDispatchNow: (id) => apiRequest(`/api/admin/dispatches/${id}/send-now`, { method: 'POST' }),
+  cancelDispatch: (id) => apiRequest(`/api/admin/dispatches/${id}/cancel`, { method: 'POST' }),
+  retryFailedDispatch: (id) =>
+    apiRequest(`/api/admin/dispatches/${id}/retry-failed`, { method: 'POST' }),
 
   /* 站点设置（精简版，已移除过时外观机制） */
   getSettings: () => apiRequest('/api/admin/settings'),
