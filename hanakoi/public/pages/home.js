@@ -26,7 +26,7 @@ import {
   buildCommentAvatarChain,
   renderAvatarImg,
 } from '../../shared/core/avatar.js';
-import { dynamicSharePath } from '../../shared/core/dynamic-share.js';
+import { dynamicSharePath } from '../../shared/core/yukilog-share.js';
 import { navigatePath, parseQuery } from '../../shared/core/router.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';

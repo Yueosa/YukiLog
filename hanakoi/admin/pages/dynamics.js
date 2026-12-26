@@ -12,7 +12,7 @@ import {
   DYNAMIC_SHARE_ITEMS,
   dynamicSharePath,
   handleDynamicShareAction,
-} from '../../shared/core/dynamic-share.js';
+} from '../../shared/core/yukilog-share.js';
 import { animateStagger } from '../../shared/core/motion.js';
 import { navigateHash } from '../../shared/core/router.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';

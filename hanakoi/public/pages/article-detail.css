@@ -337,34 +337,16 @@
 
 /* ===== 顶部 / 底部返回胶囊容器（按钮本身统一复用 <yukilog-back-pill>） ===== */
 .back-pill-row {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--yk-space-3);
   margin-top: 28px;
 }
 
-.copy-link-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 7px 16px;
-  border: 1px solid var(--yk-color-border);
-  border-radius: var(--yk-radius-pill);
-  background: var(--yk-color-surface-glass);
-  backdrop-filter: blur(10px);
-  color: var(--yk-color-ink-muted);
-  font-size: var(--yk-text-xs);
-  font-weight: 600;
-  box-shadow: var(--yk-shadow-xs);
-  cursor: pointer;
-  transition: color var(--yk-dur-fast) var(--yk-ease-out), border-color var(--yk-dur-fast) var(--yk-ease-out), background var(--yk-dur-fast) var(--yk-ease-out);
-}
-
-.copy-link-pill:hover {
-  border-color: var(--yk-color-primary);
-  background: var(--yk-color-surface);
-  color: var(--yk-color-primary-strong);
+.back-pill-row:has(yukilog-action-menu[open]) {
+  z-index: var(--yk-z-dropdown);
 }
 
 /* ===== 温润正文阅读纸面（与上方白纸顶封严丝合缝融成一页杂志卡） ===== */
