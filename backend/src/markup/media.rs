@@ -2,7 +2,8 @@
 //! - 图片统一补齐 `loading="lazy" decoding="async"`；本站非 GIF 静图优先切到 `card.webp` 并写入
 //!   `data-zoom-src` 保留原图灯箱入口，同时注入 `width`/`height` 消除页面跳动（CLS）；
 //! - 视频统一补齐 `playsinline`，命中封面变体时注入 `poster`、`width`/`height` 并将 `preload="metadata"`
-//!   降为 `preload="none"`，确保文章开页零视频偷跑流量、点播再走 Nginx 206 分片拉流。
+//!   降为 `preload="none"`，确保文章开页零视频偷跑流量、点播再走 Nginx 206 分片拉流；
+//! - 音频在缺失 `preload` 属性时补齐 `preload="metadata"`，避免文章开页预拉整段音频，同时允许播放器展示时长。
 
 use std::collections::{HashMap, HashSet};
 
@@ -30,9 +31,9 @@ pub fn extract_local_media_keys(html: &str) -> Vec<String> {
     keys
 }
 
-/// 按媒体元数据批量改写正文中的 `<img>` 与 `<video>` 标签。
+/// 按媒体元数据批量改写正文中的 `<img>`、`<video>` 与 `<audio>` 标签。
 pub fn rewrite_prose_media(html: &str, lookup: &HashMap<String, ProseMediaInfo>) -> String {
-    if !html.contains("<img") && !html.contains("<video") {
+    if !html.contains("<img") && !html.contains("<video") && !html.contains("<audio") {
         return html.to_owned();
     }
     let bytes = html.as_bytes();
@@ -46,6 +47,8 @@ pub fn rewrite_prose_media(html: &str, lookup: &HashMap<String, ProseMediaInfo>)
             Some(("img", 4_usize))
         } else if starts_with_tag(rest, "video") {
             Some(("video", 6_usize))
+        } else if starts_with_tag(rest, "audio") {
+            Some(("audio", 6_usize))
         } else {
             None
         };
@@ -72,6 +75,7 @@ pub fn rewrite_prose_media(html: &str, lookup: &HashMap<String, ProseMediaInfo>)
         let rewritten = match tag_name {
             "img" => rewrite_img_attrs(attrs_slice, lookup),
             "video" => rewrite_video_attrs(attrs_slice, lookup),
+            "audio" => rewrite_audio_attrs(attrs_slice),
             _ => attrs_slice.to_owned(),
         };
 
@@ -179,6 +183,14 @@ fn rewrite_video_attrs(attrs: &str, lookup: &HashMap<String, ProseMediaInfo>) ->
     result
 }
 
+fn rewrite_audio_attrs(attrs: &str) -> String {
+    let mut result = attrs.to_owned();
+    if !has_attr(&result, "preload") {
+        result.push_str(" preload=\"metadata\"");
+    }
+    result
+}
+
 fn local_media_storage_key(src: &str) -> Option<&str> {
     let rest = src.strip_prefix("/media/")?;
     let trimmed = rest.split(['?', '#']).next().unwrap_or(rest);
@@ -225,7 +237,7 @@ fn starts_with_tag(slice: &str, name: &str) -> bool {
         return false;
     }
     bytes[1..=n].eq_ignore_ascii_case(name.as_bytes())
-        && bytes[n + 1].is_ascii_whitespace()
+        && (bytes[n + 1].is_ascii_whitespace() || bytes[n + 1] == b'>' || bytes[n + 1] == b'/')
 }
 
 fn find_tag_end(slice: &str) -> Option<usize> {
@@ -392,5 +404,33 @@ mod tests {
         assert!(out.contains(r#"preload="none""#));
         assert!(out.contains("playsinline"));
         assert!(out.contains(r#"width="1280" height="720""#));
+    }
+
+    #[test]
+    fn enriches_audio_tags_with_metadata_preload_when_missing() {
+        let html = concat!(
+            r#"<p><audio src="/media/dd/track.mp3" controls aria-label="配乐"></audio></p>"#,
+            r#"<p><audio src="/media/ee/voice.ogg" controls preload="none"></audio></p>"#,
+            r#"<p><audio><source src="/media/ff/clip.wav"></audio></p>"#,
+        );
+
+        let out = rewrite_prose_media(html, &HashMap::new());
+        assert!(
+            out.contains(
+                r#"<audio src="/media/dd/track.mp3" controls aria-label="配乐" preload="metadata"></audio>"#
+            ),
+            "{out}"
+        );
+        // 已有 preload 属性时不覆盖
+        assert!(
+            out.contains(r#"<audio src="/media/ee/voice.ogg" controls preload="none"></audio>"#),
+            "{out}"
+        );
+        assert_eq!(out.matches(r#"preload="metadata""#).count(), 2, "{out}");
+        // 无属性裸标签也能安全补齐 preload="metadata"
+        assert!(
+            out.contains(r#"<audio preload="metadata"><source src="/media/ff/clip.wav"></audio>"#),
+            "{out}"
+        );
     }
 }

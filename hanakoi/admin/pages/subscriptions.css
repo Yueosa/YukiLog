@@ -432,8 +432,11 @@ a.del-target:hover {
   gap: 5px;
 }
 
-/* 底部翻页栏（始终贴底） */
+/* 底部翻页栏（始终吸底） */
 .showcase-foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 8;
   margin-top: auto;
   flex: none;
   display: grid;
@@ -441,6 +444,8 @@ a.del-target:hover {
   align-items: center;
   gap: var(--yk-space-3);
   min-height: 44px;
+  padding: var(--yk-space-2-5) 0 var(--yk-space-1);
+  background: linear-gradient(to top, var(--yk-color-page) 74%, transparent);
 }
 
 .foot-count {

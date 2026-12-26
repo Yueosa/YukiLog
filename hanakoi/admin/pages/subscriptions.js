@@ -1,8 +1,8 @@
 /**
  * 管理端订阅与投递页：<yukilog-admin-subscriptions>
  * - 顶栏：毛玻璃胶囊滑块 <yukilog-tabs>（订阅者 / 投递记录）+ 双 Tab 通用实时搜索；
- * - 订阅者 Tab：状态分段 + 频道（文章/系列/动态）筛选 + 2×4 双列展柜（QQ 数字邮箱自动拉取真实头像 + 首字渐变兜底 + 点击投递数直达该邮箱记录）+ 共享 <yukilog-pager>；
- * - 投递记录 Tab：状态分段 + 邮件类型筛选 + 清晰展示收件人/关联文章或动态/发送时间与错误 + 单行原地重试/取消 + 共享 <yukilog-pager>（每页 8 条，键盘 ←/→ 翻页）。
+ * - 订阅者 Tab：状态分段 + 频道（文章/系列/动态）筛选 + 视口自适应双列展柜（QQ 数字邮箱自动拉取真实头像 + 首字渐变兜底 + 点击投递数直达该邮箱记录）+ 吸底 <yukilog-pager>；
+ * - 投递记录 Tab：状态分段 + 邮件类型筛选 + 清晰展示收件人/关联文章或动态/发送时间与错误 + 单行原地重试/取消 + 视口自适应列表与吸底 <yukilog-pager>（键盘 ←/→ 翻页）。
  */
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
@@ -14,10 +14,8 @@ import { COMMON_COPY } from '../../shared/copy/common.js';
 import { openImageViewer } from '../../shared/components/image-viewer.js';
 import { paletteFor } from '../../shared/components/cover.js';
 import { adminApi } from '../api/client.js';
+import { observePageFit } from '../components/page-fit.js';
 import { adminStore } from '../state/store.js';
-
-const SUB_PAGE_SIZE = 8;
-const DEL_PAGE_SIZE = 8;
 
 const sheet = await loadStyleSheet(new URL('./subscriptions.css', import.meta.url));
 
@@ -78,13 +76,18 @@ export class YukilogAdminSubscriptions extends YukilogElement {
   #subChannel = 'all'; // all | articles | series | dynamics
   #subQuery = '';
   #subPage = 1;
+  #subPageSize = 8;
+  #subFit = null;
   #subTotalPages = 1;
 
   #delStatus = 'all'; // all | sent | pending | problem | cancelled
   #delKind = 'all'; // all | confirmation | reply | article | dynamic
   #delQuery = '';
   #delPage = 1;
+  #delPageSize = 10;
+  #delFit = null;
   #delTotalPages = 1;
+  #switchingTab = false;
 
   #pendingDeleteSub = null;
 
@@ -280,7 +283,7 @@ export class YukilogAdminSubscriptions extends YukilogElement {
     });
 
     const total = filtered.length;
-    const totalPages = Math.max(1, Math.ceil(total / SUB_PAGE_SIZE));
+    const totalPages = Math.max(1, Math.ceil(total / this.#subPageSize));
     this.#subTotalPages = totalPages;
     if (this.#subPage > totalPages) this.#subPage = totalPages;
 
@@ -301,8 +304,8 @@ export class YukilogAdminSubscriptions extends YukilogElement {
       }
     }
 
-    const start = (this.#subPage - 1) * SUB_PAGE_SIZE;
-    const pageItems = filtered.slice(start, start + SUB_PAGE_SIZE);
+    const start = (this.#subPage - 1) * this.#subPageSize;
+    const pageItems = filtered.slice(start, start + this.#subPageSize);
 
     renderInto(
       host,
@@ -409,6 +412,12 @@ export class YukilogAdminSubscriptions extends YukilogElement {
         this.#syncTabs();
         this.#syncTabPanes();
         this.#syncDelControls();
+        this.#switchingTab = true;
+        try {
+          this.#delFit?.measure();
+        } finally {
+          this.#switchingTab = false;
+        }
         this.#renderDeliveries(0, true);
       });
     }
@@ -630,7 +639,7 @@ export class YukilogAdminSubscriptions extends YukilogElement {
       .filter(({ del, ctx }) => this.#matchesDelFilters(del, ctx));
 
     const total = enriched.length;
-    const totalPages = Math.max(1, Math.ceil(total / DEL_PAGE_SIZE));
+    const totalPages = Math.max(1, Math.ceil(total / this.#delPageSize));
     this.#delTotalPages = totalPages;
     if (this.#delPage > totalPages) this.#delPage = totalPages;
 
@@ -643,8 +652,8 @@ export class YukilogAdminSubscriptions extends YukilogElement {
       return;
     }
 
-    const start = (this.#delPage - 1) * DEL_PAGE_SIZE;
-    const pageItems = enriched.slice(start, start + DEL_PAGE_SIZE);
+    const start = (this.#delPage - 1) * this.#delPageSize;
+    const pageItems = enriched.slice(start, start + this.#delPageSize);
 
     renderInto(
       host,
@@ -761,6 +770,56 @@ export class YukilogAdminSubscriptions extends YukilogElement {
     this.#syncTabPanes();
     this.#syncSubControls();
     this.#syncDelControls();
+
+    let fitReady = false;
+    this.#subFit = observePageFit(
+      this.$('#sub-grid-host'),
+      {
+        getColumns: () => (window.innerWidth > 960 ? 2 : 1),
+        rowHeight: 142,
+        rowGap: 12,
+        footReserve: 80,
+        minRows: 2,
+        min: 4,
+        max: 24,
+        fallback: 8,
+        signal: this.signal,
+      },
+      (nextSize) => {
+        if (nextSize === this.#subPageSize) return;
+        const anchor = (this.#subPage - 1) * this.#subPageSize;
+        this.#subPageSize = nextSize;
+        this.#subPage = Math.floor(anchor / nextSize) + 1;
+        if (fitReady && !this.#switchingTab && this.#tab === 'subscribers') {
+          this.#renderSubscribers(0, false);
+        }
+      },
+    );
+    this.#delFit = observePageFit(
+      this.$('#del-list-host'),
+      {
+        getColumns: () => 1,
+        rowHeight: 68,
+        rowGap: 8,
+        footReserve: 80,
+        minRows: 4,
+        min: 5,
+        max: 30,
+        fallback: 10,
+        signal: this.signal,
+      },
+      (nextSize) => {
+        if (nextSize === this.#delPageSize) return;
+        const anchor = (this.#delPage - 1) * this.#delPageSize;
+        this.#delPageSize = nextSize;
+        this.#delPage = Math.floor(anchor / nextSize) + 1;
+        if (fitReady && !this.#switchingTab && this.#tab === 'deliveries') {
+          this.#renderDeliveries(0, false);
+        }
+      },
+    );
+    this.#subFit.measure();
+    fitReady = true;
     this.#renderSubscribers(0, true);
 
     this.$('#subs-tabs')?.addEventListener(
@@ -772,9 +831,21 @@ export class YukilogAdminSubscriptions extends YukilogElement {
         this.#syncTabPanes();
         if (this.#tab === 'subscribers') {
           this.#syncSubControls();
+          this.#switchingTab = true;
+          try {
+            this.#subFit?.measure();
+          } finally {
+            this.#switchingTab = false;
+          }
           this.#renderSubscribers(0, true);
         } else {
           this.#syncDelControls();
+          this.#switchingTab = true;
+          try {
+            this.#delFit?.measure();
+          } finally {
+            this.#switchingTab = false;
+          }
           this.#renderDeliveries(0, true);
         }
       },

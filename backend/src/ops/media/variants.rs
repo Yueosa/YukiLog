@@ -6,6 +6,7 @@ use super::storage::{MediaStorage, hex_lower, random_suffix};
 use crate::error::AppError;
 
 const MAX_IMAGE_BYTES: u64 = 20 * 1024 * 1024;
+const MAX_AUDIO_BYTES: u64 = 50 * 1024 * 1024;
 const MAX_IMAGE_EDGE: usize = 16_384;
 const MAX_IMAGE_PIXELS: usize = 100_000_000;
 
@@ -48,7 +49,7 @@ pub struct RefinedVisualResult {
     pub refine_level: i16,
 }
 
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct MediaKind {
     pub mime: &'static str,
     pub extension: &'static str,
@@ -95,9 +96,42 @@ pub fn detect_media(bytes: &[u8], byte_size: u64) -> Result<MediaKind, AppError>
             extension: "webm",
             image: false,
         },
+        "audio/mpeg" => MediaKind {
+            mime: "audio/mpeg",
+            extension: "mp3",
+            image: false,
+        },
+        "audio/ogg" | "application/ogg" | "audio/opus" => MediaKind {
+            mime: "audio/ogg",
+            extension: "ogg",
+            image: false,
+        },
+        "audio/x-wav" | "audio/wav" => MediaKind {
+            mime: "audio/wav",
+            extension: "wav",
+            image: false,
+        },
+        "audio/x-flac" | "audio/flac" => MediaKind {
+            mime: "audio/flac",
+            extension: "flac",
+            image: false,
+        },
+        "audio/m4a" | "audio/mp4" | "audio/x-m4a" => MediaKind {
+            mime: "audio/mp4",
+            extension: "m4a",
+            image: false,
+        },
+        "audio/aac" => MediaKind {
+            mime: "audio/aac",
+            extension: "aac",
+            image: false,
+        },
         _ => return Err(AppError::UnsupportedMedia),
     };
     if kind.image && byte_size > MAX_IMAGE_BYTES {
+        return Err(AppError::PayloadTooLarge);
+    }
+    if kind.mime.starts_with("audio/") && byte_size > MAX_AUDIO_BYTES {
         return Err(AppError::PayloadTooLarge);
     }
     Ok(kind)
@@ -622,6 +656,89 @@ mod tests {
         assert!(detect_media(b"not media", 9).is_err());
     }
 
+    #[test]
+    fn detects_web_audio_formats_and_enforces_audio_limit() {
+        // ID3v2 MP3 与裸 MPEG 帧头 MP3
+        let id3_mp3 = b"ID3\x03\x00\x00\x00\x00\x00\x00";
+        let mp3 = detect_media(id3_mp3, 1024).unwrap();
+        assert_eq!(
+            mp3,
+            MediaKind {
+                mime: "audio/mpeg",
+                extension: "mp3",
+                image: false,
+            }
+        );
+        let raw_mp3 = detect_media(b"\xFF\xFB\x90\x00", 1024).unwrap();
+        assert_eq!(raw_mp3, mp3);
+
+        // WAV (RIFF....WAVE)
+        let wav = detect_media(b"RIFF\x24\x00\x00\x00WAVEfmt ", 2048).unwrap();
+        assert_eq!(
+            wav,
+            MediaKind {
+                mime: "audio/wav",
+                extension: "wav",
+                image: false,
+            }
+        );
+
+        // OGG Vorbis 与 OGG Opus
+        let ogg = detect_media(b"OggS\x00\x02\x00\x00\x00\x00\x00\x00", 2048).unwrap();
+        assert_eq!(
+            ogg,
+            MediaKind {
+                mime: "audio/ogg",
+                extension: "ogg",
+                image: false,
+            }
+        );
+        let mut opus = vec![0u8; 36];
+        opus[0..4].copy_from_slice(b"OggS");
+        opus[28..36].copy_from_slice(b"OpusHead");
+        assert_eq!(detect_media(&opus, 2048).unwrap(), ogg);
+
+        // FLAC
+        let flac = detect_media(b"fLaC\x00\x00\x00\x22", 4096).unwrap();
+        assert_eq!(
+            flac,
+            MediaKind {
+                mime: "audio/flac",
+                extension: "flac",
+                image: false,
+            }
+        );
+
+        // M4A (ISO BMFF ftypM4A)
+        let m4a = detect_media(b"\x00\x00\x00\x20ftypM4A \x00\x00\x00\x00", 4096).unwrap();
+        assert_eq!(
+            m4a,
+            MediaKind {
+                mime: "audio/mp4",
+                extension: "m4a",
+                image: false,
+            }
+        );
+
+        // AAC (ADTS)
+        let aac = detect_media(b"\xFF\xF1\x50\x80", 1024).unwrap();
+        assert_eq!(
+            aac,
+            MediaKind {
+                mime: "audio/aac",
+                extension: "aac",
+                image: false,
+            }
+        );
+
+        // 音频体积上限：允许 50 MiB，超过返回 PayloadTooLarge
+        assert!(detect_media(id3_mp3, MAX_AUDIO_BYTES).is_ok());
+        assert!(matches!(
+            detect_media(id3_mp3, MAX_AUDIO_BYTES + 1),
+            Err(AppError::PayloadTooLarge)
+        ));
+    }
+
     fn temp_dir(tag: &str) -> PathBuf {
         let dir =
             std::env::temp_dir().join(format!("yukilog-variant-test-{tag}-{}", random_suffix()));
@@ -716,6 +833,12 @@ mod tests {
         assert!(!supports_variants("image/avif"));
         assert!(!supports_variants("video/mp4"));
         assert!(!supports_variants("video/webm"));
+        assert!(!supports_variants("audio/mpeg"));
+        assert!(!supports_variants("audio/ogg"));
+        assert!(!supports_variants("audio/wav"));
+        assert!(!supports_variants("audio/flac"));
+        assert!(!supports_variants("audio/mp4"));
+        assert!(!supports_variants("audio/aac"));
     }
 
     #[test]

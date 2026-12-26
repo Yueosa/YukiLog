@@ -2,9 +2,9 @@
  * 管理端媒体库页：<yukilog-admin-media>
  * - 顶栏：毛玻璃胶囊滑块 <yukilog-tabs>（媒体库 / 正文外链扫描）+ 双 Tab 通用实时搜索；
  * - 媒体库：等高双联入库舱（左点击/拖拽/粘贴多文件上传、右 URL 悬浮完整无裁切预览框）+ 用途分类 / 排序 / 完整适配与铺满裁切切换 +
- *   24 项响应式自适应 4:3 画框网格（零横竖图冲突）+ 未使用媒体批量勾选删除 + 恒定沉底共享翻页；
+ *   视口自适应 4:3 画框网格（支持图片 / GIF / 视频 / 音频完整预览与 .ly 引用复制）+ 未使用媒体批量勾选删除 + 吸底共享翻页；
  * - 正文外链扫描：自动按后缀区分图片/视频/音频做预览退避（零破图）、合并去重引用出处（文章/动态均直达编辑页）、
- *   支持重新扫描、一键「拉取并替换正文」与「拉取入库」双闭环操作。
+ *   支持重新扫描、一键「拉取并替换正文」与「拉取入库」等宽双闭环操作（含外链音频拉取）。
  */
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
@@ -18,6 +18,7 @@ import { toast } from '../../shared/components/toast.js';
 import { openImageViewer } from '../../shared/components/image-viewer.js';
 import { confirmModal } from '../../shared/components/confirm-modal.js';
 import { adminApi } from '../api/client.js';
+import { observePageFit } from '../components/page-fit.js';
 import { adminStore } from '../state/store.js';
 import { uploadMediaBatch } from '../state/upload-batch.js';
 import {
@@ -27,8 +28,8 @@ import {
   matchesMediaCategory,
 } from '../state/media-usage.js';
 
-const PAGE_SIZE = 24;
-const EXT_PAGE_SIZE = 8;
+const DEFAULT_LIB_PAGE_SIZE = 12;
+const DEFAULT_EXT_PAGE_SIZE = 8;
 const BULK_DELETE_CONCURRENCY = 3;
 const FIT_STORAGE_KEY = 'yukilog:admin:media-fit';
 
@@ -82,7 +83,6 @@ function isImageLikeKind(kind) {
 }
 
 function canFetchExternalKind(url, kind) {
-  if (kind === 'audio') return false;
   if (kind === 'video') {
     let pathname = '';
     try {
@@ -110,12 +110,44 @@ function dedupeUsages(usages) {
   return [...map.values()];
 }
 
+function resolveMediaUrl(item) {
+  return item?.url || (item?.storage_key ? `/media/${item.storage_key}` : '');
+}
+
+function resolveAudioFormatLabel(item) {
+  const mime = String(item?.media_type || '').toLowerCase();
+  const name = String(item?.original_name || '').toLowerCase();
+  const extMatch = name.match(/\.([a-z0-9]+)$/);
+  if (extMatch) {
+    const ext = extMatch[1];
+    if (['mp3', 'ogg', 'wav', 'flac', 'm4a', 'aac', 'opus', 'weba'].includes(ext)) {
+      return ext.toUpperCase();
+    }
+  }
+  if (mime.includes('mpeg') || mime.includes('mp3')) return 'MP3';
+  if (mime.includes('ogg')) return 'OGG';
+  if (mime.includes('wav')) return 'WAV';
+  if (mime.includes('flac')) return 'FLAC';
+  if (mime.includes('mp4') || mime.includes('m4a')) return 'M4A';
+  if (mime.includes('aac')) return 'AAC';
+  if (mime.includes('opus')) return 'OPUS';
+  if (mime.startsWith('audio/')) {
+    const sub = mime.slice('audio/'.length).split(';')[0].replace(/^x-/, '').toUpperCase();
+    if (sub) return sub;
+  }
+  return ADMIN_COPY.media.audioBadge;
+}
+
 function buildLySnippet(item) {
   const alt = (item.original_name || ADMIN_COPY.media.defaultAlt).replace(/\.[^.]+$/, '').replace(/[\[\]]/g, '');
+  const mediaUrl = resolveMediaUrl(item);
   if (item.media_type?.startsWith('video/')) {
-    return `![${alt}](${item.url}){type=video}`;
+    return `![${alt}](${mediaUrl}){type=video}`;
   }
-  return `![${alt}](${item.url})`;
+  if (item.media_type?.startsWith('audio/')) {
+    return `![${alt}](${mediaUrl}){type=audio}`;
+  }
+  return `![${alt}](${mediaUrl})`;
 }
 
 /** 根据原始宽高解析直观构图标签（横图 / 竖图 / 方图）。 */
@@ -214,6 +246,7 @@ export class YukilogAdminMedia extends YukilogElement {
   #query = '';
   #page = 1;
   #totalPages = 1;
+  #libPageSize = DEFAULT_LIB_PAGE_SIZE;
 
   #selectedUnused = new Set();
   #bulkDeleting = false;
@@ -223,7 +256,11 @@ export class YukilogAdminMedia extends YukilogElement {
   #extQuery = '';
   #extPage = 1;
   #extTotalPages = 1;
+  #extPageSize = DEFAULT_EXT_PAGE_SIZE;
   #replacingUrls = new Set();
+
+  #libFit = null;
+  #extFit = null;
 
   #fetchUrl = '';
   #fetchPreviewOpen = false;
@@ -316,7 +353,7 @@ export class YukilogAdminMedia extends YukilogElement {
         const tag = target?.tagName || '';
         if (tag === 'INPUT' || tag === 'TEXTAREA' || target?.isContentEditable) return;
         const files = [...(event.clipboardData?.files || [])].filter(
-          (f) => f.type.startsWith('image/') || f.type.startsWith('video/'),
+          (f) => f.type.startsWith('image/') || f.type.startsWith('video/') || f.type.startsWith('audio/'),
         );
         if (files.length) {
           event.preventDefault();
@@ -331,6 +368,11 @@ export class YukilogAdminMedia extends YukilogElement {
     if (this.#previewTimer) clearTimeout(this.#previewTimer);
     this.#uploadAbort?.abort();
     this.#uploadAbort = null;
+    this.#stopPreviewMedia();
+    this.#libFit?.disconnect();
+    this.#libFit = null;
+    this.#extFit?.disconnect();
+    this.#extFit = null;
   }
 
   attributeChangedCallback(name, _old, next) {
@@ -344,11 +386,20 @@ export class YukilogAdminMedia extends YukilogElement {
           this.#syncTabPanes();
           if (this.#tab === 'external') void this.#loadExternalRefs();
           else this.#renderLibrary(0, false);
+          this.#remeasureActiveTab();
         }
       }
       return;
     }
     super.attributeChangedCallback(name, _old, next);
+  }
+
+  #remeasureActiveTab() {
+    requestAnimationFrame(() => {
+      if (!this.isConnected) return;
+      if (this.#tab === 'external') this.#extFit?.measure();
+      else this.#libFit?.measure();
+    });
   }
 
   #goPage(next) {
@@ -573,24 +624,69 @@ export class YukilogAdminMedia extends YukilogElement {
     }
   }
 
+  #stopPreviewMedia() {
+    for (const el of this.$$('#media-video-body video, #media-video-body audio')) {
+      el.pause();
+      el.removeAttribute('src');
+      el.load();
+    }
+    this.$('#media-video-body')?.replaceChildren();
+  }
+
   #openVideoPreviewModal(item) {
     const modal = this.$('#media-video-modal');
     const body = this.$('#media-video-body');
     if (!modal || !body || !item) return;
+    this.#stopPreviewMedia();
     modal.heading = item.original_name || ADMIN_COPY.media.videoPreviewTitle;
     const poster = item.card_url || item.thumb_url || '';
+    const mediaUrl = resolveMediaUrl(item);
     renderInto(
       body,
       html`
         <video
           class="video-preview-player"
-          src="${item.url}"
+          src="${mediaUrl}"
           ${poster ? html`poster="${poster}"` : ''}
           controls
           autoplay
           playsinline
           preload="metadata"
         ></video>
+      `,
+    );
+    modal.open = true;
+  }
+
+  #openAudioPreviewModal(item) {
+    const modal = this.$('#media-video-modal');
+    const body = this.$('#media-video-body');
+    if (!modal || !body || !item) return;
+    this.#stopPreviewMedia();
+    const mediaUrl = resolveMediaUrl(item);
+    const audioFormat = resolveAudioFormatLabel(item);
+    modal.heading = ADMIN_COPY.media.audioPreviewTitle;
+    renderInto(
+      body,
+      html`
+        <div class="audio-preview-shell">
+          <div class="audio-preview-head">
+            <span class="audio-preview-disc" aria-hidden="true">
+              <yukilog-icon name="music" size="28"></yukilog-icon>
+            </span>
+            <div class="audio-preview-meta">
+              <div class="audio-preview-name">${item.original_name || ADMIN_COPY.media.audioBadge}</div>
+              <div class="audio-preview-sub">${audioFormat} · ${formatBytes(item.byte_size)}</div>
+            </div>
+          </div>
+          <audio
+            class="audio-preview-player"
+            src="${mediaUrl}"
+            controls
+            autoplay
+            preload="metadata"
+          ></audio>
+        </div>
       `,
     );
     modal.open = true;
@@ -740,7 +836,10 @@ export class YukilogAdminMedia extends YukilogElement {
       this.#loadingExternal = false;
       this.#syncExtRescanButton();
       this.#syncTabs();
-      if (this.#tab === 'external') this.#renderExternal(0, false);
+      if (this.#tab === 'external') {
+        this.#renderExternal(0, false);
+        this.#remeasureActiveTab();
+      }
     }
   }
 
@@ -1228,10 +1327,13 @@ export class YukilogAdminMedia extends YukilogElement {
 
   #renderCard(item, galleryIdx) {
     const c = ADMIN_COPY.media;
-    const isVideo = item.media_type?.startsWith('video/');
-    const isGif = item.media_type === 'image/gif';
+    const mime = String(item.media_type || '');
+    const isVideo = mime.startsWith('video/');
+    const isAudio = mime.startsWith('audio/');
+    const isGif = mime === 'image/gif';
     const hasVideoPoster = isVideo && Boolean(item.thumb_url || item.card_url);
-    const src = item.thumb_url || item.card_url || item.url;
+    const mediaUrl = resolveMediaUrl(item);
+    const src = item.thumb_url || item.card_url || mediaUrl;
     const extraUsageCount = Math.max(0, (item._usages?.length || 1) - 1);
     const isUnused = item._primaryCategory === 'unused';
     const isUnusedBulkMode = this.#category === 'unused';
@@ -1239,7 +1341,15 @@ export class YukilogAdminMedia extends YukilogElement {
     const isFresh = this.#freshIds.has(item.id);
     const usageTip = item._refs?.length ? item._refs.join(' · ') : '';
     const isConfirmedView = this.#category === 'confirmed' && item._confirmedGroup > 0;
-    const aspect = resolveAspectHint(item.width, item.height);
+    const audioFormat = isAudio ? resolveAudioFormatLabel(item) : '';
+    const aspect = isAudio ? null : resolveAspectHint(item.width, item.height);
+    const thumbClass = isAudio
+      ? 'is-audio'
+      : isVideo
+        ? hasVideoPoster
+          ? 'is-video-poster'
+          : 'is-video'
+        : '';
 
     return html`
       <article
@@ -1247,17 +1357,32 @@ export class YukilogAdminMedia extends YukilogElement {
         data-media-id="${item.id}"
       >
         <div
-          class="thumb-box ${isVideo ? (hasVideoPoster ? 'is-video-poster' : 'is-video') : ''}"
-          ${!isVideo ? html`data-gallery-idx="${galleryIdx}"` : hasVideoPoster ? html`data-video-id="${item.id}"` : ''}
+          class="thumb-box ${thumbClass}"
+          ${isAudio
+            ? html`data-audio-id="${item.id}"`
+            : isVideo
+              ? hasVideoPoster
+                ? html`data-video-id="${item.id}"`
+                : ''
+              : html`data-gallery-idx="${galleryIdx}"`}
         >
-          ${isVideo
-            ? hasVideoPoster
-              ? html`
-                  <img class="thumb" src="${src}" alt="${item.original_name}" loading="lazy">
-                  <span class="video-play-chip" aria-hidden="true">▶</span>
-                `
-              : html`<video class="thumb" src="${item.url}" muted controls preload="metadata"></video>`
-            : html`<img class="thumb" src="${src}" alt="${item.original_name}" loading="lazy">`}
+          ${isAudio
+            ? html`
+                <div class="audio-thumb-frame kind-fallback is-audio">
+                  <span class="audio-thumb-disc" aria-hidden="true">
+                    <yukilog-icon name="music" size="28"></yukilog-icon>
+                  </span>
+                  <span class="audio-thumb-ext">${audioFormat}</span>
+                </div>
+              `
+            : isVideo
+              ? hasVideoPoster
+                ? html`
+                    <img class="thumb" src="${src}" alt="${item.original_name}" loading="lazy">
+                    <span class="video-play-chip" aria-hidden="true">▶</span>
+                  `
+                : html`<video class="thumb" src="${mediaUrl}" muted controls preload="metadata"></video>`
+              : html`<img class="thumb" src="${src}" alt="${item.original_name}" loading="lazy">`}
 
           ${isUnusedBulkMode
             ? html`
@@ -1296,6 +1421,7 @@ export class YukilogAdminMedia extends YukilogElement {
                   data-tip-pos="bottom"
                 >${c.confirmedGroupBadge(item._confirmedGroup)}</button>`
               : ''}
+            ${isAudio ? html`<span class="audio-pill">${c.audioBadge}</span>` : ''}
             ${isVideo ? html`<span class="video-pill">${c.videoBadge}</span>` : ''}
             ${isGif ? html`<span class="gif-pill">${c.gifBadge}</span>` : ''}
             ${item.origin === 'fetched'
@@ -1310,12 +1436,14 @@ export class YukilogAdminMedia extends YukilogElement {
           </div>
           <div class="card-sub">
             <span class="card-sub-text">
-              ${item.width && item.height ? `${item.width}×${item.height} · ` : ''}${formatBytes(item.byte_size)}
+              ${isAudio
+                ? `${audioFormat} · ${formatBytes(item.byte_size)}`
+                : `${item.width && item.height ? `${item.width}×${item.height} · ` : ''}${formatBytes(item.byte_size)}`}
             </span>
             ${aspect ? html`<span class="ratio-chip is-${aspect.key}">${aspect.label}</span>` : ''}
           </div>
           <div class="card-ops">
-            <button type="button" class="card-op-btn" data-copy-url="${item.url}" data-tip="${c.copyUrl}">
+            <button type="button" class="card-op-btn" data-copy-url="${mediaUrl}" data-tip="${c.copyUrl}">
               <yukilog-icon name="link" size="11"></yukilog-icon>
               <span>${c.copyUrlShort}</span>
             </button>
@@ -1421,8 +1549,9 @@ export class YukilogAdminMedia extends YukilogElement {
       );
     }
 
+    const pageSize = Math.max(1, this.#libPageSize || DEFAULT_LIB_PAGE_SIZE);
     const total = filtered.length;
-    const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    const totalPages = Math.max(1, Math.ceil(total / pageSize));
     this.#totalPages = totalPages;
     if (this.#page > totalPages) this.#page = totalPages;
 
@@ -1437,8 +1566,8 @@ export class YukilogAdminMedia extends YukilogElement {
       return;
     }
 
-    const start = (this.#page - 1) * PAGE_SIZE;
-    const pageItems = filtered.slice(start, start + PAGE_SIZE);
+    const start = (this.#page - 1) * pageSize;
+    const pageItems = filtered.slice(start, start + pageSize);
     this.#lastPageItems = pageItems;
     const byId = new Map(pageItems.map((item) => [item.id, item]));
 
@@ -1447,9 +1576,10 @@ export class YukilogAdminMedia extends YukilogElement {
     const gallery = [];
     const galleryIndexById = new Map();
     for (const item of filtered) {
-      if (!item.media_type?.startsWith('video/')) {
+      const mime = String(item.media_type || '');
+      if (!mime.startsWith('video/') && !mime.startsWith('audio/')) {
         galleryIndexById.set(item.id, gallery.length);
-        gallery.push({ src: item.url, alt: item.original_name || '' });
+        gallery.push({ src: resolveMediaUrl(item), alt: item.original_name || '' });
       }
     }
 
@@ -1505,6 +1635,14 @@ export class YukilogAdminMedia extends YukilogElement {
         if (e.target.closest('[data-review-similar], [data-review-confirmed], [data-select-stop]')) return;
         const item = byId.get(box.dataset.videoId);
         if (item) this.#openVideoPreviewModal(item);
+      });
+    }
+
+    for (const box of bodyHost.querySelectorAll('[data-audio-id]')) {
+      box.addEventListener('click', (e) => {
+        if (e.target.closest('[data-review-similar], [data-review-confirmed], [data-select-stop]')) return;
+        const item = byId.get(box.dataset.audioId);
+        if (item) this.#openAudioPreviewModal(item);
       });
     }
 
@@ -1671,8 +1809,9 @@ export class YukilogAdminMedia extends YukilogElement {
       return true;
     });
 
+    const extPageSize = Math.max(1, this.#extPageSize || DEFAULT_EXT_PAGE_SIZE);
     const total = filtered.length;
-    const totalPages = Math.max(1, Math.ceil(total / EXT_PAGE_SIZE));
+    const totalPages = Math.max(1, Math.ceil(total / extPageSize));
     this.#extTotalPages = totalPages;
     if (this.#extPage > totalPages) this.#extPage = totalPages;
 
@@ -1685,8 +1824,8 @@ export class YukilogAdminMedia extends YukilogElement {
       return;
     }
 
-    const start = (this.#extPage - 1) * EXT_PAGE_SIZE;
-    const pageItems = filtered.slice(start, start + EXT_PAGE_SIZE);
+    const start = (this.#extPage - 1) * extPageSize;
+    const pageItems = filtered.slice(start, start + extPageSize);
     const refByUrl = new Map(pageItems.map((r) => [r.url, r]));
 
     // 灯箱画廊收录图片与 GIF 动图，音视频不进图片灯箱
@@ -1743,6 +1882,7 @@ export class YukilogAdminMedia extends YukilogElement {
                         <yukilog-button
                           size="sm"
                           tone="primary"
+                          full
                           data-ext-pull-replace="${ref.url}"
                           ${isReplacing ? 'loading' : ''}
                         >
@@ -1751,6 +1891,7 @@ export class YukilogAdminMedia extends YukilogElement {
                         <yukilog-button
                           size="sm"
                           tone="secondary"
+                          full
                           data-ext-fetch="${ref.url}"
                           ${isReplacing ? 'disabled' : ''}
                         >
@@ -1856,7 +1997,12 @@ export class YukilogAdminMedia extends YukilogElement {
       <section class="library-pane" id="library-pane">
         <div class="ingest-grid">
           <div class="drop-zone" id="drop-zone" role="button" tabindex="0">
-            <input type="file" id="file-input" multiple accept="image/*,video/mp4,video/webm">
+            <input
+              type="file"
+              id="file-input"
+              multiple
+              accept="image/*,video/mp4,video/webm,audio/*,.mp3,.ogg,.wav,.flac,.m4a,.aac"
+            >
             <span class="drop-icon"><yukilog-icon name="upload" size="20"></yukilog-icon></span>
             <div class="drop-text">
               <div class="drop-head-row">
@@ -2002,6 +2148,57 @@ export class YukilogAdminMedia extends YukilogElement {
     if (this.#tab === 'external') void this.#loadExternalRefs();
     else this.#renderLibrary(0, false);
 
+    // 动态视口容量计算：让媒体库与正文外链扫描两栏在各类屏幕/缩放下均恰好填满 100dvh，且翻页锚点稳定不漂移
+    this.#libFit?.disconnect();
+    this.#libFit = observePageFit(
+      this.$('#media-library-body'),
+      {
+        getColumns: (w) => (window.innerWidth <= 640 ? 2 : Math.max(2, Math.floor((w + 14) / (210 + 14)))),
+        rowHeight: 306,
+        rowGap: 14,
+        minRows: 2,
+        min: 6,
+        max: 36,
+        fallback: DEFAULT_LIB_PAGE_SIZE,
+        signal: this.signal,
+      },
+      (next) => {
+        const oldSize = this.#libPageSize || DEFAULT_LIB_PAGE_SIZE;
+        if (next === oldSize) return;
+        const anchorIdx = Math.max(0, (this.#page - 1) * oldSize);
+        this.#libPageSize = next;
+        this.#page = Math.floor(anchorIdx / next) + 1;
+        if (this.#mounted && this.#tab === 'library') {
+          this.#renderLibrary(0, false);
+        }
+      },
+    );
+
+    this.#extFit?.disconnect();
+    this.#extFit = observePageFit(
+      this.$('#ext-body-host'),
+      {
+        getColumns: () => (window.innerWidth <= 1180 ? 1 : 2),
+        rowHeight: 102,
+        rowGap: 12,
+        minRows: 3,
+        min: 4,
+        max: 24,
+        fallback: DEFAULT_EXT_PAGE_SIZE,
+        signal: this.signal,
+      },
+      (next) => {
+        const oldSize = this.#extPageSize || DEFAULT_EXT_PAGE_SIZE;
+        if (next === oldSize) return;
+        const anchorIdx = Math.max(0, (this.#extPage - 1) * oldSize);
+        this.#extPageSize = next;
+        this.#extPage = Math.floor(anchorIdx / next) + 1;
+        if (this.#mounted && this.#tab === 'external') {
+          this.#renderExternal(0, false);
+        }
+      },
+    );
+
     this.$('#media-tabs')?.addEventListener(
       'change',
       (e) => {
@@ -2013,6 +2210,7 @@ export class YukilogAdminMedia extends YukilogElement {
         navigateHash(this.#tab === 'external' ? '#/media?tab=external' : '#/media', { replace: true });
         if (this.#tab === 'external') void this.#loadExternalRefs();
         else this.#renderLibrary(0, false);
+        this.#remeasureActiveTab();
       },
       { signal: this.signal },
     );
@@ -2131,17 +2329,12 @@ export class YukilogAdminMedia extends YukilogElement {
     );
     this.$('#fetch-submit')?.addEventListener('click', () => void this.#doFetchUrl(), { signal: this.signal });
 
-    // 关闭视频预览窗时立即停止播放，防止音频后台继续响
-    const videoModal = this.$('#media-video-modal');
-    videoModal?.addEventListener(
+    // 关闭音视频预览窗时立即停止播放并清空 src，防止后台继续出声
+    const previewModal = this.$('#media-video-modal');
+    previewModal?.addEventListener(
       'close',
       () => {
-        const video = this.$('#media-video-body video');
-        if (video) {
-          video.pause();
-          video.removeAttribute('src');
-          video.load();
-        }
+        this.#stopPreviewMedia();
       },
       { signal: this.signal },
     );

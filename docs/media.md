@@ -14,8 +14,8 @@ YUKILOG_MEDIA_DIR/
 
 ## 规则
 
-- 图片上限 20 MiB，视频上限 200 MiB；
-- 支持 JPEG、PNG、WebP、GIF、AVIF、MP4 和 WebM；
+- 图片上限 20 MiB，音频上限 50 MiB，视频上限 200 MiB；
+- 支持 JPEG、PNG、WebP、GIF、AVIF、MP4、WebM 以及常见网页音频（MP3、OGG/Opus、WAV、FLAC、M4A、AAC）；
 - 依据文件魔数识别类型，不信任文件名或 multipart MIME；
 - 图片边长不超过 16384，像素总量不超过一亿；
 - SVG 不接受；
@@ -35,7 +35,7 @@ JPEG、PNG、WebP、GIF 图片落盘原图后，在阻塞线程池采用级联�
 - 图片等比缩放、只缩不放；GIF 取首帧生成变体，但正文与灯箱仍直出原图以保留动效；AVIF 跳过变体与指纹回填；
 - **视频增强（软依赖 `ffmpeg` / `ffprobe`）**：上传 MP4 时纯 Rust 检测 `moov`/`mdat` 顺序，若 `moov` 位于尾部且宿主机装有 `ffmpeg`，自动执行无损 `-c copy -movflags +faststart` 重封装以秒级拖动；同时抽取首帧（0.5s 回退 0.0s，已读到分辨率时直接由 `ffmpeg` 缩放至 ≤1200px 并以高速 MJPEG 管道输出）生成有损 WebP `card.webp` / `thumb.webp` 封面并写入视频分辨率 `width`/`height`；未装 `ffmpeg` 时静默降级不阻断上传；
 - **大批量上传性能**：Nginx `/api/admin/media` 启用 `proxy_http_version 1.1`、`proxy_request_buffering off` 与 300s 超时；后端移除暂存落盘强制 `fsync` 屏障与每次上传重复触发的历史指纹全表扫描；管理端通过 3 路并发流水线（`state/upload-batch.js`）+ `XMLHttpRequest` 实时字节进度与 SSE 本地写锁上传，避免串行等待与 SSE 回声全量刷新风暴；
-- **文章/动态正文媒体优化**：公开 API 与 SSR 渲染正文时批量查表注入 `loading="lazy" decoding="async"` 与原图 `width`/`height`（消除 CLS）；非 GIF 本站静图自动改写 `src` 为 `card.webp` 并将原图挂在 `data-zoom-src` 供 `<yukilog-prose>` 灯箱查看原画；命中封面的 `<video>` 自动注入 `poster`、`playsinline`、`width`/`height` 并将 `preload` 降为 `none`（开页 0 字节视频流量，点播放再走 Nginx 206 Range 分片）；
+- **文章/动态正文媒体优化**：公开 API 与 SSR 渲染正文时批量查表注入 `loading="lazy" decoding="async"` 与原图 `width`/`height`（消除 CLS）；非 GIF 本站静图自动改写 `src` 为 `card.webp` 并将原图挂在 `data-zoom-src` 供 `<yukilog-prose>` 灯箱查看原画；命中封面的 `<video>` 自动注入 `poster`、`playsinline`、`width`/`height` 并将 `preload` 降为 `none`（开页 0 字节视频流量，点播放再走 Nginx 206 Range 分片）；`<audio>` 自动补充 `preload="metadata"` 避免开页预拉完整音频；
 - 删除媒体时变体文件一并删除；
 - 存量媒体用 `yukilog-admin media-backfill-variants` 回填缺失变体/视频封面，传入 `--force` 可强制将历史无损 WebP 变体原地重压为有损 WebP 并刷新视频封面。
 
