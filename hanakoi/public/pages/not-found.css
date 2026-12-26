@@ -1,4 +1,4 @@
-/* 标志性「4 [摸摸头头像] 4」治愈系开放舞台样式（100% 消费 --yk-* 设计 Token，零原始色值） */
+/* 标志性「4 [摸摸头头像] 4」治愈系星轨舞台样式（100% 消费 --yk-* 设计 Token，零原始色值） */
 
 :host {
   display: block;
@@ -6,12 +6,12 @@
 
 .not-found-stage {
   position: relative;
-  min-height: 100dvh;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: calc(var(--yk-nav-height) + var(--yk-space-8)) var(--yk-space-6) var(--yk-space-12);
+  width: 100%;
+  height: 100dvh;
+  min-height: 540px;
+  display: grid;
+  place-items: center;
+  padding-top: var(--yk-nav-height);
   overflow: hidden;
 }
 
@@ -26,41 +26,235 @@
   pointer-events: none;
   background:
     radial-gradient(
-      ellipse 46% 38% at 38% 42%,
+      ellipse 46% 38% at 38% 44%,
       color-mix(in srgb, var(--yk-color-primary-soft) 95%, transparent) 0%,
       transparent 72%
     ),
     radial-gradient(
-      ellipse 44% 38% at 62% 46%,
+      ellipse 44% 38% at 62% 48%,
       color-mix(in srgb, var(--yk-color-secondary-soft) 95%, transparent) 0%,
       transparent 72%
     ),
     radial-gradient(
-      circle at 50% 42%,
+      circle at 50% 50%,
       color-mix(in srgb, var(--yk-color-primary) 12%, transparent) 0%,
       color-mix(in srgb, var(--yk-color-secondary) 10%, transparent) 34%,
       transparent 66%
     );
 }
 
-.stage-inner {
-  position: relative;
+/* ===== 多倾角星轨环（每颗卫星拥有独立倾斜虚线轨道，抓住时专属星环点亮） ===== */
+.orbit-track-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   z-index: var(--yk-z-base);
-  width: min(var(--yk-container-narrow), 100%);
+  pointer-events: none;
+}
+
+.orbit-track-ring {
+  fill: none;
+  stroke-width: 1.25;
+  stroke-dasharray: 4 7;
+  opacity: 0;
+  transition:
+    opacity var(--yk-dur-slow) var(--yk-ease-out),
+    stroke var(--yk-dur-normal) var(--yk-ease-out),
+    stroke-width var(--yk-dur-normal) var(--yk-ease-out);
+}
+
+.orbit-track-ring.is-visible {
+  opacity: 0.72;
+}
+
+.orbit-track-ring.tone-sky {
+  stroke: color-mix(in srgb, var(--yk-color-primary) 34%, var(--yk-color-border));
+}
+
+.orbit-track-ring.tone-sakura {
+  stroke: color-mix(in srgb, var(--yk-color-secondary) 36%, var(--yk-color-border));
+}
+
+.orbit-track-ring.tone-accent {
+  stroke: color-mix(in srgb, var(--yk-color-accent) 26%, var(--yk-color-border));
+}
+
+.orbit-track-ring.is-caught {
+  opacity: 1;
+  stroke: var(--yk-color-secondary-strong);
+  stroke-width: 1.9;
+}
+
+/* ===== 卫星公转层（零布局位移，纯 GPU translate3d 驱动） ===== */
+.orbit-layer {
+  position: absolute;
+  inset: 0;
+  z-index: calc(var(--yk-z-base) + 2);
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.orbit-satellite {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: var(--yk-z-base);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--yk-space-2);
+  padding: var(--yk-space-1-5) var(--yk-space-3) var(--yk-space-1-5) var(--yk-space-1-5);
+  border: 1px solid color-mix(in srgb, var(--yk-color-primary) 28%, var(--yk-color-border));
+  border-radius: var(--yk-radius-pill);
+  background: var(--yk-color-surface-glass);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: var(--yk-shadow-sm);
+  color: var(--yk-color-ink);
+  text-decoration: none;
+  text-align: left;
+  pointer-events: auto;
+  will-change: transform, opacity;
+  transition:
+    border-color var(--yk-dur-fast) var(--yk-ease-out),
+    box-shadow var(--yk-dur-normal) var(--yk-ease-out),
+    background var(--yk-dur-fast) var(--yk-ease-out);
+}
+
+.orbit-satellite.is-caught,
+.orbit-satellite:hover,
+.orbit-satellite:focus-visible {
+  z-index: calc(var(--yk-z-base) + 6);
+  border-color: var(--yk-color-secondary-strong);
+  background: var(--yk-color-surface);
+  box-shadow:
+    0 0 0 4px color-mix(in srgb, var(--yk-color-secondary) 22%, transparent),
+    var(--yk-shadow-secondary);
+  outline: none;
+}
+
+.orbit-satellite.is-shimmer {
+  animation: sat-shimmer var(--yk-dur-slow) var(--yk-ease-out);
+}
+
+@keyframes sat-shimmer {
+  0% {
+    box-shadow: var(--yk-shadow-sm);
+  }
+  40% {
+    box-shadow:
+      0 0 0 5px color-mix(in srgb, var(--yk-color-primary) 26%, transparent),
+      var(--yk-shadow-primary);
+  }
+  100% {
+    box-shadow: var(--yk-shadow-sm);
+  }
+}
+
+.sat-star-spark {
+  position: absolute;
+  top: -7px;
+  right: 10px;
+  font-size: var(--yk-text-xs);
+  line-height: 1;
+  color: var(--yk-color-secondary-strong);
+  opacity: 0;
+  transform: scale(0.5) rotate(-20deg);
+  pointer-events: none;
+  transition:
+    opacity var(--yk-dur-fast) var(--yk-ease-out),
+    transform var(--yk-dur-normal) var(--yk-ease-spring);
+}
+
+.orbit-satellite.is-caught .sat-star-spark {
+  opacity: 1;
+  transform: scale(1.15) rotate(12deg);
+}
+
+.sat-icon-box {
+  position: relative;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--yk-radius-pill);
+  background: linear-gradient(
+    145deg,
+    var(--yk-color-primary-soft),
+    var(--yk-color-secondary-soft)
+  );
+  color: var(--yk-color-primary-strong);
+  overflow: hidden;
+}
+
+.sat-favicon {
+  position: absolute;
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+  border-radius: var(--yk-radius-xs);
+  opacity: 0;
+  transition: opacity var(--yk-dur-fast) var(--yk-ease-out);
+}
+
+.sat-favicon.is-loaded {
+  opacity: 1;
+}
+
+.sat-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: calc(var(--yk-space-1) / 2);
+}
+
+.sat-name {
+  font-family: var(--yk-font-serif);
+  font-size: var(--yk-text-sm);
+  font-weight: 700;
+  line-height: var(--yk-leading-tight);
+  color: var(--yk-color-ink);
+  white-space: nowrap;
+}
+
+.sat-desc {
+  font-size: var(--yk-text-2xs);
+  line-height: var(--yk-leading-tight);
+  color: var(--yk-color-ink-muted);
+  white-space: nowrap;
+}
+
+.sat-arrow {
+  flex: none;
+  color: var(--yk-color-ink-faint);
+  transition:
+    color var(--yk-dur-fast) var(--yk-ease-out),
+    transform var(--yk-dur-fast) var(--yk-ease-out);
+}
+
+.orbit-satellite.is-caught .sat-arrow {
+  color: var(--yk-color-secondary-strong);
+  transform: translate(2px, -2px);
+}
+
+/* ===== 中心绝对锁定锚点（4 [头像] 4 + 三按钮永不偏移） ===== */
+.stage-center {
+  position: relative;
+  z-index: calc(var(--yk-z-base) + 1);
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: var(--yk-space-6);
   text-align: center;
+  padding: 0 var(--yk-space-4);
 }
 
-/* ===== 核心视觉锚点：巨幅 4 [摸摸头头像] 4 ===== */
 .emblem-404 {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: clamp(var(--yk-space-3), 3.4vw, var(--yk-space-8));
-  padding: var(--yk-space-2) 0;
 }
 
 .digit-4 {
@@ -102,6 +296,86 @@
   place-items: center;
 }
 
+/* ===== 头像正上方悬浮 Q 弹果冻对话框（绝对定位，零影响中心对齐） ===== */
+.pat-bubble-anchor {
+  position: absolute;
+  bottom: calc(100% + var(--yk-space-5));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: calc(var(--yk-z-base) + 3);
+  pointer-events: none;
+  width: max-content;
+  max-width: min(420px, calc(100vw - var(--yk-space-8)));
+}
+
+.pat-bubble {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--yk-space-2);
+  padding: var(--yk-space-2-5) var(--yk-space-4);
+  border: 1px solid color-mix(in srgb, var(--yk-color-secondary) 36%, var(--yk-color-border));
+  border-radius: var(--yk-radius-pill);
+  background: var(--yk-color-surface-glass);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: var(--yk-shadow-sm);
+  font-family: var(--yk-font-serif);
+  font-size: var(--yk-text-md);
+  font-weight: 600;
+  line-height: var(--yk-leading-normal);
+  color: var(--yk-color-ink);
+  transform-origin: center bottom;
+}
+
+.pat-bubble[hidden],
+#pat-count-badge[hidden] {
+  display: none;
+}
+
+/* 向下指向头像头顶的小尖角 */
+.pat-bubble::after {
+  content: '';
+  position: absolute;
+  bottom: -6px;
+  left: 50%;
+  width: 10px;
+  height: 10px;
+  transform: translateX(-50%) rotate(45deg);
+  border-right: 1px solid color-mix(in srgb, var(--yk-color-secondary) 36%, var(--yk-color-border));
+  border-bottom: 1px solid color-mix(in srgb, var(--yk-color-secondary) 36%, var(--yk-color-border));
+  background: var(--yk-color-surface);
+}
+
+.pat-bubble.is-popping {
+  animation: bubble-jelly-pop calc(var(--yk-dur-slow) * 1.42) var(--yk-ease-out);
+}
+
+@keyframes bubble-jelly-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(16px) scale(0.58, 1.24);
+  }
+  34% {
+    opacity: 1;
+    transform: translateY(-7px) scale(1.1, 0.88);
+  }
+  60% {
+    opacity: 1;
+    transform: translateY(3px) scale(0.95, 1.06);
+  }
+  80% {
+    opacity: 1;
+    transform: translateY(-1px) scale(1.02, 0.99);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1, 1);
+  }
+}
+
+/* ===== 中央可摸头头像球 ===== */
 .pat-orb {
   position: relative;
   display: grid;
@@ -121,7 +395,7 @@
 }
 
 .pat-orb:active {
-  transform: scale(0.95);
+  transform: scale(0.94);
 }
 
 .pat-orb.is-patted {
@@ -133,10 +407,10 @@
     transform: scale(1, 1);
   }
   28% {
-    transform: scale(1.1, 0.86) translateY(4px);
+    transform: scale(1.12, 0.84) translateY(4px);
   }
   62% {
-    transform: scale(0.94, 1.06) translateY(-3px);
+    transform: scale(0.93, 1.07) translateY(-3px);
   }
   100% {
     transform: scale(1, 1);
@@ -316,51 +590,22 @@
   }
 }
 
-/* ===== 治愈对话气泡与可选路径提示 ===== */
-.speech-block {
+/* ===== 3 枚主行动按钮 ===== */
+.action-row {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: var(--yk-space-2-5);
-  max-width: 100%;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: var(--yk-space-3);
 }
 
-.pat-bubble {
-  position: relative;
-  margin: 0;
-  padding: var(--yk-space-2-5) var(--yk-space-5);
-  border: 1px solid color-mix(in srgb, var(--yk-color-secondary) 32%, var(--yk-color-border));
-  border-radius: var(--yk-radius-pill);
-  background: var(--yk-color-surface-glass);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  font-family: var(--yk-font-serif);
-  font-size: var(--yk-text-md);
-  font-weight: 600;
-  line-height: var(--yk-leading-normal);
-  color: var(--yk-color-ink);
-  box-shadow: var(--yk-shadow-xs);
-}
-
-.pat-bubble::before {
-  content: '';
-  position: absolute;
-  top: -6px;
-  left: 50%;
-  width: 10px;
-  height: 10px;
-  transform: translateX(-50%) rotate(45deg);
-  border-top: 1px solid color-mix(in srgb, var(--yk-color-secondary) 32%, var(--yk-color-border));
-  border-left: 1px solid color-mix(in srgb, var(--yk-color-secondary) 32%, var(--yk-color-border));
-  background: var(--yk-color-surface);
-}
-
-#pat-count-badge[hidden] {
-  display: none;
-}
-
+/* 缺失路径胶囊绝对定位于按钮下方，绝不推动 404 中心位移 */
 .missing-path-host {
-  max-width: 100%;
+  position: absolute;
+  top: calc(100% + var(--yk-space-4));
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: min(520px, calc(100vw - var(--yk-space-8)));
 }
 
 .missing-path-host:empty {
@@ -371,7 +616,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--yk-space-1-5);
-  max-width: min(520px, calc(100vw - var(--yk-space-10)));
+  max-width: 100%;
   min-width: 0;
   padding: var(--yk-space-1) var(--yk-space-3);
   border: 1px solid color-mix(in srgb, var(--yk-color-primary) 28%, var(--yk-color-border));
@@ -397,224 +642,33 @@
   white-space: nowrap;
 }
 
-/* ===== 3 枚主行动按钮 ===== */
-.action-row {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: var(--yk-space-3);
-  padding-top: var(--yk-space-1);
-}
-
-/* ===== 摸摸头弹出 6 枚彩蛋胶囊 ===== */
-.pat-drops-zone {
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding-top: var(--yk-space-2);
-  min-height: 44px;
-}
-
-.pat-drop-hint {
-  margin: 0;
-  font-size: var(--yk-text-xs);
-  line-height: var(--yk-leading-normal);
-  color: var(--yk-color-ink-faint);
-  letter-spacing: 0.04em;
-}
-
-.pat-drop-hint[hidden],
-.pat-drops-cloud[hidden] {
-  display: none;
-}
-
-.pat-drops-cloud {
-  width: 100%;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: var(--yk-space-2-5);
-}
-
-.pat-drop-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--yk-space-2-5);
-  max-width: 100%;
-  padding: var(--yk-space-2) var(--yk-space-3-5) var(--yk-space-2) var(--yk-space-2);
-  border: 1px solid color-mix(in srgb, var(--yk-color-primary) 24%, var(--yk-color-border));
-  border-radius: var(--yk-radius-pill);
-  background: var(--yk-color-surface-glass);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  box-shadow: var(--yk-shadow-xs);
-  color: var(--yk-color-ink);
-  text-decoration: none;
-  text-align: left;
-  animation: pat-drop-pop var(--yk-dur-slow) var(--yk-ease-spring);
-  transition:
-    border-color var(--yk-dur-fast) var(--yk-ease-out),
-    box-shadow var(--yk-dur-fast) var(--yk-ease-out),
-    transform var(--yk-dur-fast) var(--yk-ease-spring);
-}
-
-.pat-drop-pill:hover {
-  border-color: var(--yk-color-secondary-strong);
-  box-shadow: var(--yk-shadow-secondary);
-  transform: translateY(-2px);
-}
-
-.pat-drop-pill.is-pulsing {
-  border-color: var(--yk-color-secondary-strong);
-  box-shadow: var(--yk-shadow-secondary);
-  animation: pat-drop-pulse calc(var(--yk-dur-slow) * 1.5) var(--yk-ease-spring);
-}
-
-@keyframes pat-drop-pop {
-  0% {
-    opacity: 0;
-    transform: translateY(-16px) scale(0.72);
-  }
-  65% {
-    opacity: 1;
-    transform: translateY(2px) scale(1.05);
-  }
-  100% {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-@keyframes pat-drop-pulse {
-  0% {
-    transform: scale(1);
-  }
-  35% {
-    transform: translateY(-4px) scale(1.06);
-  }
-  70% {
-    transform: translateY(1px) scale(0.98);
-  }
-  100% {
-    transform: scale(1);
-  }
-}
-
-.drop-icon-box {
-  position: relative;
-  flex: none;
-  display: inline-grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  border-radius: var(--yk-radius-pill);
-  background: linear-gradient(
-    145deg,
-    var(--yk-color-primary-soft),
-    var(--yk-color-secondary-soft)
-  );
-  color: var(--yk-color-primary-strong);
-  overflow: hidden;
-}
-
-.drop-favicon {
-  position: absolute;
-  width: 20px;
-  height: 20px;
-  object-fit: contain;
-  border-radius: var(--yk-radius-xs);
-  opacity: 0;
-  transition: opacity var(--yk-dur-fast) var(--yk-ease-out);
-}
-
-.drop-favicon.is-loaded {
-  opacity: 1;
-}
-
-.drop-text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  gap: calc(var(--yk-space-1) / 2);
-}
-
-.drop-name {
-  font-family: var(--yk-font-serif);
-  font-size: var(--yk-text-sm);
-  font-weight: 700;
-  line-height: var(--yk-leading-tight);
-  color: var(--yk-color-ink);
-  white-space: nowrap;
-}
-
-.drop-desc {
-  font-size: var(--yk-text-xs);
-  line-height: var(--yk-leading-tight);
-  color: var(--yk-color-ink-muted);
-  white-space: nowrap;
-}
-
-.drop-arrow {
-  flex: none;
-  color: var(--yk-color-ink-faint);
-  transition:
-    color var(--yk-dur-fast) var(--yk-ease-out),
-    transform var(--yk-dur-fast) var(--yk-ease-out);
-}
-
-.pat-drop-pill:hover .drop-arrow {
-  color: var(--yk-color-secondary-strong);
-  transform: translate(2px, -2px);
-}
-
 /* ===== 响应式适配 ===== */
-@media (max-width: 720px) {
-  .not-found-stage {
-    padding: calc(var(--yk-nav-height) + var(--yk-space-6)) var(--yk-space-4) var(--yk-space-10);
-  }
-
-  .stage-inner {
-    gap: var(--yk-space-5);
+@media (max-width: 680px) {
+  .pat-bubble-anchor {
+    bottom: calc(100% + var(--yk-space-4));
   }
 
   .pat-bubble {
-    border-radius: var(--yk-radius-card);
-    padding: var(--yk-space-2-5) var(--yk-space-4);
+    padding: var(--yk-space-2) var(--yk-space-3-5);
     font-size: var(--yk-text-sm);
   }
 
-  .pat-heart-pill {
+  .sat-desc {
+    display: none;
+  }
+
+  .orbit-satellite {
+    padding: var(--yk-space-1) var(--yk-space-2-5) var(--yk-space-1) var(--yk-space-1);
+    gap: var(--yk-space-1-5);
+  }
+
+  .sat-icon-box {
     width: 28px;
     height: 28px;
   }
 
-  .pat-drop-pill {
-    max-width: 100%;
-  }
-
-  .drop-desc {
-    white-space: normal;
-  }
-}
-
-@media (max-width: 960px) {
-  #pat-avatar {
-    transform: scale(0.86);
-  }
-}
-
-@media (max-width: 640px) {
-  #pat-avatar {
-    transform: scale(0.72);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .digit-4,
-  .pat-halo-ring {
-    animation: none;
+  .sat-favicon {
+    width: 17px;
+    height: 17px;
   }
 }
