@@ -7,33 +7,34 @@ use crate::{entities::arcade_scores, error::AppError};
 
 pub struct CreateArcadeScore {
     pub game: String,
+    pub variant: String,
     pub nickname: String,
     pub score: i32,
-    pub max_tile: i32,
-    pub moves: i32,
-    pub board_size: i16,
+    pub duration_ms: Option<i32>,
+    pub meta: serde_json::Value,
+    pub max_tile: Option<i32>,
+    pub moves: Option<i32>,
+    pub board_size: Option<i16>,
     pub ip_hash: String,
 }
 
 fn build_top_scores_query(
     game: &str,
-    board_size: i16,
+    variant: &str,
     limit: u64,
 ) -> sea_orm::Select<arcade_scores::Entity> {
     arcade_scores::Entity::find()
         .filter(arcade_scores::Column::Game.eq(game))
-        .filter(arcade_scores::Column::BoardSize.eq(board_size))
+        .filter(arcade_scores::Column::Variant.eq(variant))
         .order_by_desc(arcade_scores::Column::Score)
-        .order_by_desc(arcade_scores::Column::MaxTile)
         .order_by_asc(arcade_scores::Column::CreatedAt)
         .limit(limit)
 }
 
 fn build_rank_ahead_query(
     game: &str,
-    board_size: i16,
+    variant: &str,
     score: i32,
-    max_tile: i32,
     created_at: DateTimeWithTimeZone,
 ) -> sea_orm::Select<arcade_scores::Entity> {
     let ahead = Condition::any()
@@ -41,41 +42,41 @@ fn build_rank_ahead_query(
         .add(
             Condition::all()
                 .add(arcade_scores::Column::Score.eq(score))
-                .add(arcade_scores::Column::MaxTile.gt(max_tile)),
-        )
-        .add(
-            Condition::all()
-                .add(arcade_scores::Column::Score.eq(score))
-                .add(arcade_scores::Column::MaxTile.eq(max_tile))
                 .add(arcade_scores::Column::CreatedAt.lt(created_at)),
         );
     arcade_scores::Entity::find()
         .filter(arcade_scores::Column::Game.eq(game))
-        .filter(arcade_scores::Column::BoardSize.eq(board_size))
+        .filter(arcade_scores::Column::Variant.eq(variant))
         .filter(ahead)
 }
 
 pub async fn list_top_scores(
     db: &impl ConnectionTrait,
     game: &str,
-    board_size: i16,
+    variant: &str,
     limit: u64,
 ) -> Result<Vec<arcade_scores::Model>, AppError> {
-    Ok(build_top_scores_query(game, board_size, limit)
-        .all(db)
-        .await?)
+    Ok(build_top_scores_query(game, variant, limit).all(db).await?)
 }
 
 pub async fn count_scores(
     db: &impl ConnectionTrait,
     game: &str,
-    board_size: i16,
+    variant: &str,
 ) -> Result<u64, AppError> {
     Ok(arcade_scores::Entity::find()
         .filter(arcade_scores::Column::Game.eq(game))
-        .filter(arcade_scores::Column::BoardSize.eq(board_size))
+        .filter(arcade_scores::Column::Variant.eq(variant))
         .count(db)
         .await?)
+}
+
+pub async fn find_top_score(
+    db: &impl ConnectionTrait,
+    game: &str,
+    variant: &str,
+) -> Result<Option<arcade_scores::Model>, AppError> {
+    Ok(build_top_scores_query(game, variant, 1).one(db).await?)
 }
 
 pub async fn insert_score(
@@ -85,8 +86,11 @@ pub async fn insert_score(
     Ok(arcade_scores::ActiveModel {
         id: NotSet,
         game: Set(input.game),
+        variant: Set(input.variant),
         nickname: Set(input.nickname),
         score: Set(input.score),
+        duration_ms: Set(input.duration_ms),
+        meta: Set(input.meta),
         max_tile: Set(input.max_tile),
         moves: Set(input.moves),
         board_size: Set(input.board_size),
@@ -100,12 +104,11 @@ pub async fn insert_score(
 pub async fn rank_of_score(
     db: &impl ConnectionTrait,
     game: &str,
-    board_size: i16,
+    variant: &str,
     score: i32,
-    max_tile: i32,
     created_at: DateTimeWithTimeZone,
 ) -> Result<u64, AppError> {
-    let ahead = build_rank_ahead_query(game, board_size, score, max_tile, created_at)
+    let ahead = build_rank_ahead_query(game, variant, score, created_at)
         .count(db)
         .await?;
     Ok(ahead + 1)
@@ -119,22 +122,42 @@ mod tests {
     use super::*;
 
     #[test]
-    fn top_scores_query_matches_leaderboard_index_order() {
-        let sql = build_top_scores_query("2048", 8, 10)
+    fn top_scores_query_matches_game_variant_index_order() {
+        let sql = build_top_scores_query("2048", "8x8", 10)
             .build(DatabaseBackend::Postgres)
             .to_string();
-        assert!(sql.contains(r#"ORDER BY "arcade_scores"."score" DESC, "arcade_scores"."max_tile" DESC, "arcade_scores"."created_at" ASC"#), "unexpected order: {sql}");
+        assert!(
+            sql.contains(r#""arcade_scores"."game" = '2048'"#),
+            "missing game filter: {sql}"
+        );
+        assert!(
+            sql.contains(r#""arcade_scores"."variant" = '8x8'"#),
+            "missing variant filter: {sql}"
+        );
+        assert!(
+            sql.contains(
+                r#"ORDER BY "arcade_scores"."score" DESC, "arcade_scores"."created_at" ASC"#
+            ),
+            "unexpected order: {sql}"
+        );
         assert!(sql.contains("LIMIT 10"), "unexpected limit: {sql}");
+
+        let top_one_sql = build_top_scores_query("2048", "8x8", 1)
+            .build(DatabaseBackend::Postgres)
+            .to_string();
+        assert!(top_one_sql.contains("LIMIT 1"), "unexpected limit: {top_one_sql}");
     }
 
     #[test]
-    fn rank_ahead_query_uses_score_max_tile_and_created_at_tie_breakers() {
+    fn rank_ahead_query_uses_score_and_created_at_tie_breaker() {
         let now = Utc::now().fixed_offset();
-        let sql = build_rank_ahead_query("2048", 8, 12000, 1024, now)
+        let sql = build_rank_ahead_query("2048", "8x8", 12000, now)
             .build(DatabaseBackend::Postgres)
             .to_string();
+        assert!(sql.contains(r#""arcade_scores"."game" = '2048'"#), "{sql}");
+        assert!(sql.contains(r#""arcade_scores"."variant" = '8x8'"#), "{sql}");
         assert!(sql.contains(r#""arcade_scores"."score" > 12000"#), "{sql}");
-        assert!(sql.contains(r#""arcade_scores"."max_tile" > 1024"#), "{sql}");
+        assert!(sql.contains(r#""arcade_scores"."score" = 12000"#), "{sql}");
         assert!(sql.contains(r#""arcade_scores"."created_at" <"#), "{sql}");
     }
 }

@@ -443,4 +443,174 @@ mod tests {
 
         tokio::fs::remove_dir_all(web_dir).await.unwrap();
     }
+
+    #[tokio::test]
+    async fn arcade_page_and_api_routes_work_for_spa_ssr_and_unknown_games() {
+        use std::net::SocketAddr;
+        use axum::extract::ConnectInfo;
+
+        let target_dir =
+            PathBuf::from(std::env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| "target".into()));
+        let web_dir = target_dir.join(format!("yukilog-arcade-web-{}", std::process::id()));
+        tokio::fs::create_dir_all(web_dir.join("public"))
+            .await
+            .unwrap();
+        tokio::fs::write(web_dir.join("public/app.js"), "// spa entry")
+            .await
+            .unwrap();
+
+        let app = router(test_state().with_shell_dir(web_dir.clone()));
+
+        // 1. GET /arcade（人类访客 → SPA 壳 + 200 OK）
+        let res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/arcade")
+                    .header(header::USER_AGENT, "Mozilla/5.0")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let body = String::from_utf8(
+            res.into_body().collect().await.unwrap().to_bytes().to_vec(),
+        )
+        .unwrap();
+        assert!(body.contains("<yukilog-app></yukilog-app>"));
+        assert!(body.contains("/arcade?render_preference=ssr"));
+
+        // 2. GET /arcade?ssr=1 → SSR 暖心纸面页 + 200 OK + 动态切换沉浸版链接
+        let res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/arcade?ssr=1")
+                    .header(header::USER_AGENT, "Mozilla/5.0")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let body = String::from_utf8(
+            res.into_body().collect().await.unwrap().to_bytes().to_vec(),
+        )
+        .unwrap();
+        assert!(body.contains("夜航电玩厅"));
+        assert!(body.contains(r#"href="/arcade?render_preference=spa""#));
+        assert!(body.contains(r#"href="/""#));
+        assert!(body.contains(r#"href="/404""#));
+
+        // 3. GET /arcade（爬虫 UA → SSR 纸面页 + 200 OK）
+        let res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/arcade")
+                    .header(header::USER_AGENT, "Googlebot/2.1")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let body = String::from_utf8(
+            res.into_body().collect().await.unwrap().to_bytes().to_vec(),
+        )
+        .unwrap();
+        assert!(body.contains("夜航电玩厅"));
+
+        // 4. GET /api/public/arcade/unknown/scores → 404 JSON
+        let peer_a = ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 40001)));
+        let res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/public/arcade/unknown/scores")
+                    .extension(peer_a)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::NOT_FOUND);
+        let body = res.into_body().collect().await.unwrap().to_bytes();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["code"], "not_found");
+
+        // 5. GET /api/public/arcade/2048/scores?variant=bad → 400 JSON（换不同 IP 避开 300ms 冷却）
+        let peer_b = ConnectInfo(SocketAddr::from(([198, 51, 100, 10], 40002)));
+        let res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/public/arcade/2048/scores?variant=bad")
+                    .extension(peer_b)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+        let body = res.into_body().collect().await.unwrap().to_bytes();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["code"], "bad_request");
+
+        // 6. POST /api/public/arcade/unknown/scores → 404 JSON（且在限流之前校验）
+        let peer_c = ConnectInfo(SocketAddr::from(([198, 51, 100, 11], 40003)));
+        let res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/public/arcade/unknown/scores")
+                    .header(header::ORIGIN, "http://127.0.0.1:3000")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .extension(peer_c)
+                    .body(Body::from(r#"{"nickname":"夜樱","score":16}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::NOT_FOUND);
+
+        // 7. POST /api/public/arcade/2048/scores 连续两次非法成绩均返回 400，不消耗 10 秒提交冷却
+        for _ in 0..2 {
+            let res = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .uri("/api/public/arcade/2048/scores")
+                        .header(header::ORIGIN, "http://127.0.0.1:3000")
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .extension(peer_c)
+                        .body(Body::from(
+                            r#"{"nickname":"夜樱","score":0,"variant":"8x8","meta":{"maxTile":4,"moves":1}}"#,
+                        ))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+        }
+
+        // 8. /api/public/arcade/games 路由已挂载（仅允许 GET，POST 返回 405）
+        let res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/public/arcade/games")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::METHOD_NOT_ALLOWED);
+
+        tokio::fs::remove_dir_all(web_dir).await.unwrap();
+    }
 }

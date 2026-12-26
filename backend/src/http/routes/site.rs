@@ -28,6 +28,7 @@ pub(super) fn routes(state: &AppState) -> Router<AppState> {
         .route("/series/{slug}", get(gateway::series_detail_page))
         .route("/friends", get(gateway::friend_list_page))
         .route("/search", get(gateway::search_page))
+        .route("/arcade", get(gateway::arcade_page))
         .route("/404", get(gateway::explicit_not_found_page))
         .route("/favicon.ico", get(gateway::favicon))
         .nest_service("/media", media_files);

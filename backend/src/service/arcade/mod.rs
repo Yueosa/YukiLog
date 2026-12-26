@@ -1,0 +1,716 @@
+//! 可插拔电玩厅后端管理服务：游戏插件注册表、通用排行榜查询与成绩反作弊校验。
+
+pub mod sakura_2048;
+
+use chrono::{DateTime, FixedOffset};
+use sea_orm::{DatabaseConnection, prelude::Uuid};
+use serde::{Deserialize, Serialize};
+
+use crate::{entities::arcade_scores, error::AppError, repo};
+
+pub const TOP_LIMIT: u64 = 10;
+
+const MAX_NICKNAME_CHARS: usize = 24;
+const MAX_DURATION_MS: i32 = 86_400_000;
+
+/// 插件单局成绩校验后的标准化载荷（向数据库落库使用）。
+#[derive(Clone, Debug, PartialEq)]
+pub struct ValidatedPluginPayload {
+    pub score: i32,
+    pub duration_ms: Option<i32>,
+    pub meta: serde_json::Value,
+    pub legacy_max_tile: Option<i32>,
+    pub legacy_moves: Option<i32>,
+    pub legacy_board_size: Option<i16>,
+}
+
+/// 可插拔电玩游戏后端插件抽象：每款游戏实现独立元数据与反作弊规则。
+pub trait ArcadeGamePlugin: Send + Sync {
+    fn id(&self) -> &'static str;
+    fn name(&self) -> &'static str;
+    fn subtitle(&self) -> &'static str;
+    fn tag(&self) -> &'static str;
+    fn default_variant(&self) -> &'static str;
+    fn variants(&self) -> &'static [&'static str];
+    fn score_label(&self) -> &'static str;
+
+    /// 将历史兼容查询参数（如 `board_size`）映射到规范 `variant`；新游戏保持默认 `Ok(None)` 即可。
+    fn resolve_legacy_variant(
+        &self,
+        _board_size: Option<i16>,
+    ) -> Result<Option<&'static str>, AppError> {
+        Ok(None)
+    }
+
+    fn validate_payload(
+        &self,
+        variant: &str,
+        input: &SubmitArcadeScoreInput,
+    ) -> Result<ValidatedPluginPayload, AppError>;
+}
+
+/// 全局已注册电玩游戏插件列表（新增游戏只需实现 `ArcadeGamePlugin` 并注册于此）。
+pub static PLUGINS: &[&dyn ArcadeGamePlugin] = &[&sakura_2048::SAKURA_2048_PLUGIN];
+
+/// 按游戏 ID 查找已注册插件；未知游戏返回 `404 NotFound`。
+pub fn find_plugin(game: &str) -> Result<&'static dyn ArcadeGamePlugin, AppError> {
+    PLUGINS
+        .iter()
+        .copied()
+        .find(|plugin| plugin.id() == game)
+        .ok_or(AppError::NotFound)
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArcadeGameCatalogItem {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub subtitle: &'static str,
+    pub tag: &'static str,
+    pub default_variant: &'static str,
+    pub variants: &'static [&'static str],
+    pub score_label: &'static str,
+    pub total_entries: u64,
+    pub top_score: Option<i32>,
+    pub top_nickname: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArcadeCatalogResponse {
+    pub games: Vec<ArcadeGameCatalogItem>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArcadeScoreEntry {
+    pub id: Uuid,
+    pub game: String,
+    pub variant: String,
+    pub nickname: String,
+    pub score: i32,
+    pub duration_ms: Option<i32>,
+    pub meta: serde_json::Value,
+    pub max_tile: Option<i32>,
+    pub moves: Option<i32>,
+    pub board_size: Option<i16>,
+    pub created_at: DateTime<FixedOffset>,
+    pub rank: u64,
+}
+
+impl ArcadeScoreEntry {
+    fn from_model(model: arcade_scores::Model, rank: u64) -> Self {
+        Self {
+            id: model.id,
+            game: model.game,
+            variant: model.variant,
+            nickname: model.nickname,
+            score: model.score,
+            duration_ms: model.duration_ms,
+            meta: model.meta,
+            max_tile: model.max_tile,
+            moves: model.moves,
+            board_size: model.board_size,
+            created_at: model.created_at,
+            rank,
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArcadeLeaderboardResponse {
+    pub game: String,
+    pub variant: String,
+    pub score_label: &'static str,
+    pub items: Vec<ArcadeScoreEntry>,
+    pub total_entries: u64,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubmitArcadeScoreInput {
+    pub nickname: String,
+    pub score: i32,
+    #[serde(default)]
+    pub variant: Option<String>,
+    #[serde(default, alias = "duration_ms")]
+    pub duration_ms: Option<i32>,
+    #[serde(default)]
+    pub meta: Option<serde_json::Value>,
+    #[serde(default, alias = "max_tile")]
+    pub max_tile: Option<i32>,
+    #[serde(default)]
+    pub moves: Option<i32>,
+    #[serde(default, alias = "board_size")]
+    pub board_size: Option<i16>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubmitArcadeScoreResponse {
+    pub entry: ArcadeScoreEntry,
+    pub leaderboard: Vec<ArcadeScoreEntry>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ValidatedArcadeScore {
+    pub game: &'static str,
+    pub variant: &'static str,
+    pub nickname: String,
+    pub score: i32,
+    pub duration_ms: Option<i32>,
+    pub meta: serde_json::Value,
+    pub legacy_max_tile: Option<i32>,
+    pub legacy_moves: Option<i32>,
+    pub legacy_board_size: Option<i16>,
+}
+
+fn validate_duration_ms(duration_ms: Option<i32>) -> Result<Option<i32>, AppError> {
+    if let Some(ms) = duration_ms {
+        if !(0..=MAX_DURATION_MS).contains(&ms) {
+            return Err(AppError::BadRequest("对局时长超出合理范围"));
+        }
+    }
+    Ok(duration_ms)
+}
+
+fn resolve_variant(
+    plugin: &dyn ArcadeGamePlugin,
+    variant: Option<&str>,
+    board_size: Option<i16>,
+) -> Result<&'static str, AppError> {
+    let legacy_variant = plugin.resolve_legacy_variant(board_size)?;
+    let requested = variant.map(str::trim).filter(|raw| !raw.is_empty());
+
+    match (requested, legacy_variant) {
+        (Some(req), Some(legacy)) => {
+            let matched = plugin
+                .variants()
+                .iter()
+                .copied()
+                .find(|candidate| *candidate == req)
+                .ok_or(AppError::BadRequest("不支持的游戏模式"))?;
+            if matched != legacy {
+                return Err(AppError::BadRequest("游戏模式参数冲突"));
+            }
+            Ok(matched)
+        }
+        (Some(req), None) => plugin
+            .variants()
+            .iter()
+            .copied()
+            .find(|candidate| *candidate == req)
+            .ok_or(AppError::BadRequest("不支持的游戏模式")),
+        (None, Some(legacy)) => plugin
+            .variants()
+            .iter()
+            .copied()
+            .find(|candidate| *candidate == legacy)
+            .ok_or(AppError::BadRequest("不支持的游戏模式")),
+        (None, None) => Ok(plugin.default_variant()),
+    }
+}
+
+/// 解析查询参数中的游戏模式（优先 `variant`，向下兼容旧版 `board_size`）。
+pub fn resolve_query_variant(
+    game: &str,
+    variant: Option<&str>,
+    board_size: Option<i16>,
+) -> Result<&'static str, AppError> {
+    let plugin = find_plugin(game)?;
+    resolve_variant(plugin, variant, board_size)
+}
+
+/// 列出所有已注册电玩游戏及其默认模式下的大厅统计数据。
+pub async fn list_games(db: &DatabaseConnection) -> Result<ArcadeCatalogResponse, AppError> {
+    let mut games = Vec::with_capacity(PLUGINS.len());
+    for plugin in PLUGINS {
+        let default_variant = plugin.default_variant();
+        let total_entries = repo::arcade::count_scores(db, plugin.id(), default_variant).await?;
+        let top = repo::arcade::find_top_score(db, plugin.id(), default_variant).await?;
+        let (top_score, top_nickname) = match top {
+            Some(row) => (Some(row.score), Some(row.nickname)),
+            None => (None, None),
+        };
+        games.push(ArcadeGameCatalogItem {
+            id: plugin.id(),
+            name: plugin.name(),
+            subtitle: plugin.subtitle(),
+            tag: plugin.tag(),
+            default_variant,
+            variants: plugin.variants(),
+            score_label: plugin.score_label(),
+            total_entries,
+            top_score,
+            top_nickname,
+        });
+    }
+    Ok(ArcadeCatalogResponse { games })
+}
+
+/// 通用成绩提交校验：检查游戏插件存在性、昵称、对局时长、模式变体并委托对应插件执行反作弊校验。
+pub fn validate_submission(
+    game: &str,
+    input: &SubmitArcadeScoreInput,
+) -> Result<ValidatedArcadeScore, AppError> {
+    let plugin = find_plugin(game)?;
+
+    let cleaned: String = input
+        .nickname
+        .chars()
+        .filter(|ch| !ch.is_control())
+        .collect();
+    let nickname = cleaned.trim().to_owned();
+    let nick_chars = nickname.chars().count();
+    if nick_chars == 0 {
+        return Err(AppError::BadRequest("请填写昵称后再上榜"));
+    }
+    if nick_chars > MAX_NICKNAME_CHARS {
+        return Err(AppError::BadRequest("昵称不能超过 24 个字符"));
+    }
+
+    validate_duration_ms(input.duration_ms)?;
+
+    if let Some(meta) = &input.meta {
+        if !meta.is_null() && !meta.is_object() {
+            return Err(AppError::BadRequest("成绩扩展数据格式无效"));
+        }
+    }
+
+    let variant = resolve_variant(plugin, input.variant.as_deref(), input.board_size)?;
+    let payload = plugin.validate_payload(variant, input)?;
+    validate_duration_ms(payload.duration_ms)?;
+
+    Ok(ValidatedArcadeScore {
+        game: plugin.id(),
+        variant,
+        nickname,
+        score: payload.score,
+        duration_ms: payload.duration_ms,
+        meta: payload.meta,
+        legacy_max_tile: payload.legacy_max_tile,
+        legacy_moves: payload.legacy_moves,
+        legacy_board_size: payload.legacy_board_size,
+    })
+}
+
+/// 获取指定游戏及模式变体的排行榜。
+pub async fn leaderboard(
+    db: &DatabaseConnection,
+    game: &str,
+    variant: Option<&str>,
+    limit: u64,
+) -> Result<ArcadeLeaderboardResponse, AppError> {
+    let plugin = find_plugin(game)?;
+    let variant = resolve_variant(plugin, variant, None)?;
+    let rows = repo::arcade::list_top_scores(db, plugin.id(), variant, limit).await?;
+    let total_entries = repo::arcade::count_scores(db, plugin.id(), variant).await?;
+    let items = rows
+        .into_iter()
+        .enumerate()
+        .map(|(idx, model)| ArcadeScoreEntry::from_model(model, (idx + 1) as u64))
+        .collect();
+    Ok(ArcadeLeaderboardResponse {
+        game: plugin.id().to_owned(),
+        variant: variant.to_owned(),
+        score_label: plugin.score_label(),
+        items,
+        total_entries,
+    })
+}
+
+/// 校验并提交一条游戏成绩，返回新记录排名与最新 Top 榜单。
+pub async fn submit_score(
+    db: &DatabaseConnection,
+    game: &str,
+    input: SubmitArcadeScoreInput,
+    ip_hash: String,
+) -> Result<SubmitArcadeScoreResponse, AppError> {
+    let validated = validate_submission(game, &input)?;
+    let inserted = repo::arcade::insert_score(
+        db,
+        repo::arcade::CreateArcadeScore {
+            game: validated.game.to_owned(),
+            variant: validated.variant.to_owned(),
+            nickname: validated.nickname,
+            score: validated.score,
+            duration_ms: validated.duration_ms,
+            meta: validated.meta,
+            max_tile: validated.legacy_max_tile,
+            moves: validated.legacy_moves,
+            board_size: validated.legacy_board_size,
+            ip_hash,
+        },
+    )
+    .await?;
+
+    let rank = repo::arcade::rank_of_score(
+        db,
+        validated.game,
+        validated.variant,
+        inserted.score,
+        inserted.created_at,
+    )
+    .await?;
+    let top_rows =
+        repo::arcade::list_top_scores(db, validated.game, validated.variant, TOP_LIMIT).await?;
+    let leaderboard = top_rows
+        .into_iter()
+        .enumerate()
+        .map(|(idx, model)| ArcadeScoreEntry::from_model(model, (idx + 1) as u64))
+        .collect();
+
+    Ok(SubmitArcadeScoreResponse {
+        entry: ArcadeScoreEntry::from_model(inserted, rank),
+        leaderboard,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sakura_2048::GAME_2048;
+
+    fn mk_legacy_input(
+        nickname: &str,
+        score: i32,
+        max_tile: i32,
+        moves: i32,
+        board_size: Option<i16>,
+    ) -> SubmitArcadeScoreInput {
+        SubmitArcadeScoreInput {
+            nickname: nickname.to_owned(),
+            score,
+            variant: None,
+            duration_ms: None,
+            meta: None,
+            max_tile: Some(max_tile),
+            moves: Some(moves),
+            board_size,
+        }
+    }
+
+    fn mk_meta_input(
+        nickname: &str,
+        score: i32,
+        variant: Option<&str>,
+        duration_ms: Option<i32>,
+        meta: serde_json::Value,
+    ) -> SubmitArcadeScoreInput {
+        SubmitArcadeScoreInput {
+            nickname: nickname.to_owned(),
+            score,
+            variant: variant.map(str::to_owned),
+            duration_ms,
+            meta: Some(meta),
+            max_tile: None,
+            moves: None,
+            board_size: None,
+        }
+    }
+
+    #[test]
+    fn registry_finds_2048_plugin_and_rejects_unknown_game() {
+        let plugin = find_plugin(GAME_2048).expect("2048 plugin must be registered");
+        assert_eq!(plugin.id(), "2048");
+        assert_eq!(plugin.name(), "夜樱 2048");
+        assert_eq!(plugin.subtitle(), "8×8 扩展棋盘 · Z 键单步撤回");
+        assert_eq!(plugin.tag(), "益智");
+        assert_eq!(plugin.default_variant(), "8x8");
+        assert_eq!(plugin.variants(), &["8x8", "4x4"]);
+        assert_eq!(plugin.score_label(), "得分");
+
+        let err = find_plugin("unknown-game").err().expect("unknown game must fail");
+        assert!(matches!(err, AppError::NotFound));
+    }
+
+    #[test]
+    fn resolves_variants_and_rejects_invalid_or_conflicting_modes() {
+        assert_eq!(resolve_query_variant("2048", None, None).unwrap(), "8x8");
+        assert_eq!(resolve_query_variant("2048", Some("4x4"), None).unwrap(), "4x4");
+        assert_eq!(resolve_query_variant("2048", Some("8x8"), Some(8)).unwrap(), "8x8");
+        assert_eq!(resolve_query_variant("2048", None, Some(4)).unwrap(), "4x4");
+        assert_eq!(resolve_query_variant("2048", Some("   "), Some(4)).unwrap(), "4x4");
+
+        assert!(matches!(
+            resolve_query_variant("unknown", None, None),
+            Err(AppError::NotFound)
+        ));
+        assert!(matches!(
+            resolve_query_variant("2048", Some("6x6"), None),
+            Err(AppError::BadRequest("不支持的游戏模式"))
+        ));
+        assert!(matches!(
+            resolve_query_variant("2048", None, Some(6)),
+            Err(AppError::BadRequest("不支持的棋盘尺寸"))
+        ));
+        assert!(matches!(
+            resolve_query_variant("2048", Some("4x4"), Some(8)),
+            Err(AppError::BadRequest("游戏模式参数冲突"))
+        ));
+    }
+
+    #[test]
+    fn accepts_both_new_meta_json_and_legacy_top_level_2048_payloads() {
+        // Legacy top-level format
+        let minimal = validate_submission(
+            GAME_2048,
+            &mk_legacy_input("  夜樱\t访客\n ", 4, 4, 1, None),
+        )
+        .unwrap();
+        assert_eq!(minimal.game, "2048");
+        assert_eq!(minimal.variant, "8x8");
+        assert_eq!(minimal.nickname, "夜樱访客");
+        assert_eq!(minimal.legacy_board_size, Some(8));
+        assert_eq!(minimal.legacy_max_tile, Some(4));
+        assert_eq!(minimal.legacy_moves, Some(1));
+        assert_eq!(minimal.meta, serde_json::json!({ "maxTile": 4, "moves": 1 }));
+
+        // Legacy 4x4 board_size
+        let lucky_eight =
+            validate_submission(GAME_2048, &mk_legacy_input("Lucky", 8, 8, 1, Some(4))).unwrap();
+        assert_eq!(lucky_eight.variant, "4x4");
+        assert_eq!(lucky_eight.legacy_board_size, Some(4));
+
+        // New generic meta payload with camelCase maxTile + durationMs + extraneous untrusted key stripped
+        let generic = validate_submission(
+            GAME_2048,
+            &mk_meta_input(
+                "Sakurine",
+                24_860,
+                Some("8x8"),
+                Some(128_500),
+                serde_json::json!({ "maxTile": 2048, "moves": 860, "extra": "ignored" }),
+            ),
+        )
+        .unwrap();
+        assert_eq!(generic.variant, "8x8");
+        assert_eq!(generic.score, 24_860);
+        assert_eq!(generic.duration_ms, Some(128_500));
+        assert_eq!(
+            generic.meta,
+            serde_json::json!({ "maxTile": 2048, "moves": 860 })
+        );
+        assert_eq!(generic.legacy_max_tile, Some(2048));
+        assert_eq!(generic.legacy_moves, Some(860));
+        assert_eq!(generic.legacy_board_size, Some(8));
+
+        // New generic meta payload with snake_case max_tile
+        let snake_meta = validate_submission(
+            GAME_2048,
+            &mk_meta_input(
+                "夜樱",
+                128,
+                Some("4x4"),
+                Some(0),
+                serde_json::json!({ "max_tile": 64, "moves": 30 }),
+            ),
+        )
+        .unwrap();
+        assert_eq!(snake_meta.variant, "4x4");
+        assert_eq!(snake_meta.legacy_board_size, Some(4));
+        assert_eq!(snake_meta.meta, serde_json::json!({ "maxTile": 64, "moves": 30 }));
+
+        // Exact 24 Unicode chars accepted
+        let nick_24 = "樱".repeat(24);
+        assert!(validate_submission(GAME_2048, &mk_legacy_input(&nick_24, 128, 64, 30, None)).is_ok());
+    }
+
+    #[test]
+    fn rejects_unknown_game_and_invalid_variant_or_duration_or_meta_shape() {
+        let valid_2048 = mk_legacy_input("玩家", 16, 8, 4, None);
+        assert!(matches!(
+            validate_submission("survivor", &valid_2048),
+            Err(AppError::NotFound)
+        ));
+
+        let bad_variant = mk_meta_input(
+            "玩家",
+            16,
+            Some("16x16"),
+            None,
+            serde_json::json!({ "maxTile": 8, "moves": 4 }),
+        );
+        assert!(matches!(
+            validate_submission(GAME_2048, &bad_variant),
+            Err(AppError::BadRequest("不支持的游戏模式"))
+        ));
+
+        let bad_duration_neg = mk_meta_input(
+            "玩家",
+            16,
+            Some("8x8"),
+            Some(-1),
+            serde_json::json!({ "maxTile": 8, "moves": 4 }),
+        );
+        assert!(matches!(
+            validate_submission(GAME_2048, &bad_duration_neg),
+            Err(AppError::BadRequest("对局时长超出合理范围"))
+        ));
+
+        let bad_duration_huge = mk_meta_input(
+            "玩家",
+            16,
+            Some("8x8"),
+            Some(86_400_001),
+            serde_json::json!({ "maxTile": 8, "moves": 4 }),
+        );
+        assert!(matches!(
+            validate_submission(GAME_2048, &bad_duration_huge),
+            Err(AppError::BadRequest("对局时长超出合理范围"))
+        ));
+
+        let non_object_meta = mk_meta_input(
+            "玩家",
+            16,
+            Some("8x8"),
+            None,
+            serde_json::json!(["bad"]),
+        );
+        assert!(matches!(
+            validate_submission(GAME_2048, &non_object_meta),
+            Err(AppError::BadRequest("成绩扩展数据格式无效"))
+        ));
+
+        // Missing moves in meta + top-level
+        let missing_moves = mk_meta_input(
+            "玩家",
+            16,
+            Some("8x8"),
+            None,
+            serde_json::json!({ "maxTile": 8 }),
+        );
+        assert!(validate_submission(GAME_2048, &missing_moves).is_err());
+
+        // Mismatched meta vs top-level maxTile
+        let conflicting = SubmitArcadeScoreInput {
+            nickname: "玩家".to_owned(),
+            score: 128,
+            variant: Some("8x8".to_owned()),
+            duration_ms: None,
+            meta: Some(serde_json::json!({ "maxTile": 64, "moves": 30 })),
+            max_tile: Some(32),
+            moves: Some(30),
+            board_size: None,
+        };
+        assert!(validate_submission(GAME_2048, &conflicting).is_err());
+    }
+
+    #[test]
+    fn rejects_zero_score_with_friendly_message() {
+        let err = validate_submission(GAME_2048, &mk_legacy_input("玩家", 0, 4, 1, None))
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            AppError::BadRequest("还没有得分，先滑两步再上榜吧！")
+        ));
+    }
+
+    #[test]
+    fn rejects_invalid_nicknames_and_board_sizes() {
+        assert!(validate_submission(GAME_2048, &mk_legacy_input("   \n\t  ", 16, 8, 4, None)).is_err());
+        assert!(validate_submission(GAME_2048, &mk_legacy_input(&"花".repeat(25), 16, 8, 4, None)).is_err());
+        assert!(validate_submission(GAME_2048, &mk_legacy_input("玩家", 16, 8, 4, Some(6))).is_err());
+        assert!(validate_submission(GAME_2048, &mk_legacy_input("玩家", 16, 8, 4, Some(16))).is_err());
+    }
+
+    #[test]
+    fn rejects_non_power_of_two_and_out_of_range_max_tile() {
+        for bad_tile in [0, 1, 2, 3, 6, 12, 100, 2000, 2_097_152] {
+            assert!(
+                validate_submission(GAME_2048, &mk_legacy_input("玩家", 4096, bad_tile, 1000, None))
+                    .is_err(),
+                "max_tile={bad_tile} should be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_odd_scores_and_impossible_score_or_moves_ratios() {
+        // Odd score
+        assert!(validate_submission(GAME_2048, &mk_legacy_input("玩家", 101, 32, 20, None)).is_err());
+        // Negative or > 10_000_000 score
+        assert!(validate_submission(GAME_2048, &mk_legacy_input("玩家", -4, 4, 1, None)).is_err());
+        assert!(
+            validate_submission(GAME_2048, &mk_legacy_input("玩家", 10_000_002, 65536, 100_000, None))
+                .is_err()
+        );
+        // Moves <= 0 or > 200_000
+        assert!(validate_submission(GAME_2048, &mk_legacy_input("玩家", 16, 8, 0, None)).is_err());
+        assert!(validate_submission(GAME_2048, &mk_legacy_input("玩家", 16, 8, 200_001, None)).is_err());
+        // Impossible moves for reaching 2048 (needs >= 510 moves)
+        assert!(validate_submission(GAME_2048, &mk_legacy_input("作弊者", 20_000, 2048, 100, None)).is_err());
+        // Score below max_tile when max_tile >= 8
+        assert!(validate_submission(GAME_2048, &mk_legacy_input("作弊者", 1024, 2048, 600, None)).is_err());
+        // Absurd score in 1 move
+        assert!(validate_submission(GAME_2048, &mk_legacy_input("作弊者", 9_999_998, 8, 1, None)).is_err());
+    }
+
+    #[test]
+    fn deserializes_camel_case_and_serializes_generic_dtos() {
+        let parsed: SubmitArcadeScoreInput = serde_json::from_value(serde_json::json!({
+            "nickname": "夜樱",
+            "score": 4096,
+            "variant": "8x8",
+            "durationMs": 55000,
+            "meta": { "maxTile": 256, "moves": 140 }
+        }))
+        .unwrap();
+        assert_eq!(parsed.variant.as_deref(), Some("8x8"));
+        assert_eq!(parsed.duration_ms, Some(55000));
+        assert!(validate_submission(GAME_2048, &parsed).is_ok());
+
+        let resp = ArcadeLeaderboardResponse {
+            game: GAME_2048.to_owned(),
+            variant: "8x8".to_owned(),
+            score_label: "得分",
+            items: vec![ArcadeScoreEntry {
+                id: Uuid::nil(),
+                game: GAME_2048.to_owned(),
+                variant: "8x8".to_owned(),
+                nickname: "夜樱".to_owned(),
+                score: 4096,
+                duration_ms: Some(55000),
+                meta: serde_json::json!({ "maxTile": 256, "moves": 140 }),
+                max_tile: Some(256),
+                moves: Some(140),
+                board_size: Some(8),
+                created_at: chrono::Utc::now().fixed_offset(),
+                rank: 1,
+            }],
+            total_entries: 1,
+        };
+        let json = serde_json::to_value(&resp).unwrap();
+        assert_eq!(json["variant"], "8x8");
+        assert_eq!(json["scoreLabel"], "得分");
+        assert_eq!(json["totalEntries"], 1);
+        assert_eq!(json["items"][0]["durationMs"], 55000);
+        assert_eq!(json["items"][0]["meta"]["maxTile"], 256);
+        assert_eq!(json["items"][0]["maxTile"], 256);
+        assert_eq!(json["items"][0]["boardSize"], 8);
+        assert_eq!(json["items"][0]["rank"], 1);
+
+        let catalog = ArcadeCatalogResponse {
+            games: vec![ArcadeGameCatalogItem {
+                id: "2048",
+                name: "夜樱 2048",
+                subtitle: "8×8 扩展棋盘 · Z 键单步撤回",
+                tag: "益智",
+                default_variant: "8x8",
+                variants: &["8x8", "4x4"],
+                score_label: "得分",
+                total_entries: 3,
+                top_score: Some(24860),
+                top_nickname: Some("Sakurine".to_owned()),
+            }],
+        };
+        let catalog_json = serde_json::to_value(&catalog).unwrap();
+        assert_eq!(catalog_json["games"][0]["defaultVariant"], "8x8");
+        assert_eq!(catalog_json["games"][0]["scoreLabel"], "得分");
+        assert_eq!(catalog_json["games"][0]["totalEntries"], 3);
+        assert_eq!(catalog_json["games"][0]["topScore"], 24860);
+        assert_eq!(catalog_json["games"][0]["topNickname"], "Sakurine");
+    }
+}
