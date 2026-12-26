@@ -13,6 +13,7 @@ import { navigateHash } from '../../shared/core/router.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
 import { adminApi } from '../api/client.js';
+import { openDispatchModal } from '../components/dispatch-modal.js';
 import { observePageFit } from '../components/page-fit.js';
 import { readHashParams, writeHashParams } from '../state/hash-query.js';
 import { adminStore } from '../state/store.js';
@@ -125,7 +126,7 @@ export class YukilogAdminArticles extends YukilogElement {
       'change',
       (event) => {
         const kind = event?.detail?.kind;
-        if (kind === 'busy' || kind === 'overview' || kind === 'identity') return;
+        if (kind === 'busy' || kind === 'overview' || kind === 'identity' || kind === 'dispatches-changed') return;
         if (!this.#mounted) {
           this.requestRender();
           return;
@@ -307,6 +308,16 @@ export class YukilogAdminArticles extends YukilogElement {
                 data-val="${art.featured_at ? '0' : '1'}"
               >
                 ${art.featured_at ? c.unfeature : c.feature}
+              </yukilog-button>
+              <yukilog-button
+                size="sm"
+                tone="ghost"
+                icon
+                data-push="${art.id}"
+                data-tip="${ADMIN_COPY.dispatch.triggerTip}"
+                aria-label="${ADMIN_COPY.dispatch.triggerBtnLong}"
+              >
+                <yukilog-icon name="bell" size="14"></yukilog-icon>
               </yukilog-button>
               <yukilog-button size="sm" tone="ghost" data-withdraw="${art.id}">
                 ${c.withdraw}
@@ -647,6 +658,15 @@ export class YukilogAdminArticles extends YukilogElement {
             adminStore.patchArticle(updated);
           }, setFeatured ? c.featuredToast : c.unfeaturedToast)
           .catch(() => el.removeAttribute('loading'));
+      });
+    }
+
+    for (const el of scope.querySelectorAll('[data-push]')) {
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const id = el.dataset.push;
+        if (!id) return;
+        openDispatchModal({ targetType: 'article', targetId: id });
       });
     }
 

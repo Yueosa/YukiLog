@@ -1,8 +1,10 @@
+use std::collections::HashMap;
+
 use chrono::{DateTime, FixedOffset};
 use sea_orm::{
     ActiveModelTrait, ActiveValue::NotSet, ColumnTrait, ConnectionTrait, DatabaseBackend,
-    DatabaseTransaction, EntityTrait, IntoActiveModel, QueryFilter, QueryOrder, QuerySelect, Set,
-    Statement, prelude::Uuid,
+    DatabaseTransaction, EntityTrait, FromQueryResult, IntoActiveModel, QueryFilter, QueryOrder,
+    QuerySelect, Set, Statement, prelude::Uuid,
 };
 
 use crate::{
@@ -68,6 +70,9 @@ pub async fn create_pending_subscriber(
         subscribe_articles: Set(subscribe_articles),
         subscribe_dynamics: Set(subscribe_dynamics),
         subscribe_series: Set(subscribe_series),
+        pending_subscribe_articles: Set(None),
+        pending_subscribe_dynamics: Set(None),
+        pending_subscribe_series: Set(None),
         status: Set(SubscriberStatus::Pending.as_str().to_owned()),
         token_nonce: Set(nonce),
         confirmation_sent_at: Set(None),
@@ -92,6 +97,9 @@ pub async fn reset_subscriber_pending(
     active.subscribe_articles = Set(subscribe_articles);
     active.subscribe_dynamics = Set(subscribe_dynamics);
     active.subscribe_series = Set(subscribe_series);
+    active.pending_subscribe_articles = Set(None);
+    active.pending_subscribe_dynamics = Set(None);
+    active.pending_subscribe_series = Set(None);
     active.status = Set(SubscriberStatus::Pending.as_str().to_owned());
     active.token_nonce = Set(nonce);
     active.confirmation_sent_at = Set(None);
@@ -106,6 +114,48 @@ pub async fn mark_subscriber_active(
     now: DateTime<FixedOffset>,
 ) -> Result<subscribers::Model, AppError> {
     let mut active = model.into_active_model();
+    active.pending_subscribe_articles = Set(None);
+    active.pending_subscribe_dynamics = Set(None);
+    active.pending_subscribe_series = Set(None);
+    active.status = Set(SubscriberStatus::Active.as_str().to_owned());
+    active.confirmed_at = Set(Some(now));
+    active.unsubscribed_at = Set(None);
+    Ok(active.update(db).await?)
+}
+
+pub async fn set_pending_preferences(
+    db: &impl ConnectionTrait,
+    model: subscribers::Model,
+    articles: bool,
+    dynamics: bool,
+    series: bool,
+) -> Result<subscribers::Model, AppError> {
+    let mut active = model.into_active_model();
+    active.pending_subscribe_articles = Set(Some(articles));
+    active.pending_subscribe_dynamics = Set(Some(dynamics));
+    active.pending_subscribe_series = Set(Some(series));
+    Ok(active.update(db).await?)
+}
+
+pub async fn apply_pending_preferences(
+    db: &impl ConnectionTrait,
+    model: subscribers::Model,
+    now: DateTime<FixedOffset>,
+) -> Result<subscribers::Model, AppError> {
+    let (Some(articles), Some(dynamics), Some(series)) = (
+        model.pending_subscribe_articles,
+        model.pending_subscribe_dynamics,
+        model.pending_subscribe_series,
+    ) else {
+        return Ok(model);
+    };
+    let mut active = model.into_active_model();
+    active.subscribe_articles = Set(articles);
+    active.subscribe_dynamics = Set(dynamics);
+    active.subscribe_series = Set(series);
+    active.pending_subscribe_articles = Set(None);
+    active.pending_subscribe_dynamics = Set(None);
+    active.pending_subscribe_series = Set(None);
     active.status = Set(SubscriberStatus::Active.as_str().to_owned());
     active.confirmed_at = Set(Some(now));
     active.unsubscribed_at = Set(None);
@@ -118,6 +168,9 @@ pub async fn mark_subscriber_unsubscribed(
     now: DateTime<FixedOffset>,
 ) -> Result<subscribers::Model, AppError> {
     let mut active = model.into_active_model();
+    active.pending_subscribe_articles = Set(None);
+    active.pending_subscribe_dynamics = Set(None);
+    active.pending_subscribe_series = Set(None);
     active.status = Set(SubscriberStatus::Unsubscribed.as_str().to_owned());
     active.unsubscribed_at = Set(Some(now));
     Ok(active.update(db).await?)
@@ -182,6 +235,57 @@ pub async fn list_subscribers(
         .await?)
 }
 
+pub async fn list_all_subscribers(
+    db: &impl ConnectionTrait,
+) -> Result<Vec<subscribers::Model>, AppError> {
+    Ok(subscribers::Entity::find()
+        .order_by_desc(subscribers::Column::CreatedAt)
+        .all(db)
+        .await?)
+}
+
+pub async fn find_subscribers_by_ids(
+    db: &impl ConnectionTrait,
+    ids: &[Uuid],
+) -> Result<Vec<subscribers::Model>, AppError> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(subscribers::Entity::find()
+        .filter(subscribers::Column::Id.is_in(ids.iter().copied()))
+        .all(db)
+        .await?)
+}
+
+pub async fn count_deliveries_by_subscriber(
+    db: &impl ConnectionTrait,
+) -> Result<HashMap<Uuid, i64>, AppError> {
+    #[derive(FromQueryResult)]
+    struct Row {
+        subscriber_id: Uuid,
+        total: i64,
+    }
+
+    let rows = Row::find_by_statement(Statement::from_string(
+        DatabaseBackend::Postgres,
+        r#"
+SELECT subscriber_id,
+       COUNT(*)::bigint AS total
+  FROM email_deliveries
+ WHERE subscriber_id IS NOT NULL
+ GROUP BY subscriber_id
+"#
+        .to_owned(),
+    ))
+    .all(db)
+    .await?;
+
+    Ok(rows
+        .into_iter()
+        .map(|row| (row.subscriber_id, row.total))
+        .collect())
+}
+
 pub async fn delete_subscriber(db: &impl ConnectionTrait, id: Uuid) -> Result<u64, AppError> {
     Ok(subscribers::Entity::delete_by_id(id)
         .exec(db)
@@ -198,6 +302,22 @@ pub async fn list_deliveries(
         .limit(limit)
         .all(db)
         .await?)
+}
+
+pub async fn list_all_deliveries(
+    db: &impl ConnectionTrait,
+) -> Result<Vec<email_deliveries::Model>, AppError> {
+    Ok(email_deliveries::Entity::find()
+        .order_by_desc(email_deliveries::Column::CreatedAt)
+        .all(db)
+        .await?)
+}
+
+pub async fn find_delivery_by_id(
+    db: &impl ConnectionTrait,
+    id: Uuid,
+) -> Result<Option<email_deliveries::Model>, AppError> {
+    Ok(email_deliveries::Entity::find_by_id(id).one(db).await?)
 }
 
 pub async fn lock_delivery_by_id(

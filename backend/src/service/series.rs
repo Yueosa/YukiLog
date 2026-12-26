@@ -110,9 +110,12 @@ pub async fn update(
 }
 
 pub async fn delete(db: &DatabaseConnection, id: Uuid) -> Result<(), AppError> {
-    if repo::series::delete_by_id(db, id).await? == 0 {
+    let tx = db.begin().await?;
+    crate::service::dispatch::handle_series_deleted(&tx, id).await?;
+    if repo::series::delete_by_id(&tx, id).await? == 0 {
         return Err(AppError::NotFound);
     }
+    tx.commit().await?;
     Ok(())
 }
 
@@ -196,6 +199,9 @@ pub async fn replace_chapters(
         .await?
         .ok_or(AppError::NotFound)?;
     repo::series::replace_articles(&tx, id, &assignments, &input.remove).await?;
+    let added_ids: Vec<Uuid> = assignments.iter().map(|a| a.article_id).collect();
+    crate::service::dispatch::sync_pending_series_membership(&tx, id, &added_ids, &input.remove)
+        .await?;
     if let Some(groups) = &input.groups {
         repo::series::write_outline(&tx, id, groups).await?;
     }

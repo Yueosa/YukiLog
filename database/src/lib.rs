@@ -107,6 +107,11 @@ pub const MIGRATIONS: &[MigrationSpec] = &[
         name: "012_friend_bond_config",
         sql: include_str!("../migrations/012_friend_bond_config.sql"),
     },
+    MigrationSpec {
+        version: "013",
+        name: "013_dispatch_manager",
+        sql: include_str!("../migrations/013_dispatch_manager.sql"),
+    },
 ];
 
 #[derive(Clone, Debug)]
@@ -548,6 +553,66 @@ mod tests {
         assert!(sql.contains("ON friend_links (is_special_bond)"));
         assert!(sql.contains("WHERE is_special_bond = true"));
         assert!(!sql.to_ascii_lowercase().contains("update friend_links"));
+        assert!(!sql.contains("BEGIN;"));
+        assert!(!sql.contains("COMMIT;"));
+    }
+
+    #[test]
+    fn dispatch_manager_migration_adds_pending_prefs_dispatch_events_and_delivery_indexes() {
+        let sql = MIGRATIONS[13].sql;
+        assert_eq!(MIGRATIONS[13].version, "013");
+        assert_eq!(MIGRATIONS[13].name, "013_dispatch_manager");
+
+        // subscribers pending preference columns & constraint
+        assert!(sql.contains("ADD COLUMN IF NOT EXISTS pending_subscribe_articles boolean"));
+        assert!(sql.contains("ADD COLUMN IF NOT EXISTS pending_subscribe_dynamics boolean"));
+        assert!(sql.contains("ADD COLUMN IF NOT EXISTS pending_subscribe_series boolean"));
+        assert!(sql.contains("ADD CONSTRAINT subscribers_pending_prefs_valid"));
+
+        // dispatch_events table, constraints, trigger & partial indexes
+        assert!(sql.contains("CREATE TABLE IF NOT EXISTS dispatch_events ("));
+        assert!(sql.contains("CHECK (channel IN ('article', 'series', 'dynamic'))"));
+        assert!(sql.contains("CHECK (action IN ('created', 'updated'))"));
+        assert!(sql.contains("CHECK (status IN ('pending', 'dispatched', 'cancelled'))"));
+        assert!(sql.contains("CHECK (target_title IS NULL OR char_length(target_title) <= 240)"));
+        assert!(sql.contains("CHECK (update_note IS NULL OR char_length(update_note) <= 500)"));
+        assert!(sql.contains("CONSTRAINT dispatch_events_target_valid"));
+        assert!(sql.contains("CONSTRAINT dispatch_events_state_times_valid"));
+        assert!(sql.contains("DROP TRIGGER IF EXISTS dispatch_events_set_updated_at ON dispatch_events;"));
+        assert!(sql.contains("CREATE TRIGGER dispatch_events_set_updated_at"));
+        assert!(sql.contains("CREATE UNIQUE INDEX IF NOT EXISTS dispatch_events_pending_article_uidx"));
+        assert!(sql.contains("CREATE UNIQUE INDEX IF NOT EXISTS dispatch_events_pending_dynamic_uidx"));
+        assert!(sql.contains("CREATE UNIQUE INDEX IF NOT EXISTS dispatch_events_pending_series_uidx"));
+        assert!(sql.contains("CREATE INDEX IF NOT EXISTS dispatch_events_due_idx"));
+        assert!(sql.contains("CREATE INDEX IF NOT EXISTS dispatch_events_created_idx"));
+
+        // email_deliveries columns, constraints & migrated partial unique indexes
+        assert!(sql.contains("ADD COLUMN IF NOT EXISTS dispatch_id uuid REFERENCES dispatch_events(id) ON DELETE SET NULL"));
+        assert!(sql.contains("ADD COLUMN IF NOT EXISTS series_id uuid REFERENCES series(id) ON DELETE SET NULL"));
+        assert!(sql.contains("DROP CONSTRAINT IF EXISTS email_deliveries_kind_valid;"));
+        for kind in [
+            "'confirm_subscription'",
+            "'comment_reply'",
+            "'article_published'",
+            "'dynamic_published'",
+            "'article_created'",
+            "'article_updated'",
+            "'series_created'",
+            "'series_updated'",
+            "'dynamic_created'",
+            "'dynamic_updated'",
+        ] {
+            assert!(sql.contains(kind), "013_dispatch_manager.sql missing kind {kind}");
+        }
+        assert!(sql.contains("DROP CONSTRAINT IF EXISTS email_deliveries_target_valid;"));
+        assert!(sql.contains("DROP INDEX IF EXISTS email_deliveries_subscriber_article_uidx;"));
+        assert!(sql.contains("DROP INDEX IF EXISTS email_deliveries_subscriber_dynamic_uidx;"));
+        assert!(sql.contains("CREATE UNIQUE INDEX IF NOT EXISTS email_deliveries_legacy_subscriber_article_uidx"));
+        assert!(sql.contains("CREATE UNIQUE INDEX IF NOT EXISTS email_deliveries_legacy_subscriber_dynamic_uidx"));
+        assert!(sql.contains("CREATE UNIQUE INDEX IF NOT EXISTS email_deliveries_dispatch_subscriber_uidx"));
+        assert!(sql.contains("CREATE INDEX IF NOT EXISTS email_deliveries_dispatch_idx"));
+
+        // 事务边界由迁移引擎统一管理，脚本内严禁 BEGIN/COMMIT
         assert!(!sql.contains("BEGIN;"));
         assert!(!sql.contains("COMMIT;"));
     }

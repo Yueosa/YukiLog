@@ -20,6 +20,7 @@ import '../../shared/components/modal.js';
 import '../../shared/components/badge.js';
 import { checkFrontMatter, checkRenderedArticle } from '../state/article-checks.js';
 import { adminApi } from '../api/client.js';
+import { openDispatchModal } from '../components/dispatch-modal.js';
 import { adminStore } from '../state/store.js';
 import { classifyMediaList } from '../state/media-usage.js';
 import {
@@ -391,7 +392,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
       'change',
       (event) => {
         const kind = event?.detail?.kind;
-        if (kind === 'busy' || kind === 'overview' || kind === 'identity') return;
+        if (kind === 'busy' || kind === 'overview' || kind === 'identity' || kind === 'dispatches-changed') return;
         if (this.#mounted) {
           this.#syncOptionsFromStore();
           this.#syncCoverStrip();
@@ -533,26 +534,20 @@ export class YukilogAdminArticleEdit extends YukilogElement {
     if (!host) return;
     const c = ADMIN_COPY.articles;
     const isPublished = this.#draft.status === 'published';
+    const canPush = Boolean(this.#draft?.id && isPublished);
+
+    const pubLink = this.$('#art-public-link');
+    if (pubLink) {
+      const canView = Boolean(isPublished && this.#draft.slug);
+      pubLink.classList.toggle('is-hidden', !canView);
+      if (canView) pubLink.setAttribute('href', `/articles/${this.#draft.slug}`);
+    }
+    this.$('#art-push-btn')?.classList.toggle('is-hidden', !canPush);
 
     if (isPublished) {
       renderInto(
         host,
         html`
-          ${this.#draft.slug
-            ? html`
-                <a
-                  class="topbar-public-link"
-                  href="/articles/${this.#draft.slug}"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  data-tip="${c.viewPublic}"
-                  data-tip-pos="bottom"
-                >
-                  <span>${c.viewPublic}</span>
-                  <yukilog-icon name="arrow-up-right" size="13"></yukilog-icon>
-                </a>
-              `
-            : ''}
           <yukilog-button tone="secondary" size="sm" pill data-act="withdraw">
             ${c.withdrawDraft}
           </yukilog-button>
@@ -1170,6 +1165,10 @@ export class YukilogAdminArticleEdit extends YukilogElement {
       withdrawBtn.toggleAttribute('loading', this.#withdrawing);
       withdrawBtn.toggleAttribute('disabled', this.#saving);
     }
+    const pushBtn = this.$('#art-push-btn');
+    if (pushBtn) {
+      pushBtn.toggleAttribute('disabled', this.#saving || this.#withdrawing);
+    }
   }
 
   async #uploadFilesForPicker(files, onProgress) {
@@ -1465,6 +1464,30 @@ export class YukilogAdminArticleEdit extends YukilogElement {
             <span>${c.insertMedia}</span>
           </yukilog-button>
           <yukilog-segmented value="${this.#mode}" data-role="mode" memory-key="admin:editor-mode"></yukilog-segmented>
+          <a
+            class="topbar-public-link is-hidden"
+            id="art-public-link"
+            href="/articles"
+            target="_blank"
+            rel="noopener noreferrer"
+            data-tip="${c.viewPublic}"
+            data-tip-pos="bottom"
+          >
+            <span>${c.viewPublic}</span>
+            <yukilog-icon name="arrow-up-right" size="13"></yukilog-icon>
+          </a>
+          <yukilog-button
+            class="is-hidden"
+            id="art-push-btn"
+            size="sm"
+            tone="secondary"
+            pill
+            data-tip="${ADMIN_COPY.dispatch.triggerTip}"
+            data-tip-pos="bottom"
+          >
+            <yukilog-icon name="bell" size="14"></yukilog-icon>
+            <span>${ADMIN_COPY.dispatch.triggerBtn}</span>
+          </yukilog-button>
           <div class="topbar-actions" id="topbar-actions"></div>
         </div>
       </div>
@@ -1851,6 +1874,15 @@ export class YukilogAdminArticleEdit extends YukilogElement {
         inlinePicker.media = classifyMediaList(adminStore.media, adminStore);
         inlinePicker.setSelected([]);
         inlinePicker.open = true;
+      },
+      { signal: this.signal },
+    );
+
+    this.$('#art-push-btn')?.addEventListener(
+      'click',
+      () => {
+        if (!this.#draft?.id || this.#draft.status !== 'published') return;
+        openDispatchModal({ targetType: 'article', targetId: this.#draft.id });
       },
       { signal: this.signal },
     );

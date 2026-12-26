@@ -43,7 +43,7 @@ FROM subscribers s
 JOIN articles a ON a.id = $2
 WHERE s.status = $4
   AND (s.subscribe_articles OR (a.series_id IS NOT NULL AND s.subscribe_series))
-ON CONFLICT (subscriber_id, article_id) WHERE article_id IS NOT NULL
+ON CONFLICT (subscriber_id, article_id) WHERE article_id IS NOT NULL AND dispatch_id IS NULL
 DO UPDATE SET status = $5,
               attempt_count = 0,
               next_attempt_at = EXCLUDED.next_attempt_at,
@@ -106,7 +106,7 @@ INSERT INTO email_deliveries (subscriber_id, kind, dynamic_id, next_attempt_at)
 SELECT id, $1, $2, $3
 FROM subscribers
 WHERE status = $4 AND subscribe_dynamics
-ON CONFLICT (subscriber_id, dynamic_id) WHERE dynamic_id IS NOT NULL
+ON CONFLICT (subscriber_id, dynamic_id) WHERE dynamic_id IS NOT NULL AND dispatch_id IS NULL
 DO UPDATE SET status = $5,
               attempt_count = 0,
               next_attempt_at = EXCLUDED.next_attempt_at,
@@ -274,7 +274,16 @@ SELECT *
  WHERE subscriber_id = $1
    AND id <> $2
    AND status = 'pending'
-   AND kind IN ('article_published', 'dynamic_published')
+   AND kind IN (
+       'article_published',
+       'dynamic_published',
+       'article_created',
+       'article_updated',
+       'series_created',
+       'series_updated',
+       'dynamic_created',
+       'dynamic_updated'
+   )
    AND next_attempt_at <= now()
  ORDER BY created_at ASC
  FOR UPDATE SKIP LOCKED

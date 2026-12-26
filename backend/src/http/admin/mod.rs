@@ -3,6 +3,7 @@
 pub mod articles;
 pub mod auth;
 pub mod comments;
+pub mod dispatches;
 pub mod dynamics;
 pub mod events;
 pub mod friend_links;

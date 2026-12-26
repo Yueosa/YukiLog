@@ -24,6 +24,7 @@ import { confirmModal } from '../../shared/components/confirm-modal.js';
 import { toast } from '../../shared/components/toast.js';
 import { openImageViewer } from '../../shared/components/image-viewer.js';
 import { adminApi } from '../api/client.js';
+import { openDispatchModal } from '../components/dispatch-modal.js';
 import { adminStore } from '../state/store.js';
 import { createMediaUploadQueue } from '../state/upload-batch.js';
 import { classifyMediaList, describeMediaRefs } from '../state/media-usage.js';
@@ -74,7 +75,7 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
       'change',
       (event) => {
         const kind = event?.detail?.kind;
-        if (kind === 'busy' || kind === 'overview' || kind === 'identity') return;
+        if (kind === 'busy' || kind === 'overview' || kind === 'identity' || kind === 'dispatches-changed') return;
         if (!this.#mounted) return;
         const id = this.getAttribute('dynamic-id') || '';
         if (id && !this.#draft.id && adminStore.dynamics.some((d) => d.id === id)) {
@@ -280,15 +281,20 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
       if (this.#withdrawing) withdrawBtn.setAttribute('loading', '');
       else withdrawBtn.removeAttribute('loading');
     }
+    const pushBtn = this.$('#dyn-push-btn');
+    if (pushBtn) {
+      pushBtn.toggleAttribute('disabled', this.#saving || this.#withdrawing);
+    }
   }
 
   #syncActionButtons() {
-    const isPub = Boolean(this.#draft.id && this.#draft.status === 'published');
+    const isPub = Boolean(this.#draft?.id && this.#draft?.status === 'published');
     const pubLink = this.$('#dyn-public-link');
     if (pubLink) {
       pubLink.classList.toggle('is-hidden', !isPub);
       if (isPub) pubLink.setAttribute('href', dynamicSharePath(this.#draft));
     }
+    this.$('#dyn-push-btn')?.classList.toggle('is-hidden', !isPub);
     this.$('#btn-withdraw')?.classList.toggle('is-hidden', !isPub);
     this.$('#btn-save-update')?.classList.toggle('is-hidden', !isPub);
     this.$('#btn-save-draft')?.classList.toggle('is-hidden', isPub);
@@ -845,6 +851,18 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
             label="${COMMON_COPY.share.button}"
             aria-label="${COMMON_COPY.share.ariaLabel}"
           ></yukilog-action-menu>
+          <yukilog-button
+            class="is-hidden"
+            id="dyn-push-btn"
+            size="sm"
+            tone="secondary"
+            pill
+            data-tip="${ADMIN_COPY.dispatch.triggerTip}"
+            data-tip-pos="bottom"
+          >
+            <yukilog-icon name="bell" size="14"></yukilog-icon>
+            <span>${ADMIN_COPY.dispatch.triggerBtn}</span>
+          </yukilog-button>
           <yukilog-button class="is-hidden" id="btn-withdraw" tone="secondary" size="sm" pill data-act="withdraw">
             ${c.withdrawDraft}
           </yukilog-button>
@@ -1156,6 +1174,15 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
         { signal: this.signal },
       );
     }
+
+    this.$('#dyn-push-btn')?.addEventListener(
+      'click',
+      () => {
+        if (!this.#draft?.id || this.#draft.status !== 'published') return;
+        openDispatchModal({ targetType: 'dynamic', targetId: this.#draft.id });
+      },
+      { signal: this.signal },
+    );
 
     this.$('[data-act="save"]')?.addEventListener('click', () => void this.#save(false), { signal: this.signal });
     this.$('[data-act="save-update"]')?.addEventListener('click', () => void this.#save(false), { signal: this.signal });

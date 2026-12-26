@@ -20,6 +20,7 @@ import { COMMON_COPY } from '../../shared/copy/common.js';
 import { openImageViewer } from '../../shared/components/image-viewer.js';
 import { toast } from '../../shared/components/toast.js';
 import { adminApi } from '../api/client.js';
+import { openDispatchModal } from '../components/dispatch-modal.js';
 import { observePageFit } from '../components/page-fit.js';
 import { readHashParams, writeHashParams } from '../state/hash-query.js';
 import { adminStore } from '../state/store.js';
@@ -126,7 +127,7 @@ export class YukilogAdminDynamics extends YukilogElement {
       'change',
       (event) => {
         const kind = event?.detail?.kind;
-        if (kind === 'busy' || kind === 'overview' || kind === 'identity') return;
+        if (kind === 'busy' || kind === 'overview' || kind === 'identity' || kind === 'dispatches-changed') return;
         if (!this.#mounted) {
           this.requestRender();
           return;
@@ -287,6 +288,16 @@ export class YukilogAdminDynamics extends YukilogElement {
                 aria-label="${COMMON_COPY.share.ariaLabel}"
                 data-share="${item.id}"
               ></yukilog-action-menu>
+              <yukilog-button
+                size="sm"
+                tone="ghost"
+                icon
+                data-push="${item.id}"
+                data-tip="${ADMIN_COPY.dispatch.triggerTip}"
+                aria-label="${ADMIN_COPY.dispatch.triggerBtnLong}"
+              >
+                <yukilog-icon name="bell" size="14"></yukilog-icon>
+              </yukilog-button>
               <yukilog-button size="sm" tone="ghost" data-withdraw="${item.id}">${c.withdraw}</yukilog-button>
             `
           : html`<yukilog-button size="sm" tone="primary" data-publish="${item.id}">${c.publish}</yukilog-button>`}
@@ -410,6 +421,15 @@ export class YukilogAdminDynamics extends YukilogElement {
             adminStore.patchDynamic(updated);
           }, c.withdrawnToast)
           .catch(() => el.removeAttribute('loading'));
+      });
+    }
+
+    for (const el of scope.querySelectorAll('[data-push]')) {
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const id = el.dataset.push;
+        if (!id) return;
+        openDispatchModal({ targetType: 'dynamic', targetId: id });
       });
     }
 

@@ -9,8 +9,8 @@ use axum::{
 use crate::{
     AppState,
     http::admin::{
-        articles, auth, comments, dynamics, events, friend_links, media, notifications, overview,
-        series, settings, subscriptions, system, taxonomy,
+        articles, auth, comments, dispatches, dynamics, events, friend_links, media, notifications,
+        overview, series, settings, subscriptions, system, taxonomy,
     },
 };
 
@@ -167,6 +167,31 @@ pub(super) fn routes() -> Router<AppState> {
         .route(
             "/api/admin/deliveries/{id}/cancel",
             post(subscriptions::cancel_delivery),
+        )
+        // 推送蓄水池与批次管理
+        .route(
+            "/api/admin/dispatches",
+            get(dispatches::list_dispatches).post(dispatches::create_dispatch),
+        )
+        .route(
+            "/api/admin/dispatches/preview",
+            get(dispatches::preview_dispatch),
+        )
+        .route(
+            "/api/admin/dispatches/deliveries",
+            get(dispatches::list_batch_deliveries),
+        )
+        .route(
+            "/api/admin/dispatches/{id}/send-now",
+            post(dispatches::send_now),
+        )
+        .route(
+            "/api/admin/dispatches/{id}/cancel",
+            post(dispatches::cancel_dispatch),
+        )
+        .route(
+            "/api/admin/dispatches/{id}/retry-failed",
+            post(dispatches::retry_failed),
         )
         // 站内通知与邮件提醒设置
         .route("/api/admin/notifications", get(notifications::list))

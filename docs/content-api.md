@@ -65,7 +65,7 @@
   UUID 数组，最多 12 张，每个 id 必须是存在的 `image/*` 媒体）与
   `heroQuote`（可选首屏语录，不超过 120 字）；
 - `GET /api/admin/layouts`、`GET|PUT /api/admin/layouts/{page_key}`：页面布局；
-- `GET /api/admin/subscribers`：订阅者列表；
+- `GET /api/admin/subscribers`：全量订阅者列表（已解除旧 500 条截断；每项附带 SQL 统计的 `delivery_count` 与是否存在待确认偏好变更的 `has_pending_change`）；
 - `DELETE /api/admin/subscribers/{id}`：硬删除订阅者，其投递记录随外键级联删除；
 - `GET /api/admin/overview`：仪表盘聚合——`counts`（文章总数/已发布、动态、待审
   评论、媒体、活跃订阅、失败投递、当前管理员未读通知）、`totals`（总浏览、文章
@@ -73,8 +73,15 @@
   id/title/slug/value）、`top_liked_dynamics`（TOP5，含 id/正文前 40 字
   excerpt/like_count）、`recent_comments`（最近 5 条，正文前 80 字 excerpt，
   `target_title` 为文章标题或动态前 40 字）、`recent_notifications`（最近 5 条）；
-- `GET /api/admin/deliveries`：邮件投递列表；
-- `POST /api/admin/deliveries/{id}/retry|cancel`：重试或取消投递。
+- `GET /api/admin/dispatches`：聚合推送批次分页列表与全局双维统计（支持 `page`、`page_size`、`channel=article|series|dynamic|confirm|reply|all`、`action=created|updated|all`、`status=pending|sent|problem|cancelled|all` 与关键词 `q`，聚合 `dispatch_events` 批次、历史 `article_published`/`dynamic_published` 批次（历史文章按实时 `series_id` 动态归入 `series`）以及 `confirm_subscription`/`comment_reply` 事务邮件，返回 `{ items, total, page, page_size, total_pages, stats }`）；
+- `GET /api/admin/dispatches/preview?target_type=article|series|dynamic&target_id=<uuid>`：预览目标内容的动态归属频道、预计活跃受众数、合并窗口时长及既有 `pending_dispatch`（含当前 `update_note` 与 `scheduled_at`）；
+- `POST /api/admin/dispatches`：创建或覆盖更新补推批次（`{ target_type, target_id, update_note }`，附言 ≤ 500 字；同目标若已在合并窗口内则直接覆盖原附言并复用同一 `pending` 批次）；
+- `GET /api/admin/dispatches/deliveries?batch_key=<key>`：按 `batch_key`（`dispatch:<uuid>` / `legacy:article:<uuid>` / `legacy:dynamic:<uuid>` / `delivery:<uuid>`）按需加载该批次全部收件人投递明细（无 500 条截断）；
+- `POST /api/admin/dispatches/{id}/send-now`：逃生舱接口——跳过剩余合并窗口，立即展开该 `pending` 批次至 `email_deliveries`；
+- `POST /api/admin/dispatches/{id}/cancel`：取消蓄水中的 `pending` 批次，或取消已展开批次中尚未发出的排队/失败投递；
+- `POST /api/admin/dispatches/{id}/retry-failed`：单事务批量重试该批次下全部 `failed` / `uncertain` 投递，返回 `{ retried_count, batch }`；
+- `GET /api/admin/deliveries`：全量单条邮件投递列表（已解除旧 500 条截断，响应新增 `dispatch_id` 与 `series_id`）；
+- `POST /api/admin/deliveries/{id}/retry|cancel`：重试或取消单条投递。
 - `GET /api/admin/notifications`：当前管理员最近 100 条站内消息；
 - `POST /api/admin/notifications/{id}/read`、`/api/admin/notifications/read-all`：标记已读；
 - `GET|PUT /api/admin/notification-settings`：通知邮箱、类别（含 `notify_on_system_alerts`）与频率；

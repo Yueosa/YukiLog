@@ -9,7 +9,9 @@ pub struct Model {
     pub subscriber_id: Option<Uuid>,
     pub kind: String,
     pub article_id: Option<Uuid>,
+    pub series_id: Option<Uuid>,
     pub dynamic_id: Option<Uuid>,
+    pub dispatch_id: Option<Uuid>,
     /// comment_reply：被回复的评论（内容在投递时加载）
     pub comment_id: Option<Uuid>,
     /// comment_reply：非订阅者收件人邮箱

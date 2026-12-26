@@ -277,6 +277,12 @@ class AdminStore extends EventTarget {
     void this.refreshOverviewQuiet();
   }
 
+  notifyDispatchesChanged(batch = null) {
+    this.#markLocal('subscriptions');
+    this.notify({ kind: 'dispatches-changed', batch });
+    void this.refreshOverviewQuiet();
+  }
+
   patchCategory(updated) {
     if (!updated?.id) return;
     this.#markLocal('categories');

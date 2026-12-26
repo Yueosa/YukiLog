@@ -13,6 +13,7 @@ import { ADMIN_COPY } from '../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
 import { toast } from '../../shared/components/toast.js';
 import { adminApi } from '../api/client.js';
+import { openDispatchModal } from '../components/dispatch-modal.js';
 import { adminStore } from '../state/store.js';
 import { classifyMediaList } from '../state/media-usage.js';
 
@@ -78,7 +79,7 @@ export class YukilogAdminSeriesEdit extends YukilogElement {
       'change',
       (event) => {
         const kind = event?.detail?.kind;
-        if (kind === 'busy' || kind === 'overview' || kind === 'identity') return;
+        if (kind === 'busy' || kind === 'overview' || kind === 'identity' || kind === 'dispatches-changed') return;
         if (!this.#mounted) return;
         const id = this.getAttribute('series-id') || '';
         // 首次直接深链进入编辑页时，等 adminStore 加载完毕补载系列
@@ -87,6 +88,7 @@ export class YukilogAdminSeriesEdit extends YukilogElement {
           void this.#syncSeries();
           return;
         }
+        this.#syncHeaderState();
         this.#syncCoverStrip();
         this.#renderOutline();
       },
@@ -283,6 +285,18 @@ export class YukilogAdminSeriesEdit extends YukilogElement {
       const canShow = Boolean(this.#draft.id && this.#draft.slug);
       pubLink.classList.toggle('is-hidden', !canShow);
       if (canShow) pubLink.setAttribute('href', `/series/${this.#draft.slug}`);
+    }
+
+    const pushBtn = this.$('#series-push-btn');
+    if (pushBtn) {
+      const canPush = Boolean(
+        this.#draft?.id &&
+          adminStore.articles.some(
+            (a) => a.series_id === this.#draft.id && a.status === 'published',
+          ),
+      );
+      pushBtn.classList.toggle('is-hidden', !canPush);
+      pushBtn.toggleAttribute('disabled', this.#saving);
     }
 
     const saveBtn = this.$('#btn-save-all');
@@ -1229,6 +1243,18 @@ export class YukilogAdminSeriesEdit extends YukilogElement {
             <span>${c.viewPublic}</span>
             <yukilog-icon name="arrow-up-right" size="13"></yukilog-icon>
           </a>
+          <yukilog-button
+            class="is-hidden"
+            id="series-push-btn"
+            size="sm"
+            tone="secondary"
+            pill
+            data-tip="${ADMIN_COPY.dispatch.triggerTip}"
+            data-tip-pos="bottom"
+          >
+            <yukilog-icon name="bell" size="14"></yukilog-icon>
+            <span>${ADMIN_COPY.dispatch.triggerBtn}</span>
+          </yukilog-button>
           <yukilog-button id="btn-save-all" tone="ink" size="sm" pill>
             ${c.saveAll}
           </yukilog-button>
@@ -1360,6 +1386,14 @@ export class YukilogAdminSeriesEdit extends YukilogElement {
       { signal: this.signal },
     );
 
+    this.$('#series-push-btn')?.addEventListener(
+      'click',
+      () => {
+        if (!this.#draft?.id) return;
+        openDispatchModal({ targetType: 'series', targetId: this.#draft.id });
+      },
+      { signal: this.signal },
+    );
     this.$('#btn-save-all')?.addEventListener('click', () => void this.#saveAll(), { signal: this.signal });
     this.$('[data-act="add-chapter"]')?.addEventListener('click', () => this.#addChapter(), { signal: this.signal });
     this.$('[data-act="add-article"]')?.addEventListener('click', () => this.#openArticlePicker(null), { signal: this.signal });
