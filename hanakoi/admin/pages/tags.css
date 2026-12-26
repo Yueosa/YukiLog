@@ -1,25 +1,25 @@
 :host {
   display: flex;
   flex-direction: column;
-}
-
-.is-hidden {
-  display: none !important;
+  flex: 1 1 auto;
+  min-height: 100%;
+  min-width: 0;
+  gap: var(--yk-space-4);
 }
 
 /* ===== 58 : 42 双栏标签工作台 ===== */
 .tag-layout {
   display: grid;
-  grid-template-columns: minmax(0, 58fr) minmax(320px, 42fr);
-  gap: 16px;
+  grid-template-columns: minmax(0, 58fr) minmax(300px, 42fr);
+  gap: var(--yk-space-4);
   min-height: 0;
-  flex: 1;
+  flex: 1 1 auto;
 }
 
 .left-col {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--yk-space-3);
   min-width: 0;
   min-height: 0;
 }
@@ -31,11 +31,11 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  padding: 9px 12px;
+  gap: var(--yk-space-2);
+  padding: var(--yk-space-2) var(--yk-space-3);
   border: 1px solid var(--yk-color-border);
   border-radius: var(--yk-radius-card);
-  background: rgb(255 255 255 / 92%);
+  background: var(--yk-color-surface-glass);
   box-shadow: var(--yk-shadow-xs);
   backdrop-filter: blur(12px);
 }
@@ -59,22 +59,24 @@
   flex: none;
 }
 
-/* ===== 3 列标签矩阵 ===== */
+/* ===== 3 列标签矩阵（自然卡片高度） ===== */
 .grid-scroll {
-  flex: 1;
+  flex: 1 1 auto;
   min-height: 0;
-  overflow-y: auto;
-  scrollbar-width: none;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
 }
 
-.grid-scroll::-webkit-scrollbar {
-  display: none;
+.stage-empty {
+  flex: 1 1 auto;
 }
 
 .tag-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 9px;
+  gap: var(--yk-space-2-5);
+  align-content: start;
 }
 
 .tag-card {
@@ -82,20 +84,20 @@
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 4px;
-  padding: 10px 12px 12px;
+  gap: var(--yk-space-1);
+  padding: var(--yk-space-2-5) var(--yk-space-3) var(--yk-space-3);
   border: 1px solid var(--yk-color-border);
   border-radius: var(--yk-radius-md);
-  background: rgb(255 255 255 / 94%);
+  background: var(--yk-color-surface);
   box-shadow: var(--yk-shadow-xs);
   text-align: left;
   overflow: hidden;
   user-select: none;
   transition:
-    border-color 160ms ease,
-    box-shadow 160ms ease,
-    transform 160ms var(--yk-ease-out),
-    background 160ms ease;
+    border-color var(--yk-dur-fast) ease,
+    box-shadow var(--yk-dur-fast) ease,
+    transform var(--yk-dur-fast) var(--yk-ease-out),
+    background var(--yk-dur-fast) ease;
 }
 
 .tag-card:hover {
@@ -177,11 +179,12 @@
 }
 
 .showcase-foot {
+  margin-top: auto;
   flex: none;
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  gap: 10px;
+  gap: var(--yk-space-2-5);
   min-height: 44px;
 }
 
@@ -196,26 +199,18 @@
   justify-self: end;
 }
 
-.empty-box {
-  height: 100%;
-  min-height: 240px;
-  display: grid;
-  place-items: center;
-  padding: 32px;
-  border: 1px solid var(--yk-color-border);
-  border-radius: var(--yk-radius-lg);
-  background: rgb(255 255 255 / 88%);
-}
-
 /* ===== 右栏：选中标签详情与关联文章 ===== */
 .right-panel {
+  position: sticky;
+  top: 76px;
+  max-height: max(360px, calc(100dvh - 96px));
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
   border: 1px solid var(--yk-color-border);
   border-radius: var(--yk-radius-card);
-  background: rgb(255 255 255 / 92%);
+  background: var(--yk-color-surface-glass);
   box-shadow: var(--yk-shadow-xs);
   overflow: hidden;
 }
@@ -432,12 +427,6 @@
   color: var(--yk-color-ink-muted);
 }
 
-.modal-ops {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-}
-
 /* 标签合并可视化流与目标快选网格 */
 .merge-flow {
   display: flex;
@@ -535,24 +524,17 @@
   color: var(--yk-color-ink-faint);
 }
 
-@media (min-width: 1080px) and (min-height: 760px) {
-  :host {
-    height: calc(100dvh - 94px);
-  }
-  .grid-scroll {
-    display: flex;
-    flex-direction: column;
-  }
-  .tag-grid {
-    flex: 1;
-    min-height: 0;
-    grid-template-rows: repeat(9, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 1079px) {
+@media (max-width: 1023px) {
   .tag-layout {
     grid-template-columns: 1fr;
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+  .right-panel {
+    position: static;
+    max-height: none;
+  }
+  .right-scroll {
+    max-height: 360px;
   }
 }
 
@@ -566,5 +548,13 @@
   }
   .tag-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .showcase-foot {
+    grid-template-columns: 1fr;
+    justify-items: center;
+  }
+  .foot-count,
+  .foot-spacer {
+    justify-self: center;
   }
 }

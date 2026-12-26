@@ -42,6 +42,12 @@ const retainedImageCache = new Map();
 
 const sheet = await loadStyleSheet(new URL('./hero.css', import.meta.url));
 
+function cssUrl(url) {
+  if (!url) return '';
+  const safe = String(url).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\r|\n/g, '');
+  return `url("${safe}")`;
+}
+
 export class YukilogHero extends YukilogElement {
   static styles = [sheet];
 
@@ -279,9 +285,12 @@ export class YukilogHero extends YukilogElement {
   #applyImageToSlide(idx, url) {
     const slide = this.$(`.hero-slide[data-bg-index="${idx}"]`);
     if (!slide) return;
+    const bgImage = cssUrl(url);
+    if (!bgImage) return;
     for (const layer of slide.querySelectorAll('.hero-layer')) {
       if (!layer.style.backgroundImage) {
-        layer.style.backgroundImage = `url("${url}")`;
+        layer.dataset.bgSrc = url;
+        layer.style.backgroundImage = bgImage;
       }
     }
   }
@@ -626,19 +635,19 @@ export class YukilogHero extends YukilogElement {
                   ${bgs.map((item, idx) => {
                     const isActive = idx === this.#bgIndex;
                     const activeCls = isActive ? ' active is-ken' : '';
-                    const bgRule = decodedUrlCache.has(item.url) ? `background-image:url("${item.url}");` : '';
+                    const bgSrc = decodedUrlCache.has(item.url) ? item.url : '';
                     if (item.position) {
-                      const style = `${bgRule}--bg-pos:${item.position};--bg-size:${item.size || 'cover'};`;
+                      const style = `--bg-pos:${item.position};--bg-size:${item.size || 'cover'};`;
                       return html`
                         <div class="hero-slide${activeCls}" data-bg-index="${idx}">
-                          <div class="hero-layer" style="${style}"></div>
+                          <div class="hero-layer" data-bg-src="${bgSrc}" style="${style}"></div>
                         </div>
                       `;
                     }
                     return html`
                       <div class="hero-slide${activeCls}" data-bg-index="${idx}">
-                        <div class="hero-layer is-blur" style="${bgRule}" aria-hidden="true"></div>
-                        <div class="hero-layer is-contain" style="${bgRule}"></div>
+                        <div class="hero-layer is-blur" data-bg-src="${bgSrc}" aria-hidden="true"></div>
+                        <div class="hero-layer is-contain" data-bg-src="${bgSrc}"></div>
                       </div>
                     `;
                   })}

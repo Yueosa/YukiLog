@@ -1,8 +1,8 @@
 /**
  * 管理端动态列表页：<yukilog-admin-dynamics>
  * - 单栏紧凑控制条（搜索 / 状态分段 / 心情筛选 / 4 档时间排序 / 重置 / 发新动态），持久化不丢焦；
- * - 桌面端 100dvh 零滚动 4×2 严格等高齐平卡片展柜（每页 8 条，共享 <yukilog-pager> 与键盘 ←/→ 翻页）；
- * - 卡片配图点击直接进全屏灯箱画廊；发布/撤回走单卡原地 DOM 更新，编辑进入独立工作台（#/dynamics/:id）。
+ * - 全分辨率自适应弹性展柜（每页 12 条，自然高度 3/2/1 列卡片 + 贴底分页，支持键盘 ←/→ 翻页）；
+ * - 已发布卡片右上直达公开动态页（/dynamics/<短ID>），配图点击进全屏灯箱画廊，发布/撤回走单卡原地 DOM 更新。
  */
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
@@ -10,6 +10,7 @@ import { html, renderInto } from '../../shared/core/html.js';
 import { formatDate } from '../../shared/core/format.js';
 import {
   DYNAMIC_SHARE_ITEMS,
+  dynamicSharePath,
   handleDynamicShareAction,
 } from '../../shared/core/dynamic-share.js';
 import { animateStagger } from '../../shared/core/motion.js';
@@ -185,6 +186,20 @@ export class YukilogAdminDynamics extends YukilogElement {
     `;
   }
 
+  #renderCardPublicLink(item) {
+    if (item.status !== 'published') return '';
+    const c = ADMIN_COPY.dynamics;
+    return html`<a
+      class="card-public-link"
+      href="${dynamicSharePath(item)}"
+      target="_blank"
+      rel="noopener"
+      data-tip="${c.viewPublic}"
+      data-tip-pos="bottom"
+      aria-label="${c.viewPublic}"
+    ><yukilog-icon name="arrow-up-right" size="13"></yukilog-icon></a>`;
+  }
+
   #renderCardOps(item) {
     const c = ADMIN_COPY.dynamics;
     const isPub = item.status === 'published';
@@ -224,6 +239,9 @@ export class YukilogAdminDynamics extends YukilogElement {
 
     const statusHost = card.querySelector('.card-status-slot');
     if (statusHost) renderInto(statusHost, this.#renderStatusPill(item));
+
+    const pubHost = card.querySelector('.card-public-slot');
+    if (pubHost) renderInto(pubHost, this.#renderCardPublicLink(item));
 
     const timeEl = card.querySelector('.card-time');
     if (timeEl) {
@@ -374,15 +392,18 @@ export class YukilogAdminDynamics extends YukilogElement {
       renderInto(
         gridHost,
         html`
-          <div class="empty-box">
-            <yukilog-empty text="${this.#hasActiveFilters() ? c.emptyFiltered : COMMON_COPY.status.empty}"></yukilog-empty>
+          <yukilog-empty
+            class="stage-empty"
+            variant="surface"
+            text="${this.#hasActiveFilters() ? c.emptyFiltered : COMMON_COPY.status.empty}"
+          >
             ${this.#hasActiveFilters()
               ? html`<yukilog-button size="sm" pill data-act="empty-reset">${c.resetFilters}</yukilog-button>`
               : html`<yukilog-button tone="ink" size="sm" pill data-act="empty-new">
                   <yukilog-icon name="plus" size="14"></yukilog-icon>
                   ${c.newDynamic}
                 </yukilog-button>`}
-          </div>
+          </yukilog-empty>
         `,
       );
       renderInto(footHost, html`<span class="foot-count">${c.resultSummary(0, 1, 1)}</span>`);
@@ -420,7 +441,10 @@ export class YukilogAdminDynamics extends YukilogElement {
                         >${item.mood}</button>`
                       : ''}
                   </div>
-                  <span class="card-time" data-tip="${timeInfo.full}" data-tip-pos="bottom">${timeInfo.short}</span>
+                  <div class="card-head-right">
+                    <span class="card-time" data-tip="${timeInfo.full}" data-tip-pos="bottom">${timeInfo.short}</span>
+                    <span class="card-public-slot">${this.#renderCardPublicLink(item)}</span>
+                  </div>
                 </header>
 
                 <div class="card-body" data-edit="${item.id}">
@@ -567,10 +591,8 @@ export class YukilogAdminDynamics extends YukilogElement {
 
       <yukilog-modal id="dyn-delete-modal" size="sm" title="${c.deleteTitle}">
         <p class="delete-msg">${c.deleteConfirm}</p>
-        <div slot="footer" class="modal-ops">
-          <yukilog-button tone="ghost" data-act="cancel-delete">${COMMON_COPY.actions.cancel}</yukilog-button>
-          <yukilog-button tone="danger" data-act="confirm-delete">${COMMON_COPY.actions.delete}</yukilog-button>
-        </div>
+        <yukilog-button slot="footer" tone="ghost" data-act="cancel-delete">${COMMON_COPY.actions.cancel}</yukilog-button>
+        <yukilog-button slot="footer" tone="danger" data-act="confirm-delete">${COMMON_COPY.actions.delete}</yukilog-button>
       </yukilog-modal>
     `;
   }

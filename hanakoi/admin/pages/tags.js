@@ -14,7 +14,7 @@ import { toast } from '../../shared/components/toast.js';
 import { adminApi } from '../api/client.js';
 import { adminStore } from '../state/store.js';
 
-const TAG_PAGE_SIZE = 27;
+const TAG_PAGE_SIZE = 24;
 
 const sheet = await loadStyleSheet(new URL('./tags.css', import.meta.url));
 
@@ -422,7 +422,7 @@ export class YukilogAdminTags extends YukilogElement {
     if (!total) {
       renderInto(
         gridHost,
-        html`<div class="empty-box"><yukilog-empty text="${this.#query || this.#filter !== 'all' ? c.emptyFiltered : COMMON_COPY.status.empty}"></yukilog-empty></div>`,
+        html`<yukilog-empty class="stage-empty" variant="surface" text="${this.#query || this.#filter !== 'all' ? c.emptyFiltered : COMMON_COPY.status.empty}"></yukilog-empty>`,
       );
       renderInto(footHost, html`<span class="foot-count">${c.tagSummary(0, 1, 1)}</span>`);
       return;
@@ -667,10 +667,8 @@ export class YukilogAdminTags extends YukilogElement {
           <yukilog-input label="${c.fieldName}" placeholder="${c.fieldNamePlaceholder}" data-tf="name"></yukilog-input>
           <yukilog-input label="${c.fieldSlug}" placeholder="${c.fieldSlugPlaceholder}" data-tf="slug"></yukilog-input>
         </div>
-        <div slot="footer" class="modal-ops">
-          <yukilog-button tone="ghost" pill data-act="close-edit">${COMMON_COPY.actions.cancel}</yukilog-button>
-          <yukilog-button id="btn-save-tag" tone="ink" pill>${COMMON_COPY.actions.save}</yukilog-button>
-        </div>
+        <yukilog-button slot="footer" tone="ghost" pill data-act="close-edit">${COMMON_COPY.actions.cancel}</yukilog-button>
+        <yukilog-button slot="footer" id="btn-save-tag" tone="ink" pill>${COMMON_COPY.actions.save}</yukilog-button>
       </yukilog-modal>
 
       <!-- 标签合并弹窗（内置实时搜索 + 网格快选，彻底告别下拉裁切） -->
@@ -681,28 +679,22 @@ export class YukilogAdminTags extends YukilogElement {
           <yukilog-input id="tag-merge-search" placeholder="${c.searchPlaceholder}"></yukilog-input>
           <div id="tag-merge-list"></div>
         </div>
-        <div slot="footer" class="modal-ops">
-          <yukilog-button tone="ghost" pill data-act="close-merge">${COMMON_COPY.actions.cancel}</yukilog-button>
-          <yukilog-button id="btn-confirm-merge" tone="ink" pill>${c.mergeConfirm}</yukilog-button>
-        </div>
+        <yukilog-button slot="footer" tone="ghost" pill data-act="close-merge">${COMMON_COPY.actions.cancel}</yukilog-button>
+        <yukilog-button slot="footer" id="btn-confirm-merge" tone="ink" pill>${c.mergeConfirm}</yukilog-button>
       </yukilog-modal>
 
       <!-- 删除单个标签弹窗 -->
       <yukilog-modal id="tag-delete-modal" size="sm" title="${c.deleteTitle}">
         <p class="modal-desc" id="tag-delete-msg"></p>
-        <div slot="footer" class="modal-ops">
-          <yukilog-button tone="ghost" data-act="cancel-delete">${COMMON_COPY.actions.cancel}</yukilog-button>
-          <yukilog-button tone="danger" data-act="confirm-delete">${COMMON_COPY.actions.delete}</yukilog-button>
-        </div>
+        <yukilog-button slot="footer" tone="ghost" data-act="cancel-delete">${COMMON_COPY.actions.cancel}</yukilog-button>
+        <yukilog-button slot="footer" tone="danger" data-act="confirm-delete">${COMMON_COPY.actions.delete}</yukilog-button>
       </yukilog-modal>
 
       <!-- 批量清理闲置标签弹窗 -->
       <yukilog-modal id="tag-clean-modal" size="sm" title="${c.cleanUnusedTitle}">
         <p class="modal-desc" id="tag-clean-msg"></p>
-        <div slot="footer" class="modal-ops">
-          <yukilog-button tone="ghost" data-act="cancel-clean">${COMMON_COPY.actions.cancel}</yukilog-button>
-          <yukilog-button id="btn-confirm-clean" tone="danger">${COMMON_COPY.actions.delete}</yukilog-button>
-        </div>
+        <yukilog-button slot="footer" tone="ghost" data-act="cancel-clean">${COMMON_COPY.actions.cancel}</yukilog-button>
+        <yukilog-button slot="footer" id="btn-confirm-clean" tone="danger">${COMMON_COPY.actions.delete}</yukilog-button>
       </yukilog-modal>
     `;
   }

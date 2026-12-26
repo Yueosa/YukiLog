@@ -802,7 +802,7 @@ export class YukilogAdminStatus extends YukilogElement {
 
     this.$('#btn-mail-settings')?.addEventListener(
       'click',
-      () => navigateHash('#/notifications'),
+      () => navigateHash('#/notifications?tab=settings'),
       { signal: this.signal },
     );
   }

@@ -575,10 +575,8 @@ export class YukilogAdminCategories extends YukilogElement {
           <yukilog-input label="${c.fieldSlug}" placeholder="${c.fieldSlugPlaceholder}" data-cf="slug"></yukilog-input>
           <yukilog-input label="${c.fieldDesc}" placeholder="${c.fieldDescPlaceholder}" data-cf="description"></yukilog-input>
         </div>
-        <div slot="footer" class="modal-ops">
-          <yukilog-button tone="ghost" pill data-act="close-edit">${COMMON_COPY.actions.cancel}</yukilog-button>
-          <yukilog-button id="btn-save-cat" tone="ink" pill>${COMMON_COPY.actions.save}</yukilog-button>
-        </div>
+        <yukilog-button slot="footer" tone="ghost" pill data-act="close-edit">${COMMON_COPY.actions.cancel}</yukilog-button>
+        <yukilog-button slot="footer" id="btn-save-cat" tone="ink" pill>${COMMON_COPY.actions.save}</yukilog-button>
       </yukilog-modal>
 
       <!-- 批量迁出文章弹窗 -->
@@ -587,19 +585,15 @@ export class YukilogAdminCategories extends YukilogElement {
           <p class="modal-desc" id="cat-batch-hint"></p>
           <div id="cat-batch-list"></div>
         </div>
-        <div slot="footer" class="modal-ops">
-          <yukilog-button tone="ghost" pill data-act="close-batch">${COMMON_COPY.actions.cancel}</yukilog-button>
-          <yukilog-button id="btn-confirm-batch" tone="ink" pill>${c.batchMoveConfirm}</yukilog-button>
-        </div>
+        <yukilog-button slot="footer" tone="ghost" pill data-act="close-batch">${COMMON_COPY.actions.cancel}</yukilog-button>
+        <yukilog-button slot="footer" id="btn-confirm-batch" tone="ink" pill>${c.batchMoveConfirm}</yukilog-button>
       </yukilog-modal>
 
       <!-- 删除分类确认弹窗 -->
       <yukilog-modal id="cat-delete-modal" size="sm" title="${c.deleteTitle}">
         <p class="modal-desc" id="cat-delete-msg"></p>
-        <div slot="footer" class="modal-ops">
-          <yukilog-button tone="ghost" data-act="cancel-delete">${COMMON_COPY.actions.cancel}</yukilog-button>
-          <yukilog-button tone="danger" data-act="confirm-delete">${COMMON_COPY.actions.delete}</yukilog-button>
-        </div>
+        <yukilog-button slot="footer" tone="ghost" data-act="cancel-delete">${COMMON_COPY.actions.cancel}</yukilog-button>
+        <yukilog-button slot="footer" tone="danger" data-act="confirm-delete">${COMMON_COPY.actions.delete}</yukilog-button>
       </yukilog-modal>
     `;
   }

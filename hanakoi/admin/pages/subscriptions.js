@@ -50,6 +50,24 @@ function cleanSnippet(raw) {
     .slice(0, 42);
 }
 
+function isConfirmDelivery(del) {
+  return del?.kind === 'confirm_subscription' || del?.kind === 'confirmation';
+}
+
+function isReplyDelivery(del) {
+  return del?.kind === 'comment_reply';
+}
+
+function isArticleDelivery(del) {
+  if (isConfirmDelivery(del) || isReplyDelivery(del)) return false;
+  return del?.kind === 'article_published' || Boolean(del?.article_id);
+}
+
+function isDynamicDelivery(del) {
+  if (isConfirmDelivery(del) || isReplyDelivery(del)) return false;
+  return del?.kind === 'dynamic_published' || Boolean(del?.dynamic_id);
+}
+
 export class YukilogAdminSubscriptions extends YukilogElement {
   static styles = [sheet];
 
@@ -63,7 +81,7 @@ export class YukilogAdminSubscriptions extends YukilogElement {
   #subTotalPages = 1;
 
   #delStatus = 'all'; // all | sent | pending | problem | cancelled
-  #delKind = 'all'; // all | confirmation | article | dynamic
+  #delKind = 'all'; // all | confirmation | reply | article | dynamic
   #delQuery = '';
   #delPage = 1;
   #delTotalPages = 1;
@@ -269,7 +287,7 @@ export class YukilogAdminSubscriptions extends YukilogElement {
     if (!total) {
       renderInto(
         host,
-        html`<div class="empty-box"><yukilog-empty text="${q || this.#subStatus !== 'all' || this.#subChannel !== 'all' ? c.emptyFiltered : COMMON_COPY.status.empty}"></yukilog-empty></div>`,
+        html`<yukilog-empty class="stage-empty" variant="surface" text="${q || this.#subStatus !== 'all' || this.#subChannel !== 'all' ? c.emptyFiltered : COMMON_COPY.status.empty}"></yukilog-empty>`,
       );
       renderInto(footHost, html`<span class="foot-count">${c.subSummary(0, 1, 1)}</span>`);
       return;
@@ -419,13 +437,30 @@ export class YukilogAdminSubscriptions extends YukilogElement {
   #deliveryContext(del, subMap, artMap, dynMap) {
     const c = ADMIN_COPY.subscriptions;
     const recipient = del.recipient_email || subMap.get(del.subscriber_id)?.email || c.unknownRecipient;
-    if (del.kind === 'confirmation') {
+    if (isConfirmDelivery(del)) {
       return {
         recipient,
         kindLabel: c.kindBadgeConfirm,
         kindTone: 'is-muted',
         targetText: c.confirmMailDesc,
         targetHref: '',
+      };
+    }
+    if (isReplyDelivery(del)) {
+      const art = del.article_id ? artMap.get(del.article_id) : null;
+      const dyn = del.dynamic_id ? dynMap.get(del.dynamic_id) : null;
+      const targetText = art
+        ? `${c.replyMailDesc} · 《${art.title}》`
+        : dyn
+          ? `${c.replyMailDesc} · ${cleanSnippet(dyn.content_markdown) || c.deletedDynamic}`
+          : c.replyMailDesc;
+      const targetHref = art ? `#/articles/${art.id}` : dyn ? `#/dynamics/${dyn.id}` : '#/comments';
+      return {
+        recipient,
+        kindLabel: c.kindBadgeReply,
+        kindTone: 'is-amber',
+        targetText,
+        targetHref,
       };
     }
     if (del.article_id) {
@@ -464,9 +499,10 @@ export class YukilogAdminSubscriptions extends YukilogElement {
     if (this.#delStatus === 'problem' && !['failed', 'uncertain'].includes(del.status)) return false;
     if (this.#delStatus === 'cancelled' && del.status !== 'cancelled') return false;
 
-    if (this.#delKind === 'confirmation' && del.kind !== 'confirmation') return false;
-    if (this.#delKind === 'article' && !del.article_id) return false;
-    if (this.#delKind === 'dynamic' && !del.dynamic_id) return false;
+    if (this.#delKind === 'confirmation' && !isConfirmDelivery(del)) return false;
+    if (this.#delKind === 'reply' && !isReplyDelivery(del)) return false;
+    if (this.#delKind === 'article' && !isArticleDelivery(del)) return false;
+    if (this.#delKind === 'dynamic' && !isDynamicDelivery(del)) return false;
 
     const q = this.#delQuery.trim().toLowerCase();
     if (q) {
@@ -496,9 +532,10 @@ export class YukilogAdminSubscriptions extends YukilogElement {
     if (kindSel) {
       kindSel.options = [
         { value: 'all', label: c.delKindAll, meta: String(all.length) },
-        { value: 'article', label: c.delKindArticle, meta: String(all.filter((d) => Boolean(d.article_id)).length) },
-        { value: 'dynamic', label: c.delKindDynamic, meta: String(all.filter((d) => Boolean(d.dynamic_id)).length) },
-        { value: 'confirmation', label: c.delKindConfirm, meta: String(all.filter((d) => d.kind === 'confirmation').length) },
+        { value: 'article', label: c.delKindArticle, meta: String(all.filter(isArticleDelivery).length) },
+        { value: 'dynamic', label: c.delKindDynamic, meta: String(all.filter(isDynamicDelivery).length) },
+        { value: 'reply', label: c.delKindReply, meta: String(all.filter(isReplyDelivery).length) },
+        { value: 'confirmation', label: c.delKindConfirm, meta: String(all.filter(isConfirmDelivery).length) },
       ];
       kindSel.value = this.#delKind;
     }
@@ -600,7 +637,7 @@ export class YukilogAdminSubscriptions extends YukilogElement {
     if (!total) {
       renderInto(
         host,
-        html`<div class="empty-box"><yukilog-empty text="${this.#delQuery || this.#delStatus !== 'all' || this.#delKind !== 'all' ? c.emptyFiltered : COMMON_COPY.status.empty}"></yukilog-empty></div>`,
+        html`<yukilog-empty class="stage-empty" variant="surface" text="${this.#delQuery || this.#delStatus !== 'all' || this.#delKind !== 'all' ? c.emptyFiltered : COMMON_COPY.status.empty}"></yukilog-empty>`,
       );
       renderInto(footHost, html`<span class="foot-count">${c.delSummary(0, 1, 1)}</span>`);
       return;
@@ -713,10 +750,8 @@ export class YukilogAdminSubscriptions extends YukilogElement {
 
       <yukilog-modal id="sub-delete-modal" size="sm" title="${c.deleteTitle}">
         <p class="delete-msg" id="sub-delete-msg"></p>
-        <div slot="footer" class="modal-ops">
-          <yukilog-button tone="ghost" data-act="cancel-delete">${COMMON_COPY.actions.cancel}</yukilog-button>
-          <yukilog-button tone="danger" data-act="confirm-delete">${COMMON_COPY.actions.delete}</yukilog-button>
-        </div>
+        <yukilog-button slot="footer" tone="ghost" data-act="cancel-delete">${COMMON_COPY.actions.cancel}</yukilog-button>
+        <yukilog-button slot="footer" tone="danger" data-act="confirm-delete">${COMMON_COPY.actions.delete}</yukilog-button>
       </yukilog-modal>
     `;
   }
