@@ -771,7 +771,7 @@ export class YukilogPageNotFound extends YukilogElement {
               <span>${c.actionRandom}</span>
             </yukilog-button>
             <yukilog-button tone="secondary" size="lg" pill href="/arcade" data-spa>
-              <yukilog-icon name="grid-2" size="16"></yukilog-icon>
+              <yukilog-icon name="gamepad" size="16"></yukilog-icon>
               <span>${c.actionArcade}</span>
             </yukilog-button>
           </nav>

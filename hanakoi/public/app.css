@@ -335,33 +335,49 @@
   white-space: nowrap;
 }
 
-/* 左二/左三正圆等高 46px 图标按钮：切换书简版 & 订阅中心 */
+/* 左二/左三/左四正圆等高 46px 图标按钮：切换书简版 & 订阅中心 & 夜航电玩厅 */
 .nav-pill-ssr,
-.nav-pill-sub {
+.nav-pill-sub,
+.nav-pill-arcade {
   width: 46px;
   height: 46px;
   justify-content: center;
   padding: 0;
   color: var(--yk-color-ink-muted);
   transition:
-    color 220ms ease,
-    border-color 220ms ease,
-    box-shadow 220ms ease,
-    transform 220ms ease;
+    color var(--yk-dur-normal) var(--yk-ease-out),
+    border-color var(--yk-dur-normal) var(--yk-ease-out),
+    background var(--yk-dur-normal) var(--yk-ease-out),
+    box-shadow var(--yk-dur-normal) var(--yk-ease-out),
+    transform var(--yk-dur-normal) var(--yk-ease-out);
 }
 
 .nav-pill-ssr:hover,
-.nav-pill-sub:hover {
+.nav-pill-sub:hover,
+.nav-pill-arcade:hover {
   border-color: var(--yk-color-primary);
   color: var(--yk-color-primary-strong);
-  box-shadow: 0 10px 26px -6px rgb(74 147 194 / 26%);
+  box-shadow: var(--yk-shadow-primary);
   transform: translateY(-1px);
 }
 
 .nav-pill-sub:hover {
   border-color: var(--yk-color-secondary);
   color: var(--yk-color-secondary-strong);
-  box-shadow: 0 10px 26px -6px rgb(213 127 149 / 28%);
+  box-shadow: var(--yk-shadow-secondary);
+}
+
+.nav-pill-arcade:hover {
+  border-color: var(--yk-color-accent);
+  color: var(--yk-color-accent);
+  box-shadow: var(--yk-shadow-primary);
+}
+
+.nav-pill-arcade.is-active {
+  border-color: var(--yk-color-ink);
+  background: var(--yk-color-ink);
+  color: var(--yk-color-white);
+  box-shadow: var(--yk-shadow-sm);
 }
 
 /* 中胶囊：主导航（含弹簧滑动黑胶囊指示器，.yk-pill-thumb 样式继承自 shadow-reset.css） */

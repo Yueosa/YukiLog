@@ -1,11 +1,13 @@
 /**
  * 夜航电玩厅大厅 + 真·全屏沉浸舞台 + 全站统一榜单抽屉：<yukilog-arcade-hub>
- * - Mode 1（大厅模式）：展示所有已注册可游玩游戏（合并后端实时榜首/条数统计）与筹备中机台占位；
+ * - Mode 1（大厅模式）：沿用全站 `<yukilog-page-head compact>` 刊头画幅，直出高对比度视觉海报游戏卡
+ *   （支持真实封面图或各游戏专属暗夜视觉封面预览），零「开发中/筹备中」占位冗余；
  * - Mode 2（真·全屏沉浸舞台 100vw × 100dvh）：派发 `yukilog:arcade-fullscreen` 隐去全站顶栏与回顶按钮，
  *   锁定页面滚动，顶部仅留细长半透 HUD 栏，中央懒加载挂载游戏插件且打开榜单抽屉时 100% 保持游戏存活；
  * - 统一全站榜单抽屉：<yukilog-drawer placement="right"> 位于全屏舞台之上，通过 `gameSpec.formatMetrics(entry)` 适配任意游戏。
  */
 
+import '../components/page-head.js';
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html, renderInto } from '../../shared/core/html.js';
 import {
@@ -20,7 +22,7 @@ import { PUBLIC_COPY } from '../../shared/copy/public.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
 import { toast } from '../../shared/components/toast.js';
 import { publicApi } from '../api/client.js';
-import { ARCADE_GAMES, ARCADE_UPCOMING, findArcadeGame, formatArcadeNumber } from './registry.js';
+import { ARCADE_GAMES, findArcadeGame, formatArcadeNumber } from './registry.js';
 
 const sheet = await loadStyleSheet(new URL('./hub.css', import.meta.url));
 
@@ -29,6 +31,18 @@ function rankBadgeTone(rank) {
   if (rank === 2) return 'primary';
   if (rank === 3) return 'secondary';
   return 'default';
+}
+
+function previewTileClass(val) {
+  if (!val) return 'preview-tile is-empty';
+  if (val >= 2048) return 'preview-tile t-2048';
+  if (val >= 1024) return 'preview-tile t-1024';
+  if (val >= 512) return 'preview-tile t-512';
+  if (val >= 256) return 'preview-tile t-256';
+  if (val >= 128) return 'preview-tile t-128';
+  if (val >= 64) return 'preview-tile t-64';
+  if (val >= 16) return 'preview-tile t-mid';
+  return 'preview-tile t-low';
 }
 
 export class YukilogArcadeHub extends YukilogElement {
@@ -64,6 +78,7 @@ export class YukilogArcadeHub extends YukilogElement {
     if (val === this.#site) return;
     this.#site = val || null;
     this.#syncDocumentTitle();
+    this.#syncHead();
   }
   get site() {
     return this.#site;
@@ -97,21 +112,30 @@ export class YukilogArcadeHub extends YukilogElement {
       : `${base} · ${siteTitle}`;
   }
 
+  #syncHead() {
+    const shell = this.$('.lobby-shell');
+    const head = this.$('yukilog-page-head');
+    const bg = this.#site?.mastheadUrl || '';
+    if (shell) shell.classList.toggle('no-head-bg', !bg);
+    if (head) head.setAttribute('bg', bg);
+  }
+
   #playEntrance() {
     if (this.#revealed) return;
     this.#revealed = true;
     const shell = this.$('.lobby-shell');
     shell?.classList.remove('is-staging');
+    this.$('yukilog-page-head')?.playEntrance?.();
     if (this.#cinemaActive) return;
 
-    const blocks = this.$$('.lobby-shell > .lobby-reveal');
-    if (blocks.length) {
-      animateEntrance(blocks, {
+    const cards = this.$$('#playable-grid > .arcade-card');
+    if (cards.length) {
+      animateEntrance(cards, {
         dx: 0,
-        dy: 20,
-        stagger: 75,
-        duration: 460,
-        delayBase: 30,
+        dy: 22,
+        stagger: 80,
+        duration: 480,
+        delayBase: 70,
         scale: 0.985,
       });
     }
@@ -133,10 +157,49 @@ export class YukilogArcadeHub extends YukilogElement {
     }
   }
 
+  #renderCoverArtwork(game) {
+    if (game.coverUrl) {
+      return html`
+        <img class="cover-photo" src="${game.coverUrl}" alt="${game.title}" loading="eager" decoding="async">
+        <span class="cover-scrim" aria-hidden="true"></span>
+      `;
+    }
+
+    if (game.coverKind === 'sakura-2048') {
+      const tiles = game.coverTiles || [];
+      return html`
+        <span class="cover-aurora" aria-hidden="true"></span>
+        <span class="cover-stars" aria-hidden="true">
+          <span class="cover-star s1">✦</span>
+          <span class="cover-star s2">♡</span>
+          <span class="cover-star s3">✧</span>
+          <span class="cover-star s4">✦</span>
+        </span>
+        <div class="cover-2048-stage" aria-hidden="true">
+          <div class="cover-2048-board">
+            ${tiles.map(
+              (val) => html`<span class="${previewTileClass(val)}">${val || ''}</span>`,
+            )}
+          </div>
+        </div>
+        <span class="cover-scrim" aria-hidden="true"></span>
+      `;
+    }
+
+    return html`
+      <span class="cover-aurora" aria-hidden="true"></span>
+      <span class="cover-fallback-emblem" aria-hidden="true">
+        <yukilog-icon name="${game.icon}" size="44"></yukilog-icon>
+      </span>
+      <span class="cover-scrim" aria-hidden="true"></span>
+    `;
+  }
+
   #renderPlayableGrid() {
     const host = this.$('#playable-grid');
     if (!host) return;
     const c = PUBLIC_COPY.arcade;
+    host.classList.toggle('is-single', ARCADE_GAMES.length === 1);
 
     renderInto(
       host,
@@ -146,44 +209,63 @@ export class YukilogArcadeHub extends YukilogElement {
           const totalEntries = Number(stats?.totalEntries || 0);
           const hasTop = stats?.topScore !== null && stats?.topScore !== undefined && stats?.topNickname;
           return html`
-            <yukilog-card interactive padding="lg">
-              <article class="game-card">
-                <div class="game-card-top">
-                  <span class="game-emblem" aria-hidden="true">
-                    <yukilog-icon name="${game.icon}" size="24"></yukilog-icon>
+            <article class="arcade-card" data-theme="${game.theme || 'sakura'}">
+              <button
+                type="button"
+                class="arcade-cover"
+                data-play-game="${game.id}"
+                aria-label="${c.coverPlayAria(game.title)}"
+              >
+                ${this.#renderCoverArtwork(game)}
+
+                <span class="cover-top">
+                  <span class="cover-chips">
+                    <span class="cover-chip">${game.tag}</span>
+                    <span class="cover-chip is-mono">${game.variantLabel}</span>
                   </span>
-                  <div class="game-badges">
-                    <yukilog-badge tone="primary" size="xs">${game.tag}</yukilog-badge>
-                    <yukilog-badge tone="secondary" size="xs">${game.variantLabel}</yukilog-badge>
-                  </div>
+                </span>
+
+                <span class="cover-bottom">
+                  <span class="cover-play-orb" aria-hidden="true">
+                    <yukilog-icon name="play" size="18"></yukilog-icon>
+                  </span>
+                </span>
+              </button>
+
+              <div class="arcade-info">
+                <div class="arcade-title-row">
+                  <span class="game-icon-chip" aria-hidden="true">
+                    <yukilog-icon name="${game.icon}" size="18"></yukilog-icon>
+                  </span>
+                  <h2 class="game-title">${game.title}</h2>
                 </div>
 
-                <div class="game-copy">
-                  <h3 class="game-title">${game.title}</h3>
-                  <p class="game-subtitle">${game.subtitle}</p>
-                </div>
+                <p class="game-subtitle">${game.subtitle}</p>
 
-                <div class="game-stats-strip">
+                <div class="arcade-record">
                   ${this.#catalogLoading && !stats
                     ? html`<yukilog-skeleton lines="1" height="18"></yukilog-skeleton>`
                     : html`
-                        <span class="game-stat-top">
+                        <span class="record-trophy" aria-hidden="true">
+                          <yukilog-icon name="trophy" size="15"></yukilog-icon>
+                        </span>
+                        <span class="record-main ${hasTop ? 'has-top' : ''}">
                           ${hasTop
                             ? c.topRecord(stats.topNickname, formatArcadeNumber(stats.topScore))
                             : c.topRecordEmpty}
                         </span>
-                        <span class="game-stat-count">${c.entriesStat(totalEntries)}</span>
+                        <span class="record-count">${c.entriesStat(totalEntries)}</span>
                       `}
                 </div>
 
-                <div class="game-actions">
+                <div class="arcade-actions">
                   <yukilog-button
-                    tone="primary"
+                    tone="ink"
                     size="md"
                     pill
                     data-play-game="${game.id}"
                   >
-                    <yukilog-icon name="grid-2" size="15"></yukilog-icon>
+                    <yukilog-icon name="play" size="14"></yukilog-icon>
                     <span>${c.playBtn}</span>
                   </yukilog-button>
                   <yukilog-button
@@ -192,12 +274,12 @@ export class YukilogArcadeHub extends YukilogElement {
                     pill
                     data-lb-game="${game.id}"
                   >
-                    <yukilog-icon name="activity" size="15"></yukilog-icon>
+                    <yukilog-icon name="trophy" size="14"></yukilog-icon>
                     <span>${c.leaderboardBtn}</span>
                   </yukilog-button>
                 </div>
-              </article>
-            </yukilog-card>
+              </div>
+            </article>
           `;
         })}
       `,
@@ -688,52 +770,27 @@ export class YukilogArcadeHub extends YukilogElement {
     if (this.#shellMounted) return null;
     this.#shellMounted = true;
     const c = PUBLIC_COPY.arcade;
+    const bg = this.#site?.mastheadUrl || '';
 
     return html`
-      <main class="lobby-shell ${this.#revealed ? '' : 'is-staging'}">
-        <header class="lobby-head lobby-reveal">
-          <div class="lobby-back-row">
-            <yukilog-back-pill fallback="/404" fallback-label="${c.backTo404}"></yukilog-back-pill>
-          </div>
-          <div class="lobby-title-block">
-            <yukilog-badge tone="secondary" size="sm">${c.kicker}</yukilog-badge>
-            <h1 class="lobby-title">${c.title}</h1>
-            <p class="lobby-subtitle">${c.subtitle}</p>
-          </div>
-        </header>
+      <main class="lobby-shell ${bg ? '' : 'no-head-bg'} ${this.#revealed ? '' : 'is-staging'}">
+        <yukilog-page-head
+          compact
+          staged
+          heading="${c.title}"
+          lead="${c.subtitle}"
+          bg="${bg}"
+        >
+          <yukilog-back-pill
+            slot="top-right"
+            fallback="/404"
+            fallback-label="${c.backTo404}"
+          ></yukilog-back-pill>
+          <span slot="bottom-right" class="head-stat">${c.totalGamesStat(ARCADE_GAMES.length)}</span>
+        </yukilog-page-head>
 
-        <section class="lobby-section lobby-reveal">
-          <div class="section-head">
-            <h2 class="section-title">${c.playableHeading}</h2>
-            <yukilog-badge tone="primary" size="xs">${c.playableCount(ARCADE_GAMES.length)}</yukilog-badge>
-          </div>
-          <div class="games-grid" id="playable-grid"></div>
-        </section>
-
-        <section class="lobby-section lobby-reveal">
-          <div class="section-head">
-            <h2 class="section-title">${c.upcomingHeading}</h2>
-            <yukilog-badge tone="default" size="xs">${c.upcomingCount(ARCADE_UPCOMING.length)}</yukilog-badge>
-          </div>
-          <div class="upcoming-grid">
-            ${ARCADE_UPCOMING.map(
-              (item) => html`
-                <article class="upcoming-card">
-                  <div class="upcoming-top">
-                    <span class="upcoming-emblem" aria-hidden="true">
-                      <yukilog-icon name="${item.icon}" size="20"></yukilog-icon>
-                    </span>
-                    <div class="upcoming-badges">
-                      <yukilog-badge tone="default" size="xs">${item.tag}</yukilog-badge>
-                      <yukilog-badge tone="default" size="xs">${item.badge}</yukilog-badge>
-                    </div>
-                  </div>
-                  <h3 class="upcoming-title">${item.title}</h3>
-                  <p class="upcoming-subtitle">${item.subtitle}</p>
-                </article>
-              `,
-            )}
-          </div>
+        <section class="arcade-stage">
+          <div class="arcade-grid ${ARCADE_GAMES.length === 1 ? 'is-single' : ''}" id="playable-grid"></div>
         </section>
       </main>
 
@@ -776,7 +833,7 @@ export class YukilogArcadeHub extends YukilogElement {
               <span class="btn-text">${c.restartLabel}</span>
             </yukilog-button>
             <yukilog-button size="sm" tone="primary" pill id="btn-open-lb">
-              <yukilog-icon name="activity" size="14"></yukilog-icon>
+              <yukilog-icon name="trophy" size="14"></yukilog-icon>
               <span class="btn-text">${c.leaderboardOpenLabel}</span>
             </yukilog-button>
             <yukilog-button
@@ -834,8 +891,8 @@ export class YukilogArcadeHub extends YukilogElement {
 
             <div class="submit-play-prompt" id="lb-play-prompt">
               <p class="submit-helper">${c.submitPlayFirstHint}</p>
-              <yukilog-button id="btn-lb-play-now" size="sm" tone="primary" pill>
-                <yukilog-icon name="grid-2" size="14"></yukilog-icon>
+              <yukilog-button id="btn-lb-play-now" size="sm" tone="ink" pill>
+                <yukilog-icon name="play" size="13"></yukilog-icon>
                 <span>${c.submitPlayNowBtn}</span>
               </yukilog-button>
             </div>
@@ -848,7 +905,11 @@ export class YukilogArcadeHub extends YukilogElement {
   }
 
   onRendered() {
+    this.#syncHead();
     this.#renderPlayableGrid();
+    if (this.#revealed) {
+      this.$('yukilog-page-head')?.playEntrance?.();
+    }
 
     const opts = { signal: this.signal };
     this.$('#btn-exit-cinema')?.addEventListener('click', () => this.#exitCinema(), opts);

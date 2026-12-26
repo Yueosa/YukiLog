@@ -11,8 +11,8 @@
  *      * `'arcade-gameover'`：{ score, variant, durationMs, meta }
  *      * `'arcade-open-leaderboard'`：请求大厅打开全站榜单抽屉并聚焦昵称输入；
  *    - 严格零排行榜 UI、零 localStorage，一切分数与榜单由 `<yukilog-arcade-hub>` 统一对接后端 `/api/public/arcade/*`。
- * 2. 在下方 `ARCADE_GAMES` 注册声明式元数据与 `loader: () => import('./games/<game>.js')` 懒加载入口，
- *    并提供 `formatMetrics(entry)` 与 `formatRunSummary(state)` 供统一榜单渲染该游戏的专属维度。
+ * 2. 在下方 `ARCADE_GAMES` 注册声明式元数据、`theme` 主题色、封面图 `coverUrl` 或视觉艺术封面 `coverKind`
+ *    与 `loader: () => import('./games/<game>.js')` 懒加载入口，并提供 `formatMetrics(entry)` 与 `formatRunSummary(state)`。
  */
 
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
@@ -36,7 +36,16 @@ export const ARCADE_GAMES = Object.freeze([
     title: copy2048.title,
     subtitle: copy2048.subtitle,
     tag: copy2048.tag,
-    icon: 'grid-2',
+    icon: 'gamepad',
+    theme: 'sakura',
+    coverUrl: '',
+    coverKind: 'sakura-2048',
+    coverTiles: Object.freeze([
+      2048, 1024, 512, 128,
+      256, 64, 32, 16,
+      64, 16, 8, 4,
+      8, 4, 2, 0,
+    ]),
     defaultVariant: '8x8',
     variantLabel: copy2048.variantLabel,
     elementTag: 'yukilog-game-2048',
@@ -64,15 +73,6 @@ export const ARCADE_GAMES = Object.freeze([
     },
   }),
 ]);
-
-export const ARCADE_UPCOMING = Object.freeze(
-  PUBLIC_COPY.arcade.upcoming.map((item) =>
-    Object.freeze({
-      ...item,
-      badge: PUBLIC_COPY.arcade.upcomingBadge,
-    }),
-  ),
-);
 
 export function findArcadeGame(id) {
   return ARCADE_GAMES.find((game) => game.id === id) || null;
