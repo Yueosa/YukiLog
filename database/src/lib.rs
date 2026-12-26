@@ -122,6 +122,11 @@ pub const MIGRATIONS: &[MigrationSpec] = &[
         name: "015_comment_reply_to",
         sql: include_str!("../migrations/015_comment_reply_to.sql"),
     },
+    MigrationSpec {
+        version: "016",
+        name: "016_arcade_game_manager",
+        sql: include_str!("../migrations/016_arcade_game_manager.sql"),
+    },
 ];
 
 #[derive(Clone, Debug)]
@@ -654,6 +659,27 @@ mod tests {
         ));
         assert!(sql.contains("CREATE INDEX IF NOT EXISTS idx_comments_reply_to"));
         assert!(sql.contains("WHERE reply_to_comment_id IS NOT NULL"));
+        assert!(!sql.contains("BEGIN;"));
+        assert!(!sql.contains("COMMIT;"));
+    }
+
+    #[test]
+    fn arcade_game_manager_migration_adds_generic_columns_backfills_and_relaxes_legacy_columns() {
+        let sql = MIGRATIONS[16].sql;
+        assert_eq!(MIGRATIONS[16].version, "016");
+        assert_eq!(MIGRATIONS[16].name, "016_arcade_game_manager");
+        assert!(sql.contains("ADD COLUMN IF NOT EXISTS variant varchar(32) NOT NULL DEFAULT 'default'"));
+        assert!(sql.contains("ADD COLUMN IF NOT EXISTS duration_ms integer CHECK (duration_ms IS NULL OR (duration_ms >= 0 AND duration_ms <= 86400000))"));
+        assert!(sql.contains("ADD COLUMN IF NOT EXISTS meta jsonb NOT NULL DEFAULT '{}'::jsonb"));
+        assert!(sql.contains("UPDATE arcade_scores"));
+        assert!(sql.contains("WHEN game = '2048' AND board_size = 4 THEN '4x4'"));
+        assert!(sql.contains("jsonb_build_object('maxTile', max_tile, 'moves', moves)"));
+        assert!(sql.contains("ALTER COLUMN max_tile DROP NOT NULL"));
+        assert!(sql.contains("ALTER COLUMN moves DROP NOT NULL"));
+        assert!(sql.contains("ALTER COLUMN board_size DROP NOT NULL"));
+        assert!(sql.contains("ALTER COLUMN board_size DROP DEFAULT"));
+        assert!(sql.contains("CREATE INDEX IF NOT EXISTS idx_arcade_scores_game_variant"));
+        assert!(sql.contains("ON arcade_scores (game, variant, score DESC, created_at ASC)"));
         assert!(!sql.contains("BEGIN;"));
         assert!(!sql.contains("COMMIT;"));
     }

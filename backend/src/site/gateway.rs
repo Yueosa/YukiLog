@@ -352,6 +352,36 @@ pub async fn search_page(
     ))
 }
 
+/// 独立电玩厅页面 `/arcade`：人类访客返回 SPA 壳（`200 OK`）以完整加载可插拔小游戏，
+/// 书简版（`?ssr=1`）或爬虫返回暖心纸面说明并引导切入沉浸版体验。
+pub async fn arcade_page(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    uri: Uri,
+) -> Result<Response, AppError> {
+    let site = load_site_or_fallback(&state).await;
+    if !wants_ssr(&headers, uri.query()) {
+        if let Some(assets) = &state.shell.assets {
+            let current = uri
+                .path_and_query()
+                .map(|part| part.as_str())
+                .unwrap_or("/arcade");
+            let html = render_shell(&site, assets, current);
+            return Ok(render_cookie_layer(
+                (StatusCode::OK, Html(html)).into_response(),
+                &headers,
+                uri.query(),
+            ));
+        }
+    }
+    let html = page::render_arcade_page(&site, &uri)?;
+    Ok(render_cookie_layer(
+        (StatusCode::OK, html).into_response(),
+        &headers,
+        uri.query(),
+    ))
+}
+
 /// 显式访问 `/404`（主动浏览或书签访问返回 `200 OK`；SPA 与 SSR 均渲染 404 治愈页）。
 pub async fn explicit_not_found_page(
     State(state): State<AppState>,

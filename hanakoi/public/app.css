@@ -25,6 +25,7 @@
   transition:
     opacity 380ms ease,
     translate 380ms cubic-bezier(0.22, 0.61, 0.36, 1),
+    transform var(--yk-dur-normal) var(--yk-ease-out),
     visibility 380ms;
 }
 
@@ -172,6 +173,7 @@
   transition:
     opacity 380ms ease,
     translate 380ms cubic-bezier(0.22, 0.61, 0.36, 1),
+    transform var(--yk-dur-normal) var(--yk-ease-out),
     visibility 380ms;
 }
 
@@ -524,8 +526,23 @@
   transition:
     opacity 320ms ease,
     translate 320ms cubic-bezier(0.22, 0.61, 0.36, 1),
+    transform var(--yk-dur-normal) var(--yk-ease-out),
     visibility 320ms,
     color 200ms ease;
+}
+
+/* 电玩厅全屏沉浸模式：平滑隐去顶部导航与回到顶部浮件，100% 释放视口 */
+.nav-bar.is-arcade-fullscreen,
+.nav-corners.is-arcade-fullscreen,
+.to-top.is-arcade-fullscreen {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transform: translateY(-16px);
+}
+
+.nav-bar.is-arcade-fullscreen .nav-pill,
+.nav-corners.is-arcade-fullscreen > * {
+  pointer-events: none !important;
 }
 
 .to-top.show {

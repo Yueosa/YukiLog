@@ -163,8 +163,9 @@ UUID 必须存在于媒体库，数组顺序即 `position` 展示顺序，传 `[
   images?: [{ url, thumbUrl, mediaType, width, height }], createdAt }`，`contentHtml` 是转义后的纯文本（纯图评论可为空串）；`isOwner` 仅由服务端校验管理员会话写入，
   前端不通过昵称字符串判断站长身份，且沉浸版响应不返回 UA；列表保持平铺，前端按 `parentId` 自行组树（两层树形，同时通过 `replyToCommentId` / `replyToName` 精确标识楼中楼被回复对象）；
 - `GET /api/public/viewer`：静默检测当前访客是否携带有效管理员会话（恒返回 HTTP 200 与 `Cache-Control: private, no-store`，绝不返回 401 污染控制台），返回 `{ isOwner, displayName, email, website, avatarUrl }` 供公开评论表单自动预填站长身份；
-- `GET /api/public/arcade/2048/scores`（每 IP 300ms 冷却）→ `{ game, boardSize, items: [{ id, nickname, score, maxTile, moves, boardSize, createdAt, rank }], totalEntries }`：实时查询 8×8《夜樱 2048》全站 Top 10 排行榜；
-- `POST /api/public/arcade/2048/scores`（同源 `Origin` 校验 + 每 IP 10s 冷却 + 昵称/2 的幂方块/步数与得分数学合法性校验）→ `201 Created` `{ entry, leaderboard }`；
+- `GET /api/public/arcade/games`（每 IP 300ms 冷却）→ `{ games: [{ id, name, subtitle, tag, defaultVariant, variants, scoreLabel, totalEntries, topScore, topNickname }] }`：返回后端插件注册表中全部已上架小游戏的元数据与实时榜首统计；
+- `GET /api/public/arcade/{game}/scores?variant=...`（每 IP 300ms 冷却）→ `{ game, variant, scoreLabel, items: [{ id, game, variant, nickname, score, durationMs, meta, maxTile?, moves?, boardSize?, createdAt, rank }], totalEntries }`：按游戏插件与规格实时查询全站 Top 10 排行榜（未知游戏返回 `404`，自动兼容 2048 旧参数 `boardSize`）；
+- `POST /api/public/arcade/{game}/scores`（同源 `Origin` 校验 + 先走插件反作弊校验不消耗冷却 + 每 IP 10s 冷却）→ `201 Created` `{ entry, leaderboard }`：按 `{game}` 自动派发 `ArcadeGamePlugin` 校验器（`2048` 校验 2 的幂方块/步数/得分数学合法性并落库 `meta` JSONB）；
 - `GET /api/public/avatar`：公开站点头像同源二进制流（本地媒体直读磁盘，外链头像走 SSRF 防护下载器并带 5 分钟进程内缓存，无头像返回 204），专供公开站与管理端纯前端海报导出绘制头像零 Canvas 跨域污染；
 - `GET /api/public/dynamics?page=N&pageSize=M&focus=<key>`（分页规则同上；`focus` 支持 8 位短 ID 或完整 UUID）→ `{ items: [{ id,
   shortId, contentHtml, mood | null, mediaUrls: [], mediaCardUrls: [], likes, commentCount,
@@ -187,7 +188,7 @@ UUID 必须存在于媒体库，数组顺序即 `position` 展示顺序，传 `[
   - 文章与动态命中项返回 `matchSource`（`summary > body > title > meta`）、干净无标记 `snippet`、原文精准定位短语 `matchText` 及最近标题锚点 `matchHeadingId`，供跳转目标页直接滚动并高亮命中句子。
 
 页面壳契约：`/`、`/articles`、`/articles/{slug}`、`/dynamics`、`/dynamics/{id}`、`/series`、
-`/series/{slug}`、`/friends`、`/search`、`/404` 对人类 UA 返回纯原生 SPA 壳 HTML（`<yukilog-app>` 挂载点 +
+`/series/{slug}`、`/friends`、`/search`、`/404`、`/arcade` 对人类 UA 返回纯原生 SPA 壳 HTML（`<yukilog-app>` 挂载点 +
 `/static/public/app.js` 入口与 `/static/shared/tokens/tokens.css` 样式，无需构建与 manifest）。
 未匹配路径由路由层 `.fallback` 统一承接：`/api/*`、`/media/*`、`/static/*` 与非 GET/HEAD 请求严格返回 JSON 404；其余缺失页面在 SPA 与 SSR 侧均返回真实 HTTP `404 Not Found` 状态码并渲染治愈系 404 页面（显式 `/404` 路由返回 `200 OK`）。
 爬虫 UA 与带 `?ssr=1` / `?render_preference=ssr` 的请求继续返回完整 SSR HTML（`/dynamics/{id}` 返回单条动态 SSR 详情页及专属 Open Graph 元信息）。

@@ -4,7 +4,7 @@
 
 ## 渲染模式分流（`backend/src/site/gateway.rs`）
 
-参与分流的公开路由：`/`、`/articles`、`/articles/{slug}`、`/dynamics`、`/dynamics/{id}`（8 位短 ID 或完整 UUID）、`/series`、`/series/{slug}`、`/friends`、`/search`、`/404` 及全局未匹配兜底（缺失页面返回真实 HTTP `404 Not Found`）。判定优先级：
+参与分流的公开路由：`/`、`/articles`、`/articles/{slug}`、`/dynamics`、`/dynamics/{id}`（8 位短 ID 或完整 UUID）、`/series`、`/series/{slug}`、`/friends`、`/search`、`/404`、`/arcade` 及全局未匹配兜底（缺失页面返回真实 HTTP `404 Not Found`）。判定优先级：
 
 1. 单次查询参数：`?ssr=1` 强制书简版，`?ssr=0` 强制互动版（不写 Cookie）；
 2. 显式偏好参数 `?render_preference=ssr|spa|auto` 或已存 Cookie `yukilog_view=ssr|spa`（自动清理遗留的 `yukilog_render` Cookie）；
@@ -39,7 +39,8 @@
 - `pages/friends.{js,css}` + `components/friend-bond.{js,css}`：持久化外壳架构，桌面端 `100dvh` 固定刊头（右上同行者总数、右下「随机串门 ↗」按钮）+ 左栏「顶部持久化 `2×2` 特别同行者双卡联动展台 `<yukilog-friend-bond>`（由后台友链 `is_special_bond` 配置驱动，经 `/api/public/friends` 的 `isSpecialBond` 下发，左本站名片 + 右匹配友链卡错相轻柔飘动、中央 P-QRS-T 心电图流光波形连接、复用 `hero-title` `460ms` 脆弹节奏的跳动爱心与悬停/点击微爆发、卡片边缘缓缓飘出并渐隐的 `♡ ☆ ♥︎ ★ ✦ ✧ ♪` 字符）+ 下方 `2×4`（每页 8 张）分页同行名片墙与底部共享 `<yukilog-pager>`（支持键盘 `←/→` 翻页，翻页仅局部刷新下方网格，顶部联动展台动画全程零中断）」+ 右栏常驻「本站名片一键复制」与「实时名片预览交换申请表」（输入与切抽屉零丢焦；斜切后左栏与右双侧卡依次滑入）；移动端申请表转为底部抽屉；
 - `components/subscribe-modal.{js,css}`（`<yukilog-subscribe-modal>`）：全站统一订阅中心弹窗（可由顶部左胶囊第 3 枚正圆铃铛图标，或文章/系列/动态页刊头右下角显眼订阅按钮打开），汇集 `/feed.xml`、`/feeds/articles.xml`、`/feeds/dynamics.xml`、`/feeds/series.xml` 及单系列专属 `/feeds/series/{slug}.xml` 一键复制，并集成带 10 分钟静默合并防风暴机制的邮件订阅；
 - `pages/search.{js,css}` + `shared/core/highlight.js`：全站公开内容搜索工作台（仅检索「文章 / 系列 / 动态」，排除评论与友链保护隐私），支持全局 `/` 与 `Ctrl/Cmd+K` 快捷键、多词空格检索、范围与排序弹簧胶囊、折叠式分类/标签/系列筛选与轻量双端年月时间滑块、命中来源徽标（摘要优先 > 正文命中）与关键词高亮片段，点击结果携带 `?hl=<matchText>#<matchHeadingId>` 落地详情页后通过 `TreeWalker` 自动展开折叠块并精准滚动脉冲高亮命中句；斜切后以「刊头画线 → 搜索胶囊上浮扩张并绽放一次冰蓝樱粉聚焦光晕 + 桌面端静默自动聚焦 → 控制带与探索分组依次浮现」分幕就绪；
-- `pages/not-found.{js,css}` + `components/arcade-2048.{js,css}`（`/404` 及未匹配路径）：治愈系「摸摸头」互动页（点击站点头像触发弹跳腮红、漂浮星心粒子、摸头计数与暖心台词轮播）+ **《夜樱 2048（8×8 扩展版）》**（方向键 / WASD / 触控滑动、`Z` 键严格单步撤回、纯 `--yk-*` Token 12 档色盘与 `cqi` 容器自适应字号，对接 `/api/public/arcade/2048/scores` 全站实时 Top 10 排行榜，零 `localStorage`）+ 「迷路传送门」（站内回首页 / 随机读一篇 / 去搜索与 9 张站外彩蛋卡片）；
+- `pages/not-found.{js,css}`（`/404` 及未匹配路径）：通透居中治愈系 **`4 [可摸头站点头像] 4`** 极简舞台（零后台白盒感、天蓝×樱粉柔和氛围光晕），仅保留「返回首页 / 随机跳转（全站文章+系列+动态统一随机池）/ 来玩游戏！（直达 `/arcade`）」三枚胶囊按钮；每次点击「摸摸头」触发弹跳腮红、星心粒子、暖心台词并依次从头顶弹出 6 枚带**真实站点图标**（多候选 Favicon 自动回退至品牌 SVG）的彩蛋胶囊（原神官网 / Arch Wiki / Konachan / Bilibili / X / GitHub）；
+- `arcade/{registry,hub,games/*}`（`/arcade`「夜航电玩厅」）：可插拔多游戏管理器 `<yukilog-arcade-hub>` + 声明式游戏注册表 `registry.js` + 独立游戏插件（首期搭载纯原生 8×8 `<yukilog-game-2048>`，支持方向键/WASD/触控划动与 `Z` 键严格单步撤回，预留《夜航幸存者》《挂机炮台》扩展槽）；大厅卡合并展示 `/api/public/arcade/games` 实时榜首与记录数，点击「全屏开玩」时大厅卡片、顶栏与回顶钮丝滑退场，**唯一游戏舞台放大至整个浏览器视口（`100vw × 100dvh`）**，顶部仅留细长半透 HUD 栏，右侧通过共享 `<yukilog-drawer placement="right">` 统一承载实时数据库 Top 10 榜单与昵称提交（开合抽屉绝不中断棋局/画布，零 `localStorage`）；
 - **公开评论与细节精修**：文章与动态评论区统一接入 `<yukilog-comment-preview>` 实时名片预览（输入昵称/邮箱/站点时防抖预览头像与公开展示形态）、访客身份 `localStorage` 记忆与 `/api/public/viewer` 站长自动预填、统一 `Ctrl+Enter` 发送、待审评论本地乐观回显、楼中楼 `reply_to_comment_id` `@对方` 徽标与 `#comment-<id>` 正文增强后二次校正锚点定位；文章页 `<= 1339px` 右下 `.reading-dock` 新增目录抽屉钮（`<yukilog-drawer placement="right">`）、小屏浮窗防溢出与统一 `#tag` 跳转 `/articles?tag=<slug>`；公开站隐藏 0 篇文章的空系列，系列文章缺 `series_order` 时自动降级按发布时间提供上下章导航，无章系列详情将 `page`/`order` 同步至 URL Query，横向卷轴克隆段标注 `aria-hidden="true"` 与 `inert`。
 
 ## 共享正文渲染与增强

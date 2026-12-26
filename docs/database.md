@@ -222,21 +222,22 @@ Slug 历史表。部分索引 `articles_featured_idx` 只覆盖已发布且带�
 
 ### `arcade_scores`
 
-治愈系 `/404` 页面《夜樱 2048（8×8 扩展版）》全站真实排行榜表（迁移 `014_arcade_scores.sql` 新增，零 `localStorage` 榜单存储）。
+夜航电玩厅（`/arcade`）通用多游戏全站实时排行榜表（迁移 `014_arcade_scores.sql` 建表、`016_arcade_game_manager.sql` 升级为可插拔多游戏架构，零 `localStorage` 榜单存储）。
 
 | 字段 | 含义与读写 |
 | --- | --- |
 | `id` | 成绩记录 UUID。 |
-| `game` | 小游戏标识（默认 `'2048'`）。 |
+| `game` | 小游戏插件标识（如 `'2048'`，未来可扩展 `'vampire-survivors'` 等）。 |
+| `variant` | 玩法/规格标识（如 `'8x8'`、`'4x4'`、`'normal'`、`'endless'`，默认 `'default'`）。 |
 | `nickname` | 玩家提交昵称（1–24 Unicode 字符，剔除控制字符）。 |
-| `score` | 最终或当前得分（偶数，受合理性与上界约束）。 |
-| `max_tile` | 最大合成方块值（2 的幂，4–1048576）。 |
-| `moves` | 有效步数（与 `max_tile`/`score` 联合校验合法性）。 |
-| `board_size` | 棋盘规格（默认 `8`，支持 `4` 或 `8`）。 |
+| `score` | 主排序得分（由各游戏插件独立校验合法性与上界）。 |
+| `duration_ms` | 可选单局时长（毫秒，0–86400000，供生存/竞速类游戏使用）。 |
+| `meta` | `jsonb` 游戏专属结构化战绩字典（如 2048 存 `{"maxTile": 2048, "moves": 420}`）。 |
+| `max_tile` / `moves` / `board_size` | 可空历史兼容列（2048 写入时同步填充，新游戏留 `NULL`）。 |
 | `ip_hash` | 加盐 SHA-256 哈希，仅用于风控留痕不存明文 IP。 |
 | `created_at` | 上榜时间。 |
 
-复合索引 `idx_arcade_scores_leaderboard (game, board_size, score DESC, max_tile DESC, created_at ASC)` 支撑 Top 10 毫秒级实时榜单与精确名次计算。
+复合索引 `idx_arcade_scores_game_variant (game, variant, score DESC, created_at ASC)` 支撑任意游戏与规格的 Top 10 毫秒级实时榜单与精确名次计算。
 
 ### `article_metrics`
 
@@ -442,7 +443,8 @@ URL 协议与 SSRF、JSON 组件 schema、限流及把约束错误转换为可�
 - `013_dispatch_manager.sql`：为 `subscribers` 新增偏好变更二次确认列 `pending_subscribe_*`，新建统一推送批次表 `dispatch_events`，并为 `email_deliveries` 新增 `dispatch_id`/`series_id`、扩展 10 种投递类型与按批次去重索引；
 - `014_arcade_scores.sql`：新建治愈系 `/404`《夜樱 2048（8×8）》全站排行榜表 `arcade_scores` 及排名复合索引；
 - `015_comment_reply_to.sql`：为 `comments` 新增 `reply_to_comment_id`（`ON DELETE SET NULL`）与部分索引，支持楼中楼三级回复精准定位与定向通知；
-- 后续所有改动一律追加 `016_xxx.sql`……禁止修改已发布版本 SQL。
+- `016_arcade_game_manager.sql`：为 `arcade_scores` 新增 `variant`、`duration_ms`、`meta jsonb` 与 `(game, variant, score DESC, created_at ASC)` 通用复合索引，放宽 2048 专属旧列非空约束，支撑可插拔多游戏后端管理器；
+- 后续所有改动一律追加 `017_xxx.sql`……禁止修改已发布版本 SQL。
 
 版本元数据自标注于 `yukilog_schema_migrations (version, name, checksum, applied_at)`。
 迁移执行器（`yukilog-migration up|status|verify` 与纯 `psql` 入口 `database/scripts/migrate.sh`）

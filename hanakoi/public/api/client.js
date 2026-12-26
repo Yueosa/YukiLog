@@ -179,6 +179,10 @@ export const publicApi = Object.freeze({
     }
     if (path === '/search') {
       void cachedGet('/api/public/search/facets', 120_000).catch(() => {});
+      return;
+    }
+    if (path === '/arcade') {
+      void cachedGet('/api/public/arcade/games', 10_000).catch(() => {});
     }
   },
 
@@ -209,11 +213,20 @@ export const publicApi = Object.freeze({
     apiRequest('/api/friend-link-applications', { method: 'POST', body }),
   subscribe: (body) => apiRequest('/api/subscriptions', { method: 'POST', body }),
 
-  /* 404 夜樱 2048 排行榜端点（实时直连数据库，零前端本地存储；3s 短缓存防连跳撞 300ms 冷却） */
-  arcade2048Scores: () => cachedGet('/api/public/arcade/2048/scores', 3_000),
-  submitArcade2048Score: async (body) => {
-    const res = await apiRequest('/api/public/arcade/2048/scores', { method: 'POST', body });
-    invalidatePrefix('/api/public/arcade/2048/scores');
+  /* 夜航电玩厅通用目录与实时排行榜端点（实时直连数据库，零前端本地存储） */
+  arcadeGames: () => cachedGet('/api/public/arcade/games', 10_000),
+  arcadeScores: (game, variant = '') =>
+    cachedGet(
+      `/api/public/arcade/${encodeURIComponent(game)}/scores${variant ? `?variant=${encodeURIComponent(variant)}` : ''}`,
+      3_000,
+    ),
+  submitArcadeScore: async (game, body) => {
+    const res = await apiRequest(`/api/public/arcade/${encodeURIComponent(game)}/scores`, {
+      method: 'POST',
+      body,
+    });
+    invalidatePrefix(`/api/public/arcade/${encodeURIComponent(game)}/scores`);
+    invalidatePrefix('/api/public/arcade/games');
     return res;
   },
 });

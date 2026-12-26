@@ -45,6 +45,7 @@ const ROUTE_LOADERS = Object.freeze({
   dynamics: () => import('./pages/dynamics.js'),
   friends: () => import('./pages/friends.js'),
   search: () => import('./pages/search.js'),
+  arcade: () => import('./arcade/hub.js'),
   'not-found': () => import('./pages/not-found.js'),
 });
 
@@ -88,6 +89,7 @@ function matchRoute(pathname) {
   }
   if (path === '/friends') return { name: 'friends' };
   if (path === '/search') return { name: 'search' };
+  if (path === '/arcade') return { name: 'arcade' };
   if (path === '/404') return { name: 'not-found', missingPath: '' };
   return { name: 'not-found', missingPath: path };
 }
@@ -167,6 +169,14 @@ export class YukilogApp extends YukilogElement {
     clearTimeout(this.#identityFireTimer);
     clearTimeout(this.#identityPulseTimer);
     clearTimeout(this.#identityFlagTimer);
+    this.#setArcadeFullscreen(false);
+  }
+
+  #setArcadeFullscreen(active) {
+    const enabled = Boolean(active);
+    this.$('.nav-bar')?.classList.toggle('is-arcade-fullscreen', enabled);
+    this.$('.nav-corners')?.classList.toggle('is-arcade-fullscreen', enabled);
+    this.$('.to-top')?.classList.toggle('is-arcade-fullscreen', enabled);
   }
 
   #armImmersiveNoticeDismiss() {
@@ -250,6 +260,9 @@ export class YukilogApp extends YukilogElement {
         this.$('.content')?.replaceChildren();
       }
       this.#route = nextRoute;
+      if (pageChanged || nextRoute.name !== 'arcade') {
+        this.#setArcadeFullscreen(false);
+      }
       const nextKey = this.#activeNavKey();
       this.#mobileOpen = false;
       this.#pastHero = this.#route.name !== 'home' || (isPop && savedPopScrollY > window.innerHeight * 0.45);
@@ -471,6 +484,13 @@ export class YukilogApp extends YukilogElement {
       },
       { signal: this.signal },
     );
+    window.addEventListener(
+      'yukilog:arcade-fullscreen',
+      (e) => {
+        this.#setArcadeFullscreen(Boolean(e.detail?.active));
+      },
+      { signal: this.signal },
+    );
     window.addEventListener('scroll', this.#onScroll, { passive: true, signal: this.signal });
     window.addEventListener('resize', () => this.#syncNavThumb(), { passive: true, signal: this.signal });
     window.addEventListener(
@@ -552,6 +572,7 @@ export class YukilogApp extends YukilogElement {
       case 'dynamics': return ['yukilog-page-dynamics', null];
       case 'friends': return ['yukilog-page-friends', null];
       case 'search': return ['yukilog-page-search', null];
+      case 'arcade': return ['yukilog-arcade-hub', null];
       case 'not-found': return ['yukilog-page-not-found', null];
       default: return ['yukilog-page-not-found', null];
     }

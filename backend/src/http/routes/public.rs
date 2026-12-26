@@ -58,10 +58,11 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/api/public/pulse", get(read::pulse))
         .route("/api/public/search", get(read::search))
         .route("/api/public/search/facets", get(read::search_facets))
-        // 404 彩蛋《夜樱 2048》排行榜
+        // 可插拔电玩厅游戏目录与通用排行榜
+        .route("/api/public/arcade/games", get(arcade::list_games))
         .route(
-            "/api/public/arcade/2048/scores",
-            get(arcade::get_2048_scores).post(arcade::submit_2048_score),
+            "/api/public/arcade/{game}/scores",
+            get(arcade::get_scores).post(arcade::submit_score),
         )
         // 访客互动 JSON API
         .route(
