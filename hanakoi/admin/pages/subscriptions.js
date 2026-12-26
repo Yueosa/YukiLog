@@ -115,13 +115,17 @@ function channelBadgeMeta(channel) {
   }
 }
 
-function batchStatusMeta(status) {
+function batchStatusMeta(batch) {
   const c = ADMIN_COPY.subscriptions;
+  const status = typeof batch === 'string' ? batch : batch?.status;
+  if (typeof batch === 'object' && batch?.in_reservoir) {
+    return { label: c.reservoirStatusBadge, cls: 'is-sky' };
+  }
   switch (status) {
     case 'sent':
       return { label: c.delStatusSent, cls: 'is-pub' };
     case 'pending':
-      return { label: c.delStatusPending, cls: 'is-sky' };
+      return { label: c.queuedStatusBadge, cls: 'is-sky' };
     case 'problem':
       return { label: c.delStatusProblem, cls: 'is-danger' };
     case 'cancelled':
@@ -129,6 +133,18 @@ function batchStatusMeta(status) {
     default:
       return { label: COMMON_COPY.status[status] || status, cls: 'is-muted' };
   }
+}
+
+function batchCountdownTarget(batch) {
+  if (!batch) return null;
+  if (batch.in_reservoir && batch.scheduled_at) {
+    return { kind: 'reservoir', iso: batch.scheduled_at };
+  }
+  const counts = batch.counts || {};
+  if (!batch.in_reservoir && batch.next_attempt_at && (counts.pending > 0 || counts.failed > 0)) {
+    return { kind: counts.pending > 0 ? 'queued' : 'retry', iso: batch.next_attempt_at };
+  }
+  return null;
 }
 
 function subStatusLabel(status) {
@@ -207,6 +223,7 @@ export class YukilogAdminSubscriptions extends YukilogElement {
   #countdownTimer = 0;
   #dueRefreshTimer = 0;
   #dueRefreshedKeys = new Set();
+  #clockOffsetMs = 0;
 
   #switchingTab = false;
   #suppressDeliveryPatch = false;
@@ -489,18 +506,28 @@ export class YukilogAdminSubscriptions extends YukilogElement {
   }
 
   #syncCountdownTicker() {
-    const hasReservoir =
-      this.#tab === 'deliveries' && this.#dispatches.some((b) => Boolean(b.in_reservoir));
-
-    // 清理已离开蓄水池的到期标记
-    const activeReservoirKeys = new Set(
-      this.#dispatches.filter((b) => b.in_reservoir).map((b) => b.batch_key),
-    );
-    for (const key of [...this.#dueRefreshedKeys]) {
-      if (!activeReservoirKeys.has(key)) this.#dueRefreshedKeys.delete(key);
+    const serverNowMs = Date.now() + this.#clockOffsetMs;
+    const activeKeys = new Set();
+    let hasActiveTimer = false;
+    if (this.#tab === 'deliveries') {
+      for (const batch of this.#dispatches) {
+        const target = batchCountdownTarget(batch);
+        if (!target) continue;
+        if (target.kind === 'reservoir') {
+          activeKeys.add(batch.batch_key);
+          hasActiveTimer = true;
+        } else if (formatCountdown(target.iso, serverNowMs)) {
+          activeKeys.add(batch.batch_key);
+          hasActiveTimer = true;
+        }
+      }
     }
 
-    if (!hasReservoir) {
+    for (const key of [...this.#dueRefreshedKeys]) {
+      if (!activeKeys.has(key)) this.#dueRefreshedKeys.delete(key);
+    }
+
+    if (!hasActiveTimer) {
       this.#stopCountdownTicker();
       return;
     }
@@ -515,7 +542,7 @@ export class YukilogAdminSubscriptions extends YukilogElement {
       return;
     }
     const c = ADMIN_COPY.subscriptions;
-    const nowMs = Date.now();
+    const nowMs = Date.now() + this.#clockOffsetMs;
     const els = new Map();
     for (const el of this.$$('[data-countdown-for]')) {
       const key = el.dataset.countdownFor;
@@ -523,19 +550,38 @@ export class YukilogAdminSubscriptions extends YukilogElement {
     }
 
     let anyJustHitDue = false;
+    let stillTicking = false;
     for (const batch of this.#dispatches) {
-      if (!batch.in_reservoir) continue;
-      const mmss = formatCountdown(batch.scheduled_at, nowMs);
-      const nextText = mmss ? c.reservoirBadge(mmss) : c.reservoirDueBadge;
+      const target = batchCountdownTarget(batch);
+      if (!target) continue;
+      const mmss = formatCountdown(target.iso, nowMs);
+      if (mmss) stillTicking = true;
       const el = els.get(batch.batch_key);
       if (el) {
+        let nextText = '';
+        if (target.kind === 'reservoir') {
+          nextText = mmss ? c.reservoirBadge(mmss) : c.reservoirDueBadge;
+          el.classList.toggle('is-due', !mmss);
+        } else if (target.kind === 'queued') {
+          nextText = mmss ? c.queueCountdownBadge(mmss) : c.queueAwaitingWorkerBadge;
+          if (!mmss) el.setAttribute('data-tip', c.queueAwaitingWorkerTip);
+          else el.removeAttribute('data-tip');
+        } else {
+          nextText = mmss ? c.queueRetryCountdownBadge(mmss) : c.queueAwaitingWorkerBadge;
+          if (!mmss) el.setAttribute('data-tip', c.queueAwaitingWorkerTip);
+          else el.removeAttribute('data-tip');
+        }
         if (el.textContent !== nextText) el.textContent = nextText;
-        el.classList.toggle('is-due', !mmss);
       }
       if (!mmss && !this.#dueRefreshedKeys.has(batch.batch_key)) {
         this.#dueRefreshedKeys.add(batch.batch_key);
         anyJustHitDue = true;
       }
+    }
+
+    if (!stillTicking && !this.#dispatches.some((b) => b.in_reservoir)) {
+      clearInterval(this.#countdownTimer);
+      this.#countdownTimer = 0;
     }
 
     if (anyJustHitDue && !this.#dueRefreshTimer) {
@@ -951,6 +997,10 @@ export class YukilogAdminSubscriptions extends YukilogElement {
         return;
       }
 
+      const serverMs = res?.server_now ? Date.parse(res.server_now) : Number.NaN;
+      if (!Number.isNaN(serverMs)) {
+        this.#clockOffsetMs = serverMs - Date.now();
+      }
       this.#dispatches = Array.isArray(res?.items) ? res.items : [];
       this.#delTotal = total;
       this.#delTotalPages = totalPages;
@@ -1112,9 +1162,10 @@ export class YukilogAdminSubscriptions extends YukilogElement {
   #renderBatchProgress(batch) {
     const c = ADMIN_COPY.subscriptions;
     const counts = batch.counts || { total: 0, sent: 0, pending: 0, failed: 0, uncertain: 0, cancelled: 0 };
+    const serverNowMs = Date.now() + this.#clockOffsetMs;
 
     if (batch.in_reservoir) {
-      const mmss = formatCountdown(batch.scheduled_at);
+      const mmss = formatCountdown(batch.scheduled_at, serverNowMs);
       const text = mmss ? c.reservoirBadge(mmss) : c.reservoirDueBadge;
       return html`
         <span
@@ -1130,9 +1181,23 @@ export class YukilogAdminSubscriptions extends YukilogElement {
     }
 
     const allSent = counts.sent === counts.total;
+    const target = batchCountdownTarget(batch);
+    let timingPill = '';
+    if (target) {
+      const mmss = formatCountdown(target.iso, serverNowMs);
+      if (target.kind === 'queued') {
+        timingPill = mmss
+          ? html`<span class="prog-pill is-reservoir" data-countdown-for="${batch.batch_key}">${c.queueCountdownBadge(mmss)}</span>`
+          : html`<span class="prog-pill is-warn" data-countdown-for="${batch.batch_key}" data-tip="${c.queueAwaitingWorkerTip}">${c.queueAwaitingWorkerBadge}</span>`;
+      } else if (mmss) {
+        timingPill = html`<span class="prog-pill is-warn" data-countdown-for="${batch.batch_key}">${c.queueRetryCountdownBadge(mmss)}</span>`;
+      }
+    }
+
     return html`
       <span class="prog-pill ${allSent ? 'is-success' : 'is-neutral'}">${c.batchProgress(counts.sent, counts.total)}</span>
       ${counts.pending > 0 ? html`<span class="prog-pill is-sky">${c.batchPendingCount(counts.pending)}</span>` : ''}
+      ${timingPill}
       ${counts.failed > 0 ? html`<span class="prog-pill is-danger">${c.batchFailedCount(counts.failed)}</span>` : ''}
       ${counts.uncertain > 0 ? html`<span class="prog-pill is-warn">${c.batchUncertainCount(counts.uncertain)}</span>` : ''}
       ${counts.cancelled > 0 ? html`<span class="prog-pill is-muted">${c.batchCancelledCount(counts.cancelled)}</span>` : ''}
@@ -1726,7 +1791,7 @@ export class YukilogAdminSubscriptions extends YukilogElement {
         <div class="batch-list">
           ${this.#dispatches.map((batch) => {
             const chan = channelBadgeMeta(batch.channel);
-            const st = batchStatusMeta(batch.status);
+            const st = batchStatusMeta(batch);
             const expandable = isContentBatch(batch);
             const isExpanded = expandable && this.#expandedKeys.has(batch.batch_key);
             const { href, external } = resolveTargetHref(batch);

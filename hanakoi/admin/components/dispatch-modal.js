@@ -41,6 +41,7 @@ export class YukilogDispatchModal extends YukilogElement {
   #acting = false;
   #error = '';
   #preview = null;
+  #clockOffsetMs = 0;
   #note = '';
   #timer = 0;
 
@@ -68,7 +69,7 @@ export class YukilogDispatchModal extends YukilogElement {
     const scheduledAt = this.#preview?.pending_dispatch?.scheduled_at;
     if (!badge || !scheduledAt) return;
     const c = ADMIN_COPY.dispatch;
-    const mmss = formatCountdown(scheduledAt);
+    const mmss = formatCountdown(scheduledAt, Date.now() + this.#clockOffsetMs);
     badge.textContent = mmss ? c.reservoirCountdown(mmss) : c.reservoirDueNow;
   }
 
@@ -92,6 +93,8 @@ export class YukilogDispatchModal extends YukilogElement {
     try {
       const data = await adminApi.previewDispatch(targetType, targetId);
       if (this.#targetType !== targetType || this.#targetId !== targetId) return;
+      const serverMs = data?.server_now ? Date.parse(data.server_now) : Number.NaN;
+      this.#clockOffsetMs = Number.isNaN(serverMs) ? 0 : serverMs - Date.now();
       this.#preview = data;
       this.#note = data.pending_dispatch?.update_note || '';
       this.#loading = false;
@@ -250,7 +253,7 @@ export class YukilogDispatchModal extends YukilogElement {
     const chan = this.#channelBadgeInfo(preview);
     const pending = preview.pending_dispatch;
     const actionText = preview.action === 'created' ? c.actionCreated : c.actionUpdated;
-    const mmss = pending ? formatCountdown(pending.scheduled_at) : '';
+    const mmss = pending ? formatCountdown(pending.scheduled_at, Date.now() + this.#clockOffsetMs) : '';
     const mins = Math.max(1, Math.round((preview.window_seconds || 600) / 60));
 
     renderInto(

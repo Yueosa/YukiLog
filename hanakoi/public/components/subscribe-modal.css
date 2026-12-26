@@ -10,6 +10,7 @@
   align-items: center;
   justify-content: center;
   padding: 20px;
+  overscroll-behavior: contain;
   background: rgb(16 24 34 / 48%);
   backdrop-filter: blur(8px);
   animation: fade-in 200ms ease both;
@@ -91,6 +92,7 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
   display: grid;
   grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
   align-items: stretch;
@@ -160,6 +162,7 @@
   gap: 8px;
   max-height: 196px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding-right: 4px;
   scrollbar-width: thin;
   scrollbar-color: var(--yk-color-border) transparent;

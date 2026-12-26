@@ -58,11 +58,13 @@ pub struct PendingDispatchHintDto {
     pub update_note: Option<String>,
     pub scheduled_at: DateTime<FixedOffset>,
     pub created_at: DateTime<FixedOffset>,
+    pub remaining_seconds: i64,
 }
 
 #[derive(Debug, Serialize)]
 pub struct DispatchPreviewDto {
     pub mail_enabled: bool,
+    pub server_now: DateTime<FixedOffset>,
     pub target_type: DispatchTargetType,
     pub target_id: Uuid,
     pub target_title: String,
@@ -117,6 +119,8 @@ pub struct DispatchBatchDto {
     pub last_error: Option<String>,
     pub update_note: Option<String>,
     pub scheduled_at: Option<DateTime<FixedOffset>>,
+    pub next_attempt_at: Option<DateTime<FixedOffset>>,
+    pub remaining_seconds: Option<i64>,
     pub dispatched_at: Option<DateTime<FixedOffset>>,
     pub created_at: DateTime<FixedOffset>,
     pub estimated_recipients: i64,
@@ -171,6 +175,7 @@ pub struct DispatchStatsDto {
 
 #[derive(Debug, Serialize)]
 pub struct DispatchListResponse {
+    pub server_now: DateTime<FixedOffset>,
     pub items: Vec<DispatchBatchDto>,
     pub total: u64,
     pub page: u64,
@@ -614,17 +619,23 @@ pub async fn preview_target(
         .as_ref()
         .map(|event| event.action.clone())
         .unwrap_or_else(|| DispatchAction::Updated.as_str().to_owned());
-    let pending_dispatch = target.pending.map(|event| PendingDispatchHintDto {
-        id: event.id,
-        channel: event.channel,
-        action: event.action,
-        update_note: event.update_note,
-        scheduled_at: event.scheduled_at,
-        created_at: event.created_at,
+    let now = Utc::now().fixed_offset();
+    let pending_dispatch = target.pending.map(|event| {
+        let remaining_seconds = remaining_secs_until(event.scheduled_at, now);
+        PendingDispatchHintDto {
+            id: event.id,
+            channel: event.channel,
+            action: event.action,
+            update_note: event.update_note,
+            scheduled_at: event.scheduled_at,
+            created_at: event.created_at,
+            remaining_seconds,
+        }
     });
 
     Ok(DispatchPreviewDto {
         mail_enabled: crate::service::subscriptions::mail_enabled(),
+        server_now: now,
         target_type,
         target_id,
         target_title: target.target_title,
@@ -947,23 +958,38 @@ fn add_delivery_to_counts(counts: &mut DispatchBatchCountsDto, status: &str) {
     }
 }
 
+fn remaining_secs_until(target: DateTime<FixedOffset>, now: DateTime<FixedOffset>) -> i64 {
+    (target - now).num_seconds().max(0)
+}
+
 fn summarize_deliveries(
     deliveries: &[email_deliveries::Model],
     subscribers_map: &HashMap<Uuid, &subscribers::Model>,
 ) -> (
     DispatchBatchCountsDto,
     Option<String>,
+    Option<DateTime<FixedOffset>>,
     Vec<String>,
     Vec<String>,
 ) {
     let mut counts = DispatchBatchCountsDto::default();
     let mut problem_error: Option<String> = None;
     let mut fallback_error: Option<String> = None;
+    let mut next_attempt_at: Option<DateTime<FixedOffset>> = None;
     let mut member_emails = Vec::new();
     let mut member_errors = Vec::new();
 
     for delivery in deliveries {
         add_delivery_to_counts(&mut counts, &delivery.status);
+
+        let is_scheduled_active = delivery.status == "pending"
+            || (delivery.status == "failed" && delivery.attempt_count < 10);
+        if is_scheduled_active {
+            next_attempt_at = Some(match next_attempt_at {
+                Some(current) if current <= delivery.next_attempt_at => current,
+                _ => delivery.next_attempt_at,
+            });
+        }
 
         if let Some(email) = resolve_delivery_email(delivery, subscribers_map) {
             member_emails.push(email);
@@ -989,6 +1015,7 @@ fn summarize_deliveries(
     (
         counts,
         problem_error.or(fallback_error),
+        next_attempt_at,
         member_emails,
         member_errors,
     )
@@ -1016,7 +1043,9 @@ fn build_event_batch_dto(
     event: &dispatch_events::Model,
     counts: DispatchBatchCountsDto,
     last_error: Option<String>,
+    next_attempt_at: Option<DateTime<FixedOffset>>,
     estimated_recipients: i64,
+    now: DateTime<FixedOffset>,
     articles_map: &HashMap<Uuid, &articles::Model>,
     series_map: &HashMap<Uuid, &series::Model>,
     dynamics_map: &HashMap<Uuid, &dynamics::Model>,
@@ -1082,6 +1111,12 @@ fn build_event_batch_dto(
         )
     };
 
+    let remaining_seconds = if in_reservoir {
+        Some(remaining_secs_until(event.scheduled_at, now))
+    } else {
+        next_attempt_at.map(|ts| remaining_secs_until(ts, now))
+    };
+
     DispatchBatchDto {
         batch_key: format!("dispatch:{}", event.id),
         dispatch_id: Some(event.id),
@@ -1103,6 +1138,8 @@ fn build_event_batch_dto(
         last_error,
         update_note: event.update_note.clone(),
         scheduled_at: Some(event.scheduled_at),
+        next_attempt_at,
+        remaining_seconds,
         dispatched_at: event.dispatched_at,
         created_at: event.created_at,
         estimated_recipients: if in_reservoir {
@@ -1150,7 +1187,8 @@ async fn load_dispatch_batch(
     }
 
     let empty_subs = HashMap::new();
-    let (counts, last_error, _, _) = summarize_deliveries(&deliveries, &empty_subs);
+    let (counts, last_error, next_attempt_at, _, _) =
+        summarize_deliveries(&deliveries, &empty_subs);
 
     let estimated_recipients = if event.status == DispatchStatus::Pending.as_str() {
         let channel =
@@ -1165,7 +1203,9 @@ async fn load_dispatch_batch(
         &event,
         counts,
         last_error,
+        next_attempt_at,
         estimated_recipients,
+        Utc::now().fixed_offset(),
         &articles_map,
         &series_map,
         &dynamics_map,
@@ -1342,13 +1382,14 @@ pub async fn list_dispatches(
         }
     }
 
+    let now = Utc::now().fixed_offset();
     let mut entries: Vec<BatchEntry> =
         Vec::with_capacity(all_events.len() + legacy_articles.len() + legacy_dynamics.len() + single_deliveries.len());
 
     // 1. 正式 dispatch_events 批次
     for event in &all_events {
         let member_deliveries = deliveries_by_dispatch.remove(&event.id).unwrap_or_default();
-        let (counts, last_error, member_emails, member_errors) =
+        let (counts, last_error, next_attempt_at, member_emails, member_errors) =
             summarize_deliveries(&member_deliveries, &subscribers_map);
         let channel =
             DispatchChannel::try_from(event.channel.as_str()).unwrap_or(DispatchChannel::Article);
@@ -1357,7 +1398,9 @@ pub async fn list_dispatches(
             event,
             counts,
             last_error,
+            next_attempt_at,
             estimated,
+            now,
             &articles_map,
             &series_map,
             &dynamics_map,
@@ -1371,20 +1414,21 @@ pub async fn list_dispatches(
 
     // 2. 历史 article_published（按 article_id 聚合，动态归类为 series 或 article）
     for (article_id, group) in legacy_articles {
-        let (counts, last_error, member_emails, member_errors) =
+        let (counts, last_error, next_attempt_at, member_emails, member_errors) =
             summarize_deliveries(&group, &subscribers_map);
         let status = resolve_batch_status(None, counts).to_owned();
         let created_at = group
             .iter()
             .map(|d| d.created_at)
             .max()
-            .unwrap_or_else(|| Utc::now().fixed_offset());
+            .unwrap_or(now);
         let scheduled_at = group
             .iter()
             .filter(|d| d.status == "pending")
             .map(|d| d.next_attempt_at)
             .min();
         let dispatched_at = group.iter().filter_map(|d| d.sent_at).max();
+        let remaining_seconds = next_attempt_at.map(|ts| remaining_secs_until(ts, now));
 
         let (channel, series_id, series_name, target_title, target_href) =
             if let Some(article) = articles_map.get(&article_id) {
@@ -1432,6 +1476,8 @@ pub async fn list_dispatches(
                 last_error,
                 update_note: None,
                 scheduled_at,
+                next_attempt_at,
+                remaining_seconds,
                 dispatched_at,
                 created_at,
                 estimated_recipients: counts.total,
@@ -1444,20 +1490,21 @@ pub async fn list_dispatches(
 
     // 3. 历史 dynamic_published（按 dynamic_id 聚合）
     for (dynamic_id, group) in legacy_dynamics {
-        let (counts, last_error, member_emails, member_errors) =
+        let (counts, last_error, next_attempt_at, member_emails, member_errors) =
             summarize_deliveries(&group, &subscribers_map);
         let status = resolve_batch_status(None, counts).to_owned();
         let created_at = group
             .iter()
             .map(|d| d.created_at)
             .max()
-            .unwrap_or_else(|| Utc::now().fixed_offset());
+            .unwrap_or(now);
         let scheduled_at = group
             .iter()
             .filter(|d| d.status == "pending")
             .map(|d| d.next_attempt_at)
             .min();
         let dispatched_at = group.iter().filter_map(|d| d.sent_at).max();
+        let remaining_seconds = next_attempt_at.map(|ts| remaining_secs_until(ts, now));
 
         let (target_title, target_href) = if let Some(dynamic) = dynamics_map.get(&dynamic_id) {
             (
@@ -1493,6 +1540,8 @@ pub async fn list_dispatches(
                 last_error,
                 update_note: None,
                 scheduled_at,
+                next_attempt_at,
+                remaining_seconds,
                 dispatched_at,
                 created_at,
                 estimated_recipients: counts.total,
@@ -1506,10 +1555,11 @@ pub async fn list_dispatches(
     // 4. 单条事务性邮件（confirm_subscription / comment_reply 及防御性孤儿行）
     for delivery in single_deliveries {
         let single_slice = [delivery.clone()];
-        let (counts, last_error, member_emails, member_errors) =
+        let (counts, last_error, next_attempt_at, member_emails, member_errors) =
             summarize_deliveries(&single_slice, &subscribers_map);
         let status = resolve_batch_status(None, counts).to_owned();
         let recipient_email = resolve_delivery_email(&delivery, &subscribers_map);
+        let remaining_seconds = next_attempt_at.map(|ts| remaining_secs_until(ts, now));
 
         let (channel, action, is_legacy, series_id, series_name, target_title, target_href) =
             match delivery.kind.as_str() {
@@ -1640,6 +1690,8 @@ pub async fn list_dispatches(
                 last_error,
                 update_note: None,
                 scheduled_at: Some(delivery.next_attempt_at),
+                next_attempt_at,
+                remaining_seconds,
                 dispatched_at: delivery.sent_at,
                 created_at: delivery.created_at,
                 estimated_recipients: counts.total,
@@ -1725,6 +1777,7 @@ pub async fn list_dispatches(
     };
 
     Ok(DispatchListResponse {
+        server_now: now,
         items,
         total,
         page,
@@ -1993,6 +2046,16 @@ mod tests {
         let snippet = dynamic_title_snippet(&long, 120);
         assert_eq!(snippet.chars().count(), 120);
         assert!(snippet.ends_with('…'));
+    }
+
+    #[test]
+    fn remaining_secs_until_clamps_past_to_zero() {
+        let now = DateTime::parse_from_rfc3339("2026-12-27T03:00:00+08:00").unwrap();
+        let future = now + Duration::seconds(425);
+        let past = now - Duration::seconds(90);
+        assert_eq!(remaining_secs_until(future, now), 425);
+        assert_eq!(remaining_secs_until(now, now), 0);
+        assert_eq!(remaining_secs_until(past, now), 0);
     }
 
     #[test]

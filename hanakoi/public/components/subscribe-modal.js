@@ -31,10 +31,56 @@ export class YukilogSubscribeModal extends YukilogElement {
   #subSeries = true;
   #subDynamics = true;
   #busy = false;
+  #prevOverflow = '';
+  #scrollLocked = false;
 
   set site(val) {
     this.#site = val;
     if (this.#open) this.requestRender();
+  }
+
+  #setOpen(next) {
+    const target = Boolean(next);
+    if (target === this.#open) return;
+    this.#open = target;
+    this.#syncScrollLock();
+    this.requestRender();
+  }
+
+  #syncScrollLock() {
+    const docEl = document.documentElement;
+    if (this.#open) {
+      if (!this.#scrollLocked) {
+        this.#prevOverflow = docEl.style.overflow;
+        docEl.style.overflow = 'hidden';
+        docEl.dataset.ykModalOpen = '1';
+        this.#scrollLocked = true;
+      }
+    } else if (this.#scrollLocked) {
+      docEl.style.overflow = this.#prevOverflow;
+      delete docEl.dataset.ykModalOpen;
+      this.#scrollLocked = false;
+    }
+  }
+
+  #findScrollableParent(event) {
+    const path = event.composedPath?.() || [];
+    for (const node of path) {
+      if (!(node instanceof HTMLElement)) continue;
+      if (node.classList?.contains('rss-series-scroll') || node.classList?.contains('body')) {
+        if (node.scrollHeight > node.clientHeight + 1) return node;
+      }
+      if (node.classList?.contains('mask')) break;
+    }
+    return null;
+  }
+
+  onDisconnect() {
+    if (this.#scrollLocked) {
+      document.documentElement.style.overflow = this.#prevOverflow;
+      delete document.documentElement.dataset.ykModalOpen;
+      this.#scrollLocked = false;
+    }
   }
 
   onConnect() {
@@ -43,8 +89,7 @@ export class YukilogSubscribeModal extends YukilogElement {
       (e) => {
         this.#focusSeriesSlug = e.detail?.focusSeriesSlug || '';
         this.#seriesQuery = '';
-        this.#open = true;
-        this.requestRender();
+        this.#setOpen(true);
         if (!this.#seriesLoaded) {
           this.#seriesLoaded = true;
           void publicApi.seriesList().then((res) => {
@@ -60,8 +105,7 @@ export class YukilogSubscribeModal extends YukilogElement {
       'keydown',
       (e) => {
         if (this.#open && e.key === 'Escape') {
-          this.#open = false;
-          this.requestRender();
+          this.#setOpen(false);
         }
       },
       { signal: this.signal },
@@ -103,7 +147,7 @@ export class YukilogSubscribeModal extends YukilogElement {
       });
       this.#email = '';
       toast.success(copy.submitted);
-      this.#open = false;
+      this.#setOpen(false);
     } catch (err) {
       toast.error(err?.message || COMMON_COPY.status.unknownError);
     } finally {
@@ -254,10 +298,34 @@ export class YukilogSubscribeModal extends YukilogElement {
 
     for (const el of this.$$('[data-act="close"]')) {
       el.addEventListener('click', () => {
-        this.#open = false;
-        this.requestRender();
+        this.#setOpen(false);
       }, { signal: this.signal });
     }
+    const mask = this.$('.mask');
+    mask?.addEventListener(
+      'wheel',
+      (event) => {
+        event.stopPropagation();
+        const scroller = this.#findScrollableParent(event);
+        if (!scroller) {
+          event.preventDefault();
+          return;
+        }
+        const atTop = scroller.scrollTop <= 0 && event.deltaY < 0;
+        const atBottom =
+          scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1 && event.deltaY > 0;
+        if (atTop || atBottom) event.preventDefault();
+      },
+      { passive: false, signal: this.signal },
+    );
+    mask?.addEventListener(
+      'touchmove',
+      (event) => {
+        event.stopPropagation();
+        if (!this.#findScrollableParent(event)) event.preventDefault();
+      },
+      { passive: false, signal: this.signal },
+    );
     this.$('[data-stop]')?.addEventListener('click', (e) => e.stopPropagation(), { signal: this.signal });
     for (const btn of this.$$('[data-copy]')) {
       btn.addEventListener('click', () => void this.#copyUrl(btn.dataset.copy), { signal: this.signal });
