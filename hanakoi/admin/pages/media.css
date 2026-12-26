@@ -61,22 +61,59 @@
     transform var(--yk-dur-normal) var(--yk-ease-out);
 }
 
-.drop-zone:hover,
-.drop-zone.is-dragover {
+.drop-zone:hover {
   border-color: var(--yk-color-primary-strong);
   background: color-mix(in srgb, var(--yk-color-primary-soft) 68%, var(--yk-color-surface));
   box-shadow: var(--yk-shadow-primary);
-}
-
-.drop-zone.is-dragover {
-  transform: scale(1.01);
 }
 
 .drop-zone.is-uploading {
   border-style: solid;
   border-color: color-mix(in srgb, var(--yk-color-primary) 62%, var(--yk-color-border));
   background: color-mix(in srgb, var(--yk-color-primary-soft) 52%, var(--yk-color-surface));
-  cursor: default;
+  cursor: pointer;
+}
+
+.drop-zone.is-uploading:hover {
+  border-color: var(--yk-color-primary-strong);
+  background: color-mix(in srgb, var(--yk-color-primary-soft) 72%, var(--yk-color-surface));
+}
+
+.drop-zone.is-retrying,
+.drop-zone.is-offline {
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--yk-color-warn) 62%, var(--yk-color-border));
+  background: color-mix(in srgb, var(--yk-color-warn-soft) 70%, var(--yk-color-surface));
+}
+
+.drop-zone.is-retrying .drop-icon,
+.drop-zone.is-offline .drop-icon {
+  background: var(--yk-color-warn-soft);
+  color: var(--yk-color-warn);
+}
+
+.drop-zone.is-retrying .drop-stats,
+.drop-zone.is-offline .drop-stats {
+  color: var(--yk-color-warn);
+}
+
+.drop-zone.is-has-failed {
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--yk-color-danger) 55%, var(--yk-color-border));
+  background: color-mix(in srgb, var(--yk-color-danger-soft) 64%, var(--yk-color-surface));
+}
+
+.drop-zone.is-has-failed .drop-icon {
+  background: var(--yk-color-danger-soft);
+  color: var(--yk-color-danger);
+}
+
+.drop-zone.is-dragover {
+  border-style: dashed;
+  border-color: var(--yk-color-primary-strong);
+  background: color-mix(in srgb, var(--yk-color-primary-soft) 78%, var(--yk-color-surface));
+  box-shadow: var(--yk-shadow-primary);
+  transform: scale(1.01);
 }
 
 .drop-icon {
@@ -114,8 +151,15 @@
   text-overflow: ellipsis;
 }
 
-.drop-stats {
+.drop-tail {
   margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--yk-space-1-5);
+  flex: none;
+}
+
+.drop-stats {
   font-family: var(--yk-font-mono);
   font-size: var(--yk-text-2xs);
   font-weight: 600;
@@ -124,7 +168,16 @@
   flex: none;
 }
 
-.drop-cancel {
+.drop-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--yk-space-1);
+  flex: none;
+}
+
+.drop-cancel,
+.drop-retry,
+.drop-clear {
   flex: none;
 }
 
