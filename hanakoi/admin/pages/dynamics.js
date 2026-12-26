@@ -288,6 +288,7 @@ export class YukilogAdminDynamics extends YukilogElement {
                 aria-label="${COMMON_COPY.share.ariaLabel}"
                 data-share="${item.id}"
               ></yukilog-action-menu>
+              <yukilog-button size="sm" tone="ghost" data-withdraw="${item.id}">${c.withdraw}</yukilog-button>
               <yukilog-button
                 size="sm"
                 tone="ghost"
@@ -298,7 +299,6 @@ export class YukilogAdminDynamics extends YukilogElement {
               >
                 <yukilog-icon name="bell" size="14"></yukilog-icon>
               </yukilog-button>
-              <yukilog-button size="sm" tone="ghost" data-withdraw="${item.id}">${c.withdraw}</yukilog-button>
             `
           : html`<yukilog-button size="sm" tone="primary" data-publish="${item.id}">${c.publish}</yukilog-button>`}
         <button

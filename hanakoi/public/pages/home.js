@@ -321,6 +321,7 @@ export class YukilogPageHome extends YukilogElement {
    * - 若光标在右侧可滚动面板内且面板还能滚，绝不劫持其内部滚轮。
    */
   #onWheel = (event) => {
+    if (document.documentElement.dataset.ykModalOpen === '1') return;
     if (event.ctrlKey || Math.abs(event.deltaY) < 4) return;
     const path = event.composedPath();
     const scrollBox = path.find((el) => el instanceof HTMLElement && el.classList?.contains('rail-scroll'));

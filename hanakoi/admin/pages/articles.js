@@ -309,6 +309,9 @@ export class YukilogAdminArticles extends YukilogElement {
               >
                 ${art.featured_at ? c.unfeature : c.feature}
               </yukilog-button>
+              <yukilog-button size="sm" tone="ghost" data-withdraw="${art.id}">
+                ${c.withdraw}
+              </yukilog-button>
               <yukilog-button
                 size="sm"
                 tone="ghost"
@@ -318,9 +321,6 @@ export class YukilogAdminArticles extends YukilogElement {
                 aria-label="${ADMIN_COPY.dispatch.triggerBtnLong}"
               >
                 <yukilog-icon name="bell" size="14"></yukilog-icon>
-              </yukilog-button>
-              <yukilog-button size="sm" tone="ghost" data-withdraw="${art.id}">
-                ${c.withdraw}
               </yukilog-button>
             `
           : html`

@@ -73,8 +73,8 @@
   id/title/slug/value）、`top_liked_dynamics`（TOP5，含 id/正文前 40 字
   excerpt/like_count）、`recent_comments`（最近 5 条，正文前 80 字 excerpt，
   `target_title` 为文章标题或动态前 40 字）、`recent_notifications`（最近 5 条）；
-- `GET /api/admin/dispatches`：聚合推送批次分页列表与全局双维统计（支持 `page`、`page_size`、`channel=article|series|dynamic|confirm|reply|all`、`action=created|updated|all`、`status=pending|sent|problem|cancelled|all` 与关键词 `q`，聚合 `dispatch_events` 批次、历史 `article_published`/`dynamic_published` 批次（历史文章按实时 `series_id` 动态归入 `series`）以及 `confirm_subscription`/`comment_reply` 事务邮件，返回 `{ items, total, page, page_size, total_pages, stats }`）；
-- `GET /api/admin/dispatches/preview?target_type=article|series|dynamic&target_id=<uuid>`：预览目标内容的动态归属频道、预计活跃受众数、合并窗口时长及既有 `pending_dispatch`（含当前 `update_note` 与 `scheduled_at`）；
+- `GET /api/admin/dispatches`：聚合推送批次分页列表与全局双维统计（支持 `page`、`page_size`、`channel=article|series|dynamic|confirm|reply|all`、`action=created|updated|all`、`status=pending|sent|problem|cancelled|all` 与关键词 `q`，聚合 `dispatch_events` 批次、历史 `article_published`/`dynamic_published` 批次（历史文章按实时 `series_id` 动态归入 `series`）以及 `confirm_subscription`/`comment_reply` 事务邮件，返回 `{ server_now, items, total, page, page_size, total_pages, stats }`，每项携带 `scheduled_at` / `next_attempt_at` / `remaining_seconds` 供前端零轮询本地精准倒计时）；
+- `GET /api/admin/dispatches/preview?target_type=article|series|dynamic&target_id=<uuid>`：预览目标内容的动态归属频道、预计活跃受众数、合并窗口时长、`server_now` 及既有 `pending_dispatch`（含当前 `update_note`、`scheduled_at` 与 `remaining_seconds`）；
 - `POST /api/admin/dispatches`：创建或覆盖更新补推批次（`{ target_type, target_id, update_note }`，附言 ≤ 500 字；同目标若已在合并窗口内则直接覆盖原附言并复用同一 `pending` 批次）；
 - `GET /api/admin/dispatches/deliveries?batch_key=<key>`：按 `batch_key`（`dispatch:<uuid>` / `legacy:article:<uuid>` / `legacy:dynamic:<uuid>` / `delivery:<uuid>`）按需加载该批次全部收件人投递明细（无 500 条截断）；
 - `POST /api/admin/dispatches/{id}/send-now`：逃生舱接口——跳过剩余合并窗口，立即展开该 `pending` 批次至 `email_deliveries`；
