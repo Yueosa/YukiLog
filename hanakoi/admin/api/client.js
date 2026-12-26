@@ -75,6 +75,10 @@ export const adminApi = Object.freeze({
   listComments: () => apiRequest('/api/admin/comments'),
   updateCommentStatus: (id, status) =>
     apiRequest(`/api/admin/comments/${id}`, { method: 'PUT', body: { status } }),
+  replyComment: (id, content) =>
+    apiRequest(`/api/admin/comments/${id}/reply`, { method: 'POST', body: { content } }),
+  batchComments: (ids, action) =>
+    apiRequest('/api/admin/comments/batch', { method: 'POST', body: { ids, action } }),
   deleteComment: (id) => apiRequest(`/api/admin/comments/${id}`, { method: 'DELETE' }),
 
   /* 媒体 */

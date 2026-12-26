@@ -7,22 +7,21 @@
 import '../../shared/components/prose.js';
 import '../components/page-head.js';
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
-import { html, rawHtml, renderInto } from '../../shared/core/html.js';
+import { html, rawHtml, renderInto, escapeHtml } from '../../shared/core/html.js';
 import { scrollAndHighlightInRoot } from '../../shared/core/highlight.js';
 import { animateEntrance, animateStagger, isReducedMotion, notifyBootPageReady, onPageReveal, scrollToHashTarget } from '../../shared/core/motion.js';
 import { formatDate, relTime } from '../../shared/core/format.js';
+import { buildCommentAvatarChain, hostOfUrl } from '../../shared/core/avatar.js';
 import {
-  bindAvatarFallbacks,
-  buildCommentAvatarChain,
-  hostOfUrl,
-  renderAvatarImg,
-} from '../../shared/core/avatar.js';
+  getPublicViewer,
+  loadVisitorIdentity,
+  resolveCommentAvatarCandidates,
+  saveVisitorIdentity,
+} from '../../shared/core/comment-avatar.js';
 import {
   COMMENT_IMAGE_ACCEPT,
   CommentImagePicker,
-  bindCommentImageLightboxes,
   buildCommentSubmitBody,
-  renderCommentImagesHtml,
 } from '../../shared/core/comment-media.js';
 import {
   DYNAMIC_SHARE_ITEMS,
@@ -32,7 +31,6 @@ import {
 import { parseQuery } from '../../shared/core/router.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
-import { paletteFor } from '../../shared/components/cover.js';
 import { openImageViewer } from '../../shared/components/image-viewer.js';
 import { toast } from '../../shared/components/toast.js';
 import { openSubscribeModal } from '../components/subscribe-loader.js';
@@ -78,11 +76,17 @@ export class YukilogPageDynamics extends YukilogElement {
   #submitting = false;
   #imagePicker = new CommentImagePicker();
   #composerAbort = null;
+  #viewer = null;
+  #identityTouched = false;
+  #localBlobUrls = [];
+  #pendingCommentAnchorId = '';
+  #commentAnchorTimer = 0;
 
   set site(val) {
     if (val === this.#site) return;
     this.#site = val;
     this.#syncHead();
+    this.#syncCommentPreview();
     if (!this.#loading && this.#items.length) {
       this.#renderFeed();
       this.#renderCommentPane();
@@ -94,24 +98,130 @@ export class YukilogPageDynamics extends YukilogElement {
     if (Number.isInteger(queryPage) && queryPage > 1) {
       this.#page = queryPage;
     }
+
+    const savedIdentity = loadVisitorIdentity();
+    this.#draft.display_name = savedIdentity.display_name;
+    this.#draft.email = savedIdentity.email;
+    this.#draft.website = savedIdentity.website;
+    void this.#initViewerIdentity();
+
+    window.addEventListener(
+      'hashchange',
+      () => {
+        const commentId = this.#readCommentHashId();
+        if (!commentId) return;
+        if (!this.#focusCommentAnchor(commentId, { smooth: true, pulse: true, openMobileOnSmall: true })) {
+          this.#pendingCommentAnchorId = commentId;
+        }
+      },
+      { signal: this.signal },
+    );
+
     onPageReveal(() => this.#playEntrance(), { signal: this.signal });
     void this.#load();
   }
 
   onDisconnect() {
     clearTimeout(this.#focusHighlightTimer);
+    clearTimeout(this.#commentAnchorTimer);
     for (const timer of this.#collapseTimers.values()) clearTimeout(timer);
     this.#collapseTimers.clear();
     this.#proseResizeObserver?.disconnect();
     this.#proseResizeObserver = null;
     this.#composerAbort?.abort();
     this.#imagePicker.clear();
+    this.#revokeLocalBlobUrls();
+  }
+
+  #revokeLocalBlobUrls() {
+    for (const url of this.#localBlobUrls) {
+      URL.revokeObjectURL(url);
+    }
+    this.#localBlobUrls = [];
+  }
+
+  async #initViewerIdentity() {
+    const viewer = await getPublicViewer(publicApi);
+    if (!this.isConnected) return;
+    this.#viewer = viewer;
+    if (viewer.isOwner && !this.#identityTouched) {
+      this.#draft.display_name = viewer.displayName || this.#draft.display_name;
+      this.#draft.email = viewer.email || '';
+      this.#draft.website = viewer.website || '';
+      this.#syncIdentityInputs();
+    }
+    this.#syncCommentPreview();
+  }
+
+  #syncIdentityInputs() {
+    const form = this.$('#dyn-comment-form');
+    if (!form) return;
+    for (const key of ['display_name', 'email', 'website']) {
+      const input = form.querySelector(`[data-cf="${key}"]`);
+      if (input && input.value !== this.#draft[key]) {
+        input.value = this.#draft[key];
+      }
+    }
+  }
+
+  #syncCommentPreview() {
+    const preview = this.$('#dyn-compose-preview');
+    if (!preview) return;
+    preview.data = {
+      displayName: this.#draft.display_name,
+      email: this.#draft.email,
+      website: this.#draft.website,
+      isOwner: Boolean(this.#viewer?.isOwner),
+      ownerAvatarUrl: this.#viewer?.avatarUrl || this.#site?.avatarUrl || '',
+    };
+  }
+
+  #readCommentHashId() {
+    const raw = (window.location.hash || '').replace(/^#/, '');
+    if (!raw.startsWith('comment-')) return '';
+    try {
+      return decodeURIComponent(raw.slice('comment-'.length)).trim();
+    } catch {
+      return raw.slice('comment-'.length).trim();
+    }
+  }
+
+  #focusCommentAnchor(commentId, { smooth = true, pulse = true, openMobileOnSmall = true } = {}) {
+    if (!commentId) return false;
+    const scrollHost = this.$('#cm-scroll-host');
+    if (!scrollHost) return false;
+    const el = scrollHost.querySelector(`#comment-${CSS.escape(commentId)}`);
+    if (!el) return false;
+
+    if (openMobileOnSmall && window.matchMedia('(max-width: 1023px), (max-height: 719px)').matches) {
+      this.#mobileDrawerOpen = true;
+      this.#syncMobileDrawerClass();
+    }
+
+    requestAnimationFrame(() => {
+      if (!this.isConnected || !el.isConnected) return;
+      el.scrollIntoView({
+        behavior: smooth && !isReducedMotion() ? 'smooth' : 'instant',
+        block: 'center',
+      });
+      if (pulse) {
+        clearTimeout(this.#commentAnchorTimer);
+        el.classList.remove('is-anchor-hit');
+        void el.offsetWidth;
+        el.classList.add('is-anchor-hit');
+        this.#commentAnchorTimer = setTimeout(() => {
+          el.classList.remove('is-anchor-hit');
+        }, 2400);
+      }
+    });
+    return true;
   }
 
   attributeChangedCallback(name, oldVal, newVal) {
     if (name !== 'focus' || !this.isConnected || oldVal === newVal) return;
     const focusKey = (newVal || '').trim();
     if (!focusKey) return;
+    this.#pendingCommentAnchorId = this.#readCommentHashId();
     const localMatch = this.#findItemByKey(focusKey);
     if (localMatch) {
       this.#setBodyExpanded(localMatch.id, true, { instant: true });
@@ -236,6 +346,7 @@ export class YukilogPageDynamics extends YukilogElement {
 
   async #load(explicitFocus = null) {
     this.#loading = true;
+    this.#pendingCommentAnchorId = this.#readCommentHashId();
     this.#renderFeed();
     const hashId = window.location.hash.startsWith('#dynamic-')
       ? decodeURIComponent(window.location.hash.slice('#dynamic-'.length))
@@ -400,14 +511,20 @@ export class YukilogPageDynamics extends YukilogElement {
   async #submitComment(event) {
     event?.preventDefault();
     if (!this.#selectedId || this.#submitting) return;
-    const files = this.#imagePicker.files;
-    if (!this.#draft.display_name.trim()) {
+    const files = [...this.#imagePicker.files];
+    const submittedName = this.#draft.display_name.trim();
+    const submittedEmail = this.#draft.email.trim();
+    const submittedWebsite = this.#draft.website.trim();
+    const submittedContent = this.#draft.content.trim();
+    const submittedReplyTo = this.#replyTo ? { ...this.#replyTo } : null;
+
+    if (!submittedName) {
       this.#composerExpanded = true;
       this.#renderComposer();
       requestAnimationFrame(() => this.$('[data-cf="display_name"]')?.focus());
       return toast.error(PUBLIC_COPY.dynamics.nameRequired);
     }
-    if (!this.#draft.content.trim() && !files.length) {
+    if (!submittedContent && !files.length) {
       return toast.error(PUBLIC_COPY.dynamics.contentRequired);
     }
 
@@ -417,15 +534,23 @@ export class YukilogPageDynamics extends YukilogElement {
     try {
       const body = buildCommentSubmitBody(
         {
-          parent_id: this.#replyTo?.id || null,
-          display_name: this.#draft.display_name.trim(),
-          email: this.#draft.email.trim() || null,
-          website: this.#draft.website.trim() || null,
-          content: this.#draft.content.trim(),
+          parent_id: submittedReplyTo?.rootId || null,
+          reply_to_comment_id: submittedReplyTo?.targetId || null,
+          display_name: submittedName,
+          email: submittedEmail || null,
+          website: submittedWebsite || null,
+          content: submittedContent,
         },
         files,
       );
       const submitted = await publicApi.createDynamicComment(targetId, body);
+      if (!submitted?.is_owner && !this.#viewer?.isOwner) {
+        saveVisitorIdentity({
+          display_name: submittedName,
+          email: submittedEmail,
+          website: submittedWebsite,
+        });
+      }
       this.#draft.content = '';
       this.#imagePicker.clear();
       this.#replyTo = null;
@@ -439,12 +564,50 @@ export class YukilogPageDynamics extends YukilogElement {
           if (dyn) dyn.commentCount = items.length;
           const btnSpan = this.$(`[data-open-cm="${CSS.escape(targetId)}"] span`);
           if (btnSpan) btnSpan.textContent = PUBLIC_COPY.dynamics.commentsToggle(items.length);
-          if (this.#selectedId === targetId) this.#renderCommentPane(false);
+          if (this.#selectedId === targetId) {
+            this.#renderCommentPane(false, { scrollToCommentId: submitted?.id ? String(submitted.id) : '' });
+          }
         } catch {
           // 忽略列表刷新异常，评论本身已落库
         }
         toast.success(PUBLIC_COPY.comments.submittedOwner);
       } else {
+        const localImages = files.map((file) => {
+          const blobUrl = URL.createObjectURL(file);
+          this.#localBlobUrls.push(blobUrl);
+          return {
+            url: blobUrl,
+            thumbUrl: blobUrl,
+            mediaType: file.type || '',
+          };
+        });
+        const avatarCandidates = await resolveCommentAvatarCandidates({
+          email: submittedEmail,
+          website: submittedWebsite,
+          isOwner: false,
+        });
+        const localId = String(submitted?.id || `local-${Date.now()}`);
+        const localComment = {
+          id: localId,
+          parentId: submittedReplyTo?.rootId || null,
+          replyToCommentId: submittedReplyTo?.targetId || null,
+          replyToName: submittedReplyTo?.name || null,
+          displayName: submittedName,
+          email: submittedEmail || null,
+          website: submittedWebsite || null,
+          avatarUrl: avatarCandidates[0] || '',
+          avatarFallbacks: avatarCandidates.slice(1),
+          isOwner: false,
+          contentHtml: escapeHtml(submittedContent),
+          images: localImages,
+          createdAt: new Date().toISOString(),
+          isPendingLocal: true,
+        };
+        const prevList = this.#commentsCache.get(targetId) || [];
+        this.#commentsCache.set(targetId, [...prevList, localComment]);
+        if (this.#selectedId === targetId) {
+          this.#renderCommentPane(false, { scrollToCommentId: localId });
+        }
         toast.success(PUBLIC_COPY.comments.submitted);
       }
     } catch (err) {
@@ -735,6 +898,7 @@ export class YukilogPageDynamics extends YukilogElement {
     host.querySelector('yukilog-pager')?.addEventListener('page-change', (e) => {
       this.#page = e.detail.page;
       this.#expandedIds.clear();
+      this.#pendingCommentAnchorId = '';
       if (this.hasAttribute('focus')) this.removeAttribute('focus');
       const nextUrl = this.#page > 1 ? `/dynamics?page=${this.#page}` : '/dynamics';
       window.history.replaceState(window.history.state, '', nextUrl);
@@ -748,7 +912,7 @@ export class YukilogPageDynamics extends YukilogElement {
   }
 
   /** 局部更新右栏评论数、楼中楼评论树与输入框。 */
-  #renderCommentPane(animate = false) {
+  #renderCommentPane(animate = false, { scrollToCommentId = '' } = {}) {
     const selected = this.#items.find((d) => d.id === this.#selectedId) || null;
     const comments = selected ? (this.#commentsCache.get(selected.id) || []) : [];
     const c = PUBLIC_COPY.dynamics;
@@ -762,7 +926,6 @@ export class YukilogPageDynamics extends YukilogElement {
 
     const scrollHost = this.$('#cm-scroll-host');
     if (scrollHost) {
-      scrollHost.scrollTop = 0;
       renderInto(
         scrollHost,
         !selected
@@ -776,20 +939,30 @@ export class YukilogPageDynamics extends YukilogElement {
                     <span>${c.emptyComments}</span>
                   </div>
                 `
-              : this.#buildCommentTreeHtml(comments, ownerAvatarUrl),
+              : this.#buildCommentTreeHtml(comments),
       );
 
-      bindAvatarFallbacks(scrollHost, { signal: this.signal });
-      bindCommentImageLightboxes(scrollHost, openImageViewer, { signal: this.signal });
-      for (const btn of scrollHost.querySelectorAll('[data-reply]')) {
+      const byId = new Map(comments.map((cm) => [String(cm.id), cm]));
+      for (const avatarEl of scrollHost.querySelectorAll('yukilog-avatar[data-cm-avatar]')) {
+        const cm = byId.get(avatarEl.dataset.cmAvatar);
+        if (cm) {
+          avatarEl.urls = buildCommentAvatarChain(cm, { ownerAvatarUrl });
+        }
+      }
+      for (const imgEl of scrollHost.querySelectorAll('yukilog-comment-images[data-cm-imgs]')) {
+        const cm = byId.get(imgEl.dataset.cmImgs);
+        if (cm?.images?.length) {
+          imgEl.images = cm.images;
+        }
+      }
+
+      for (const btn of scrollHost.querySelectorAll('[data-reply-root]')) {
         btn.addEventListener('click', () => {
-          const rootId = btn.dataset.reply;
-          const targetName = btn.dataset.rname;
-          const isChild = btn.dataset.child === '1';
-          this.#replyTo = { id: rootId, name: targetName };
-          if (isChild && !this.#draft.content.trim()) {
-            this.#draft.content = `@${targetName} `;
-          }
+          this.#replyTo = {
+            rootId: btn.dataset.replyRoot,
+            targetId: btn.dataset.replyTarget,
+            name: btn.dataset.rname,
+          };
           this.#composerExpanded = true;
           this.#renderComposer();
           requestAnimationFrame(() => {
@@ -801,6 +974,21 @@ export class YukilogPageDynamics extends YukilogElement {
           });
         }, { signal: this.signal });
       }
+
+      const targetAnchorId = scrollToCommentId || (!this.#commentsLoading ? this.#pendingCommentAnchorId : '');
+      const anchored = targetAnchorId
+        ? this.#focusCommentAnchor(targetAnchorId, {
+            smooth: Boolean(scrollToCommentId),
+            pulse: true,
+            openMobileOnSmall: !scrollToCommentId,
+          })
+        : false;
+      if (anchored && !scrollToCommentId) {
+        this.#pendingCommentAnchorId = '';
+      } else if (!anchored) {
+        scrollHost.scrollTop = 0;
+      }
+
       if (animate && !this.#commentsLoading && comments.length && this.#revealed) {
         this.#commentsEntered = true;
         animateStagger(scrollHost.querySelectorAll('.cm-list > .cm-item'), { direction: 0, stagger: 28, distance: 12 });
@@ -810,7 +998,7 @@ export class YukilogPageDynamics extends YukilogElement {
     this.#renderComposer();
   }
 
-  #buildCommentTreeHtml(comments, ownerAvatarUrl) {
+  #buildCommentTreeHtml(comments) {
     const roots = comments.filter((cm) => !cm.parentId);
     const childrenByParent = new Map();
     for (const cm of comments) {
@@ -820,31 +1008,38 @@ export class YukilogPageDynamics extends YukilogElement {
       childrenByParent.set(cm.parentId, list);
     }
 
-    // 后端约束两层结构：回复一级评论挂其 id；回复楼中楼子评论同样归入该楼一级 id 并自动 @对方
+    const cmCopy = PUBLIC_COPY.comments;
     const renderRow = (cm, rootId, isChild) => {
       const isOwner = Boolean(cm.isOwner);
-      const chain = buildCommentAvatarChain(cm, { ownerAvatarUrl });
       const host = hostOfUrl(cm.website);
       return html`
         <div class="cm-row">
-          <span class="cm-avatar" style="background:${paletteFor(cm.displayName)}">
-            ${cm.displayName.slice(0, 1)}
-            ${renderAvatarImg(chain)}
-          </span>
+          <yukilog-avatar
+            class="cm-avatar"
+            size="${isChild ? 'xs' : 'sm'}"
+            name="${cm.displayName}"
+            data-cm-avatar="${cm.id}"
+          ></yukilog-avatar>
           <div class="cm-main">
             <div class="cm-head">
               ${cm.website
                 ? html`<a class="cm-name" href="${cm.website}" target="_blank" rel="ugc nofollow noopener noreferrer">${cm.displayName}</a>`
                 : html`<span class="cm-name">${cm.displayName}</span>`}
-              ${isOwner ? html`<span class="owner-badge">${PUBLIC_COPY.articles.ownerBadge}</span>` : ''}
+              ${isOwner ? html`<yukilog-badge size="xs" tone="secondary">${PUBLIC_COPY.articles.ownerBadge}</yukilog-badge>` : ''}
+              ${cm.replyToName ? html`<yukilog-badge size="xs" tone="primary">${cmCopy.replyToBadge(cm.replyToName)}</yukilog-badge>` : ''}
+              ${cm.isPendingLocal ? html`<yukilog-badge size="xs" tone="warn">${cmCopy.pendingLocalBadge}</yukilog-badge>` : ''}
               <time data-tip="${formatDate(cm.createdAt, { withTime: true })}">${relTime(cm.createdAt)}</time>
-              <button
-                type="button"
-                class="cm-reply-btn"
-                data-reply="${rootId}"
-                data-rname="${cm.displayName}"
-                data-child="${isChild ? '1' : '0'}"
-              >${PUBLIC_COPY.comments.reply}</button>
+              ${!cm.isPendingLocal
+                ? html`<yukilog-button
+                    size="xs"
+                    tone="ghost"
+                    pill
+                    class="cm-reply-btn"
+                    data-reply-root="${rootId}"
+                    data-reply-target="${cm.id}"
+                    data-rname="${cm.displayName}"
+                  >${cmCopy.reply}</yukilog-button>`
+                : ''}
             </div>
             ${cm.website || cm.email
               ? html`
@@ -869,7 +1064,9 @@ export class YukilogPageDynamics extends YukilogElement {
                 `
               : ''}
             ${cm.contentHtml ? html`<p class="cm-text">${rawHtml(cm.contentHtml)}</p>` : ''}
-            ${renderCommentImagesHtml(cm.images, PUBLIC_COPY.comments.imageAlt)}
+            ${cm.images?.length
+              ? html`<yukilog-comment-images compact alt="${cmCopy.imageAlt}" data-cm-imgs="${cm.id}"></yukilog-comment-images>`
+              : ''}
           </div>
         </div>
       `;
@@ -880,12 +1077,18 @@ export class YukilogPageDynamics extends YukilogElement {
         ${roots.map((root) => {
           const replies = childrenByParent.get(root.id) || [];
           return html`
-            <li class="cm-item">
+            <li class="cm-item ${root.isPendingLocal ? 'is-pending-local' : ''}" id="comment-${root.id}">
               ${renderRow(root, root.id, false)}
               ${replies.length
                 ? html`
                     <ol class="cm-children">
-                      ${replies.map((child) => html`<li>${renderRow(child, root.id, true)}</li>`)}
+                      ${replies.map(
+                        (child) => html`
+                          <li class="cm-child-item ${child.isPendingLocal ? 'is-pending-local' : ''}" id="comment-${child.id}">
+                            ${renderRow(child, root.id, true)}
+                          </li>
+                        `,
+                      )}
                     </ol>
                   `
                 : ''}
@@ -896,14 +1099,8 @@ export class YukilogPageDynamics extends YukilogElement {
     `;
   }
 
-  #isDraftEmpty() {
-    return (
-      !this.#draft.content.trim() &&
-      !this.#draft.display_name.trim() &&
-      !this.#draft.email.trim() &&
-      !this.#draft.website.trim() &&
-      !this.#imagePicker.hasPending
-    );
+  #hasDraftContent() {
+    return Boolean(this.#draft.content.trim()) || this.#imagePicker.hasPending;
   }
 
   #renderComposer() {
@@ -929,7 +1126,7 @@ export class YukilogPageDynamics extends YukilogElement {
             ? html`
                 <div class="reply-bar">
                   <span>${cmCopy.replyingTo(this.#replyTo.name)}</span>
-                  <button type="button" data-act="cancel-reply">${c.cancelReplyShort}</button>
+                  <yukilog-button size="xs" tone="ghost" pill data-act="cancel-reply">${c.cancelReplyShort}</yukilog-button>
                 </div>
               `
             : ''}
@@ -940,6 +1137,7 @@ export class YukilogPageDynamics extends YukilogElement {
                 <input type="email" data-cf="email" placeholder="${c.fieldEmailShort}" value="${this.#draft.email}">
                 <input type="url" data-cf="website" placeholder="${c.fieldWebsiteShort}" value="${this.#draft.website}">
               </div>
+              <yukilog-comment-preview class="composer-preview" id="dyn-compose-preview"></yukilog-comment-preview>
             </div>
           </div>
           <div class="cm-attach-strip" id="dyn-cm-attach-strip"></div>
@@ -968,7 +1166,7 @@ export class YukilogPageDynamics extends YukilogElement {
               data-cf="content"
               placeholder="${this.#replyTo ? c.replyPlaceholder(this.#replyTo.name) : c.commentPlaceholder}"
             >${this.#draft.content}</textarea>
-            <button type="submit" class="send-btn" ${this.#submitting ? 'disabled' : ''}>${this.#submitting ? cmCopy.submitting : c.sendButton}</button>
+            <yukilog-button type="submit" size="md" tone="ink" pill class="send-btn" ${this.#submitting ? 'loading' : ''}>${this.#submitting ? cmCopy.submitting : c.sendButton}</yukilog-button>
           </div>
           <div class="composer-drawer composer-drawer-bottom">
             <div class="composer-drawer-inner">
@@ -988,11 +1186,8 @@ export class YukilogPageDynamics extends YukilogElement {
     };
 
     form.querySelector('[data-act="cancel-reply"]')?.addEventListener('click', () => {
-      if (this.#replyTo && this.#draft.content.trim() === `@${this.#replyTo.name}`) {
-        this.#draft.content = '';
-      }
       this.#replyTo = null;
-      if (this.#isDraftEmpty()) this.#composerExpanded = false;
+      if (!this.#hasDraftContent()) this.#composerExpanded = false;
       this.#renderComposer();
     }, { signal: cSignal });
 
@@ -1001,14 +1196,14 @@ export class YukilogPageDynamics extends YukilogElement {
       setExpanded(true);
     }, { signal: cSignal });
 
-    // 焦点真正离开整个表单且全空时平滑收起
+    // 焦点真正离开整个表单且无正文/附图时平滑收起
     form.addEventListener('focusout', (e) => {
       if (e.relatedTarget && form.contains(e.relatedTarget)) return;
       requestAnimationFrame(() => {
         if (!form.isConnected) return;
         const active = this.root.activeElement;
         if (active && form.contains(active)) return;
-        if (!this.#replyTo && this.#isDraftEmpty()) {
+        if (!this.#replyTo && !this.#hasDraftContent()) {
           setExpanded(false);
         }
       });
@@ -1038,8 +1233,13 @@ export class YukilogPageDynamics extends YukilogElement {
     for (const key of ['display_name', 'email', 'website', 'content']) {
       form.querySelector(`[data-cf="${key}"]`)?.addEventListener('input', (e) => {
         this.#draft[key] = e.target.value;
+        if (key !== 'content') {
+          this.#identityTouched = true;
+          this.#syncCommentPreview();
+        }
       }, { signal: cSignal });
     }
+    this.#syncCommentPreview();
     form.addEventListener('submit', (e) => void this.#submitComment(e), { signal: cSignal });
   }
 

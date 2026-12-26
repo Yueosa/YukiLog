@@ -17,6 +17,7 @@ import './empty.js';
 import './image-viewer.js';
 import './cover.js';
 import './comment-images.js';
+import './comment-preview.js';
 import './comment-uploader.js';
 import './drawer.js';
 

@@ -461,8 +461,45 @@
 }
 
 .cm-item {
-  padding: 14px 0;
+  padding: var(--yk-space-3-5) var(--yk-space-1-5);
   border-bottom: 1px dashed var(--yk-color-border);
+  border-radius: var(--yk-radius-md);
+  transition:
+    background var(--yk-dur-normal) var(--yk-ease-out),
+    box-shadow var(--yk-dur-normal) var(--yk-ease-out);
+}
+
+.cm-child-item {
+  padding: var(--yk-space-1) var(--yk-space-1-5);
+  border-radius: var(--yk-radius-sm);
+  transition:
+    background var(--yk-dur-normal) var(--yk-ease-out),
+    box-shadow var(--yk-dur-normal) var(--yk-ease-out);
+}
+
+.cm-item.is-pending-local,
+.cm-child-item.is-pending-local {
+  background: color-mix(in srgb, var(--yk-color-warn-soft) 50%, transparent);
+}
+
+.cm-item.is-anchor-hit,
+.cm-child-item.is-anchor-hit {
+  animation: cm-anchor-pulse 2200ms var(--yk-ease-out);
+}
+
+@keyframes cm-anchor-pulse {
+  0% {
+    background: color-mix(in srgb, var(--yk-color-primary-soft) 95%, transparent);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--yk-color-primary) 55%, transparent);
+  }
+  30% {
+    background: var(--yk-color-primary-soft);
+    box-shadow: 0 0 0 5px color-mix(in srgb, var(--yk-color-primary) 20%, transparent);
+  }
+  100% {
+    background: transparent;
+    box-shadow: 0 0 0 0 transparent;
+  }
 }
 
 .cm-list > .cm-item:last-child {
@@ -472,32 +509,12 @@
 .cm-row {
   display: flex;
   align-items: flex-start;
-  gap: 11px;
+  gap: var(--yk-space-2-5);
 }
 
 .cm-avatar {
-  position: relative;
-  width: 32px;
-  height: 32px;
-  flex: none;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  overflow: hidden;
-  color: #ffffff;
-  font-family: var(--yk-font-serif);
-  font-size: 13px;
-  font-weight: 700;
   margin-top: 2px;
-}
-
-.cm-avatar img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  background: var(--yk-color-surface);
+  flex: none;
 }
 
 .cm-main {
@@ -520,15 +537,6 @@
 
 a.cm-name:hover {
   color: var(--yk-color-primary-strong);
-}
-
-.owner-badge {
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: var(--yk-color-secondary-soft);
-  color: var(--yk-color-secondary-strong);
-  font-size: 10px;
-  font-weight: 700;
 }
 
 .cm-meta {
@@ -576,18 +584,7 @@ a.cm-name:hover {
 
 .cm-reply-btn {
   margin-left: auto;
-  padding: 2px 8px;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--yk-color-ink-faint);
-  font-size: 11.5px;
-  transition: background 180ms ease, color 180ms ease;
-}
-
-.cm-reply-btn:hover {
-  background: var(--yk-color-primary-soft);
-  color: var(--yk-color-primary-strong);
+  flex: none;
 }
 
 .cm-text {
@@ -601,22 +598,16 @@ a.cm-name:hover {
 
 /* 楼中楼子回复缩进树 */
 .cm-children {
-  margin: 12px 0 0 22px;
-  padding: 2px 0 2px 14px;
+  margin: var(--yk-space-3) 0 0 var(--yk-space-5);
+  padding: 2px 0 2px var(--yk-space-3-5);
   border-left: 2px solid color-mix(in srgb, var(--yk-color-primary) 34%, var(--yk-color-border));
   display: flex;
   flex-direction: column;
-  gap: 12px;
-}
-
-.cm-children .cm-avatar {
-  width: 24px;
-  height: 24px;
-  font-size: 11px;
+  gap: var(--yk-space-2-5);
 }
 
 .cm-children .cm-text {
-  font-size: 13px;
+  font-size: var(--yk-text-sm);
 }
 
 .cm-empty {
@@ -643,22 +634,14 @@ a.cm-name:hover {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 9px;
-  padding: 5px 11px;
-  border-radius: 10px;
+  gap: var(--yk-space-2);
+  margin-bottom: var(--yk-space-2);
+  padding: var(--yk-space-1-5) var(--yk-space-2-5);
+  border-radius: var(--yk-radius-sm);
   background: var(--yk-color-primary-soft);
   color: var(--yk-color-primary-strong);
-  font-size: 12px;
+  font-size: var(--yk-text-xs);
   font-weight: 600;
-}
-
-.reply-bar button {
-  border: 0;
-  background: none;
-  color: var(--yk-color-primary-strong);
-  font-size: 12px;
-  padding: 0 4px;
 }
 
 .composer-drawer {
@@ -690,7 +673,11 @@ a.cm-name:hover {
 .composer-meta {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
+  gap: var(--yk-space-2);
+}
+
+.composer-preview {
+  margin-top: var(--yk-space-2);
 }
 
 .composer-meta input,
@@ -743,28 +730,6 @@ a.cm-name:hover {
 
 .send-btn {
   flex: none;
-  height: 38px;
-  padding: 0 18px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--yk-color-ink);
-  color: #ffffff;
-  font-size: 12.5px;
-  font-weight: 600;
-  transition: background 200ms ease, transform 140ms ease;
-}
-
-.send-btn:hover {
-  background: var(--yk-color-primary-strong);
-}
-
-.send-btn:active:not(:disabled) {
-  transform: scale(0.95);
-}
-
-.send-btn:disabled {
-  opacity: 0.62;
-  cursor: wait;
 }
 
 .composer-hint {

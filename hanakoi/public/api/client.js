@@ -71,6 +71,7 @@ function dynamicsPath({ page = 1, pageSize = 12, focus = '' } = {}) {
 
 export const publicApi = Object.freeze({
   site: () => cachedGet('/api/public/site', 300_000),
+  viewer: () => apiRequest('/api/public/viewer'),
 
   articles: (opts = {}) => cachedGet(articlesPath(opts), 60_000),
   articleDetail: (slug) => cachedGet(articleDetailPath(slug), 120_000),

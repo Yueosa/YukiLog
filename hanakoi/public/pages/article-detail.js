@@ -11,7 +11,7 @@ import { adoptKatexStyleSheet } from '../../shared/components/prose.js';
 import '../../shared/components/toggle.js';
 import { enhanceProse, setCodeDisplay } from '../../shared/lianmarkup/prose-enhance.js';
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
-import { html, rawHtml, renderInto } from '../../shared/core/html.js';
+import { html, rawHtml, renderInto, escapeHtml } from '../../shared/core/html.js';
 import { scrollAndHighlightInRoot } from '../../shared/core/highlight.js';
 import {
   animateEntrance,
@@ -27,18 +27,17 @@ import {
 } from '../../shared/core/motion.js';
 import { FONT_PRESETS, LAYOUT_PRESETS, readingPrefs } from '../../shared/core/reading-prefs.js';
 import { formatDate, formatDotDate } from '../../shared/core/format.js';
+import { buildCommentAvatarChain, hostOfUrl } from '../../shared/core/avatar.js';
 import {
-  bindAvatarFallbacks,
-  buildCommentAvatarChain,
-  hostOfUrl,
-  renderAvatarImg,
-} from '../../shared/core/avatar.js';
+  getPublicViewer,
+  loadVisitorIdentity,
+  resolveCommentAvatarCandidates,
+  saveVisitorIdentity,
+} from '../../shared/core/comment-avatar.js';
 import {
   COMMENT_IMAGE_ACCEPT,
   CommentImagePicker,
-  bindCommentImageLightboxes,
   buildCommentSubmitBody,
-  renderCommentImagesHtml,
 } from '../../shared/core/comment-media.js';
 import {
   ARTICLE_SHARE_ITEMS,
@@ -122,6 +121,16 @@ export class YukilogPageArticle extends YukilogElement {
   #imagePicker = new CommentImagePicker();
   #submitting = false;
   #form = { display_name: '', email: '', website: '', content: '' };
+  #viewer = null;
+  #identityTouched = false;
+  #localBlobUrls = [];
+
+  #proseReady = false;
+  #commentsLoaded = false;
+  #pendingCommentAnchorId = '';
+  #pulsedCommentAnchorId = '';
+  #anchorPulseTimer = 0;
+  #anchorCalibrateTimer = 0;
 
   #noteMap = new Map();
   #notePopOrigin = null;
@@ -213,6 +222,16 @@ export class YukilogPageArticle extends YukilogElement {
     window.addEventListener(
       'hashchange',
       () => {
+        const commentId = this.#readCommentHashId();
+        if (commentId) {
+          this.#pulsedCommentAnchorId = '';
+          if (this.#commentsLoaded) {
+            this.#focusCommentAnchor(commentId, { smooth: true, pulse: true, calibrate: true });
+          } else {
+            this.#pendingCommentAnchorId = commentId;
+          }
+          return;
+        }
         const anchor = this.#readHashAnchor();
         if (!anchor) return;
         const prose = this.$('yukilog-prose');
@@ -224,6 +243,12 @@ export class YukilogPageArticle extends YukilogElement {
       { signal: this.signal },
     );
 
+    const savedIdentity = loadVisitorIdentity();
+    this.#form.display_name = savedIdentity.display_name;
+    this.#form.email = savedIdentity.email;
+    this.#form.website = savedIdentity.website;
+    void this.#initViewerIdentity();
+
     void this.#load();
   }
 
@@ -232,10 +257,13 @@ export class YukilogPageArticle extends YukilogElement {
     this.#scrollFrame = 0;
     clearTimeout(this.#composeBlurTimer);
     clearTimeout(this.#programmaticIdleTimer);
+    clearTimeout(this.#anchorPulseTimer);
+    clearTimeout(this.#anchorCalibrateTimer);
     this.#resolveMastheadReady();
     this.#resizeObserver?.disconnect();
     this.#resizeObserver = null;
     this.#imagePicker.clear();
+    this.#revokeLocalBlobUrls();
   }
 
   /** 由路由层调用：进入共享封面 FLIP 暂候态，等待封面飞抵再释放文字与白纸入场。 */
@@ -499,21 +527,7 @@ export class YukilogPageArticle extends YukilogElement {
 
   attributeChangedCallback(name, oldVal, newVal) {
     if (name === 'slug' && oldVal !== newVal && this.isConnected) {
-      window.addEventListener(
-      'hashchange',
-      () => {
-        const anchor = this.#readHashAnchor();
-        if (!anchor) return;
-        const prose = this.$('yukilog-prose');
-        if (prose?.root && scrollAndHighlightInRoot(prose.root, '', { fallbackAnchor: anchor })) {
-          return;
-        }
-        scrollToHashTarget(this.root);
-      },
-      { signal: this.signal },
-    );
-
-    void this.#load();
+      void this.#load();
       return;
     }
     super.attributeChangedCallback();
@@ -524,6 +538,91 @@ export class YukilogPageArticle extends YukilogElement {
     if (authorEl) {
       authorEl.textContent = this.#site?.ownerName || this.#site?.siteTitle || COMMON_COPY.brand;
     }
+    this.#syncCommentPreview();
+  }
+
+  #revokeLocalBlobUrls() {
+    for (const url of this.#localBlobUrls) {
+      URL.revokeObjectURL(url);
+    }
+    this.#localBlobUrls = [];
+  }
+
+  async #initViewerIdentity() {
+    const viewer = await getPublicViewer(publicApi);
+    if (!this.isConnected) return;
+    this.#viewer = viewer;
+    if (viewer.isOwner && !this.#identityTouched) {
+      this.#form.display_name = viewer.displayName || this.#form.display_name;
+      this.#form.email = viewer.email || '';
+      this.#form.website = viewer.website || '';
+      this.#syncIdentityInputs();
+    }
+    this.#syncCommentPreview();
+  }
+
+  #syncIdentityInputs() {
+    const form = this.$('#compose-box');
+    if (!form) return;
+    for (const key of ['display_name', 'email', 'website']) {
+      const input = form.querySelector(`[data-cf="${key}"]`);
+      if (input && input.value !== this.#form[key]) {
+        input.value = this.#form[key];
+      }
+    }
+  }
+
+  #syncCommentPreview() {
+    const preview = this.$('#compose-preview');
+    if (!preview) return;
+    preview.data = {
+      displayName: this.#form.display_name,
+      email: this.#form.email,
+      website: this.#form.website,
+      isOwner: Boolean(this.#viewer?.isOwner),
+      ownerAvatarUrl: this.#viewer?.avatarUrl || this.#site?.avatarUrl || '',
+    };
+  }
+
+  #readCommentHashId() {
+    const anchor = this.#readHashAnchor();
+    if (!anchor.startsWith('comment-')) return '';
+    return anchor.slice('comment-'.length).trim();
+  }
+
+  #focusCommentAnchor(commentId, { smooth = true, pulse = true, calibrate = false } = {}) {
+    if (!commentId) return false;
+    const el =
+      this.root.getElementById(`comment-${commentId}`) ||
+      this.$(`#comment-${CSS.escape(commentId)}`);
+    if (!el) return false;
+
+    const doScroll = (behavior) => {
+      if (!this.isConnected || !el.isConnected) return;
+      this.#beginProgrammaticScroll();
+      el.scrollIntoView({ behavior, block: 'center' });
+    };
+
+    requestAnimationFrame(() => {
+      doScroll(smooth && !isReducedMotion() ? 'smooth' : 'instant');
+      if (pulse) {
+        this.#pulsedCommentAnchorId = commentId;
+        clearTimeout(this.#anchorPulseTimer);
+        el.classList.remove('is-anchor-hit');
+        void el.offsetWidth;
+        el.classList.add('is-anchor-hit');
+        this.#anchorPulseTimer = setTimeout(() => {
+          el.classList.remove('is-anchor-hit');
+        }, 2400);
+      }
+      if (calibrate) {
+        clearTimeout(this.#anchorCalibrateTimer);
+        this.#anchorCalibrateTimer = setTimeout(() => {
+          doScroll('instant');
+        }, 320);
+      }
+    });
+    return true;
   }
 
   #captureReadingAnchor() {
@@ -757,6 +856,12 @@ export class YukilogPageArticle extends YukilogElement {
     this.#seriesChapters = [];
     this.#composeOpen = false;
     this.#replyTo = null;
+    this.#form.content = '';
+    this.#revokeLocalBlobUrls();
+    this.#proseReady = false;
+    this.#commentsLoaded = false;
+    this.#pendingCommentAnchorId = this.#readCommentHashId();
+    this.#pulsedCommentAnchorId = '';
     this.#toolsOpen = false;
     this.#episodesOpen = false;
     this.#savedScrollBeforeComments = null;
@@ -783,8 +888,16 @@ export class YukilogPageArticle extends YukilogElement {
       void commentsPromise.then((commentsRes) => {
         if (!commentsRes || this.#article?.slug !== detail.slug) return;
         this.#comments = commentsRes.items || [];
+        this.#commentsLoaded = true;
         this.#renderCommentsList();
         this.#syncCommentJumpButton();
+        if (this.#pendingCommentAnchorId) {
+          const targetId = this.#pendingCommentAnchorId;
+          this.#focusCommentAnchor(targetId, { smooth: true, pulse: true, calibrate: true });
+          if (this.#proseReady) {
+            this.#pendingCommentAnchorId = '';
+          }
+        }
       });
 
       if (detail.series?.slug) {
@@ -1240,16 +1353,6 @@ export class YukilogPageArticle extends YukilogElement {
       childrenByParent.set(item.parentId, list);
     }
 
-    const renderAvatar = (item) => {
-      const chain = buildCommentAvatarChain(item, { ownerAvatarUrl });
-      return html`
-        <span class="comment-avatar" style="background:${paletteFor(item.displayName)}">
-          ${item.displayName.slice(0, 1)}
-          ${renderAvatarImg(chain)}
-        </span>
-      `;
-    };
-
     const renderMeta = (item) => {
       if (!item.website && !item.email) return '';
       const host = hostOfUrl(item.website);
@@ -1275,23 +1378,42 @@ export class YukilogPageArticle extends YukilogElement {
       `;
     };
 
-    const renderHeader = (item, replyTargetId) => html`
+    const renderHeader = (item, rootId, isChild) => html`
       <header>
-        ${renderAvatar(item)}
+        <yukilog-avatar
+          class="comment-avatar"
+          size="${isChild ? 'sm' : 'md'}"
+          name="${item.displayName}"
+          data-cm-avatar="${item.id}"
+        ></yukilog-avatar>
         <div class="comment-who">
           <div class="comment-line">
             ${item.website
               ? html`<a class="comment-name is-link" href="${item.website}" target="_blank" rel="ugc nofollow noopener noreferrer">${item.displayName}</a>`
               : html`<span class="comment-name">${item.displayName}</span>`}
             ${item.isOwner
-              ? html`<span class="comment-owner-tag">${PUBLIC_COPY.articles.ownerBadge}</span>`
+              ? html`<yukilog-badge size="xs" tone="secondary">${PUBLIC_COPY.articles.ownerBadge}</yukilog-badge>`
+              : ''}
+            ${item.replyToName
+              ? html`<yukilog-badge size="xs" tone="primary">${cm.replyToBadge(item.replyToName)}</yukilog-badge>`
+              : ''}
+            ${item.isPendingLocal
+              ? html`<yukilog-badge size="xs" tone="warn">${cm.pendingLocalBadge}</yukilog-badge>`
               : ''}
             <time>${formatDate(item.createdAt, { withTime: true })}</time>
           </div>
           ${renderMeta(item)}
         </div>
-        ${this.#article.allowComments
-          ? html`<button type="button" class="comment-reply-btn" data-reply="${replyTargetId}" data-rname="${item.displayName}">${cm.reply}</button>`
+        ${this.#article.allowComments && !item.isPendingLocal
+          ? html`<yukilog-button
+              size="xs"
+              tone="ghost"
+              pill
+              class="comment-reply-btn"
+              data-reply-root="${rootId}"
+              data-reply-target="${item.id}"
+              data-rname="${item.displayName}"
+            >${cm.reply}</yukilog-button>`
           : ''}
       </header>
     `;
@@ -1303,19 +1425,23 @@ export class YukilogPageArticle extends YukilogElement {
             <ol class="comment-list">
               ${roots.map(
                 (item) => html`
-                  <li class="comment">
-                    ${renderHeader(item, item.id)}
+                  <li class="comment ${item.isPendingLocal ? 'is-pending-local' : ''}" id="comment-${item.id}">
+                    ${renderHeader(item, item.id, false)}
                     ${item.contentHtml ? html`<p>${rawHtml(item.contentHtml)}</p>` : ''}
-                    ${renderCommentImagesHtml(item.images, cm.imageAlt)}
+                    ${item.images?.length
+                      ? html`<yukilog-comment-images class="comment-media" alt="${cm.imageAlt}" data-cm-imgs="${item.id}"></yukilog-comment-images>`
+                      : ''}
                     ${(childrenByParent.get(item.id) || []).length
                       ? html`
                           <ol class="comment-children">
                             ${childrenByParent.get(item.id).map(
                               (child) => html`
-                                <li class="comment">
-                                  ${renderHeader(child, item.id)}
+                                <li class="comment ${child.isPendingLocal ? 'is-pending-local' : ''}" id="comment-${child.id}">
+                                  ${renderHeader(child, item.id, true)}
                                   ${child.contentHtml ? html`<p>${rawHtml(child.contentHtml)}</p>` : ''}
-                                  ${renderCommentImagesHtml(child.images, cm.imageAlt)}
+                                  ${child.images?.length
+                                    ? html`<yukilog-comment-images class="comment-media" alt="${cm.imageAlt}" data-cm-imgs="${child.id}"></yukilog-comment-images>`
+                                    : ''}
                                 </li>
                               `,
                             )}
@@ -1330,11 +1456,27 @@ export class YukilogPageArticle extends YukilogElement {
         : html`<p class="comment-note is-spaced">${cm.empty}</p>`,
     );
 
-    bindAvatarFallbacks(host, { signal: this.signal });
-    bindCommentImageLightboxes(host, openImageViewer, { signal: this.signal });
-    for (const btn of host.querySelectorAll('[data-reply]')) {
+    const byId = new Map(this.#comments.map((item) => [String(item.id), item]));
+    for (const avatarEl of host.querySelectorAll('yukilog-avatar[data-cm-avatar]')) {
+      const item = byId.get(avatarEl.dataset.cmAvatar);
+      if (item) {
+        avatarEl.urls = buildCommentAvatarChain(item, { ownerAvatarUrl });
+      }
+    }
+    for (const imgEl of host.querySelectorAll('yukilog-comment-images[data-cm-imgs]')) {
+      const item = byId.get(imgEl.dataset.cmImgs);
+      if (item?.images?.length) {
+        imgEl.images = item.images;
+      }
+    }
+
+    for (const btn of host.querySelectorAll('[data-reply-root]')) {
       btn.addEventListener('click', () => {
-        this.#replyTo = { id: btn.dataset.reply, name: btn.dataset.rname };
+        this.#replyTo = {
+          rootId: btn.dataset.replyRoot,
+          targetId: btn.dataset.replyTarget,
+          name: btn.dataset.rname,
+        };
         this.#composeOpen = true;
         this.#syncComposeState();
         const ta = this.$('#compose-textarea');
@@ -1347,36 +1489,44 @@ export class YukilogPageArticle extends YukilogElement {
   }
 
   async #submitComment(event) {
-    event.preventDefault();
+    event?.preventDefault();
     if (!this.#article || this.#submitting) return;
-    const files = this.#imagePicker.files;
-    if (!this.#form.display_name.trim() || (!this.#form.content.trim() && !files.length)) {
+    const files = [...this.#imagePicker.files];
+    const submittedName = this.#form.display_name.trim();
+    const submittedEmail = this.#form.email.trim();
+    const submittedWebsite = this.#form.website.trim();
+    const submittedContent = this.#form.content.trim();
+    const submittedReplyTo = this.#replyTo ? { ...this.#replyTo } : null;
+
+    if (!submittedName || (!submittedContent && !files.length)) {
       return toast.error(PUBLIC_COPY.articles.commentRequired);
     }
     this.#submitting = true;
     const submitBtn = this.$('#comment-submit-btn');
     if (submitBtn) {
-      submitBtn.disabled = true;
+      submitBtn.loading = true;
       submitBtn.textContent = PUBLIC_COPY.comments.submitting;
     }
     try {
-      const prefix = this.#replyTo ? `@${this.#replyTo.name} ` : '';
-      const rawContent = this.#form.content.trim();
-      const finalContent =
-        rawContent && this.#replyTo && !rawContent.startsWith(`@${this.#replyTo.name}`)
-          ? `${prefix}${rawContent}`
-          : rawContent;
       const body = buildCommentSubmitBody(
         {
-          parent_id: this.#replyTo?.id || null,
-          display_name: this.#form.display_name.trim(),
-          email: this.#form.email.trim() || null,
-          website: this.#form.website.trim() || null,
-          content: finalContent,
+          parent_id: submittedReplyTo?.rootId || null,
+          reply_to_comment_id: submittedReplyTo?.targetId || null,
+          display_name: submittedName,
+          email: submittedEmail || null,
+          website: submittedWebsite || null,
+          content: submittedContent,
         },
         files,
       );
       const submitted = await publicApi.createArticleComment(this.#article.id, body);
+      if (!submitted?.is_owner && !this.#viewer?.isOwner) {
+        saveVisitorIdentity({
+          display_name: submittedName,
+          email: submittedEmail,
+          website: submittedWebsite,
+        });
+      }
       this.#form.content = '';
       this.#imagePicker.clear();
       this.#replyTo = null;
@@ -1389,11 +1539,50 @@ export class YukilogPageArticle extends YukilogElement {
           const refreshed = await publicApi.articleComments(this.#article.slug);
           this.#comments = refreshed.items || [];
           this.#renderCommentsList();
+          this.#syncCommentJumpButton();
+          if (submitted?.id) {
+            this.#focusCommentAnchor(String(submitted.id), { smooth: true, pulse: true });
+          }
         } catch {
           // 忽略列表刷新异常，评论本身已落库
         }
         toast.success(PUBLIC_COPY.comments.submittedOwner);
       } else {
+        const localImages = files.map((file) => {
+          const blobUrl = URL.createObjectURL(file);
+          this.#localBlobUrls.push(blobUrl);
+          return {
+            url: blobUrl,
+            thumbUrl: blobUrl,
+            mediaType: file.type || '',
+          };
+        });
+        const avatarCandidates = await resolveCommentAvatarCandidates({
+          email: submittedEmail,
+          website: submittedWebsite,
+          isOwner: false,
+        });
+        const localId = String(submitted?.id || `local-${Date.now()}`);
+        const localComment = {
+          id: localId,
+          parentId: submittedReplyTo?.rootId || null,
+          replyToCommentId: submittedReplyTo?.targetId || null,
+          replyToName: submittedReplyTo?.name || null,
+          displayName: submittedName,
+          email: submittedEmail || null,
+          website: submittedWebsite || null,
+          avatarUrl: avatarCandidates[0] || '',
+          avatarFallbacks: avatarCandidates.slice(1),
+          isOwner: false,
+          contentHtml: escapeHtml(submittedContent),
+          images: localImages,
+          createdAt: new Date().toISOString(),
+          isPendingLocal: true,
+        };
+        this.#comments = [...this.#comments, localComment];
+        this.#renderCommentsList();
+        this.#syncCommentJumpButton();
+        this.#focusCommentAnchor(localId, { smooth: true, pulse: true });
         toast.success(PUBLIC_COPY.comments.submitted);
       }
     } catch (err) {
@@ -1401,7 +1590,7 @@ export class YukilogPageArticle extends YukilogElement {
     } finally {
       this.#submitting = false;
       if (submitBtn) {
-        submitBtn.disabled = false;
+        submitBtn.loading = false;
         submitBtn.textContent = PUBLIC_COPY.comments.submit;
       }
     }
@@ -1723,7 +1912,7 @@ export class YukilogPageArticle extends YukilogElement {
                   <form class="compose-box" id="compose-box">
                     <div class="compose-reply-bar is-hidden" id="compose-reply-bar">
                       <span id="compose-reply-text"></span>
-                      <button type="button" class="compose-cancel-btn" id="cancel-reply-btn">${cm.cancelReply}</button>
+                      <yukilog-button size="xs" tone="ghost" pill id="cancel-reply-btn">${cm.cancelReply}</yukilog-button>
                     </div>
                     <textarea
                       class="compose-textarea"
@@ -1740,6 +1929,7 @@ export class YukilogPageArticle extends YukilogElement {
                           <input type="email" data-cf="email" placeholder="${cm.fieldEmailPlaceholder}" value="${this.#form.email}">
                           <input type="url" data-cf="website" placeholder="${cm.fieldWebsitePlaceholder}" value="${this.#form.website}">
                         </div>
+                        <yukilog-comment-preview class="compose-preview" id="compose-preview"></yukilog-comment-preview>
                         <div class="compose-foot">
                           <div class="compose-foot-left">
                             <input
@@ -1763,7 +1953,7 @@ export class YukilogPageArticle extends YukilogElement {
                             </button>
                             <p class="comment-note">${cm.note}</p>
                           </div>
-                          <button type="submit" class="comment-submit" id="comment-submit-btn">${cm.submit}</button>
+                          <yukilog-button type="submit" size="sm" tone="ink" pill id="comment-submit-btn">${cm.submit}</yukilog-button>
                         </div>
                       </div>
                     </div>
@@ -1905,12 +2095,14 @@ export class YukilogPageArticle extends YukilogElement {
       setCodeDisplay(prose, readingPrefs.codeDisplay);
       const hl = parseQuery().get('hl') || '';
       const anchor = this.#readHashAnchor();
+      const isCommentAnchor = anchor.startsWith('comment-');
       const hlKey = `${this.#article.slug}|${hl}|${anchor}`;
-      const shouldLocate = (hl || anchor) && this.#appliedHighlightKey !== hlKey;
+      const shouldLocate = (hl || (anchor && !isCommentAnchor)) && this.#appliedHighlightKey !== hlKey;
 
       prose.addEventListener(
         'prose-ready',
         () => {
+          this.#proseReady = true;
           this.#bindSidenoteInteractions();
           this.#relayoutSidenotes();
 
@@ -1931,6 +2123,15 @@ export class YukilogPageArticle extends YukilogElement {
             } else if (anchor) {
               scrollAndHighlightInRoot(prose.root, '', { fallbackAnchor: anchor });
             }
+          }
+
+          if (this.#pendingCommentAnchorId && this.#commentsLoaded) {
+            const targetId = this.#pendingCommentAnchorId;
+            this.#pendingCommentAnchorId = '';
+            const shouldPulse = this.#pulsedCommentAnchorId !== targetId;
+            requestAnimationFrame(() => {
+              this.#focusCommentAnchor(targetId, { smooth: false, pulse: shouldPulse, calibrate: true });
+            });
           }
         },
         { once: true, signal: this.signal },
@@ -1953,7 +2154,7 @@ export class YukilogPageArticle extends YukilogElement {
       );
 
       prose.contentHtml = this.#article.html;
-      if (!hl && anchor) scrollToHashTarget(this.root);
+      if (!hl && anchor && !isCommentAnchor) scrollToHashTarget(this.root);
     }
 
     // 挂边/文末旁注位于文章页自身 Shadow DOM 内，需独立执行 KaTeX/剧透等行内增强并重排位置
@@ -2130,16 +2331,30 @@ export class YukilogPageArticle extends YukilogElement {
         this.#syncComposeState();
       }, { signal: this.signal });
 
+      ta.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+          e.preventDefault();
+          void this.#submitComment();
+        }
+      }, { signal: this.signal });
+
       form.addEventListener('focusin', () => clearTimeout(this.#composeBlurTimer), { signal: this.signal });
       form.addEventListener('focusout', () => this.#scheduleComposeAutoCollapse(), { signal: this.signal });
 
       for (const key of ['display_name', 'email', 'website', 'content']) {
         form.querySelector(`[data-cf="${key}"]`)?.addEventListener(
           'input',
-          (e) => { this.#form[key] = e.target.value; },
+          (e) => {
+            this.#form[key] = e.target.value;
+            if (key !== 'content') {
+              this.#identityTouched = true;
+              this.#syncCommentPreview();
+            }
+          },
           { signal: this.signal },
         );
       }
+      this.#syncCommentPreview();
       this.$('#cancel-reply-btn')?.addEventListener('click', () => {
         this.#replyTo = null;
         this.#syncComposeState();
@@ -2205,6 +2420,11 @@ export class YukilogPageArticle extends YukilogElement {
     }
 
     this.#renderCommentsList();
+    if (this.#pendingCommentAnchorId && this.#commentsLoaded) {
+      const targetId = this.#pendingCommentAnchorId;
+      this.#focusCommentAnchor(targetId, { smooth: true, pulse: true, calibrate: true });
+      if (this.#proseReady) this.#pendingCommentAnchorId = '';
+    }
     if (this.#seriesChapters.length) this.#renderEpisodesList();
     if (this.#revealed && !this.#morphHeld && this.#enteredSlug !== this.#article.slug) {
       this.#playEntrance();

@@ -1,0 +1,108 @@
+:host {
+  display: block;
+}
+
+.preview-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yk-space-2);
+  padding: var(--yk-space-2-5) var(--yk-space-3);
+  border: 1px dashed color-mix(in srgb, var(--yk-color-primary) 34%, var(--yk-color-border));
+  border-radius: var(--yk-radius-md);
+  background: color-mix(in srgb, var(--yk-color-surface-subtle) 78%, var(--yk-color-surface));
+  transition: border-color var(--yk-dur-fast) var(--yk-ease-out);
+}
+
+.preview-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--yk-space-1-5) var(--yk-space-2);
+}
+
+.preview-note {
+  font-size: var(--yk-text-2xs);
+  color: var(--yk-color-ink-faint);
+  line-height: var(--yk-leading-tight);
+}
+
+.preview-row {
+  display: flex;
+  align-items: center;
+  gap: var(--yk-space-2-5);
+  min-width: 0;
+}
+
+.preview-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--yk-space-1);
+}
+
+.preview-name-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--yk-space-1-5);
+  min-width: 0;
+}
+
+.preview-name {
+  font-size: var(--yk-text-sm);
+  font-weight: 700;
+  color: var(--yk-color-ink);
+  line-height: var(--yk-leading-tight);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.preview-name.is-placeholder {
+  color: var(--yk-color-ink-faint);
+  font-weight: 600;
+}
+
+.preview-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--yk-space-1-5);
+  min-width: 0;
+}
+
+.preview-chips[hidden],
+.preview-chip[hidden],
+yukilog-badge[hidden] {
+  display: none;
+}
+
+.preview-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--yk-space-1);
+  max-width: 100%;
+  min-width: 0;
+  padding: 2px var(--yk-space-2);
+  border-radius: var(--yk-radius-pill);
+  background: var(--yk-color-surface);
+  border: 1px solid var(--yk-color-border);
+  font-family: var(--yk-font-mono);
+  font-size: var(--yk-text-2xs);
+  color: var(--yk-color-ink-muted);
+  line-height: var(--yk-leading-tight);
+}
+
+.preview-chip.is-site {
+  color: var(--yk-color-primary-strong);
+  border-color: color-mix(in srgb, var(--yk-color-primary) 28%, var(--yk-color-border));
+  background: color-mix(in srgb, var(--yk-color-primary-soft) 55%, var(--yk-color-surface));
+}
+
+.preview-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
