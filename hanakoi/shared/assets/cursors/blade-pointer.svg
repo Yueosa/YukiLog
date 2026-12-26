@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+  <defs>
+    <linearGradient id="blade-light" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#fdf1f4"/>
+    </linearGradient>
+    <linearGradient id="blade-sakura" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f7ccd6"/>
+      <stop offset="100%" stop-color="#e8a4b4"/>
+    </linearGradient>
+  </defs>
+  <g transform="rotate(-5 2 2)">
+    <polygon points="3,3.8 10.8,27.4 14.6,19.2 24.8,15.4" fill="#d57f95" fill-opacity="0.28"/>
+    <polygon points="2,2 9.8,25.6 13.6,17.4" fill="url(#blade-light)"/>
+    <polygon points="2,2 13.6,17.4 23.8,13.6" fill="url(#blade-sakura)"/>
+    <line x1="3.4" y1="3.4" x2="13.2" y2="16.8" stroke="#ffffff" stroke-opacity="0.92" stroke-width="0.9" stroke-linecap="round"/>
+    <polygon points="2,2 9.8,25.6 13.6,17.4 23.8,13.6" fill="none" stroke="#1c2733" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M 21.8 17.5 Q 21.8 22.2 26.5 22.2 Q 21.8 22.2 21.8 26.9 Q 21.8 22.2 17.1 22.2 Q 21.8 22.2 21.8 17.5 Z" transform="rotate(45 21.8 22.2)" fill="#7eb6d9" stroke="#1c2733" stroke-width="0.75" stroke-linejoin="round"/>
+  </g>
+</svg>

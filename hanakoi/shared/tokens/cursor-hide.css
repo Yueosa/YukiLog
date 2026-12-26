@@ -1,28 +1,54 @@
-/* 公开沉浸版启用自定义 SVG 光标时注入全站 Shadow DOM / Light DOM 共享样式表，彻底隐去系统原生光标 */
+/* 公开沉浸版原生硬件 SVG 光标样式表（通过操作系统硬件光标层渲染，0ms 延迟、零卡顿、彻底杜绝 macOS 冻结与 Windows 乱跳） */
+
 html,
 body,
 :root,
-:host,
-*,
-*::before,
-*::after,
-::backdrop,
-::slotted(*) {
-  cursor: none !important;
+:host {
+  cursor: url('/static/shared/assets/cursors/blade.svg') 2 2, default;
 }
 
-/* 规避 Chromium/Blink 命中原生滚动条控件时强制重置为系统箭头光标的问题（仅在公开沉浸版生效，不影响滚动与管理端） */
-html,
-body,
-:host,
-* {
-  scrollbar-width: none !important;
+a[href],
+button:not(:disabled),
+[role='button']:not([aria-disabled='true']),
+label,
+summary,
+[data-act],
+[data-spa],
+.social-icon,
+.article,
+.moment-card,
+.dyn-card,
+.pulse-row,
+.card,
+.friend-card,
+.hit-card,
+.series-hit,
+.section-row,
+.post-toc-item,
+.masthead-portrait-plate,
+.reel-track,
+.series-reel,
+.bond-card,
+.bond-heart-btn,
+yukilog-button:not([disabled]),
+yukilog-article-card,
+yukilog-series-spot,
+yukilog-back-pill,
+yukilog-segmented,
+yukilog-select,
+yukilog-action-menu {
+  cursor: url('/static/shared/assets/cursors/blade-pointer.svg') 2 2, pointer;
 }
 
-html::-webkit-scrollbar,
-body::-webkit-scrollbar,
-*::-webkit-scrollbar {
-  display: none !important;
-  width: 0 !important;
-  height: 0 !important;
+input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='button']):not([type='submit']),
+textarea,
+[contenteditable='true'],
+.cm-content {
+  cursor: text;
+}
+
+button:disabled,
+[aria-disabled='true'],
+yukilog-button[disabled] {
+  cursor: not-allowed;
 }
