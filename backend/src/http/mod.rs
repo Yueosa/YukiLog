@@ -145,6 +145,49 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn milestone2_admin_action_routes_are_registered_and_require_auth() {
+        let app = router(test_state());
+        let id = "00000000-0000-0000-0000-000000000001";
+        let target = "00000000-0000-0000-0000-000000000002";
+
+        let cases = [
+            (
+                format!("/api/admin/friend-links/{id}/reject"),
+                None::<String>,
+            ),
+            (
+                format!("/api/admin/categories/{id}/migrate"),
+                Some(format!(r#"{{"target_category_id":"{target}"}}"#)),
+            ),
+            (
+                format!("/api/admin/tags/{id}/merge"),
+                Some(format!(r#"{{"target_tag_id":"{target}"}}"#)),
+            ),
+            ("/api/admin/tags/clean-unused".to_owned(), None),
+        ];
+
+        for (uri, payload) in cases {
+            let mut builder = Request::builder().method("POST").uri(&uri);
+            let body = if let Some(json) = payload {
+                builder = builder.header(header::CONTENT_TYPE, "application/json");
+                Body::from(json)
+            } else {
+                Body::empty()
+            };
+            let response = app
+                .clone()
+                .oneshot(builder.body(body).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(
+                response.status(),
+                StatusCode::UNAUTHORIZED,
+                "expected 401 for POST {uri}"
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn media_service_supports_byte_ranges() {
         let target_dir =
             PathBuf::from(std::env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| "target".into()));

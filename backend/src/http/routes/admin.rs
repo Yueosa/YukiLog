@@ -36,13 +36,22 @@ pub(super) fn routes() -> Router<AppState> {
             put(taxonomy::update_category).delete(taxonomy::delete_category),
         )
         .route(
+            "/api/admin/categories/{id}/migrate",
+            post(taxonomy::migrate_category_articles),
+        )
+        .route(
             "/api/admin/tags",
             get(taxonomy::list_tags).post(taxonomy::create_tag),
+        )
+        .route(
+            "/api/admin/tags/clean-unused",
+            post(taxonomy::clean_unused_tags),
         )
         .route(
             "/api/admin/tags/{id}",
             put(taxonomy::update_tag).delete(taxonomy::delete_tag),
         )
+        .route("/api/admin/tags/{id}/merge", post(taxonomy::merge_tag))
         // 系列与章节大纲
         .route(
             "/api/admin/series",
@@ -117,6 +126,10 @@ pub(super) fn routes() -> Router<AppState> {
         .route(
             "/api/admin/friend-links/{id}/check",
             post(friend_links::check_friend_link),
+        )
+        .route(
+            "/api/admin/friend-links/{id}/reject",
+            post(friend_links::reject_friend_link),
         )
         // 媒体
         .route(

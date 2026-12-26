@@ -2,14 +2,14 @@
 
 use std::{env, error::Error, time::Duration};
 
-use lettre::{
-    AsyncSmtpTransport, AsyncTransport, Tokio1Executor, message::Mailbox,
-    transport::smtp::authentication::Credentials,
-};
+use lettre::{AsyncSmtpTransport, AsyncTransport, Tokio1Executor, message::Mailbox};
 use sea_orm::{ConnectionTrait, DatabaseConnection, TransactionTrait, prelude::Uuid};
 
 use super::{
-    smtp::{SmtpFailureDisposition, multipart_message, retry_delay, smtp_failure_disposition},
+    smtp::{
+        SmtpFailureDisposition, multipart_message, retry_delay, smtp_failure_disposition,
+        smtp_transport_from_env,
+    },
     templates::{
         AdminDigestItem, MailContent, admin_notification_content,
         admin_notification_digest_content, article_published_content, comment_reply_content,
@@ -47,23 +47,13 @@ impl MailWorker {
         }
         let public_origin = required_env("YUKILOG_PUBLIC_ORIGIN")?;
         let signer = SubscriptionSigner::new(required_env("YUKILOG_SUBSCRIPTION_SECRET")?)?;
-        let smtp_host = required_env("YUKILOG_SMTP_HOST")?;
-        let smtp_user = required_env("YUKILOG_SMTP_USERNAME")?;
-        let smtp_password = required_env("YUKILOG_SMTP_PASSWORD")?;
-        let smtp_from = required_env("YUKILOG_SMTP_FROM")?.parse::<Mailbox>()?;
-        let smtp_port = env::var("YUKILOG_SMTP_PORT")
-            .unwrap_or_else(|_| "587".to_owned())
-            .parse::<u16>()?;
-        let transport = AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(&smtp_host)?
-            .port(smtp_port)
-            .credentials(Credentials::new(smtp_user, smtp_password))
-            .build();
+        let smtp = smtp_transport_from_env(None)?;
         Ok(Self {
             database,
             signer,
             public_origin: public_origin.trim_end_matches('/').to_owned(),
-            from: smtp_from,
-            transport,
+            from: smtp.from,
+            transport: smtp.transport,
         })
     }
 

@@ -171,4 +171,19 @@ mod tests {
         assert!(matches!(error, AppError::NotFound));
         assert_eq!(require(Some(1_u8)).unwrap(), 1);
     }
+
+    #[test]
+    fn friend_item_serializes_is_special_bond_as_camel_case() {
+        let item = FriendItem {
+            name: "Kal".into(),
+            url: "https://cheese-zzz.cloud".into(),
+            description: "奶酪".into(),
+            avatar_url: "https://cheese-zzz.cloud/favicon.ico".into(),
+            host: "cheese-zzz.cloud".into(),
+            is_special_bond: true,
+        };
+        let value = serde_json::to_value(&item).unwrap();
+        assert_eq!(value["isSpecialBond"], serde_json::Value::Bool(true));
+        assert!(value.get("is_special_bond").is_none());
+    }
 }

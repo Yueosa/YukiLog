@@ -13,8 +13,10 @@ use crate::{
     error::AppError,
     http::{admin::notify_content, guard},
     service::{
-        categories::{self, CategoryDto, CategoryWrite},
-        tags::{self, TagDto, TagWrite},
+        categories::{
+            self, CategoryDto, CategoryWrite, MigrateCategoryInput, MigrateCategoryResult,
+        },
+        tags::{self, CleanUnusedTagsResult, MergeTagInput, MergeTagResult, TagDto, TagWrite},
     },
 };
 
@@ -63,6 +65,21 @@ pub async fn delete_category(
     Ok(())
 }
 
+pub async fn migrate_category_articles(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    headers: HeaderMap,
+    jar: CookieJar,
+    Json(input): Json<MigrateCategoryInput>,
+) -> Result<Json<MigrateCategoryResult>, AppError> {
+    guard::authorize_write(&state, &headers, &jar).await?;
+    let moved_count =
+        categories::migrate_articles(&state.database, id, input.target_category_id).await?;
+    notify_content(&state, "articles");
+    notify_content(&state, "categories");
+    Ok(Json(MigrateCategoryResult { moved_count }))
+}
+
 pub async fn list_tags(
     State(state): State<AppState>,
     jar: CookieJar,
@@ -106,4 +123,29 @@ pub async fn delete_tag(
     tags::delete(&state.database, id).await?;
     notify_content(&state, "tags");
     Ok(())
+}
+
+pub async fn merge_tag(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    headers: HeaderMap,
+    jar: CookieJar,
+    Json(input): Json<MergeTagInput>,
+) -> Result<Json<MergeTagResult>, AppError> {
+    guard::authorize_write(&state, &headers, &jar).await?;
+    let moved_count = tags::merge_into(&state.database, id, input.target_tag_id).await?;
+    notify_content(&state, "articles");
+    notify_content(&state, "tags");
+    Ok(Json(MergeTagResult { moved_count }))
+}
+
+pub async fn clean_unused_tags(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    jar: CookieJar,
+) -> Result<Json<CleanUnusedTagsResult>, AppError> {
+    guard::authorize_write(&state, &headers, &jar).await?;
+    let deleted_count = tags::clean_unused(&state.database).await?;
+    notify_content(&state, "tags");
+    Ok(Json(CleanUnusedTagsResult { deleted_count }))
 }

@@ -3,10 +3,10 @@
 const BRAND_COLOR: &str = "#3278d4";
 const MAX_DYNAMIC_IMAGES: usize = 4;
 
-pub(super) struct MailContent {
-    pub(super) subject: String,
-    pub(super) text: String,
-    pub(super) html: String,
+pub struct MailContent {
+    pub subject: String,
+    pub text: String,
+    pub html: String,
 }
 
 pub(super) fn excerpt(value: &str, maximum: usize) -> String {
@@ -400,6 +400,72 @@ pub(super) fn admin_notification_digest_content(
     }
 }
 
+/// 友链申请退回通知（单次事务性邮件，非订阅，支持可选站长附言）。
+pub fn friend_link_rejected_content(
+    site_title: &str,
+    public_origin: &str,
+    applicant_name: &str,
+    applicant_url: &str,
+    reason: Option<&str>,
+) -> MailContent {
+    let title = if site_title.trim().is_empty() {
+        "YukiLog"
+    } else {
+        site_title.trim()
+    };
+    let origin = public_origin.trim().trim_end_matches('/');
+    let trimmed_reason = reason.map(str::trim).filter(|value| !value.is_empty());
+
+    let reason_html = match trimmed_reason {
+        Some(text) => format!(
+            r#"<p style="margin:0 0 6px;font-size:13px;color:#667085;">站长附言：</p><blockquote style="margin:0 0 16px;padding:10px 14px;border-left:3px solid #dfe3ea;background:#fafbfd;border-radius:0 6px 6px 0;color:#344054;">{}</blockquote>"#,
+            escape_html(text).replace('\n', "<br>"),
+        ),
+        None => String::new(),
+    };
+
+    let friends_url = (!origin.is_empty()).then(|| format!("{origin}/friends"));
+    let action_html = friends_url
+        .as_deref()
+        .map(|url| button_html(url, &format!("访问 {title}")))
+        .unwrap_or_default();
+
+    let body = format!(
+        r#"<h1 style="margin:0 0 14px;font-size:20px;color:#20232a;">关于你的友链申请</h1>{}<div style="margin:0 0 16px;padding:12px 14px;background:#fafbfd;border:1px solid #e5eaf0;border-radius:8px;font-size:13px;color:#475467;"><div style="font-weight:700;color:#20232a;margin-bottom:2px;">{}</div><div style="word-break:break-all;">{}</div></div>{}{}{}{}"#,
+        paragraph_html(&format!(
+            "你好，感谢你为「{applicant_name}」提交友链申请，也谢谢你来访 {title}。"
+        )),
+        escape_html(applicant_name),
+        escape_html(applicant_url),
+        paragraph_html("很抱歉，经过站长核对后，本次友链申请暂未通过审核。"),
+        reason_html,
+        paragraph_html("如后续站点信息调整或希望再次交流，随时欢迎重新提交申请。祝你写作与生活顺心！"),
+        action_html,
+    );
+
+    let mut text = format!(
+        "你好，感谢你为「{applicant_name}」（{applicant_url}）向 {title} 提交友链申请。\n\n很抱歉，经过站长核对后，本次友链申请暂未通过审核。\n"
+    );
+    if let Some(reason_text) = trimmed_reason {
+        text.push_str(&format!("\n站长附言：\n{reason_text}\n"));
+    }
+    text.push_str("\n如后续站点信息调整或希望再次交流，随时欢迎重新提交申请。祝你写作与生活顺心！\n");
+    if let Some(url) = friends_url.as_deref() {
+        text.push_str(&format!("\n访问站点：{url}\n"));
+    }
+
+    let footer = format!(
+        "你收到这封邮件是因为你在 {} 提交了友链申请；这是单次审核通知，并非订阅邮件。",
+        escape_html(title)
+    );
+
+    MailContent {
+        subject: format!("关于你在 {title} 的友链申请"),
+        text,
+        html: brand_html("友链申请回复", &body, &footer),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -615,5 +681,37 @@ mod tests {
         assert!(content.html.contains("第二篇"));
         assert!(content.html.contains("一条新动态"));
         assert!(content.text.contains("不再接收邮件"));
+    }
+
+    #[test]
+    fn friend_link_rejected_content_handles_reason_escaping_and_origin() {
+        let with_reason = friend_link_rejected_content(
+            "恋的小站 <Yuki>",
+            "https://blog.example.com/",
+            "星尘小站 <script>",
+            "https://star.example/?a=1&b=2",
+            Some("  暂时无法访问\n请检查 HTTPS 证书  "),
+        );
+        assert_eq!(with_reason.subject, "关于你在 恋的小站 <Yuki> 的友链申请");
+        assert!(with_reason.text.contains("站长附言：\n暂时无法访问\n请检查 HTTPS 证书"));
+        assert!(with_reason.text.contains("访问站点：https://blog.example.com/friends"));
+        assert!(with_reason.html.contains("星尘小站 &lt;script&gt;"));
+        assert!(with_reason.html.contains("https://star.example/?a=1&amp;b=2"));
+        assert!(with_reason.html.contains("暂时无法访问<br>请检查 HTTPS 证书"));
+        assert!(with_reason.html.contains("https://blog.example.com/friends"));
+        assert!(with_reason.html.contains("并非订阅邮件"));
+
+        let without_reason = friend_link_rejected_content(
+            "",
+            "",
+            "小站",
+            "https://small.example",
+            Some("   "),
+        );
+        assert_eq!(without_reason.subject, "关于你在 YukiLog 的友链申请");
+        assert!(!without_reason.html.contains("站长附言"));
+        assert!(!without_reason.text.contains("站长附言"));
+        assert!(!without_reason.html.contains("/friends"));
+        assert!(!without_reason.text.contains("访问站点"));
     }
 }

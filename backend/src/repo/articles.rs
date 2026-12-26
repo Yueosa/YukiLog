@@ -37,6 +37,7 @@ pub struct UpdateArticle {
     pub allow_comments: bool,
     pub series_order: Option<i32>,
     pub series_title: Option<String>,
+    pub published_at: Option<DateTime<FixedOffset>>,
 }
 
 pub async fn list_all(db: &impl ConnectionTrait) -> Result<Vec<articles::Model>, AppError> {
@@ -145,7 +146,23 @@ pub async fn update(
     active.allow_comments = Set(input.allow_comments);
     active.series_order = Set(input.series_order);
     active.series_title = Set(input.series_title);
+    if let Some(published_at) = input.published_at {
+        active.published_at = Set(Some(published_at));
+    }
     Ok(active.update(db).await?)
+}
+
+pub async fn reassign_category(
+    db: &impl ConnectionTrait,
+    source_category_id: Uuid,
+    target_category_id: Uuid,
+) -> Result<u64, AppError> {
+    let result = articles::Entity::update_many()
+        .col_expr(articles::Column::CategoryId, Expr::value(target_category_id))
+        .filter(articles::Column::CategoryId.eq(source_category_id))
+        .exec(db)
+        .await?;
+    Ok(result.rows_affected)
 }
 
 pub async fn set_published(
@@ -280,6 +297,23 @@ pub async fn find_metrics(
     article_id: Uuid,
 ) -> Result<Option<article_metrics::Model>, AppError> {
     Ok(article_metrics::Entity::find_by_id(article_id).one(db).await?)
+}
+
+pub async fn list_metrics_batch(
+    db: &impl ConnectionTrait,
+    article_ids: &[Uuid],
+) -> Result<HashMap<Uuid, (i64, i64)>, AppError> {
+    if article_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let rows = article_metrics::Entity::find()
+        .filter(article_metrics::Column::ArticleId.is_in(article_ids.iter().copied()))
+        .all(db)
+        .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| (row.article_id, (row.view_count, row.like_count)))
+        .collect())
 }
 
 pub async fn has_visitor_liked(

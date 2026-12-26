@@ -1,4 +1,4 @@
-use sea_orm::{DatabaseConnection, prelude::Uuid};
+use sea_orm::{DatabaseConnection, TransactionTrait, prelude::Uuid};
 use serde::{Deserialize, Serialize};
 
 use crate::{entities::tags, error::AppError, repo};
@@ -14,6 +14,21 @@ pub struct TagDto {
     pub id: Uuid,
     pub name: String,
     pub slug: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct MergeTagInput {
+    pub target_tag_id: Uuid,
+}
+
+#[derive(Debug, Serialize)]
+pub struct MergeTagResult {
+    pub moved_count: u64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct CleanUnusedTagsResult {
+    pub deleted_count: u64,
 }
 
 impl From<tags::Model> for TagDto {
@@ -68,4 +83,46 @@ pub async fn delete(db: &DatabaseConnection, id: Uuid) -> Result<(), AppError> {
         return Err(AppError::NotFound);
     }
     Ok(())
+}
+
+pub async fn merge_into(
+    db: &DatabaseConnection,
+    source_id: Uuid,
+    target_id: Uuid,
+) -> Result<u64, AppError> {
+    validate_merge_target(source_id, target_id)?;
+    let tx = db.begin().await?;
+    if repo::tags::find_by_id(&tx, source_id).await?.is_none()
+        || repo::tags::find_by_id(&tx, target_id).await?.is_none()
+    {
+        return Err(AppError::NotFound);
+    }
+    let affected = repo::tags::merge_into(&tx, source_id, target_id).await?;
+    tx.commit().await?;
+    Ok(affected)
+}
+
+pub async fn clean_unused(db: &DatabaseConnection) -> Result<u64, AppError> {
+    repo::tags::delete_unused(db).await
+}
+
+fn validate_merge_target(source_id: Uuid, target_id: Uuid) -> Result<(), AppError> {
+    if source_id == target_id {
+        return Err(AppError::InvalidRequest("不能合并到同一个标签"));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn merge_rejects_same_source_and_target_tag() {
+        let id = Uuid::from_u128(1);
+        let other = Uuid::from_u128(2);
+        let err = validate_merge_target(id, id).unwrap_err();
+        assert!(matches!(err, AppError::InvalidRequest("不能合并到同一个标签")));
+        assert!(validate_merge_target(id, other).is_ok());
+    }
 }

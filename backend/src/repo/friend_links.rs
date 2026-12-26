@@ -2,6 +2,7 @@ use chrono::{DateTime, FixedOffset};
 use sea_orm::{
     ActiveModelTrait, ActiveValue::NotSet, ColumnTrait, Condition, ConnectionTrait, EntityTrait,
     IntoActiveModel, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, Set, prelude::Uuid,
+    sea_query::Expr,
 };
 
 use crate::{entities::friend_links, error::AppError};
@@ -14,6 +15,7 @@ pub struct CreateFriendLink {
     pub description: Option<String>,
     pub application_email: Option<String>,
     pub is_visible: bool,
+    pub is_special_bond: bool,
     pub sort_order: i32,
 }
 
@@ -24,6 +26,7 @@ pub struct UpdateFriendLink {
     pub url: String,
     pub description: Option<String>,
     pub is_visible: bool,
+    pub is_special_bond: bool,
     pub sort_order: i32,
 }
 
@@ -90,6 +93,7 @@ pub async fn create(
         description: Set(input.description),
         application_email: Set(input.application_email),
         is_visible: Set(input.is_visible),
+        is_special_bond: Set(input.is_special_bond),
         sort_order: Set(input.sort_order),
         next_check_at: NotSet,
         last_checked_at: Set(None),
@@ -118,6 +122,7 @@ pub async fn update(
     active.url = Set(input.url);
     active.description = Set(input.description);
     active.is_visible = Set(input.is_visible);
+    active.is_special_bond = Set(input.is_special_bond);
     active.sort_order = Set(input.sort_order);
     // 管理员手动修改 URL 或手动上架时，清除自动下架标记与失败计数
     if url_changed || manual_show {
@@ -142,6 +147,15 @@ pub async fn record_health_check(
     active.is_visible = Set(outcome.is_visible);
     active.auto_hidden = Set(outcome.auto_hidden);
     Ok(active.update(db).await?)
+}
+
+pub async fn clear_special_bond(db: &impl ConnectionTrait) -> Result<u64, AppError> {
+    Ok(friend_links::Entity::update_many()
+        .col_expr(friend_links::Column::IsSpecialBond, Expr::value(false))
+        .filter(friend_links::Column::IsSpecialBond.eq(true))
+        .exec(db)
+        .await?
+        .rows_affected)
 }
 
 pub async fn delete_by_id(db: &impl ConnectionTrait, id: Uuid) -> Result<u64, AppError> {

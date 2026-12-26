@@ -102,6 +102,11 @@ pub const MIGRATIONS: &[MigrationSpec] = &[
         name: "011_media_visual_pairs",
         sql: include_str!("../migrations/011_media_visual_pairs.sql"),
     },
+    MigrationSpec {
+        version: "012",
+        name: "012_friend_bond_config",
+        sql: include_str!("../migrations/012_friend_bond_config.sql"),
+    },
 ];
 
 #[derive(Clone, Debug)]
@@ -531,6 +536,19 @@ mod tests {
         assert!(sql.contains("CHECK (media_a_id < media_b_id)"));
         assert!(sql.contains("IN ('ignored', 'confirmed')"));
         assert!(sql.contains("ON DELETE CASCADE"));
+        assert!(!sql.contains("BEGIN;"));
+        assert!(!sql.contains("COMMIT;"));
+    }
+
+    #[test]
+    fn friend_bond_config_migration_adds_column_partial_index_and_backfills() {
+        let sql = MIGRATIONS[12].sql;
+        assert!(sql.contains("ADD COLUMN IF NOT EXISTS is_special_bond boolean NOT NULL DEFAULT false"));
+        assert!(sql.contains("CREATE UNIQUE INDEX IF NOT EXISTS friend_links_single_special_bond_idx"));
+        assert!(sql.contains("ON friend_links (is_special_bond)"));
+        assert!(sql.contains("WHERE is_special_bond = true"));
+        assert!(sql.contains("lower(url) LIKE '%cheese-zzz.cloud%' OR lower(name) = 'kal'"));
+        assert!(sql.contains("AND NOT EXISTS (SELECT 1 FROM friend_links WHERE is_special_bond = true)"));
         assert!(!sql.contains("BEGIN;"));
         assert!(!sql.contains("COMMIT;"));
     }

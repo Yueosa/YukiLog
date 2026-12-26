@@ -1,4 +1,4 @@
-use sea_orm::{DatabaseConnection, prelude::Uuid};
+use sea_orm::{DatabaseConnection, TransactionTrait, prelude::Uuid};
 use serde::{Deserialize, Serialize};
 
 use crate::{entities::categories, error::AppError, repo};
@@ -18,6 +18,16 @@ pub struct CategoryDto {
     pub slug: String,
     pub description: Option<String>,
     pub sort_order: i32,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct MigrateCategoryInput {
+    pub target_category_id: Uuid,
+}
+
+#[derive(Debug, Serialize)]
+pub struct MigrateCategoryResult {
+    pub moved_count: u64,
 }
 
 impl From<categories::Model> for CategoryDto {
@@ -81,4 +91,42 @@ pub async fn delete(db: &DatabaseConnection, id: Uuid) -> Result<(), AppError> {
         return Err(AppError::NotFound);
     }
     Ok(())
+}
+
+pub async fn migrate_articles(
+    db: &DatabaseConnection,
+    source_id: Uuid,
+    target_id: Uuid,
+) -> Result<u64, AppError> {
+    validate_migrate_target(source_id, target_id)?;
+    let tx = db.begin().await?;
+    if repo::categories::find_by_id(&tx, source_id).await?.is_none()
+        || repo::categories::find_by_id(&tx, target_id).await?.is_none()
+    {
+        return Err(AppError::NotFound);
+    }
+    let moved = repo::articles::reassign_category(&tx, source_id, target_id).await?;
+    tx.commit().await?;
+    Ok(moved)
+}
+
+fn validate_migrate_target(source_id: Uuid, target_id: Uuid) -> Result<(), AppError> {
+    if source_id == target_id {
+        return Err(AppError::InvalidRequest("不能迁移到同一个分类"));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn migrate_rejects_same_source_and_target_category() {
+        let id = Uuid::from_u128(1);
+        let other = Uuid::from_u128(2);
+        let err = validate_migrate_target(id, id).unwrap_err();
+        assert!(matches!(err, AppError::InvalidRequest("不能迁移到同一个分类")));
+        assert!(validate_migrate_target(id, other).is_ok());
+    }
 }
