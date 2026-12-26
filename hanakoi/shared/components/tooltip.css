@@ -1,7 +1,14 @@
 /* <yukilog-tooltip>：全站统一夜航浮层气泡提示（脱离局部层叠上下文与 overflow 裁切，100% 消费 tokens.css）。 */
 
 :host {
-  display: contents;
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  overflow: visible;
+  pointer-events: none;
+  z-index: calc(var(--yk-z-toast) + 20);
 }
 
 .tip-bubble {

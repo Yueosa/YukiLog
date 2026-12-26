@@ -13,8 +13,7 @@ const sheet = await loadStyleSheet(new URL('./tooltip.css', import.meta.url));
 const EDGE_MARGIN = 12;
 const GAP = 9;
 
-function findTipTrigger(event) {
-  const path = typeof event.composedPath === 'function' ? event.composedPath() : [];
+function findTipTriggerFromPath(path) {
   for (const node of path) {
     if (node && node.nodeType === 1 && node.hasAttribute?.('data-tip')) {
       const text = (node.getAttribute('data-tip') || '').trim();
@@ -22,6 +21,28 @@ function findTipTrigger(event) {
     }
   }
   return null;
+}
+
+function findTipTriggerFromElement(el) {
+  let cur = el;
+  while (cur) {
+    if (cur.nodeType === 1 && cur.hasAttribute?.('data-tip')) {
+      const text = (cur.getAttribute('data-tip') || '').trim();
+      if (text) return cur;
+    }
+    if (cur.parentNode) cur = cur.parentNode;
+    else if (cur.host) cur = cur.host;
+    else break;
+  }
+  return null;
+}
+
+function deepActiveElement() {
+  let el = document.activeElement;
+  while (el?.shadowRoot?.activeElement) {
+    el = el.shadowRoot.activeElement;
+  }
+  return el;
 }
 
 function isInsideOpenModal(el) {
@@ -49,6 +70,8 @@ export class YukilogTooltip extends YukilogElement {
 
   #mounted = false;
   #target = null;
+  #lastTopNode = null;
+  #lastText = '';
   #usingPopover = false;
   #rafId = 0;
 
@@ -64,53 +87,76 @@ export class YukilogTooltip extends YukilogElement {
   }
 
   onConnect() {
-    const opts = { capture: true, signal: this.signal };
+    const captureOpts = { capture: true, signal: this.signal };
+    const passiveCapture = { capture: true, passive: true, signal: this.signal };
 
-    document.addEventListener(
-      'pointerover',
-      (e) => {
-        if (e.pointerType === 'touch') return;
-        const trigger = findTipTrigger(e);
-        if (trigger) this.showFor(trigger);
-        else if (this.#target) this.hide();
-      },
-      opts,
-    );
+    // 关键：W3C Shadow DOM 规范会在同一 ShadowRoot 内移动时因 target === relatedTarget 吞掉 pointerover/pointerout；
+    // 必须监听无 relatedTarget 的 pointermove（配合 composedPath + 顶节点缓存）才能穿透全站多层 Shadow DOM！
+    const handlePointer = (e) => {
+      if (e.pointerType === 'touch') return;
+      const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
+      const topNode = path[0] || null;
+      if (topNode && topNode === this.#lastTopNode) {
+        if (this.#target && !this.#target.isConnected) {
+          this.#lastTopNode = null;
+          this.hide();
+        }
+        return;
+      }
+      this.#lastTopNode = topNode;
+      const trigger = findTipTriggerFromPath(path);
+      if (trigger) {
+        const text = (trigger.getAttribute('data-tip') || '').trim();
+        if (trigger !== this.#target || text !== this.#lastText) {
+          this.showFor(trigger);
+        }
+      } else if (this.#target) {
+        this.hide();
+      }
+    };
 
-    document.addEventListener(
-      'pointerout',
-      (e) => {
-        if (!this.#target) return;
-        if (!e.relatedTarget) this.hide();
-      },
-      opts,
-    );
+    window.addEventListener('pointermove', handlePointer, passiveCapture);
+    window.addEventListener('pointerover', handlePointer, passiveCapture);
 
-    document.addEventListener('pointerdown', () => this.hide(), opts);
+    const clearAll = () => {
+      this.#lastTopNode = null;
+      this.hide();
+    };
 
-    document.addEventListener(
-      'focusin',
-      (e) => {
-        const trigger = findTipTrigger(e);
-        if (trigger && trigger.matches?.(':focus-visible')) this.showFor(trigger);
-      },
-      opts,
-    );
+    document.documentElement.addEventListener('pointerleave', clearAll, { signal: this.signal });
+    window.addEventListener('blur', clearAll, { signal: this.signal });
+    document.addEventListener('pointerdown', () => this.hide(), captureOpts);
 
-    document.addEventListener('focusout', () => this.hide(), opts);
-    window.addEventListener('scroll', () => this.hide(), { capture: true, passive: true, signal: this.signal });
-    window.addEventListener('resize', () => this.hide(), { passive: true, signal: this.signal });
+    const syncKeyboardFocus = () => {
+      const active = deepActiveElement();
+      const trigger = active && active.matches?.(':focus-visible') ? findTipTriggerFromElement(active) : null;
+      if (trigger) this.showFor(trigger);
+      else if (this.#target) this.hide();
+    };
+
+    document.addEventListener('focusin', syncKeyboardFocus, captureOpts);
+    document.addEventListener('focusout', () => this.hide(), captureOpts);
     window.addEventListener(
-      'keydown',
+      'keyup',
       (e) => {
-        if (e.key === 'Escape') this.hide();
+        if (e.key === 'Escape') {
+          clearAll();
+          return;
+        }
+        if (e.key === 'Tab' || e.key.startsWith('Arrow')) {
+          syncKeyboardFocus();
+        }
       },
       { signal: this.signal },
     );
+
+    window.addEventListener('scroll', clearAll, passiveCapture);
+    window.addEventListener('resize', clearAll, { passive: true, signal: this.signal });
   }
 
   onDisconnect() {
     cancelAnimationFrame(this.#rafId);
+    this.#lastTopNode = null;
     this.hide();
   }
 
@@ -125,6 +171,7 @@ export class YukilogTooltip extends YukilogElement {
     if (!bubble || !textEl) return;
 
     this.#target = target;
+    this.#lastText = text;
     textEl.textContent = text;
     bubble.setAttribute('aria-hidden', 'false');
 
@@ -205,6 +252,7 @@ export class YukilogTooltip extends YukilogElement {
   hide() {
     cancelAnimationFrame(this.#rafId);
     this.#target = null;
+    this.#lastText = '';
     const bubble = this.$('#tip-bubble');
     if (!bubble) return;
     bubble.classList.remove('is-open');
