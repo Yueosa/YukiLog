@@ -215,6 +215,8 @@ export const PUBLIC_COPY = Object.freeze({
     randomVisit: '随机串门 ↗',
     randomVisitToast: (name) => `正在前往「${name}」串门 ↗`,
     wallAria: '友链名片墙',
+    bondAria: '特别同行者联动名片',
+    bondHeartTip: '同频共振 ♡',
     exchangeAria: '交换友链',
     siteCardTitle: '本站名片',
     copyCardBtn: '复制信息',

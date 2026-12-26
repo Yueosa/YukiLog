@@ -1,0 +1,530 @@
+/* <yukilog-friend-bond>：友链页 2×2 专属双卡联动展台（心电图连接 + hero-title 节奏跳动爱心 + 双卡轻飘 + 漂浮字符）。 */
+
+:host {
+  display: block;
+  grid-column: 1 / -1;
+}
+
+.bond-stage {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(118px, 19%, 190px) minmax(0, 1fr);
+  align-items: center;
+  min-height: 274px;
+  padding: 28px 26px;
+  border: 1px solid color-mix(in srgb, var(--yk-color-secondary) 38%, var(--yk-color-border));
+  border-radius: 22px;
+  background:
+    radial-gradient(56% 86% at 14% 22%, color-mix(in srgb, var(--yk-color-primary-soft) 92%, transparent) 0%, transparent 72%),
+    radial-gradient(56% 86% at 86% 78%, color-mix(in srgb, var(--yk-color-secondary-soft) 94%, transparent) 0%, transparent 72%),
+    radial-gradient(40% 55% at 50% 50%, color-mix(in srgb, var(--yk-color-secondary) 11%, transparent) 0%, transparent 76%),
+    var(--yk-color-surface);
+  box-shadow:
+    0 12px 34px -22px color-mix(in srgb, var(--yk-color-primary-strong) 42%, transparent),
+    0 14px 36px -22px color-mix(in srgb, var(--yk-color-secondary-strong) 44%, transparent),
+    inset 0 1px 0 rgb(255 255 255 / 88%);
+  overflow: hidden;
+  isolation: isolate;
+  transition:
+    border-color 280ms var(--yk-ease-out),
+    box-shadow 320ms var(--yk-ease-out);
+}
+
+.bond-stage:hover {
+  border-color: color-mix(in srgb, var(--yk-color-secondary) 58%, var(--yk-color-primary));
+  box-shadow:
+    0 18px 42px -22px color-mix(in srgb, var(--yk-color-primary-strong) 46%, transparent),
+    0 20px 44px -22px color-mix(in srgb, var(--yk-color-secondary-strong) 52%, transparent),
+    inset 0 1px 0 rgb(255 255 255 / 92%);
+}
+
+/* 顶部柔光氛围星点（极轻呼吸，不抢正文） */
+.bond-aura {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background:
+    radial-gradient(circle at 26% 18%, rgb(126 182 217 / 18%) 0, transparent 34%),
+    radial-gradient(circle at 74% 82%, rgb(232 164 180 / 20%) 0, transparent 36%);
+  animation: bond-aura-breathe 7.5s ease-in-out infinite alternate;
+}
+
+@keyframes bond-aura-breathe {
+  from {
+    opacity: 0.65;
+    transform: scale(1);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1.03);
+  }
+}
+
+/* 漂浮字符浮层（置于双卡下层 z-index: 2，使字符宛如从两张卡片边缘后方缓缓飘出，绝不遮挡卡内文字与头像） */
+.bond-glyph-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.bond-glyph {
+  position: absolute;
+  left: var(--gx, 50%);
+  top: var(--gy, 50%);
+  font-size: var(--gsize, 15px);
+  line-height: 1;
+  font-family: var(--yk-font-sans);
+  font-weight: 600;
+  user-select: none;
+  opacity: 0;
+  will-change: transform, opacity;
+  animation: bond-glyph-float var(--gdur, 3800ms) cubic-bezier(0.22, 0.72, 0.36, 1) forwards;
+}
+
+.bond-glyph.tone-blue {
+  color: var(--yk-color-primary-strong);
+  text-shadow: 0 0 10px color-mix(in srgb, var(--yk-color-primary) 52%, transparent);
+}
+
+.bond-glyph.tone-pink {
+  color: var(--yk-color-secondary-strong);
+  text-shadow: 0 0 10px color-mix(in srgb, var(--yk-color-secondary) 58%, transparent);
+}
+
+.bond-glyph.tone-blend {
+  color: color-mix(in srgb, var(--yk-color-secondary-strong) 62%, var(--yk-color-primary-strong));
+  text-shadow: 0 0 12px color-mix(in srgb, var(--yk-color-secondary) 55%, transparent);
+}
+
+@keyframes bond-glyph-float {
+  0% {
+    opacity: 0;
+    transform: translate3d(-50%, 6px, 0) scale(0.62) rotate(0deg);
+  }
+  18% {
+    opacity: var(--galpha, 0.88);
+    transform: translate3d(calc(-50% + var(--gdx, 0px) * 0.25), calc(var(--gdy, -56px) * 0.22), 0) scale(1.06) rotate(calc(var(--grot, 10deg) * 0.35));
+  }
+  68% {
+    opacity: calc(var(--galpha, 0.88) * 0.68);
+    transform: translate3d(calc(-50% + var(--gdx, 0px) * 0.82), calc(var(--gdy, -56px) * 0.78), 0) scale(0.96) rotate(calc(var(--grot, 10deg) * 0.85));
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(calc(-50% + var(--gdx, 0px)), var(--gdy, -56px), 0) scale(0.76) rotate(var(--grot, 10deg));
+  }
+}
+
+/* ===== 左右飘动卡片外壳（外层负责持续轻飘，内层卡片负责悬停交互，绝不冲突） ===== */
+.bond-slot {
+  position: relative;
+  z-index: 3;
+  min-width: 0;
+  will-change: transform;
+}
+
+.bond-slot.is-left {
+  animation: bond-float-left 5.6s ease-in-out infinite;
+}
+
+.bond-slot.is-right {
+  animation: bond-float-right 6.2s ease-in-out -2.1s infinite;
+}
+
+@keyframes bond-float-left {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(-0.35deg);
+  }
+  33% {
+    transform: translate3d(2.5px, -6px, 0) rotate(0.45deg);
+  }
+  67% {
+    transform: translate3d(-2.5px, 4.5px, 0) rotate(-0.5deg);
+  }
+}
+
+@keyframes bond-float-right {
+  0%,
+  100% {
+    transform: translate3d(0, 2px, 0) rotate(0.35deg);
+  }
+  36% {
+    transform: translate3d(-2.5px, -5.5px, 0) rotate(-0.45deg);
+  }
+  70% {
+    transform: translate3d(2.5px, 5px, 0) rotate(0.5deg);
+  }
+}
+
+.bond-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  padding: 20px 20px;
+  border-radius: 18px;
+  border: 1px solid var(--yk-color-border);
+  background: rgb(255 255 255 / 86%);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 10px 26px -18px rgb(28 39 51 / 22%);
+  color: inherit;
+  text-decoration: none;
+  transition:
+    transform 280ms var(--yk-ease-out),
+    border-color 260ms ease,
+    box-shadow 280ms ease,
+    background 260ms ease;
+}
+
+.bond-card.is-mine {
+  border-color: color-mix(in srgb, var(--yk-color-primary) 42%, var(--yk-color-border));
+  box-shadow: 0 14px 30px -20px color-mix(in srgb, var(--yk-color-primary-strong) 42%, transparent);
+}
+
+.bond-card.is-partner {
+  border-color: color-mix(in srgb, var(--yk-color-secondary) 48%, var(--yk-color-border));
+  box-shadow: 0 14px 30px -20px color-mix(in srgb, var(--yk-color-secondary-strong) 46%, transparent);
+}
+
+.bond-card:hover {
+  transform: translateY(-4px) scale(1.015);
+  background: rgb(255 255 255 / 96%);
+}
+
+.bond-card.is-mine:hover {
+  border-color: var(--yk-color-primary-strong);
+  box-shadow: 0 20px 36px -18px color-mix(in srgb, var(--yk-color-primary-strong) 52%, transparent);
+}
+
+.bond-card.is-partner:hover {
+  border-color: var(--yk-color-secondary-strong);
+  box-shadow: 0 20px 36px -18px color-mix(in srgb, var(--yk-color-secondary-strong) 56%, transparent);
+}
+
+.bond-avatar {
+  position: relative;
+  display: grid;
+  width: 60px;
+  height: 60px;
+  flex: none;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 50%;
+  color: #ffffff;
+  font-family: var(--yk-font-serif);
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.bond-card.is-mine .bond-avatar {
+  box-shadow:
+    0 0 0 3px #ffffff,
+    0 0 0 5px color-mix(in srgb, var(--yk-color-primary) 54%, transparent);
+}
+
+.bond-card.is-partner .bond-avatar {
+  box-shadow:
+    0 0 0 3px #ffffff,
+    0 0 0 5px color-mix(in srgb, var(--yk-color-secondary) 60%, transparent);
+}
+
+.bond-avatar img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: var(--yk-color-surface);
+}
+
+.bond-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.bond-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bond-name {
+  margin: 0;
+  font-family: var(--yk-font-serif);
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--yk-color-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bond-name span {
+  background-image: linear-gradient(currentColor, currentColor);
+  background-repeat: no-repeat;
+  background-size: 0 1.5px;
+  background-position: 0 97%;
+  transition: background-size 320ms var(--yk-ease-out);
+}
+
+.bond-card:hover .bond-name span {
+  background-size: 100% 1.5px;
+}
+
+.bond-arrow {
+  flex: none;
+  font-size: 13px;
+  color: var(--yk-color-ink-faint);
+  transition: transform 220ms ease, color 220ms ease;
+}
+
+.bond-card.is-mine:hover .bond-arrow {
+  color: var(--yk-color-primary-strong);
+  transform: translate(2px, -2px);
+}
+
+.bond-card.is-partner:hover .bond-arrow {
+  color: var(--yk-color-secondary-strong);
+  transform: translate(2px, -2px);
+}
+
+.bond-url {
+  display: block;
+  margin: 3px 0 7px;
+  font-family: var(--yk-font-mono);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bond-card.is-mine .bond-url {
+  color: var(--yk-color-primary-strong);
+}
+
+.bond-card.is-partner .bond-url {
+  color: var(--yk-color-secondary-strong);
+}
+
+.bond-desc {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--yk-color-ink-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* ===== 中央心电图连接桥 + 复用 hero-title 弹跳节奏的跳动爱心 ===== */
+.bond-bridge {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  height: 124px;
+  margin-inline: -10px;
+}
+
+.bond-ecg-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.ecg-base {
+  fill: none;
+  stroke: url(#bond-ecg-grad);
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+  opacity: 0.34;
+}
+
+.ecg-glow {
+  fill: none;
+  stroke: url(#bond-ecg-grad);
+  stroke-width: 5.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+  opacity: 0.46;
+  filter: blur(2.6px);
+  stroke-dasharray: 24 108;
+  stroke-dashoffset: 24;
+  animation: bond-ecg-sweep 2.1s cubic-bezier(0.32, 0.04, 0.28, 1) infinite;
+}
+
+.ecg-pulse {
+  fill: none;
+  stroke: url(#bond-ecg-grad);
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+  stroke-dasharray: 24 108;
+  stroke-dashoffset: 24;
+  animation: bond-ecg-sweep 2.1s cubic-bezier(0.32, 0.04, 0.28, 1) infinite;
+}
+
+@keyframes bond-ecg-sweep {
+  0% {
+    stroke-dashoffset: 24;
+    opacity: 0;
+  }
+  8% {
+    opacity: 1;
+  }
+  74% {
+    opacity: 1;
+  }
+  84%,
+  100% {
+    stroke-dashoffset: -104;
+    opacity: 0;
+  }
+}
+
+.ecg-anchor {
+  opacity: 0.72;
+}
+
+/* 中央爱心按钮（可点击/悬停触发欢快回跳 + 字符微爆发） */
+.bond-heart-btn {
+  position: relative;
+  z-index: 4;
+  display: grid;
+  width: 48px;
+  height: 48px;
+  place-items: center;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--yk-color-secondary) 46%, #ffffff);
+  border-radius: 50%;
+  background: rgb(255 255 255 / 92%);
+  backdrop-filter: blur(10px);
+  box-shadow:
+    0 8px 22px -10px color-mix(in srgb, var(--yk-color-secondary-strong) 62%, transparent),
+    0 0 0 4px color-mix(in srgb, var(--yk-color-secondary-soft) 72%, transparent);
+  cursor: pointer;
+  transition: border-color 220ms ease, box-shadow 240ms ease;
+}
+
+.bond-heart-btn:hover {
+  border-color: var(--yk-color-secondary-strong);
+  box-shadow:
+    0 10px 26px -8px color-mix(in srgb, var(--yk-color-secondary-strong) 72%, transparent),
+    0 0 0 6px color-mix(in srgb, var(--yk-color-secondary-soft) 88%, transparent);
+}
+
+.bond-heart-ripple {
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 1.5px solid color-mix(in srgb, var(--yk-color-secondary) 72%, transparent);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.bond-heart-btn.is-hopping .bond-heart-ripple {
+  animation: bond-heart-ripple 720ms var(--yk-ease-wave) 1;
+}
+
+@keyframes bond-heart-ripple {
+  0% {
+    opacity: 0.8;
+    transform: scale(0.92);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.75);
+  }
+}
+
+.bond-heart-svg {
+  width: 24px;
+  height: 24px;
+  display: block;
+  overflow: visible;
+  filter: drop-shadow(0 3px 8px color-mix(in srgb, var(--yk-color-secondary-strong) 45%, transparent));
+  will-change: transform, filter;
+}
+
+/* 精确复用 hero-title 悬停单字脆弹节奏：460ms var(--yk-ease-wave) 0% → 40%(-12px, scale) → 78%(+1.5px) → 100% */
+.bond-heart-btn.is-hopping .bond-heart-svg {
+  animation: bond-heart-hop var(--yk-dur-hero-hop) var(--yk-ease-wave) 1;
+}
+
+@keyframes bond-heart-hop {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: drop-shadow(0 3px 8px color-mix(in srgb, var(--yk-color-secondary-strong) 45%, transparent));
+  }
+  40% {
+    transform: translate3d(0, -10px, 0) scale(1.16);
+    filter: drop-shadow(0 0 14px color-mix(in srgb, var(--yk-color-secondary) 88%, transparent));
+  }
+  78% {
+    transform: translate3d(0, 1.5px, 0) scale(0.96);
+  }
+}
+
+/* ===== 窄屏自适应：改为上下对称，零横向溢出 ===== */
+@media (max-width: 720px) {
+  .bond-stage {
+    grid-template-columns: 1fr;
+    gap: 6px;
+    min-height: 0;
+    padding: 20px 16px;
+  }
+
+  .bond-bridge {
+    height: 76px;
+    margin-inline: 0;
+  }
+
+  .bond-avatar {
+    width: 50px;
+    height: 50px;
+    font-size: 19px;
+  }
+
+  .bond-card {
+    padding: 15px 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bond-aura,
+  .bond-slot.is-left,
+  .bond-slot.is-right,
+  .ecg-glow,
+  .ecg-pulse,
+  .bond-heart-btn.is-hopping .bond-heart-svg,
+  .bond-heart-btn.is-hopping .bond-heart-ripple,
+  .bond-glyph {
+    animation: none !important;
+  }
+
+  .ecg-base {
+    opacity: 0.55;
+  }
+
+  .ecg-glow,
+  .ecg-pulse {
+    stroke-dasharray: none;
+    stroke-dashoffset: 0;
+    opacity: 0.45;
+  }
+}

@@ -100,15 +100,38 @@
   gap: 22px;
 }
 
-/* 左栏：2 列同行者名片墙（独立流畅滚动） */
+/* 左栏：常驻 2×2 联动展台 + 下方 2 列分页同行名片墙 + 底部固定翻页胶囊 */
 .wall-pane {
   min-height: 0;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 2px 8px 16px 2px;
+  padding: 2px 8px 18px 2px;
   scrollbar-width: thin;
   scrollbar-color: var(--yk-color-border) transparent;
+}
+
+.wall-bond-host {
+  flex: none;
+}
+
+.wall-bond-host:empty,
+.wall-pager-host:empty {
+  display: none;
+}
+
+.wall-grid-host {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.wall-pager-host {
+  flex: none;
+  margin-top: auto;
+  padding-top: 2px;
 }
 
 .friends-grid {

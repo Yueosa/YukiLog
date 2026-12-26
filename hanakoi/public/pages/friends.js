@@ -6,9 +6,17 @@
  */
 
 import '../components/page-head.js';
+import '../components/friend-bond.js';
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html, renderInto } from '../../shared/core/html.js';
-import { animateEntrance, isReducedMotion, notifyBootPageReady, onPageReveal } from '../../shared/core/motion.js';
+import {
+  animateEntrance,
+  animateStagger,
+  isReducedMotion,
+  notifyBootPageReady,
+  onPageReveal,
+} from '../../shared/core/motion.js';
+import { parseQuery } from '../../shared/core/router.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
 import { paletteFor } from '../../shared/components/cover.js';
@@ -16,6 +24,18 @@ import { toast } from '../../shared/components/toast.js';
 import { publicApi } from '../api/client.js';
 
 const sheet = await loadStyleSheet(new URL('./friends.css', import.meta.url));
+
+const PAGE_SIZE = 8;
+
+/** 专属 2×2 双卡联动展台匹配规则（按站点域名或名称匹配特别友链）。 */
+const SPECIAL_BOND_HOSTS = new Set(['www.cheese-zzz.cloud', 'cheese-zzz.cloud']);
+
+function isSpecialBondFriend(item) {
+  if (!item) return false;
+  const host = String(item.host || '').trim().toLowerCase();
+  if (SPECIAL_BOND_HOSTS.has(host)) return true;
+  return String(item.name || '').trim().toLowerCase() === 'kal';
+}
 
 function hostOf(rawUrl) {
   const s = String(rawUrl || '').trim();
@@ -32,6 +52,11 @@ export class YukilogPageFriends extends YukilogElement {
 
   #site = null;
   #items = [];
+  #bondFriend = null;
+  #regularItems = [];
+  #page = 1;
+  #totalPages = 1;
+  #bondMountedId = '';
   #loading = true;
   #shellMounted = false;
   #revealed = isReducedMotion();
@@ -45,10 +70,37 @@ export class YukilogPageFriends extends YukilogElement {
     this.#site = val;
     this.#syncHead();
     this.#syncMyCard();
+    const bond = this.$('yukilog-friend-bond');
+    if (bond) bond.site = val;
   }
 
   onConnect() {
+    const queryPage = Number(parseQuery().get('page'));
+    if (Number.isInteger(queryPage) && queryPage > 1) {
+      this.#page = queryPage;
+    }
+
     onPageReveal(() => this.#playEntrance(), { signal: this.signal });
+
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.metaKey || e.ctrlKey || e.altKey) return;
+        if (this.#totalPages <= 1) return;
+        const target = e.composedPath?.()[0];
+        const tag = target?.tagName || '';
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || target?.isContentEditable) return;
+        if (e.key === 'ArrowLeft' && this.#page > 1) {
+          e.preventDefault();
+          this.#goPage(this.#page - 1);
+        } else if (e.key === 'ArrowRight' && this.#page < this.#totalPages) {
+          e.preventDefault();
+          this.#goPage(this.#page + 1);
+        }
+      },
+      { signal: this.signal },
+    );
+
     void this.#load();
   }
 
@@ -108,6 +160,28 @@ export class YukilogPageFriends extends YukilogElement {
     host.querySelector('img[data-fallback-img]')?.addEventListener('error', (e) => e.currentTarget.remove(), { once: true });
   }
 
+  #syncPartition() {
+    this.#bondFriend = this.#items.find((item) => isSpecialBondFriend(item)) || null;
+    this.#regularItems = this.#bondFriend
+      ? this.#items.filter((item) => item !== this.#bondFriend)
+      : this.#items;
+    this.#totalPages = Math.max(1, Math.ceil(this.#regularItems.length / PAGE_SIZE));
+    this.#page = Math.max(1, Math.min(this.#totalPages, this.#page));
+  }
+
+  #goPage(next) {
+    const clamped = Math.max(1, Math.min(this.#totalPages, next));
+    if (clamped === this.#page) return;
+    const dir = clamped > this.#page ? 1 : -1;
+    this.#page = clamped;
+    const nextUrl = this.#page > 1 ? `/friends?page=${this.#page}` : '/friends';
+    window.history.replaceState(window.history.state, '', nextUrl);
+    this.#renderGridPage(dir, true);
+    this.#syncPager();
+    const pane = this.$('#wall-pane');
+    if (pane && pane.scrollTop > 0) pane.scrollTop = 0;
+  }
+
   async #load() {
     try {
       const res = await publicApi.friends();
@@ -116,6 +190,7 @@ export class YukilogPageFriends extends YukilogElement {
       toast.error(err?.message || COMMON_COPY.status.networkError);
     } finally {
       this.#loading = false;
+      this.#syncPartition();
       this.#syncHead();
       this.#renderWall();
       notifyBootPageReady();
@@ -151,57 +226,160 @@ export class YukilogPageFriends extends YukilogElement {
 
   #playWallEntrance() {
     if (this.#wallEntered) return;
+    const bond = this.$('yukilog-friend-bond');
     const cards = this.$$('.friend-card').slice(0, 10);
-    if (!cards.length) return;
+    const pager = this.$('#wall-pager-host yukilog-pager');
+    if (!bond && !cards.length) return;
     this.#wallEntered = true;
-    animateEntrance(cards, {
-      dx: -12,
-      dy: 22,
-      duration: 500,
-      delayBase: 95,
-      scale: 0.955,
-      delayForIndex: (i) => Math.min((Math.floor(i / 2) + (i % 2)) * 52, 340),
-    });
+    if (bond) {
+      animateEntrance([bond], {
+        dx: -10,
+        dy: 20,
+        duration: 540,
+        delayBase: 80,
+        scale: 0.975,
+      });
+    }
+    if (cards.length) {
+      animateEntrance(cards, {
+        dx: -12,
+        dy: 22,
+        duration: 500,
+        delayBase: bond ? 170 : 95,
+        scale: 0.955,
+        delayForIndex: (i) => Math.min((Math.floor(i / 2) + (i % 2)) * 52, 340),
+      });
+    }
+    if (pager && this.#totalPages > 1) {
+      animateEntrance([pager], {
+        dx: 0,
+        dy: 14,
+        duration: 420,
+        delayBase: 260,
+        scale: 0.98,
+      });
+    }
+  }
+
+  /** 持久化挂载顶部 2×2 专属联动卡：仅在数据首次到达或变更时挂载一次，翻页绝不重建。 */
+  #syncBondCard() {
+    const bondHost = this.$('#wall-bond-host');
+    if (!bondHost) return;
+    const friend = !this.#loading ? this.#bondFriend : null;
+    if (!friend) {
+      if (this.#bondMountedId) {
+        this.#bondMountedId = '';
+        bondHost.replaceChildren();
+      }
+      return;
+    }
+
+    const friendKey = String(friend.id || friend.url || friend.name);
+    let bondEl = bondHost.querySelector('yukilog-friend-bond');
+    if (!bondEl || this.#bondMountedId !== friendKey) {
+      this.#bondMountedId = friendKey;
+      renderInto(bondHost, html`<yukilog-friend-bond id="friend-bond"></yukilog-friend-bond>`);
+      bondEl = bondHost.querySelector('yukilog-friend-bond');
+    }
+    if (bondEl) {
+      bondEl.site = this.#site;
+      bondEl.friend = friend;
+    }
+  }
+
+  /** 仅局部刷新当前页普通友链卡片，不动顶部联动卡与翻页器。 */
+  #renderGridPage(direction = 0, animate = false) {
+    const gridHost = this.$('#wall-grid-host');
+    if (!gridHost) return;
+    const c = PUBLIC_COPY.friends;
+
+    if (this.#loading) {
+      renderInto(gridHost, html`<yukilog-skeleton lines="6" height="32"></yukilog-skeleton>`);
+      return;
+    }
+    if (!this.#items.length) {
+      renderInto(gridHost, html`<yukilog-empty text="${c.empty}"></yukilog-empty>`);
+      return;
+    }
+    if (!this.#regularItems.length) {
+      gridHost.replaceChildren();
+      return;
+    }
+
+    const start = (this.#page - 1) * PAGE_SIZE;
+    const slice = this.#regularItems.slice(start, start + PAGE_SIZE);
+
+    renderInto(
+      gridHost,
+      html`
+        <div class="friends-grid">
+          ${slice.map(
+            (item) => html`
+              <a class="friend-card" href="${item.url}" target="_blank" rel="noopener noreferrer">
+                <span class="friend-avatar" style="background:${paletteFor(item.name)}">
+                  ${item.name.slice(0, 1)}
+                  ${item.avatarUrl ? html`<img src="${item.avatarUrl}" alt="${item.name}" loading="lazy" data-fallback-img>` : ''}
+                </span>
+                <div class="friend-copy">
+                  <div class="friend-head">
+                    <h3><span>${item.name}</span></h3>
+                    <span class="ext-arrow" aria-hidden="true">↗</span>
+                  </div>
+                  <span class="furl">${item.host}</span>
+                  ${item.description ? html`<p>${item.description}</p>` : ''}
+                </div>
+              </a>
+            `,
+          )}
+        </div>
+      `,
+    );
+
+    for (const img of gridHost.querySelectorAll('img[data-fallback-img]')) {
+      img.addEventListener('error', () => img.remove(), { once: true, signal: this.signal });
+    }
+
+    if (animate && !isReducedMotion()) {
+      animateStagger(gridHost.querySelectorAll('.friend-card'), {
+        direction,
+        stagger: 34,
+        distance: 16,
+        duration: 280,
+      });
+    }
+  }
+
+  #syncPager() {
+    const pagerHost = this.$('#wall-pager-host');
+    if (!pagerHost) return;
+    if (this.#loading || this.#totalPages <= 1) {
+      pagerHost.replaceChildren();
+      return;
+    }
+    let pager = pagerHost.querySelector('yukilog-pager');
+    if (!pager) {
+      renderInto(
+        pagerHost,
+        html`<yukilog-pager scope="friends" page="${this.#page}" total-pages="${this.#totalPages}"></yukilog-pager>`,
+      );
+      pager = pagerHost.querySelector('yukilog-pager');
+      pager?.addEventListener(
+        'page-change',
+        (e) => {
+          this.#goPage(Number(e.detail?.page) || 1);
+        },
+        { signal: this.signal },
+      );
+      return;
+    }
+    pager.setAttribute('page', String(this.#page));
+    pager.setAttribute('total-pages', String(this.#totalPages));
   }
 
   #renderWall() {
-    const pane = this.$('#wall-pane');
-    if (!pane) return;
-    const c = PUBLIC_COPY.friends;
-
-    renderInto(
-      pane,
-      this.#loading
-        ? html`<yukilog-skeleton lines="6" height="32"></yukilog-skeleton>`
-        : this.#items.length
-          ? html`
-              <div class="friends-grid">
-                ${this.#items.map(
-                  (item) => html`
-                    <a class="friend-card" href="${item.url}" target="_blank" rel="noopener noreferrer">
-                      <span class="friend-avatar" style="background:${paletteFor(item.name)}">
-                        ${item.name.slice(0, 1)}
-                        ${item.avatarUrl ? html`<img src="${item.avatarUrl}" alt="${item.name}" loading="lazy" data-fallback-img>` : ''}
-                      </span>
-                      <div class="friend-copy">
-                        <div class="friend-head">
-                          <h3><span>${item.name}</span></h3>
-                          <span class="ext-arrow" aria-hidden="true">↗</span>
-                        </div>
-                        <span class="furl">${item.host}</span>
-                        ${item.description ? html`<p>${item.description}</p>` : ''}
-                      </div>
-                    </a>
-                  `,
-                )}
-              </div>
-            `
-          : html`<yukilog-empty text="${c.empty}"></yukilog-empty>`,
-    );
-
-    for (const img of pane.querySelectorAll('img[data-fallback-img]')) {
-      img.addEventListener('error', () => img.remove(), { once: true, signal: this.signal });
-    }
+    this.#syncBondCard();
+    this.#renderGridPage(0, false);
+    this.#syncPager();
 
     if (!this.#loading && this.#items.length && this.#revealed && !this.#wallEntered) {
       this.#playWallEntrance();
@@ -310,7 +488,11 @@ export class YukilogPageFriends extends YukilogElement {
         </yukilog-page-head>
 
         <div class="friends-stage">
-          <section class="wall-pane" id="wall-pane" aria-label="${c.wallAria}"></section>
+          <section class="wall-pane" id="wall-pane" aria-label="${c.wallAria}">
+            <div class="wall-bond-host" id="wall-bond-host"></div>
+            <div class="wall-grid-host" id="wall-grid-host"></div>
+            <div class="wall-pager-host" id="wall-pager-host"></div>
+          </section>
 
           <div class="drawer-backdrop" data-act="close-drawer"></div>
 
