@@ -8,6 +8,8 @@
 
 /* ===== 顶操作栏 ===== */
 .topbar {
+  position: relative;
+  z-index: var(--yk-z-sticky);
   display: flex;
   flex-wrap: wrap;
   align-items: center;

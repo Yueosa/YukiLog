@@ -8,10 +8,15 @@
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html, renderInto } from '../../shared/core/html.js';
 import { formatDate } from '../../shared/core/format.js';
+import {
+  ARTICLE_SHARE_ITEMS,
+  handleArticleShareAction,
+} from '../../shared/core/yukilog-share.js';
 import { animateStagger } from '../../shared/core/motion.js';
 import { navigateHash } from '../../shared/core/router.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
+import { toast } from '../../shared/components/toast.js';
 import { adminApi } from '../api/client.js';
 import { openDispatchModal } from '../components/dispatch-modal.js';
 import { observePageFit } from '../components/page-fit.js';
@@ -49,6 +54,34 @@ function tsOf(val) {
   if (!val) return 0;
   const t = Date.parse(val);
   return Number.isNaN(t) ? 0 : t;
+}
+
+function showShareToast(msg, tone) {
+  if (tone === 'success') toast.success(msg);
+  else if (tone === 'error') toast.error(msg);
+  else toast.info(msg);
+}
+
+function enrichArticleForShare(art) {
+  const media = art.cover_media_id
+    ? adminStore.media.find((m) => m.id === art.cover_media_id)
+    : null;
+  const coverUrl = media ? (media.card_url || media.url || '') : '';
+  const categoryName = art.category_id
+    ? adminStore.categories.find((cat) => cat.id === art.category_id)?.name || ''
+    : '';
+  const seriesName = art.series_id
+    ? adminStore.series.find((s) => s.id === art.series_id)?.name || ''
+    : '';
+  const tagMap = new Map(adminStore.tags.map((t) => [t.id, t.name]));
+  const tagNames = (art.tag_ids || []).map((id) => tagMap.get(id)).filter(Boolean);
+  return {
+    ...art,
+    coverUrl,
+    categoryName,
+    seriesName,
+    tagNames,
+  };
 }
 
 export class YukilogAdminArticles extends YukilogElement {
@@ -312,6 +345,18 @@ export class YukilogAdminArticles extends YukilogElement {
               <yukilog-button size="sm" tone="ghost" data-withdraw="${art.id}">
                 ${c.withdraw}
               </yukilog-button>
+              ${art.slug
+                ? html`
+                    <yukilog-action-menu
+                      variant="icon"
+                      align="right"
+                      icon="share"
+                      data-share="${art.id}"
+                      data-tip="${COMMON_COPY.share.articleAriaLabel}"
+                      aria-label="${COMMON_COPY.share.articleAriaLabel}"
+                    ></yukilog-action-menu>
+                  `
+                : ''}
               <yukilog-button
                 size="sm"
                 tone="ghost"
@@ -673,6 +718,25 @@ export class YukilogAdminArticles extends YukilogElement {
     for (const el of scope.querySelectorAll('[data-del]')) {
       el.addEventListener('click', () => {
         this.#openDeleteModal(el.dataset.del, el.dataset.title || '');
+      });
+    }
+
+    for (const menu of scope.querySelectorAll('yukilog-action-menu[data-share]')) {
+      menu.items = ARTICLE_SHARE_ITEMS;
+      menu.addEventListener('click', (e) => e.stopPropagation());
+      menu.addEventListener('select', async (e) => {
+        const art = adminStore.articles.find((a) => a.id === menu.dataset.share);
+        if (!art || art.status !== 'published' || !art.slug) return;
+        menu.toggleAttribute('busy', true);
+        try {
+          await handleArticleShareAction(e.detail?.id, {
+            article: enrichArticleForShare(art),
+            site: adminStore.publicSite || adminStore.settings || {},
+            onToast: showShareToast,
+          });
+        } finally {
+          menu.removeAttribute('busy');
+        }
       });
     }
   }

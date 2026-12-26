@@ -93,6 +93,7 @@
 }
 
 .article-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -111,6 +112,10 @@
   border-color: color-mix(in srgb, var(--yk-color-primary) 58%, var(--yk-color-border));
   box-shadow: var(--yk-shadow-md);
   transform: translateY(-2px);
+}
+
+.article-card:has(yukilog-action-menu[open]) {
+  z-index: var(--yk-z-sticky);
 }
 
 .article-card.is-draft {

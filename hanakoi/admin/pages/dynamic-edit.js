@@ -16,7 +16,7 @@ import {
   dynamicSharePath,
   handleDynamicShareAction,
   shortDynamicId,
-} from '../../shared/core/dynamic-share.js';
+} from '../../shared/core/yukilog-share.js';
 import { navigateHash } from '../../shared/core/router.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';

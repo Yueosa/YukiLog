@@ -10,6 +10,10 @@
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html, renderInto } from '../../shared/core/html.js';
 import { formatDate, slugify } from '../../shared/core/format.js';
+import {
+  ARTICLE_SHARE_ITEMS,
+  handleArticleShareAction,
+} from '../../shared/core/yukilog-share.js';
 import { navigateHash } from '../../shared/core/router.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
@@ -36,6 +40,12 @@ const sheet = await loadStyleSheet(new URL('./article-edit.css', import.meta.url
 
 function countWords(text) {
   return String(text || '').replace(/\s+/g, '').length;
+}
+
+function showShareToast(msg, tone) {
+  if (tone === 'success') toast.success(msg);
+  else if (tone === 'error') toast.error(msg);
+  else toast.info(msg);
 }
 
 function isoToLocalInput(iso) {
@@ -206,6 +216,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
       published_at: '',
       status: 'draft',
       updated_at: null,
+      view_count: 0,
     };
   }
 
@@ -493,6 +504,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
         published_at: data.published_at || '',
         status: data.status,
         updated_at: data.updated_at,
+        view_count: data.view_count ?? 0,
       };
       this.#captureSavedBaseline(this.#draft);
       this.#checkLocalDraftBackup(id);
@@ -541,6 +553,12 @@ export class YukilogAdminArticleEdit extends YukilogElement {
       const canView = Boolean(isPublished && this.#draft.slug);
       pubLink.classList.toggle('is-hidden', !canView);
       if (canView) pubLink.setAttribute('href', `/articles/${this.#draft.slug}`);
+    }
+    const shareMenu = this.$('#art-share-menu');
+    if (shareMenu) {
+      const canShare = Boolean(this.#draft?.id && isPublished && this.#draft.slug);
+      shareMenu.classList.toggle('is-hidden', !canShare);
+      if (!canShare) shareMenu.open = false;
     }
     this.$('#art-push-btn')?.classList.toggle('is-hidden', !canPush);
 
@@ -1165,6 +1183,10 @@ export class YukilogAdminArticleEdit extends YukilogElement {
       withdrawBtn.toggleAttribute('loading', this.#withdrawing);
       withdrawBtn.toggleAttribute('disabled', this.#saving);
     }
+    const shareMenu = this.$('#art-share-menu');
+    if (shareMenu) {
+      shareMenu.toggleAttribute('disabled', this.#saving || this.#withdrawing);
+    }
     const pushBtn = this.$('#art-push-btn');
     if (pushBtn) {
       pushBtn.toggleAttribute('disabled', this.#saving || this.#withdrawing);
@@ -1398,6 +1420,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
         this.#draft.summary = saved.summary || '';
         this.#draft.status = saved.status;
         this.#draft.updated_at = saved.updated_at;
+        this.#draft.view_count = saved.view_count ?? this.#draft.view_count ?? 0;
         this.#draft.series_order = saved.series_order ?? null;
         this.#draft.series_title = saved.series_title ?? null;
         if (saved.status === 'published') {
@@ -1476,6 +1499,15 @@ export class YukilogAdminArticleEdit extends YukilogElement {
             <span>${c.viewPublic}</span>
             <yukilog-icon name="arrow-up-right" size="13"></yukilog-icon>
           </a>
+          <yukilog-action-menu
+            class="is-hidden"
+            id="art-share-menu"
+            variant="pill"
+            align="right"
+            icon="share"
+            label="${COMMON_COPY.share.button}"
+            aria-label="${COMMON_COPY.share.articleAriaLabel}"
+          ></yukilog-action-menu>
           <yukilog-button
             class="is-hidden"
             id="art-push-btn"
@@ -1877,6 +1909,53 @@ export class YukilogAdminArticleEdit extends YukilogElement {
       },
       { signal: this.signal },
     );
+
+    const shareMenu = this.$('#art-share-menu');
+    if (shareMenu) {
+      shareMenu.items = ARTICLE_SHARE_ITEMS;
+      shareMenu.addEventListener(
+        'select',
+        async (e) => {
+          if (!this.#draft?.id || this.#draft.status !== 'published' || !this.#draft.slug?.trim()) {
+            return;
+          }
+          const media = this.#draft.cover_media_id
+            ? adminStore.media.find((m) => m.id === this.#draft.cover_media_id)
+            : null;
+          const coverUrl = media ? (media.card_url || media.url || '') : '';
+          const categoryName = this.#draft.category_id
+            ? adminStore.categories.find((cat) => cat.id === this.#draft.category_id)?.name || ''
+            : '';
+          const seriesName = this.#draft.series_id
+            ? adminStore.series.find((s) => s.id === this.#draft.series_id)?.name || ''
+            : '';
+          const tagMap = new Map(adminStore.tags.map((t) => [t.id, t.name]));
+          const tagNames = (this.#draft.tag_ids || []).map((id) => tagMap.get(id)).filter(Boolean);
+          const storedArt = adminStore.articles.find((a) => a.id === this.#draft.id);
+          const articleForShare = {
+            ...this.#draft,
+            slug: this.#draft.slug.trim(),
+            coverUrl,
+            categoryName,
+            seriesName,
+            tagNames,
+            publishedAt: this.#draft.published_at || this.#draft.updated_at,
+            view_count: this.#draft.view_count ?? storedArt?.view_count ?? 0,
+          };
+          shareMenu.toggleAttribute('busy', true);
+          try {
+            await handleArticleShareAction(e.detail?.id, {
+              article: articleForShare,
+              site: adminStore.publicSite || adminStore.settings || {},
+              onToast: showShareToast,
+            });
+          } finally {
+            shareMenu.removeAttribute('busy');
+          }
+        },
+        { signal: this.signal },
+      );
+    }
 
     this.$('#art-push-btn')?.addEventListener(
       'click',

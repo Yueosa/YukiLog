@@ -21,6 +21,7 @@
     border-color var(--yk-dur-fast) var(--yk-ease-out),
     background var(--yk-dur-fast) var(--yk-ease-out),
     color var(--yk-dur-fast) var(--yk-ease-out),
+    box-shadow var(--yk-dur-fast) var(--yk-ease-out),
     transform var(--yk-dur-fast) var(--yk-ease-out);
 }
 
@@ -79,8 +80,57 @@
   color: var(--yk-color-primary-strong);
 }
 
+/* 管理端卡片底栏 28×28 纯图标幽灵按钮（与 .icon-del-btn / ghost icon 按钮严丝合缝） */
+:host([variant='icon']) .trigger {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  gap: 0;
+  border: 1px solid transparent;
+  border-radius: var(--yk-radius-sm);
+  background: transparent;
+  color: var(--yk-color-ink-muted);
+}
+
+:host([variant='icon']) .trigger:hover:not(:disabled),
+:host([variant='icon'][open]) .trigger {
+  border-color: color-mix(in srgb, var(--yk-color-primary) 34%, transparent);
+  background: var(--yk-color-primary-soft);
+  color: var(--yk-color-primary-strong);
+}
+
+/* 公开站文章页右下角 46×46 圆形玻璃悬浮按钮（与 .dock-btn 严丝合缝） */
+:host([variant='dock']) .trigger {
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  gap: 0;
+  border: 1px solid var(--yk-color-border);
+  border-radius: 50%;
+  background: var(--yk-color-surface-glass);
+  backdrop-filter: blur(14px);
+  box-shadow: var(--yk-shadow-sm);
+  color: var(--yk-color-ink-muted);
+}
+
+:host([variant='dock']) .trigger:hover:not(:disabled),
+:host([variant='dock'][open]) .trigger {
+  border-color: var(--yk-color-primary);
+  background: var(--yk-color-surface);
+  color: var(--yk-color-primary-strong);
+  transform: translateY(-2px);
+}
+
+:host([variant='dock'][open]) .trigger {
+  background: var(--yk-color-primary-soft);
+}
+
+:host([variant='dock']) .trigger:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
 /* 管理端顶栏/工具栏描边按钮 */
-:host(:not([variant='pill']):not([variant='ghost'])) .trigger {
+:host(:not([variant='pill']):not([variant='ghost']):not([variant='icon']):not([variant='dock'])) .trigger {
   height: 32px;
   padding: 0 12px;
   border: 1px solid var(--yk-color-border);
@@ -91,8 +141,8 @@
   font-weight: 600;
 }
 
-:host(:not([variant='pill']):not([variant='ghost'])) .trigger:hover:not(:disabled),
-:host(:not([variant='pill']):not([variant='ghost'])[open]) .trigger {
+:host(:not([variant='pill']):not([variant='ghost']):not([variant='icon']):not([variant='dock'])) .trigger:hover:not(:disabled),
+:host(:not([variant='pill']):not([variant='ghost']):not([variant='icon']):not([variant='dock'])[open]) .trigger {
   border-color: var(--yk-color-primary);
   background: var(--yk-color-primary-soft);
   color: var(--yk-color-primary-strong);
@@ -133,6 +183,10 @@
   bottom: calc(100% + 8px);
   transform-origin: bottom right;
   animation-name: yk-action-menu-up;
+}
+
+:host([variant='dock']) .menu[data-place='top'] {
+  bottom: calc(100% + 12px);
 }
 
 :host([align='left']) .menu[data-place='top'] {

@@ -40,6 +40,10 @@ import {
   buildCommentSubmitBody,
   renderCommentImagesHtml,
 } from '../../shared/core/comment-media.js';
+import {
+  ARTICLE_SHARE_ITEMS,
+  handleArticleShareAction,
+} from '../../shared/core/yukilog-share.js';
 import { navigatePath, parseQuery } from '../../shared/core/router.js';
 import { paletteFor } from '../../shared/components/cover.js';
 import { openImageViewer } from '../../shared/components/image-viewer.js';
@@ -77,6 +81,12 @@ function cssUrl(url) {
   if (!url) return '';
   const safe = String(url).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\r|\n/g, '');
   return `url("${safe}")`;
+}
+
+function showShareToast(msg, tone) {
+  if (tone === 'success') toast.success(msg);
+  else if (tone === 'error') toast.error(msg);
+  else toast.info(msg);
 }
 
 export class YukilogPageArticle extends YukilogElement {
@@ -164,6 +174,18 @@ export class YukilogPageArticle extends YukilogElement {
         if (pop && pop.childElementCount > 0 && !path.includes(pop)) {
           const hitNoteref = path.some((el) => el instanceof Element && el.classList?.contains('lm-noteref'));
           if (!hitNoteref) this.#closeNotePopFrom(0);
+        }
+      },
+      { signal: this.signal },
+    );
+
+    document.addEventListener(
+      'yukilog:action-menu-open',
+      () => {
+        if (this.#toolsOpen || this.#episodesOpen) {
+          this.#toolsOpen = false;
+          this.#episodesOpen = false;
+          this.#syncPopovers();
         }
       },
       { signal: this.signal },
@@ -711,6 +733,10 @@ export class YukilogPageArticle extends YukilogElement {
     this.$('#tools-fab')?.classList.toggle('is-active', this.#toolsOpen);
     this.$('#episodes-popover')?.classList.toggle('is-open', this.#episodesOpen);
     this.$('#episodes-fab')?.classList.toggle('is-open', this.#episodesOpen);
+    if (this.#toolsOpen || this.#episodesOpen) {
+      const dockShare = this.$('#dock-share-menu');
+      if (dockShare) dockShare.open = false;
+    }
     if (this.#episodesOpen) {
       requestAnimationFrame(() => {
         this.$('.ep-item.is-now')?.scrollIntoView({ block: 'nearest' });
@@ -1595,10 +1621,14 @@ export class YukilogPageArticle extends YukilogElement {
 
             <div class="back-pill-row">
               <yukilog-back-pill fallback="${fallbackBack}" fallback-label="${fallbackBackLabel}"></yukilog-back-pill>
-              <button type="button" class="copy-link-pill" data-act="copy-link">
-                <yukilog-icon name="copy" size="13"></yukilog-icon>
-                <span>${c.copyLink}</span>
-              </button>
+              <yukilog-action-menu
+                id="article-share-menu"
+                variant="pill"
+                align="right"
+                icon="share"
+                label="${COMMON_COPY.share.button}"
+                aria-label="${COMMON_COPY.share.articleAriaLabel}"
+              ></yukilog-action-menu>
             </div>
           </div>
 
@@ -1788,6 +1818,15 @@ export class YukilogPageArticle extends YukilogElement {
           <span class="dock-count" id="dock-comments-count" ${this.#comments.length ? '' : 'hidden'}>${this.#comments.length}</span>
         </button>
 
+        <yukilog-action-menu
+          id="dock-share-menu"
+          variant="dock"
+          align="right"
+          icon="share"
+          data-tip="${COMMON_COPY.share.articleAriaLabel}"
+          aria-label="${COMMON_COPY.share.articleAriaLabel}"
+        ></yukilog-action-menu>
+
         <button
           type="button"
           class="dock-btn"
@@ -1948,6 +1987,31 @@ export class YukilogPageArticle extends YukilogElement {
 
     for (const btn of this.$$('[data-act="copy-link"]')) {
       btn.addEventListener('click', () => void this.#copyCanonicalUrl(), { signal: this.signal });
+    }
+
+    for (const shareMenu of [this.$('#article-share-menu'), this.$('#dock-share-menu')].filter(Boolean)) {
+      shareMenu.items = ARTICLE_SHARE_ITEMS;
+      shareMenu.addEventListener(
+        'select',
+        async (e) => {
+          if (!this.#article) return;
+          shareMenu.toggleAttribute('busy', true);
+          try {
+            await handleArticleShareAction(e.detail?.id, {
+              article: {
+                ...this.#article,
+                bodyHtml: this.#article.bodyHtml || this.#article.html || '',
+                views: this.#metrics?.view_count ?? this.#article.views,
+              },
+              site: this.#site || {},
+              onToast: showShareToast,
+            });
+          } finally {
+            shareMenu.removeAttribute('busy');
+          }
+        },
+        { signal: this.signal },
+      );
     }
 
     const coverImg = this.$('.masthead-img');

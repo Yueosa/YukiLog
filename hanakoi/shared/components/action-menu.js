@@ -1,5 +1,5 @@
 /** <yukilog-action-menu>：按钮触发的紧凑动作浮层菜单（公开站与管理端复用）。
- * 支持 variant="pill|ghost|button"、align="left|right"、自动检测底部边界向上翻转、互斥展开与键盘 ESC 关闭。 */
+ * 支持 variant="pill|ghost|icon|dock|button"、align="left|right"、自动检测底部边界向上翻转、互斥展开与键盘 ESC 关闭。 */
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../core/element.js';
 import { html } from '../core/html.js';
@@ -36,6 +36,7 @@ export class YukilogActionMenu extends YukilogElement {
 
   #items = [];
   #open = false;
+  #stashedTip = null;
 
   get items() {
     return this.#items;
@@ -110,11 +111,36 @@ export class YukilogActionMenu extends YukilogElement {
     );
   }
 
+  onDisconnect() {
+    this.#restoreTip();
+    this.#open = false;
+    this.removeAttribute('open');
+  }
+
+  #stashTip() {
+    if (this.hasAttribute('data-tip')) {
+      this.#stashedTip = this.getAttribute('data-tip');
+      this.removeAttribute('data-tip');
+    }
+  }
+
+  #restoreTip() {
+    if (this.#stashedTip !== null) {
+      if (!this.hasAttribute('data-tip')) {
+        this.setAttribute('data-tip', this.#stashedTip);
+      }
+      this.#stashedTip = null;
+    }
+  }
+
   #setOpen(next) {
     if (this.#open === next) return;
     this.#open = next;
     if (next) {
+      this.#stashTip();
       document.dispatchEvent(new CustomEvent(OPEN_EVENT, { detail: { source: this } }));
+    } else {
+      this.#restoreTip();
     }
     this.#syncOpenState();
   }
@@ -141,10 +167,15 @@ export class YukilogActionMenu extends YukilogElement {
   template() {
     const label = this.getAttribute('label') || '';
     const icon = this.getAttribute('icon') || '';
-    const ariaLabel = this.getAttribute('aria-label') || label;
+    const ariaLabel = this.getAttribute('aria-label') || label || this.getAttribute('data-tip') || this.#stashedTip || '';
     const busy = this.hasAttribute('busy');
     const disabled = this.hasAttribute('disabled') || busy;
-    const iconSize = this.getAttribute('variant') === 'ghost' ? '13' : '14';
+    const variant = this.getAttribute('variant') || '';
+    const iconSize =
+      variant === 'dock' ? '18'
+      : variant === 'icon' ? '14'
+      : variant === 'ghost' ? '13'
+      : '14';
 
     return html`
       <div class="wrap">

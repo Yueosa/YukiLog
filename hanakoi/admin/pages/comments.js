@@ -18,7 +18,7 @@ import {
   bindCommentImageLightboxes,
   renderCommentImagesHtml,
 } from '../../shared/core/comment-media.js';
-import { dynamicSharePath } from '../../shared/core/dynamic-share.js';
+import { dynamicSharePath } from '../../shared/core/yukilog-share.js';
 import { animateStagger } from '../../shared/core/motion.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
