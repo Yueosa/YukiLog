@@ -270,8 +270,8 @@ mod tests {
     #[test]
     fn friend_link_write_defaults_special_bond_to_false() {
         let parsed: FriendLinkWrite = serde_json::from_value(serde_json::json!({
-            "name": "Kal",
-            "url": "https://cheese-zzz.cloud",
+            "name": "Alice",
+            "url": "https://alice.example",
             "is_visible": true,
             "sort_order": 0
         }))
@@ -279,8 +279,8 @@ mod tests {
         assert!(!parsed.is_special_bond);
 
         let special: FriendLinkWrite = serde_json::from_value(serde_json::json!({
-            "name": "Kal",
-            "url": "https://cheese-zzz.cloud",
+            "name": "Alice",
+            "url": "https://alice.example",
             "is_visible": true,
             "is_special_bond": true,
             "sort_order": 0

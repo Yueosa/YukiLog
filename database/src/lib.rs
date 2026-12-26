@@ -541,14 +541,13 @@ mod tests {
     }
 
     #[test]
-    fn friend_bond_config_migration_adds_column_partial_index_and_backfills() {
+    fn friend_bond_config_migration_adds_column_and_partial_index_without_hardcoded_backfill() {
         let sql = MIGRATIONS[12].sql;
         assert!(sql.contains("ADD COLUMN IF NOT EXISTS is_special_bond boolean NOT NULL DEFAULT false"));
         assert!(sql.contains("CREATE UNIQUE INDEX IF NOT EXISTS friend_links_single_special_bond_idx"));
         assert!(sql.contains("ON friend_links (is_special_bond)"));
         assert!(sql.contains("WHERE is_special_bond = true"));
-        assert!(sql.contains("lower(url) LIKE '%cheese-zzz.cloud%' OR lower(name) = 'kal'"));
-        assert!(sql.contains("AND NOT EXISTS (SELECT 1 FROM friend_links WHERE is_special_bond = true)"));
+        assert!(!sql.to_ascii_lowercase().contains("update friend_links"));
         assert!(!sql.contains("BEGIN;"));
         assert!(!sql.contains("COMMIT;"));
     }

@@ -175,11 +175,11 @@ mod tests {
     #[test]
     fn friend_item_serializes_is_special_bond_as_camel_case() {
         let item = FriendItem {
-            name: "Kal".into(),
-            url: "https://cheese-zzz.cloud".into(),
-            description: "奶酪".into(),
-            avatar_url: "https://cheese-zzz.cloud/favicon.ico".into(),
-            host: "cheese-zzz.cloud".into(),
+            name: "Alice".into(),
+            url: "https://alice.example".into(),
+            description: "示例同行者".into(),
+            avatar_url: "https://alice.example/favicon.ico".into(),
+            host: "alice.example".into(),
             is_special_bond: true,
         };
         let value = serde_json::to_value(&item).unwrap();
