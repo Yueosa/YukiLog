@@ -1,7 +1,7 @@
 /**
  * 管理端友链管理页：<yukilog-admin-friends>
  * - 单栏控制条：实时搜索 + 状态分段（全部 / 已上架 / 待审核 / 异常下架）+ 公开友链页直达 + 一键探测全部 + 添加友链；
- * - 全分辨率自适应双列卡片展柜（每页 8 个，自然高度卡片 + 贴底分页，支持键盘 ←/→ 翻页）；
+ * - 全分辨率自适应双列卡片展柜（按视口高度动态计算每页个数 + 吸底分页，支持键盘 ←/→ 翻页）；
  * - 每张友链卡展示真实圆形头像（本地媒体优先 + 外链回退 + 首字渐变兜底）、24h 健康状态、待审申请邮箱、一键通过上架/暂隐与单卡原地无闪烁探测；
  * - 编辑弹窗支持本地媒体库选头像与外链 URL 实时预览，新建自动递增展示顺位。
  */
@@ -16,10 +16,9 @@ import { toast } from '../../shared/components/toast.js';
 import { openImageViewer } from '../../shared/components/image-viewer.js';
 import { paletteFor } from '../../shared/components/cover.js';
 import { adminApi } from '../api/client.js';
+import { observePageFit } from '../components/page-fit.js';
 import { adminStore } from '../state/store.js';
 import { classifyMediaList } from '../state/media-usage.js';
-
-const PAGE_SIZE = 8;
 
 const sheet = await loadStyleSheet(new URL('./friends.css', import.meta.url));
 
@@ -54,6 +53,8 @@ export class YukilogAdminFriends extends YukilogElement {
   #filter = 'all'; // all | visible | pending | abnormal
   #query = '';
   #page = 1;
+  #pageSize = 8;
+  #pageFit = null;
   #totalPages = 1;
   #checkingIds = new Set();
   #batchProgress = null; // null | { done, total }
@@ -547,7 +548,7 @@ export class YukilogAdminFriends extends YukilogElement {
     const c = ADMIN_COPY.friends;
     const filtered = this.#filteredSorted();
     const total = filtered.length;
-    const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    const totalPages = Math.max(1, Math.ceil(total / this.#pageSize));
     this.#totalPages = totalPages;
     if (this.#page > totalPages) this.#page = totalPages;
 
@@ -574,8 +575,8 @@ export class YukilogAdminFriends extends YukilogElement {
       return;
     }
 
-    const start = (this.#page - 1) * PAGE_SIZE;
-    const pageItems = filtered.slice(start, start + PAGE_SIZE);
+    const start = (this.#page - 1) * this.#pageSize;
+    const pageItems = filtered.slice(start, start + this.#pageSize);
     const mediaMap = new Map(adminStore.media.map((m) => [m.id, m]));
 
     renderInto(
@@ -900,6 +901,31 @@ export class YukilogAdminFriends extends YukilogElement {
 
   onRendered() {
     this.#syncControls();
+
+    let fitReady = false;
+    this.#pageFit = observePageFit(
+      this.$('#friends-grid-host'),
+      {
+        getColumns: () => (window.innerWidth > 960 ? 2 : 1),
+        rowHeight: 168,
+        rowGap: 14,
+        footReserve: 80,
+        minRows: 2,
+        min: 4,
+        max: 24,
+        fallback: 8,
+        signal: this.signal,
+      },
+      (nextSize) => {
+        if (nextSize === this.#pageSize) return;
+        const anchor = (this.#page - 1) * this.#pageSize;
+        this.#pageSize = nextSize;
+        this.#page = Math.floor(anchor / nextSize) + 1;
+        if (fitReady) this.#renderContent(0, false);
+      },
+    );
+    this.#pageFit.measure();
+    fitReady = true;
     this.#renderContent(0, true);
 
     this.$('#friend-search')?.addEventListener(

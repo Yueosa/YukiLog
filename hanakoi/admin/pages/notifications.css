@@ -309,8 +309,11 @@
   color: var(--yk-color-white);
 }
 
-/* 底部自适应贴底翻页栏 */
+/* 底部自适应吸底翻页栏 */
 .showcase-foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 8;
   margin-top: auto;
   flex: none;
   display: grid;
@@ -318,6 +321,8 @@
   align-items: center;
   gap: var(--yk-space-3);
   min-height: 44px;
+  padding: var(--yk-space-2-5) 0 var(--yk-space-1);
+  background: linear-gradient(to top, var(--yk-color-page) 74%, transparent);
 }
 
 .foot-count {

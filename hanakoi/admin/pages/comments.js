@@ -25,9 +25,8 @@ import { COMMON_COPY } from '../../shared/copy/common.js';
 import { paletteFor } from '../../shared/components/cover.js';
 import { openImageViewer } from '../../shared/components/image-viewer.js';
 import { adminApi } from '../api/client.js';
+import { observePageFit } from '../components/page-fit.js';
 import { adminStore } from '../state/store.js';
-
-const PAGE_SIZE = 6;
 
 const sheet = await loadStyleSheet(new URL('./comments.css', import.meta.url));
 const commentMediaSheet = await loadStyleSheet(
@@ -58,6 +57,8 @@ export class YukilogAdminComments extends YukilogElement {
   #sort = 'newest'; // newest | oldest
   #query = '';
   #page = 1;
+  #pageSize = 6;
+  #pageFit = null;
   #totalPages = 1;
   #pendingDeleteId = null;
 
@@ -399,7 +400,7 @@ export class YukilogAdminComments extends YukilogElement {
     const { artMap, dynMap, cmMap } = this.#buildLookups();
     const filtered = this.#filteredSorted(artMap, dynMap);
     const total = filtered.length;
-    const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    const totalPages = Math.max(1, Math.ceil(total / this.#pageSize));
     this.#totalPages = totalPages;
     if (this.#page > totalPages) this.#page = totalPages;
 
@@ -426,8 +427,8 @@ export class YukilogAdminComments extends YukilogElement {
       return;
     }
 
-    const start = (this.#page - 1) * PAGE_SIZE;
-    const pageItems = filtered.slice(start, start + PAGE_SIZE);
+    const start = (this.#page - 1) * this.#pageSize;
+    const pageItems = filtered.slice(start, start + this.#pageSize);
     const ownerAvatarUrl = adminStore.publicSite?.avatarUrl || '/api/public/avatar';
 
     renderInto(
@@ -631,6 +632,31 @@ export class YukilogAdminComments extends YukilogElement {
   onRendered() {
     this.#syncControls();
     this.#renderTargets();
+
+    let fitReady = false;
+    this.#pageFit = observePageFit(
+      this.$('#cm-list-host'),
+      {
+        getColumns: () => 1,
+        rowHeight: 152,
+        rowGap: 12,
+        footReserve: 80,
+        minRows: 3,
+        min: 4,
+        max: 20,
+        fallback: 6,
+        signal: this.signal,
+      },
+      (nextSize) => {
+        if (nextSize === this.#pageSize) return;
+        const anchor = (this.#page - 1) * this.#pageSize;
+        this.#pageSize = nextSize;
+        this.#page = Math.floor(anchor / nextSize) + 1;
+        if (fitReady) this.#renderList(0, false);
+      },
+    );
+    this.#pageFit.measure();
+    fitReady = true;
     this.#renderList(0, true);
 
     this.$('#cm-search')?.addEventListener(

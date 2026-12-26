@@ -1,7 +1,7 @@
 /**
  * 管理端文章列表页：<yukilog-admin-articles>
  * - 单栏紧凑控制条（搜索 / 状态分段 / 分类 / 系列 / 排序 / 重置 / 写新文章），持久化不丢焦；
- * - 全分辨率自适应弹性展柜（每页 12 篇，自然高度卡片 + 4/3/2/1 响应式列数 + 贴底分页，支持键盘 ←/→ 翻页）；
+ * - 全分辨率自适应弹性展柜（按视口高度动态计算每页篇数 + 4/3/2/1 响应式列数 + 吸底分页，支持键盘 ←/→ 翻页）；
  * - 精选/发布/撤回走单卡原地 DOM 更新，绝不触发整页重绘与封面闪烁。
  */
 
@@ -13,9 +13,9 @@ import { navigateHash } from '../../shared/core/router.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
 import { adminApi } from '../api/client.js';
+import { observePageFit } from '../components/page-fit.js';
 import { adminStore } from '../state/store.js';
 
-const PAGE_SIZE = 12;
 const NONE_SERIES = '__none__';
 
 const sheet = await loadStyleSheet(new URL('./articles.css', import.meta.url));
@@ -36,6 +36,8 @@ export class YukilogAdminArticles extends YukilogElement {
   #sort = 'updated_desc';
   #query = '';
   #page = 1;
+  #pageSize = 9;
+  #pageFit = null;
   #totalPages = 1;
   #pendingDelete = null;
   #lastVersion = -1;
@@ -362,7 +364,7 @@ export class YukilogAdminArticles extends YukilogElement {
     const c = ADMIN_COPY.articles;
     const filtered = this.#filteredSorted();
     const total = filtered.length;
-    const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    const totalPages = Math.max(1, Math.ceil(total / this.#pageSize));
     this.#totalPages = totalPages;
     if (this.#page > totalPages) this.#page = totalPages;
 
@@ -391,8 +393,8 @@ export class YukilogAdminArticles extends YukilogElement {
       return;
     }
 
-    const start = (this.#page - 1) * PAGE_SIZE;
-    const pageItems = filtered.slice(start, start + PAGE_SIZE);
+    const start = (this.#page - 1) * this.#pageSize;
+    const pageItems = filtered.slice(start, start + this.#pageSize);
     const catMap = new Map(adminStore.categories.map((item) => [item.id, item.name]));
     const seriesMap = new Map(adminStore.series.map((item) => [item.id, item.name]));
     const mediaMap = new Map(adminStore.media.map((m) => [m.id, m]));
@@ -642,6 +644,34 @@ export class YukilogAdminArticles extends YukilogElement {
 
   onRendered() {
     this.#syncControls();
+
+    let fitReady = false;
+    this.#pageFit = observePageFit(
+      this.$('#art-grid-host'),
+      {
+        getColumns: () => {
+          const w = window.innerWidth;
+          return w >= 1440 ? 4 : w >= 900 ? 3 : w >= 580 ? 2 : 1;
+        },
+        rowHeight: 332,
+        rowGap: 14,
+        footReserve: 80,
+        minRows: 2,
+        min: 4,
+        max: 24,
+        fallback: 9,
+        signal: this.signal,
+      },
+      (nextSize) => {
+        if (nextSize === this.#pageSize) return;
+        const anchor = (this.#page - 1) * this.#pageSize;
+        this.#pageSize = nextSize;
+        this.#page = Math.floor(anchor / nextSize) + 1;
+        if (fitReady) this.#renderContent(0, false);
+      },
+    );
+    this.#pageFit.measure();
+    fitReady = true;
     this.#renderContent(0, true);
 
     this.$('#art-search')?.addEventListener(

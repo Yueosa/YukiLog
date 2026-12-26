@@ -1,7 +1,7 @@
 /**
  * 管理端动态列表页：<yukilog-admin-dynamics>
  * - 单栏紧凑控制条（搜索 / 状态分段 / 心情筛选 / 4 档时间排序 / 重置 / 发新动态），持久化不丢焦；
- * - 全分辨率自适应弹性展柜（每页 12 条，自然高度 3/2/1 列卡片 + 贴底分页，支持键盘 ←/→ 翻页）；
+ * - 全分辨率自适应弹性展柜（按视口高度动态计算每页条数，3/2/1 列卡片 + 吸底分页，支持键盘 ←/→ 翻页）；
  * - 已发布卡片右上直达公开动态页（/dynamics/<短ID>），配图点击进全屏灯箱画廊，发布/撤回走单卡原地 DOM 更新。
  */
 
@@ -20,9 +20,8 @@ import { COMMON_COPY } from '../../shared/copy/common.js';
 import { openImageViewer } from '../../shared/components/image-viewer.js';
 import { toast } from '../../shared/components/toast.js';
 import { adminApi } from '../api/client.js';
+import { observePageFit } from '../components/page-fit.js';
 import { adminStore } from '../state/store.js';
-
-const PAGE_SIZE = 12;
 
 const sheet = await loadStyleSheet(new URL('./dynamics.css', import.meta.url));
 
@@ -51,6 +50,8 @@ export class YukilogAdminDynamics extends YukilogElement {
   #sort = 'published_desc'; // published_desc | published_asc | updated_desc | created_desc
   #query = '';
   #page = 1;
+  #pageSize = 9;
+  #pageFit = null;
   #totalPages = 1;
   #pendingDelete = null;
 
@@ -381,7 +382,7 @@ export class YukilogAdminDynamics extends YukilogElement {
     const c = ADMIN_COPY.dynamics;
     const filtered = this.#filteredSorted();
     const total = filtered.length;
-    const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    const totalPages = Math.max(1, Math.ceil(total / this.#pageSize));
     this.#totalPages = totalPages;
     if (this.#page > totalPages) this.#page = totalPages;
 
@@ -412,8 +413,8 @@ export class YukilogAdminDynamics extends YukilogElement {
       return;
     }
 
-    const start = (this.#page - 1) * PAGE_SIZE;
-    const pageItems = filtered.slice(start, start + PAGE_SIZE);
+    const start = (this.#page - 1) * this.#pageSize;
+    const pageItems = filtered.slice(start, start + this.#pageSize);
     const mediaMap = new Map(adminStore.media.map((m) => [m.id, m]));
     const byId = new Map(pageItems.map((d) => [d.id, d]));
 
@@ -599,6 +600,34 @@ export class YukilogAdminDynamics extends YukilogElement {
 
   onRendered() {
     this.#syncControls();
+
+    let fitReady = false;
+    this.#pageFit = observePageFit(
+      this.$('#dyn-grid-host'),
+      {
+        getColumns: () => {
+          const w = window.innerWidth;
+          return w >= 1040 ? 3 : w >= 640 ? 2 : 1;
+        },
+        rowHeight: 236,
+        rowGap: 14,
+        footReserve: 80,
+        minRows: 2,
+        min: 4,
+        max: 24,
+        fallback: 9,
+        signal: this.signal,
+      },
+      (nextSize) => {
+        if (nextSize === this.#pageSize) return;
+        const anchor = (this.#page - 1) * this.#pageSize;
+        this.#pageSize = nextSize;
+        this.#page = Math.floor(anchor / nextSize) + 1;
+        if (fitReady) this.#renderContent(0, false);
+      },
+    );
+    this.#pageFit.measure();
+    fitReady = true;
     this.#renderContent(0, true);
 
     this.$('#dyn-search')?.addEventListener(

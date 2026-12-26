@@ -11,7 +11,7 @@
 ## 目录结构（`hanakoi/admin/`）
 
 - `app.js` / `app.css`：`<yukilog-admin>` 顶层外壳（全屏沉浸式登录页 + 登录后持久化三胶囊浮动顶栏：左「站长身份信息 → 前往公开站」、中「13 项等宽两字 Tab 导航面板含物理弹簧黑滑块与未读角标」、右「退出登录」；`<= 1180px` 紧凑顶栏、`<= 960px` 降级为底部弹出抽屉；建立 `.admin-shell → .admin-main → .admin-stage → 子页 :host` 全链路纵向 Flex 撑高，确保全部列表页跨任意分辨率吃满 `100dvh` 且分页条稳贴底部）；
-- `components/` & `shared/`：管理端共享组件库（`<yukilog-admin-list-page>`、`<yukilog-filter-bar>`）与共享编辑器外壳样式 `shared/editor-shell.css`；
+- `components/` & `shared/`：管理端共享组件库（`<yukilog-admin-list-page>`、`<yukilog-filter-bar>`、`page-fit.js` 动态视口容量计算器）与共享编辑器外壳样式 `shared/editor-shell.css`；全部列表与展柜页基于真实视口可用高度自动适配每页条数并叠加底部 `position: sticky` 分页栏，跨任意分辨率吃满 `100dvh` 且分页常驻底边；
 - `api/client.js`：完整封装全部 `/api/admin/*` 与登录态所需的 `/api/public/site`；
 - `state/store.js`：独立会话、站点信息、未读通知计数与 **SSE 实时事件流**（`EventSource('/api/admin/events')` + `visibilitychange` 切回标签页兜底同步，支持按作用域增量静默拉取与本端写操作自激抑制，新评论与友链申请毫秒级高亮红点并轻提示，绝不打断编辑页草稿）；
 - `styles.css`：引入 `hanakoi/shared/tokens/base.css` 与 `tokens.css`（采用自然窗口滚动配合顶部悬浮三胶囊）；
@@ -26,7 +26,7 @@
   - `categories.js`（`#/categories`，旧 `#/taxonomy` 自动平滑落入）：分类双栏工作台（左栏分类搜索、直观 `↑/↓` 排序、篇数占比条与编辑/删除；右栏展示该分类归属文章、单篇/整批迁移分类、直达公开页 `/articles?category=<slug>` 与共享 `<yukilog-pager>` 分页）；
   - `tags.js`（`#/tags`）：标签双栏工作台（左栏搜索、`全部 / 使用中 / 闲置` 分段、热度排序、一键批量清理闲置标签与 3 列分页标签矩阵；右栏展示关联文章、单篇摘除标签、无损合并标签至目标标签并删除旧标签、直达公开页 `/articles?tag=<slug>`）；
   - `comments.js`（`#/comments`）：评论双栏工作台（左栏自动汇总全站「有评论的文章与动态」索引，含总数、待审提醒与一键直达公开评论区 `↗`；右栏单栏控制条支持按正文/昵称/邮箱/网站/来源搜索、状态分段、来源筛选与时间排序，分页评论流接入共享 `<yukilog-pager>` 与键盘 `←/→`，每条评论渲染多级回退真实头像、仅由服务端鉴权写入的「站长」标、站点域名链接、邮箱与评论附图缩略图（GIF 缩略图直接动、点击灯箱看大图），支持直达公开文章 `#comments` / 动态 `/dynamics/<short_id>` 评论区，审核走单卡原地无重绘更新）；
-  - `media.js`（`#/media`、`#/media?tab=external`）：媒体资产工作台，采用毛玻璃弹簧滑块 `<yukilog-tabs>` 明确分隔「媒体库」与「正文外链扫描」并同步 Hash Tab；媒体库内置等高双联入库舱（3 路并发流水线上传 + `<yukilog-progress>` 实时字节进度 + URL 实时预览拉取）、用途分类（含「未使用 / 已使用 / 疑似重复 / 同图分组」）、最新/体积正倒序排序、「完整适配（默认 `4:3` 棋盘格 `contain` 彻底消除横竖图冲突）/ 铺满裁切（`cover`）」一键切换与方向角标、每页 24 项自适应列宽网格 + 吸底 `<yukilog-pager>`；「未使用」视图支持多选批量删除；被引用媒体删除弹窗改为可点击跳转解除引用并禁用删除按钮；多图批量上传汇总提醒全部相似图；正文外链扫描支持动态深链（`#/dynamics/:id`）、「重新扫描」与一键「拉取并替换正文」闭环；
+  - `media.js`（`#/media`、`#/media?tab=external`）：媒体资产工作台，采用毛玻璃弹簧滑块 `<yukilog-tabs>` 明确分隔「媒体库」与「正文外链扫描」并同步 Hash Tab；媒体库支持图片、视频与常见网页音频（MP3/OGG/WAV/FLAC/M4A/AAC，点击试听、`.ly` 导出 `{type=audio}`），内置等高双联入库舱（3 路并发流水线上传 + `<yukilog-progress>` 实时字节进度 + URL 实时预览拉取）、用途分类（含「未使用 / 已使用 / 疑似重复 / 同图分组」）、最新/体积正倒序排序、「完整适配（默认 `4:3` 棋盘格 `contain` 彻底消除横竖图冲突）/ 铺满裁切（`cover`）」一键切换与方向角标、动态视口适配分页网格 + 吸底 `<yukilog-pager>`；「未使用」视图支持多选批量删除；被引用媒体删除弹窗改为可点击跳转解除引用并禁用删除按钮；多图批量上传汇总提醒全部相似图；正文外链扫描（含图片/视频/音频外链）支持等宽操作栏、动态深链（`#/dynamics/:id`）、「重新扫描」与一键「拉取并替换正文」闭环；
   - `friends.js`（`#/friends`）：友链展柜（单栏控制条支持搜索、`全部 / 已上架 / 待审核 / 异常下架` 弹簧分段、「公开友链页 ↗」直达入口与「一键探测」批量并发巡检；自然高度双列/单列响应式卡片与吸底 `<yukilog-pager>` 翻页）；
   - `notifications.js`（`#/notifications`、`#/notifications?tab=settings`）：站内消息与邮件提醒顶部双 Tab 工作台（顶部 `<yukilog-tabs>` 清晰分离「收件箱」与「邮件提醒设置」并附实时开关徽标与实时搜索框，彻底解决窄/竖屏设置被挤到列表底部的痛点；收件箱全宽展示、支持 2 行截断 + 点击展开全文、`article_like` 通知直达前台文章页，底部 `<yukilog-pager>` 稳贴底边；状态页 `#btn-mail-settings` 直跳 `#/notifications?tab=settings`）；
   - `subscriptions.js`（`#/subscriptions`）：订阅与投递双 Tab 工作台（吸底 `<yukilog-pager>`；投递记录准确区分 `confirm_subscription` 确认信、`comment_reply` 评论回复通知与文章/系列/动态更新，单行原地重试/取消）；

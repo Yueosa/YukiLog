@@ -521,6 +521,8 @@ export const ADMIN_COPY = Object.freeze({
     gifBadge: 'GIF',
     videoBadge: '视频',
     videoPreviewTitle: '视频预览',
+    audioBadge: '音频',
+    audioPreviewTitle: '音频预览',
     extFilters: Object.freeze({
       all: '全部',
       image: '图片',
@@ -532,7 +534,7 @@ export const ADMIN_COPY = Object.freeze({
     }),
     uploadFile: '上传文件',
     dropTitle: '点击选择文件，或拖入 / 粘贴图片到此入库',
-    dropHint: '支持 JPG · PNG · WebP · GIF · AVIF · MP4 · WebM（可一次多选）',
+    dropHint: '支持 JPG · PNG · WebP · GIF · AVIF · MP4 · WebM · MP3 · OGG · WAV · FLAC · M4A（可一次多选）',
     uploadingProgress: (done, total) => `正在上传 ${done} / ${total}…`,
     uploadingPercent: (done, total, pct) => `正在上传 ${done} / ${total} · ${pct}%`,
     uploadingProcessing: (done, total) => `服务端处理中 ${done} / ${total}…`,

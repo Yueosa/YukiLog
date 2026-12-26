@@ -1,7 +1,7 @@
 /**
  * 管理端系列列表页：<yukilog-admin-series>
  * - 单栏紧凑控制条（搜索 / 精选分段 / 排序 / 重置 / 新建系列），持久化不丢焦；
- * - 全分辨率自适应弹性展柜（每页 12 个，自然高度卡片 + 4/3/2/1 响应式列数 + 贴底分页，支持键盘 ←/→ 翻页）；
+ * - 全分辨率自适应弹性展柜（按视口高度动态计算每页个数 + 4/3/2/1 响应式列数 + 吸底分页，支持键盘 ←/→ 翻页）；
  * - 切换精选走单卡原地 DOM 更新，点击进入独立编辑与可视化分章编排工作台（#/series/:id）。
  */
 
@@ -12,9 +12,8 @@ import { navigateHash } from '../../shared/core/router.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
 import { adminApi } from '../api/client.js';
+import { observePageFit } from '../components/page-fit.js';
 import { adminStore } from '../state/store.js';
-
-const PAGE_SIZE = 12;
 
 const sheet = await loadStyleSheet(new URL('./series.css', import.meta.url));
 
@@ -26,6 +25,8 @@ export class YukilogAdminSeries extends YukilogElement {
   #sort = 'count_desc'; // count_desc | name_asc | featured_first
   #query = '';
   #page = 1;
+  #pageSize = 9;
+  #pageFit = null;
   #totalPages = 1;
   #pendingDelete = null;
 
@@ -248,7 +249,7 @@ export class YukilogAdminSeries extends YukilogElement {
     const c = ADMIN_COPY.series;
     const filtered = this.#filteredSorted();
     const total = filtered.length;
-    const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    const totalPages = Math.max(1, Math.ceil(total / this.#pageSize));
     this.#totalPages = totalPages;
     if (this.#page > totalPages) this.#page = totalPages;
 
@@ -279,8 +280,8 @@ export class YukilogAdminSeries extends YukilogElement {
       return;
     }
 
-    const start = (this.#page - 1) * PAGE_SIZE;
-    const pageItems = filtered.slice(start, start + PAGE_SIZE);
+    const start = (this.#page - 1) * this.#pageSize;
+    const pageItems = filtered.slice(start, start + this.#pageSize);
     const mediaMap = new Map(adminStore.media.map((m) => [m.id, m]));
 
     renderInto(
@@ -437,6 +438,34 @@ export class YukilogAdminSeries extends YukilogElement {
 
   onRendered() {
     this.#syncControls();
+
+    let fitReady = false;
+    this.#pageFit = observePageFit(
+      this.$('#series-grid-host'),
+      {
+        getColumns: () => {
+          const w = window.innerWidth;
+          return w >= 1440 ? 4 : w >= 900 ? 3 : w >= 580 ? 2 : 1;
+        },
+        rowHeight: 310,
+        rowGap: 14,
+        footReserve: 80,
+        minRows: 2,
+        min: 4,
+        max: 24,
+        fallback: 9,
+        signal: this.signal,
+      },
+      (nextSize) => {
+        if (nextSize === this.#pageSize) return;
+        const anchor = (this.#page - 1) * this.#pageSize;
+        this.#pageSize = nextSize;
+        this.#page = Math.floor(anchor / nextSize) + 1;
+        if (fitReady) this.#renderContent(0, false);
+      },
+    );
+    this.#pageFit.measure();
+    fitReady = true;
     this.#renderContent(0, true);
 
     this.$('#series-search')?.addEventListener(

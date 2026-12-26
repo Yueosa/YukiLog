@@ -15,9 +15,8 @@ import { navigateHash } from '../../shared/core/router.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
 import { adminApi } from '../api/client.js';
+import { observePageFit } from '../components/page-fit.js';
 import { adminStore } from '../state/store.js';
-
-const PAGE_SIZE = 7;
 
 const KIND_META = Object.freeze({
   comment: { icon: 'comment', tone: 'sky', labelKey: 'kindComment' },
@@ -79,6 +78,8 @@ export class YukilogAdminNotifications extends YukilogElement {
   #unreadOnly = false;
   #query = '';
   #page = 1;
+  #pageSize = 8;
+  #pageFit = null;
   #totalPages = 1;
   #expandedIds = new Set();
   #settingsDraft = null;
@@ -159,6 +160,7 @@ export class YukilogAdminNotifications extends YukilogElement {
   onDisconnect() {
     this.#resizeObserver?.disconnect();
     this.#resizeObserver = null;
+    this.#pageFit = null;
   }
 
   #goPage(next) {
@@ -223,6 +225,7 @@ export class YukilogAdminNotifications extends YukilogElement {
     this.$('#settings-pane')?.classList.toggle('is-hidden', isInbox);
     this.$('#noti-search')?.classList.toggle('is-hidden', !isInbox);
     if (isInbox) {
+      this.#pageFit?.measure();
       requestAnimationFrame(() => this.#syncExpandableMessages());
     }
   }
@@ -485,7 +488,7 @@ export class YukilogAdminNotifications extends YukilogElement {
     const c = ADMIN_COPY.notifications;
     const filtered = this.#filtered();
     const total = filtered.length;
-    const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    const totalPages = Math.max(1, Math.ceil(total / this.#pageSize));
     this.#totalPages = totalPages;
     if (this.#page > totalPages) this.#page = totalPages;
 
@@ -510,8 +513,8 @@ export class YukilogAdminNotifications extends YukilogElement {
       return;
     }
 
-    const start = (this.#page - 1) * PAGE_SIZE;
-    const pageItems = filtered.slice(start, start + PAGE_SIZE);
+    const start = (this.#page - 1) * this.#pageSize;
+    const pageItems = filtered.slice(start, start + this.#pageSize);
 
     renderInto(
       listHost,
@@ -784,10 +787,35 @@ export class YukilogAdminNotifications extends YukilogElement {
     this.#syncTabs();
     this.#syncTabPanes();
     this.#syncInboxControls();
+
+    let fitReady = false;
+    const listHost = this.$('#noti-list-host');
+    this.#pageFit = observePageFit(
+      listHost,
+      {
+        getColumns: () => 1,
+        rowHeight: 98,
+        rowGap: 10,
+        footReserve: 80,
+        minRows: 4,
+        min: 5,
+        max: 24,
+        fallback: 8,
+        signal: this.signal,
+      },
+      (nextSize) => {
+        if (nextSize === this.#pageSize) return;
+        const anchor = (this.#page - 1) * this.#pageSize;
+        this.#pageSize = nextSize;
+        this.#page = Math.floor(anchor / nextSize) + 1;
+        if (fitReady && this.#tab === 'inbox') this.#renderList(0, false);
+      },
+    );
+    if (this.#tab === 'inbox') this.#pageFit.measure();
+    fitReady = true;
     this.#renderList(0, true);
     this.#syncSettingsForm();
 
-    const listHost = this.$('#noti-list-host');
     if (listHost && typeof ResizeObserver === 'function') {
       this.#resizeObserver?.disconnect();
       this.#resizeObserver = new ResizeObserver(() => this.#syncExpandableMessages());
