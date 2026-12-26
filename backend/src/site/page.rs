@@ -50,11 +50,11 @@ use crate::error::AppError;
       <a class="mode-switch" href="?render_preference=spa">沉浸版 ↗</a>
     </div>
   </nav>
-  <aside id="ssr-compat-notice" class="compat-notice" role="status" hidden><div class="compat-notice-inner"><span>当前浏览器环境暂不满足沉浸版要求，已自动切换至书简版阅读。遇到显示或交互异常可查看 <a href="/articles/browsing-issues?ssr=1">《浏览本站时遇到的问题》</a>。</span></div></aside>
+  <aside id="ssr-compat-notice" class="compat-notice" role="status" hidden><div class="compat-notice-inner"><span>当前浏览器环境暂不满足沉浸版要求，已自动切换至书简版阅读。遇到显示或交互异常可查看 <a href="/articles/browsing-issues?ssr=1">《站点浏览帮助手册》</a>。</span></div></aside>
   <script>(function(){try{if(/[?&]compat_fallback=1(?:&|$)/.test(window.location.search)){var el=document.getElementById('ssr-compat-notice');if(el)el.hidden=false;}}catch(_){}})();</script>
   <main><div class="page">{{ content|safe }}</div></main>
   {% if site.mail_enabled %}<section class="subscribe" id="subscribe"><form method="post" action="/subscriptions"><strong>订阅更新</strong><input type="email" name="email" required maxlength="254" autocomplete="email" placeholder="you@example.com"><label><input type="checkbox" name="articles" checked>文章</label><label><input type="checkbox" name="series" checked>系列</label><label><input type="checkbox" name="dynamics">动态</label><button type="submit">订阅</button></form></section>{% endif %}
-  <footer class="site-footer"><span>© {{ site.owner_name }} · YukiLog · CC BY-NC-SA 4.0</span><span><a href="?render_preference=spa">切换沉浸版</a> · <a href="/articles/browsing-issues?ssr=1">浏览遇到问题</a> · <a href="/feed.xml">RSS</a>{% if site.mail_enabled %} · <a href="#subscribe">邮件订阅</a>{% endif %}</span></footer>
+  <footer class="site-footer"><span>© {{ site.owner_name }} · YukiLog · CC BY-NC-SA 4.0</span><span><a href="?render_preference=spa">切换沉浸版</a> · <a href="/articles/browsing-issues?ssr=1">浏览帮助手册</a> · <a href="/feed.xml">RSS</a>{% if site.mail_enabled %} · <a href="#subscribe">邮件订阅</a>{% endif %}</span></footer>
 </body>
 </html>"##,
     ext = "html"

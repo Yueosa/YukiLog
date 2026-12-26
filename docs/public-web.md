@@ -13,7 +13,7 @@
 
 壳 HTML 由后端直接拼出 `<title>`、`<meta name="description">`、真实站点头像 favicon、同步 ES5 浏览器能力探针、`/static/shared/tokens/tokens.css`、`/static/public/styles.css`、首帧 0ms 纯 HTML/CSS 开屏加载幕 `#yk-boot-prelude`（消除云端冷启脚本下载期白屏，JS 就绪后由 `<yukilog-prelude>` 原位无缝接管）、`<script type="module" src="/static/public/app.js">` 与 `<yukilog-app></yukilog-app>`，并在 `<noscript>` 内隐藏开屏并提供当前路径的 `?ssr=1` 无脚本降级链接。
 
-- **客户端能力门禁与双向引导**：沉浸版 `<head>` 首条同步 ES5 脚本会检测 Web Components / Shadow DOM / `adoptedStyleSheets` / CSS `color-mix()` / Web Animations API / `ResizeObserver` / `IntersectionObserver` / `fetch` / ES Modules（以及未显式选择沉浸版时的省流模式 `saveData`），不满足条件时即刻通过 `location.replace` 携带 `?ssr=1&compat_fallback=1` 无闪屏降级至书简版；书简版顶部 `#ssr-compat-notice` 横幅（以及页脚常驻入口）会引导访客阅读 `/articles/browsing-issues?ssr=1`（《浏览本站时遇到的问题》）；访客从书简版点击「沉浸版 ↗」（`?render_preference=spa` 或 `?ssr=0`）切回沉浸版后，开屏结束后会在底部平滑滑出可关闭的毛玻璃指引胶囊 `.mode-notice`，点击直达 `/articles/browsing-issues`。
+- **客户端能力门禁与双向引导**：沉浸版 `<head>` 首条同步 ES5 脚本会检测 Web Components / Shadow DOM / `adoptedStyleSheets` / CSS `color-mix()` / Web Animations API / `ResizeObserver` / `IntersectionObserver` / `fetch` / ES Modules（以及未显式选择沉浸版时的省流模式 `saveData`），不满足条件时即刻通过 `location.replace` 携带 `?ssr=1&compat_fallback=1` 无闪屏降级至书简版；书简版顶部 `#ssr-compat-notice` 横幅（以及页脚常驻入口）会引导访客阅读 `/articles/browsing-issues?ssr=1`（《站点浏览帮助手册》）；访客从书简版点击「沉浸版 ↗」（`?render_preference=spa` 或 `?ssr=0`）切回沉浸版后，开屏结束后会在底部平滑滑出可关闭的毛玻璃指引胶囊 `.mode-notice`，点击直达 `/articles/browsing-issues`。
 - **动效策略**：沉浸版刻意忽略操作系统性能选项触发的 `prefers-reduced-motion: reduce`（避免 Windows 开启「最佳性能 / 关闭窗口动画」后 Chrome/Firefox 丢失全部转场与入场动画），且不在站内提供动效开关；不满足沉浸版能力的环境统一由书简版承载零动效纯阅读体验。
 
 ## 前端模块结构（`hanakoi/public/`）
