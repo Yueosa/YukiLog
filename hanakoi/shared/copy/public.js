@@ -1,4 +1,5 @@
 /** 公开站互动版（?ssr=0）UI 文案字典。 */
+import { ARCADE_2099_COPY } from './arcade-2099.js';
 
 export const PUBLIC_COPY = Object.freeze({
   nav: Object.freeze({
@@ -521,6 +522,7 @@ export const PUBLIC_COPY = Object.freeze({
         maxTileUnit: (n) => `方块 ${n}`,
         undoDoneToast: '已撤回上一步',
       }),
+      sakura2099: ARCADE_2099_COPY,
     }),
   }),
   footer: Object.freeze({

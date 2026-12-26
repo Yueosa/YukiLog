@@ -186,6 +186,42 @@ export class YukilogArcadeHub extends YukilogElement {
       `;
     }
 
+    if (game.coverKind === 'sakura-2099') {
+      return html`
+        <span class="cover-aurora is-2099" aria-hidden="true"></span>
+        <div class="cover-2099-stage" aria-hidden="true">
+          <svg class="cover-2099-svg" viewBox="0 0 420 260" fill="none">
+            <path class="c99-shield-arc" d="M 38 222 Q 210 194 382 222" />
+            <path class="c99-wave-arc" d="M 116 184 A 118 118 0 0 1 304 184" />
+            <path class="c99-wave-arc is-outer" d="M 82 152 A 164 164 0 0 1 338 152" />
+
+            <line class="c99-laser-glow" x1="210" y1="214" x2="268" y2="82" />
+            <line class="c99-laser-core" x1="210" y1="214" x2="268" y2="82" />
+            <line class="c99-laser-fork" x1="268" y1="82" x2="334" y2="112" />
+            <line class="c99-laser-fork" x1="268" y1="82" x2="220" y2="48" />
+
+            <line class="c99-arrow" x1="202" y1="212" x2="114" y2="92" />
+            <line class="c99-arrow is-sub" x1="206" y1="212" x2="154" y2="62" />
+            <polyline class="c99-arc" points="218,214 176,154 148,136 116,96" />
+
+            <polygon class="c99-boss" points="268,54 288,68 292,90 274,106 252,102 242,82 250,62" />
+            <circle class="c99-boss-core" cx="268" cy="82" r="10" />
+            <polygon class="c99-enemy is-sky" points="114,80 126,92 114,104 102,92" />
+            <polygon class="c99-enemy is-accent" points="334,100 345,108 345,120 334,126 323,120 323,108" />
+            <polygon class="c99-enemy is-warn" points="154,50 163,68 145,68" />
+            <circle class="c99-fireball" cx="318" cy="64" r="14" />
+            <circle class="c99-fireball-core" cx="318" cy="64" r="6" />
+
+            <circle class="c99-turret-halo" cx="210" cy="222" r="28" />
+            <circle class="c99-drone" cx="164" cy="216" r="6" />
+            <circle class="c99-drone is-sakura" cx="256" cy="216" r="6" />
+            <circle class="c99-turret-core" cx="210" cy="222" r="14" />
+          </svg>
+        </div>
+        <span class="cover-scrim" aria-hidden="true"></span>
+      `;
+    }
+
     return html`
       <span class="cover-aurora" aria-hidden="true"></span>
       <span class="cover-fallback-emblem" aria-hidden="true">

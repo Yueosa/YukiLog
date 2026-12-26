@@ -1,6 +1,7 @@
 //! 可插拔电玩厅后端管理服务：游戏插件注册表、通用排行榜查询与成绩反作弊校验。
 
 pub mod sakura_2048;
+pub mod sakura_2099;
 
 use chrono::{DateTime, FixedOffset};
 use sea_orm::{DatabaseConnection, prelude::Uuid};
@@ -50,7 +51,10 @@ pub trait ArcadeGamePlugin: Send + Sync {
 }
 
 /// 全局已注册电玩游戏插件列表（新增游戏只需实现 `ArcadeGamePlugin` 并注册于此）。
-pub static PLUGINS: &[&dyn ArcadeGamePlugin] = &[&sakura_2048::SAKURA_2048_PLUGIN];
+pub static PLUGINS: &[&dyn ArcadeGamePlugin] = &[
+    &sakura_2048::SAKURA_2048_PLUGIN,
+    &sakura_2099::SAKURA_2099_PLUGIN,
+];
 
 /// 按游戏 ID 查找已注册插件；未知游戏返回 `404 NotFound`。
 pub fn find_plugin(game: &str) -> Result<&'static dyn ArcadeGamePlugin, AppError> {
