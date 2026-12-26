@@ -20,7 +20,7 @@ import { confirmModal } from '../../shared/components/confirm-modal.js';
 import { adminApi } from '../api/client.js';
 import { observePageFit } from '../components/page-fit.js';
 import { adminStore } from '../state/store.js';
-import { uploadMediaBatch } from '../state/upload-batch.js';
+import { createMediaUploadQueue } from '../state/upload-batch.js';
 import {
   buildMediaCategoryOptions,
   classifyMediaList,
@@ -267,7 +267,11 @@ export class YukilogAdminMedia extends YukilogElement {
   #fetchPreviewOpen = false;
   #fetching = false;
   #uploadState = null;
-  #uploadAbort = null;
+  #uploadQueue = null;
+  #runFreshCount = 0;
+  #runDupCount = 0;
+  #runSingleDupItem = null;
+  #runSimilarMatches = [];
   #freshIds = new Set();
   #externalRefs = null;
   #loadingExternal = false;
@@ -367,8 +371,9 @@ export class YukilogAdminMedia extends YukilogElement {
 
   onDisconnect() {
     if (this.#previewTimer) clearTimeout(this.#previewTimer);
-    this.#uploadAbort?.abort();
-    this.#uploadAbort = null;
+    this.#uploadQueue?.destroy();
+    this.#uploadQueue = null;
+    this.#uploadState = null;
     this.#stopPreviewMedia();
     this.#libFit?.disconnect();
     this.#libFit = null;
@@ -693,79 +698,94 @@ export class YukilogAdminMedia extends YukilogElement {
     modal.open = true;
   }
 
-  async #uploadFiles(files) {
-    if (!files.length || this.#uploadState) return;
+  #ensureUploadQueue() {
+    if (this.#uploadQueue) return this.#uploadQueue;
     const c = ADMIN_COPY.media;
-    let freshCount = 0;
-    let dupCount = 0;
-    let singleDupItem = null;
-    const similarMatches = [];
-
-    this.#uploadAbort = new AbortController();
-    const signal = this.#uploadAbort.signal;
-
-    try {
-      const summary = await uploadMediaBatch(files, {
-        signal,
-        onProgress: (snapshot) => {
-          this.#uploadState = snapshot;
-          this.#syncDropStatus();
-        },
-        onItemDone: (res) => {
-          const media = this.#stripUploadMeta(res);
-          if (res.duplicated) {
-            dupCount += 1;
-            singleDupItem = media;
-          } else {
-            freshCount += 1;
-            if (res.similar_media?.length) {
-              similarMatches.push({ uploaded: media, similar: res.similar_media });
-            }
+    this.#uploadQueue = createMediaUploadQueue({
+      onProgress: (snapshot) => {
+        this.#uploadState = snapshot;
+        this.#syncDropStatus();
+      },
+      onItemDone: (res) => {
+        const media = this.#stripUploadMeta(res);
+        if (res.duplicated) {
+          this.#runDupCount += 1;
+          this.#runSingleDupItem = media;
+        } else {
+          this.#runFreshCount += 1;
+          if (res.similar_media?.length) {
+            this.#runSimilarMatches.push({ uploaded: media, similar: res.similar_media });
           }
-          this.#markFresh(media.id);
-          this.#category = 'all';
-          this.#page = 1;
-          adminStore.addMedia(media, { skipOverview: true });
-        },
-      });
-
-      if (summary.aborted) {
-        toast.info(c.uploadingCancelled(summary.succeeded));
-      } else if (summary.failed > 0) {
-        const firstErr = summary.errors[0]?.error?.message || '';
-        toast.error(c.uploadPartialFailed(summary.succeeded, summary.failed, firstErr));
-      } else if (files.length === 1 && dupCount === 1 && singleDupItem) {
-        const refsText = describeMediaRefs(this.#findClassifiedById(singleDupItem.id));
-        toast.info(c.duplicatedToast(refsText));
-      } else {
-        const msg = c.uploadedBatchSummary(freshCount, dupCount);
-        if (dupCount > 0) toast.info(msg);
-        else toast.success(msg);
-      }
-
-      if (similarMatches.length > 0 && !summary.aborted) {
-        const first = similarMatches[0];
-        this.#openSimilarModal(first.uploaded, first.similar);
-        if (similarMatches.length > 1) {
-          let maxPct = 0;
-          for (const match of similarMatches) {
-            for (const peer of match.similar || []) {
-              const pct = Number(peer?.similarity) || 0;
-              if (pct > maxPct) maxPct = pct;
-            }
-          }
-          toast.info(c.similarBatchNotice(similarMatches.length, maxPct));
         }
-      }
-    } catch (error) {
-      toast.error(error?.message || c.uploadFailed);
-    } finally {
-      this.#uploadState = null;
-      this.#uploadAbort = null;
-      this.#syncDropStatus();
-      const input = this.$('#file-input');
-      if (input) input.value = '';
+        this.#markFresh(media.id);
+        this.#category = 'all';
+        this.#page = 1;
+        adminStore.addMedia(media, { skipOverview: true });
+      },
+      onAutoResume: (count) => {
+        toast.info(c.uploadAutoResumedToast(count));
+      },
+      onSettled: (summary) => {
+        const freshCount = this.#runFreshCount;
+        const dupCount = this.#runDupCount;
+        const singleDupItem = this.#runSingleDupItem;
+        const similarMatches = this.#runSimilarMatches;
+        this.#runFreshCount = 0;
+        this.#runDupCount = 0;
+        this.#runSingleDupItem = null;
+        this.#runSimilarMatches = [];
+
+        if (summary.aborted) {
+          toast.info(c.uploadingCancelled(summary.succeeded));
+        } else if (summary.failed > 0) {
+          const firstErr = summary.errors[0]?.error?.message || '';
+          toast.error(c.uploadPartialFailed(summary.succeeded, summary.failed, firstErr));
+        } else if (summary.total === 1 && dupCount === 1 && singleDupItem) {
+          const refsText = describeMediaRefs(this.#findClassifiedById(singleDupItem.id));
+          toast.info(c.duplicatedToast(refsText));
+        } else if (summary.succeeded > 0) {
+          const msg = c.uploadedBatchSummary(freshCount, dupCount);
+          if (dupCount > 0) toast.info(msg);
+          else toast.success(msg);
+        }
+
+        if (similarMatches.length > 0 && !summary.aborted) {
+          const first = similarMatches[0];
+          this.#openSimilarModal(first.uploaded, first.similar);
+          if (similarMatches.length > 1) {
+            let maxPct = 0;
+            for (const match of similarMatches) {
+              for (const peer of match.similar || []) {
+                const pct = Number(peer?.similarity) || 0;
+                if (pct > maxPct) maxPct = pct;
+              }
+            }
+            toast.info(c.similarBatchNotice(similarMatches.length, maxPct));
+          }
+        }
+        this.#uploadState = this.#uploadQueue?.getSnapshot() || null;
+        this.#syncDropStatus();
+      },
+    });
+    return this.#uploadQueue;
+  }
+
+  #uploadFiles(files) {
+    const list = [...(files || [])].filter(Boolean);
+    if (!list.length) return;
+    const queue = this.#ensureUploadQueue();
+    const { added, appended } = queue.enqueue(list);
+    if (appended && added > 0) {
+      toast.info(ADMIN_COPY.media.uploadingAppendedToast(added));
     }
+  }
+
+  #retryFailedUploads() {
+    this.#uploadQueue?.retryFailed();
+  }
+
+  #clearFailedUploads() {
+    this.#uploadQueue?.clearFailed();
   }
 
   async #doFetchUrl() {
@@ -991,26 +1011,65 @@ export class YukilogAdminMedia extends YukilogElement {
     const statsEl = this.$('#drop-stats');
     const bar = this.$('#drop-progress');
     const cancelBtn = this.$('#drop-cancel-btn');
+    const retryBtn = this.$('#drop-retry-btn');
+    const retryLabel = this.$('#drop-retry-label');
+    const clearBtn = this.$('#drop-clear-failed-btn');
     const st = this.#uploadState;
 
-    zone?.classList.toggle('is-uploading', Boolean(st));
-    if (!st) {
-      if (titleEl) titleEl.textContent = c.dropTitle;
-      if (hintEl) hintEl.textContent = c.dropHint;
-      if (statsEl) statsEl.textContent = '';
+    const isActive = Boolean(st?.active);
+    const hasFailed = !isActive && Number(st?.failedCount) > 0;
+    const isOffline = isActive && Boolean(st.offlineWaiting);
+    const isRetrying = isActive && !isOffline && Boolean(st.retrying);
+
+    zone?.classList.toggle('is-uploading', isActive);
+    zone?.classList.toggle('is-offline', isOffline);
+    zone?.classList.toggle('is-retrying', isRetrying);
+    zone?.classList.toggle('is-has-failed', hasFailed);
+
+    if (!isActive) {
       if (bar) {
         bar.value = 0;
         bar.removeAttribute('processing');
+        bar.removeAttribute('indeterminate');
+        bar.removeAttribute('tone');
+      }
+      if (statsEl) {
+        statsEl.textContent = '';
+        statsEl.classList.add('is-hidden');
       }
       cancelBtn?.classList.add('is-hidden');
+
+      if (hasFailed) {
+        if (titleEl) titleEl.textContent = c.uploadFailedBannerTitle(st.failedCount);
+        if (hintEl) hintEl.textContent = c.uploadFailedBannerHint(st.lastFailedName, st.lastFailedMessage);
+        if (retryLabel) retryLabel.textContent = c.retryFailedAction(st.failedCount);
+        retryBtn?.classList.remove('is-hidden');
+        clearBtn?.classList.remove('is-hidden');
+      } else {
+        if (titleEl) titleEl.textContent = c.dropTitle;
+        if (hintEl) hintEl.textContent = c.dropHint;
+        retryBtn?.classList.add('is-hidden');
+        clearBtn?.classList.add('is-hidden');
+      }
       return;
     }
 
+    retryBtn?.classList.add('is-hidden');
+    clearBtn?.classList.add('is-hidden');
+    cancelBtn?.classList.remove('is-hidden');
+
     if (titleEl) {
-      titleEl.textContent = st.processing
-        ? c.uploadingProcessing(st.done, st.total)
-        : c.uploadingPercent(st.done, st.total, st.percent);
+      if (isOffline) {
+        titleEl.textContent = c.uploadingOfflineTitle(st.done, st.total);
+      } else if (isRetrying && st.retryInfo) {
+        titleEl.textContent = c.uploadingRetryingTitle(st.retryInfo.attempt, st.retryInfo.max, st.done, st.total);
+      } else if (st.processing) {
+        titleEl.textContent = c.uploadingProcessing(st.done, st.total);
+      } else {
+        titleEl.textContent = c.uploadingPercent(st.done, st.total, st.percent);
+      }
     }
+
     if (statsEl) {
       const speedText = st.bytesPerSec >= 1024 ? `${formatBytes(st.bytesPerSec)}/s` : '';
       statsEl.textContent = c.uploadingTransferMeta(
@@ -1018,19 +1077,30 @@ export class YukilogAdminMedia extends YukilogElement {
         formatBytes(st.totalBytes),
         speedText,
       );
+      statsEl.classList.remove('is-hidden');
     }
+
     if (hintEl) {
-      hintEl.textContent = st.processing
-        ? c.uploadingProcessingHint
-        : st.activeNames.length
-          ? c.uploadingActiveFiles(st.activeNames)
-          : c.dropHint;
+      if (isOffline) {
+        hintEl.textContent = c.uploadingOfflineHint;
+      } else if (isRetrying && st.retryInfo) {
+        hintEl.textContent = c.uploadingRetryingHint(st.retryInfo.name);
+      } else if (st.processing) {
+        hintEl.textContent = c.uploadingProcessingHint;
+      } else if (st.activeNames.length) {
+        hintEl.textContent = c.uploadingActiveFiles(st.activeNames);
+      } else {
+        hintEl.textContent = c.uploadingAppendHint;
+      }
     }
+
     if (bar) {
       bar.value = st.percent;
       bar.toggleAttribute('processing', Boolean(st.processing));
+      bar.toggleAttribute('indeterminate', isOffline);
+      if (isOffline || isRetrying) bar.setAttribute('tone', 'warn');
+      else bar.removeAttribute('tone');
     }
-    cancelBtn?.classList.remove('is-hidden');
   }
 
   #syncFetchButton() {
@@ -2031,10 +2101,21 @@ export class YukilogAdminMedia extends YukilogElement {
             <div class="drop-text">
               <div class="drop-head-row">
                 <strong id="drop-title">${c.dropTitle}</strong>
-                <span class="drop-stats" id="drop-stats"></span>
-                <yukilog-button class="drop-cancel is-hidden" id="drop-cancel-btn" tone="ghost" size="sm" pill>
-                  ${COMMON_COPY.actions.cancel}
-                </yukilog-button>
+                <div class="drop-tail">
+                  <span class="drop-stats is-hidden" id="drop-stats"></span>
+                  <div class="drop-actions">
+                    <yukilog-button class="drop-retry is-hidden" id="drop-retry-btn" tone="primary" size="xs" pill>
+                      <yukilog-icon name="refresh" size="12"></yukilog-icon>
+                      <span id="drop-retry-label"></span>
+                    </yukilog-button>
+                    <yukilog-button class="drop-clear is-hidden" id="drop-clear-failed-btn" tone="ghost" size="xs" pill>
+                      ${c.clearFailedAction}
+                    </yukilog-button>
+                    <yukilog-button class="drop-cancel is-hidden" id="drop-cancel-btn" tone="ghost" size="xs" pill>
+                      ${COMMON_COPY.actions.cancel}
+                    </yukilog-button>
+                  </div>
+                </div>
               </div>
               <yukilog-progress class="drop-progress" id="drop-progress" size="sm" value="0"></yukilog-progress>
               <span class="drop-hint" id="drop-hint">${c.dropHint}</span>
@@ -2285,21 +2366,37 @@ export class YukilogAdminMedia extends YukilogElement {
       { signal: this.signal },
     );
 
-    // 拖拽 & 点击上传舱
+    // 拖拽 & 点击上传舱（支持上传途中继续点击、拖入或粘贴追加，以及失败后一键重试）
     const dropZone = this.$('#drop-zone');
     const fileInput = this.$('#file-input');
     this.$('#drop-cancel-btn')?.addEventListener(
       'click',
       (e) => {
         e.stopPropagation();
-        this.#uploadAbort?.abort();
+        this.#uploadQueue?.abort();
+      },
+      { signal: this.signal },
+    );
+    this.$('#drop-retry-btn')?.addEventListener(
+      'click',
+      (e) => {
+        e.stopPropagation();
+        this.#retryFailedUploads();
+      },
+      { signal: this.signal },
+    );
+    this.$('#drop-clear-failed-btn')?.addEventListener(
+      'click',
+      (e) => {
+        e.stopPropagation();
+        this.#clearFailedUploads();
       },
       { signal: this.signal },
     );
     dropZone?.addEventListener(
       'click',
       (e) => {
-        if (this.#uploadState || e.target?.closest?.('#drop-cancel-btn')) return;
+        if (e.target?.closest?.('.drop-actions')) return;
         fileInput?.click();
       },
       { signal: this.signal },
@@ -2307,7 +2404,7 @@ export class YukilogAdminMedia extends YukilogElement {
     dropZone?.addEventListener(
       'keydown',
       (e) => {
-        if (this.#uploadState) return;
+        if (e.target?.closest?.('.drop-actions')) return;
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
           fileInput?.click();
@@ -2319,7 +2416,7 @@ export class YukilogAdminMedia extends YukilogElement {
       'dragover',
       (e) => {
         e.preventDefault();
-        if (!this.#uploadState) dropZone.classList.add('is-dragover');
+        dropZone.classList.add('is-dragover');
       },
       { signal: this.signal },
     );
@@ -2335,9 +2432,8 @@ export class YukilogAdminMedia extends YukilogElement {
       (e) => {
         e.preventDefault();
         dropZone.classList.remove('is-dragover');
-        if (this.#uploadState) return;
         const files = [...(e.dataTransfer?.files || [])];
-        if (files.length) void this.#uploadFiles(files);
+        if (files.length) this.#uploadFiles(files);
       },
       { signal: this.signal },
     );
@@ -2346,7 +2442,8 @@ export class YukilogAdminMedia extends YukilogElement {
       'change',
       () => {
         const files = [...(fileInput.files || [])];
-        if (files.length) void this.#uploadFiles(files);
+        fileInput.value = '';
+        if (files.length) this.#uploadFiles(files);
       },
       { signal: this.signal },
     );

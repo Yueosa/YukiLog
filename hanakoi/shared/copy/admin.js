@@ -370,9 +370,20 @@ export const ADMIN_COPY = Object.freeze({
     uploadingProcessing: (done, total) => `服务端处理中 ${done} / ${total}…`,
     uploadingTransferMeta: (loadedText, totalText, speedText) =>
       speedText ? `${loadedText} / ${totalText} · ${speedText}` : `${loadedText} / ${totalText}`,
-    uploadingProcessingHint: '文件已传完，正在生成 WebP 变体与查重…',
+    uploadingProcessingHint: '文件已传完，正在处理变体 · 可继续追加',
     uploadingActiveFiles: (names) =>
-      names.length > 1 ? `正在传输：${names[0]} 等 ${names.length} 个文件` : `正在传输：${names[0]}`,
+      names.length > 1 ? `正在传输：${names[0]} 等 ${names.length} 张 · 可继续追加` : `正在传输：${names[0]} · 可继续追加`,
+    uploadingAppendHint: '可继续点击、拖入或粘贴追加',
+    uploadingAppendedToast: (n) => `已追加 ${n} 张图片到上传队列`,
+    uploadingRetryingTitle: (attempt, max, done, total) => `重试中 (${attempt}/${max}) · ${done} / ${total}`,
+    uploadingRetryingHint: (name) => `网络波动，正在重传：${name}`,
+    uploadingOfflineTitle: (done, total) => `网络断开，等待恢复 (${done} / ${total})`,
+    uploadingOfflineHint: '联网后自动续传，期间仍可继续追加',
+    uploadAutoResumedToast: (n) => `网络已恢复，正在自动重试 ${n} 张失败图片`,
+    uploadFailedBannerTitle: (n) => `${n} 张图片上传失败`,
+    uploadFailedBannerHint: (name, reason) => (reason ? `${name}：${reason}` : `${name} 上传失败，可点击重试`),
+    retryFailedAction: (n) => `重试 (${n})`,
+    clearFailedAction: '忽略',
     uploadingCancelled: (done) => (done > 0 ? `已取消剩余上传（已完成 ${done} 个）` : '已取消上传'),
     uploadPartialFailed: (ok, fail, firstErr) =>
       ok > 0
@@ -540,9 +551,25 @@ export const ADMIN_COPY = Object.freeze({
     uploadingProcessing: (done, total) => `服务端处理中 ${done} / ${total}…`,
     uploadingTransferMeta: (loadedText, totalText, speedText) =>
       speedText ? `${loadedText} / ${totalText} · ${speedText}` : `${loadedText} / ${totalText}`,
-    uploadingProcessingHint: '文件已传完，正在生成 WebP 变体与查重…',
+    uploadingProcessingHint: '文件已传完，正在生成变体与查重 · 可继续点击或拖入追加',
     uploadingActiveFiles: (names) =>
-      names.length > 1 ? `正在传输：${names[0]} 等 ${names.length} 个文件` : `正在传输：${names[0]}`,
+      names.length > 1
+        ? `正在传输：${names[0]} 等 ${names.length} 个文件 · 可继续拖入追加`
+        : `正在传输：${names[0]} · 可继续拖入追加`,
+    uploadingAppendHint: '可继续点击、拖入或粘贴追加文件',
+    uploadingAppendedToast: (n) => `已追加 ${n} 个文件到上传队列`,
+    uploadingRetryingTitle: (attempt, max, done, total) => `网络波动，重试中 (${attempt}/${max}) · ${done} / ${total}`,
+    uploadingRetryingHint: (name) => `正在自动重传：${name} · 可继续点击或拖入追加`,
+    uploadingOfflineTitle: (done, total) => `网络已断开，等待自动恢复 (${done} / ${total})`,
+    uploadingOfflineHint: '联网后将自动续传，期间仍可继续点击或拖入追加文件',
+    uploadAutoResumedToast: (n) => `网络已恢复，正在自动续传 ${n} 个失败文件`,
+    uploadFailedBannerTitle: (n) => `${n} 个文件上传失败`,
+    uploadFailedBannerHint: (name, reason) =>
+      reason
+        ? `${name}：${reason}（可点击重试，或继续添加其他文件）`
+        : `${name} 上传失败（可点击重试，或继续添加其他文件）`,
+    retryFailedAction: (n) => `重试失败 (${n})`,
+    clearFailedAction: '忽略',
     uploadingCancelled: (done) => (done > 0 ? `已取消剩余上传（已完成 ${done} 个）` : '已取消上传'),
     uploadPartialFailed: (ok, fail, firstErr) =>
       ok > 0
