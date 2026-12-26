@@ -1,20 +1,114 @@
 :host {
   display: inline-flex;
 }
+
 .badge {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  justify-content: center;
+  gap: var(--yk-space-1);
+  margin: 0;
   padding: 2px 9px;
+  border: 0;
   border-radius: var(--yk-radius-pill);
+  font: inherit;
   font-size: var(--yk-text-xs);
   font-weight: 600;
   line-height: 1.5;
   white-space: nowrap;
 }
-.tone-default { background: var(--yk-color-surface-muted); color: var(--yk-color-ink-muted); }
-.tone-primary { background: var(--yk-color-primary-soft); color: var(--yk-color-primary-strong); }
-.tone-secondary { background: var(--yk-color-secondary-soft); color: var(--yk-color-secondary-strong); }
-.tone-success { background: var(--yk-color-success-soft); color: var(--yk-color-success); }
-.tone-warn { background: var(--yk-color-warn-soft); color: var(--yk-color-warn); }
-.tone-danger { background: var(--yk-color-danger-soft); color: var(--yk-color-danger); }
+
+/* 尺寸阶梯 */
+.size-sm {
+  padding: 2px var(--yk-space-2);
+  line-height: 1.4;
+}
+.size-xs {
+  gap: 3px;
+  padding: 2px var(--yk-space-1-5);
+  font-size: var(--yk-text-2xs);
+  line-height: 1.4;
+}
+
+/* 默认柔和态（variant="soft"） */
+.variant-soft.tone-default { background: var(--yk-color-surface-muted); color: var(--yk-color-ink-muted); }
+.variant-soft.tone-ink { background: var(--yk-color-surface-muted); color: var(--yk-color-ink); }
+.variant-soft.tone-primary { background: var(--yk-color-primary-soft); color: var(--yk-color-primary-strong); }
+.variant-soft.tone-secondary { background: var(--yk-color-secondary-soft); color: var(--yk-color-secondary-strong); }
+.variant-soft.tone-success { background: var(--yk-color-success-soft); color: var(--yk-color-success); }
+.variant-soft.tone-warn { background: var(--yk-color-warn-soft); color: var(--yk-color-warn); }
+.variant-soft.tone-danger { background: var(--yk-color-danger-soft); color: var(--yk-color-danger); }
+
+/* 实色态（variant="solid"） */
+.variant-solid.tone-default,
+.variant-solid.tone-ink,
+.variant-solid.tone-dark { background: var(--yk-color-ink); color: var(--yk-color-white); }
+.variant-solid.tone-light { background: var(--yk-color-surface); color: var(--yk-color-ink); box-shadow: var(--yk-shadow-xs); }
+.variant-solid.tone-primary { background: var(--yk-color-primary-strong); color: var(--yk-color-white); }
+.variant-solid.tone-secondary { background: var(--yk-color-secondary-strong); color: var(--yk-color-white); }
+.variant-solid.tone-success { background: var(--yk-color-success); color: var(--yk-color-white); }
+.variant-solid.tone-warn { background: var(--yk-color-warn); color: var(--yk-color-white); }
+.variant-solid.tone-danger { background: var(--yk-color-danger); color: var(--yk-color-white); }
+
+/* 封面角标磨砂态（variant="glass"） */
+.variant-glass {
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid var(--yk-color-hero-glass-border);
+  background: var(--yk-color-hero-glass);
+  color: var(--yk-color-white);
+}
+.variant-glass.tone-light {
+  border-color: color-mix(in srgb, var(--yk-color-white) 55%, var(--yk-color-border));
+  background: var(--yk-color-surface-glass);
+  color: var(--yk-color-ink);
+}
+.variant-glass.tone-primary {
+  border-color: color-mix(in srgb, var(--yk-color-primary) 45%, transparent);
+  background: color-mix(in srgb, var(--yk-color-primary-strong) 76%, var(--yk-color-hero-bg-bottom));
+  color: var(--yk-color-white);
+}
+.variant-glass.tone-secondary {
+  border-color: color-mix(in srgb, var(--yk-color-secondary) 45%, transparent);
+  background: color-mix(in srgb, var(--yk-color-secondary-strong) 76%, var(--yk-color-hero-bg-bottom));
+  color: var(--yk-color-white);
+}
+.variant-glass.tone-success {
+  border-color: color-mix(in srgb, var(--yk-color-success) 45%, transparent);
+  background: color-mix(in srgb, var(--yk-color-success) 76%, var(--yk-color-hero-bg-bottom));
+  color: var(--yk-color-white);
+}
+.variant-glass.tone-warn {
+  border-color: color-mix(in srgb, var(--yk-color-warn) 45%, transparent);
+  background: color-mix(in srgb, var(--yk-color-warn) 78%, var(--yk-color-hero-bg-bottom));
+  color: var(--yk-color-white);
+}
+.variant-glass.tone-danger {
+  border-color: color-mix(in srgb, var(--yk-color-danger) 45%, transparent);
+  background: color-mix(in srgb, var(--yk-color-danger) 78%, var(--yk-color-hero-bg-bottom));
+  color: var(--yk-color-white);
+}
+
+/* 可交互徽章 */
+.badge.is-clickable {
+  cursor: pointer;
+  user-select: none;
+  transition:
+    transform var(--yk-dur-fast) var(--yk-ease-out),
+    box-shadow var(--yk-dur-fast) var(--yk-ease-out),
+    filter var(--yk-dur-fast) var(--yk-ease-out);
+}
+.badge.is-clickable:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--yk-shadow-xs);
+}
+.variant-soft.is-clickable:hover {
+  filter: brightness(0.95);
+}
+.variant-solid.is-clickable:hover,
+.variant-glass.is-clickable:hover {
+  filter: brightness(1.08);
+}
+.badge.is-clickable:active {
+  transform: translateY(0);
+}

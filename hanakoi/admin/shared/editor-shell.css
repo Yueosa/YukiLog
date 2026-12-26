@@ -1,0 +1,191 @@
+/* 管理端三大编辑器共享舞台骨架（article-edit / dynamic-edit / series-edit） */
+
+:host {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 540px;
+  min-width: 0;
+  gap: var(--yk-space-3);
+}
+
+.is-hidden {
+  display: none !important;
+}
+
+/* ===== 顶部操作栏 ===== */
+.editor-topbar {
+  position: relative;
+  z-index: 15;
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--yk-space-2) var(--yk-space-3);
+}
+
+.editor-title-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--yk-space-2-5);
+  min-width: 0;
+}
+
+.editor-meta-stat {
+  font-family: var(--yk-font-mono);
+  font-size: var(--yk-text-xs);
+  color: var(--yk-color-ink-faint);
+  white-space: nowrap;
+}
+
+.editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--yk-space-2);
+  flex: none;
+}
+
+/* 未保存状态指示点 */
+.dirty-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--yk-space-1-5);
+  font-size: var(--yk-text-xs);
+  font-weight: 600;
+  color: var(--yk-color-warn);
+  white-space: nowrap;
+}
+
+.dirty-indicator[hidden] {
+  display: none;
+}
+
+.dirty-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--yk-radius-pill);
+  background: var(--yk-color-warn);
+  box-shadow: 0 0 0 3px var(--yk-color-warn-soft);
+  flex: none;
+  animation: yk-dirty-pulse 2.2s var(--yk-ease-out) infinite;
+}
+
+.dirty-dot[hidden] {
+  display: none;
+}
+
+@keyframes yk-dirty-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    box-shadow: 0 0 0 3px var(--yk-color-warn-soft);
+  }
+  50% {
+    opacity: 0.65;
+    box-shadow: 0 0 0 5px color-mix(in srgb, var(--yk-color-warn) 18%, transparent);
+  }
+}
+
+/* ===== 双栏沉浸工作台（各编辑器可通过 --editor-columns 微调分栏比例） ===== */
+.editor-workspace {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: var(--editor-columns, minmax(0, 7fr) minmax(330px, 3fr));
+  gap: var(--yk-space-3-5);
+}
+
+.editor-main-col,
+.editor-side-col {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--yk-space-3);
+}
+
+.editor-pane {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.editor-pane yukilog-editor {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.editor-preview-box {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--yk-space-6);
+  border: 1px solid var(--yk-color-border);
+  border-radius: var(--yk-radius-card);
+  background: var(--yk-color-surface);
+  scrollbar-width: none;
+}
+
+.editor-preview-box::-webkit-scrollbar {
+  display: none;
+}
+
+.editor-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yk-space-2-5);
+  padding: var(--yk-space-3-5) var(--yk-space-4);
+  border: 1px solid var(--yk-color-border);
+  border-radius: var(--yk-radius-card);
+  background: var(--yk-color-surface-glass);
+  box-shadow: var(--yk-shadow-xs);
+}
+
+/* ===== 响应式自适应 ===== */
+@media (max-width: 1080px) {
+  :host {
+    height: auto;
+    min-height: 0;
+  }
+
+  .editor-workspace {
+    grid-template-columns: 1fr;
+  }
+
+  .editor-side-col.is-mobile-first {
+    order: -1;
+  }
+
+  .editor-pane yukilog-editor {
+    height: 56dvh;
+    min-height: 320px;
+    max-height: 520px;
+  }
+
+  .editor-preview-box {
+    min-height: 320px;
+  }
+}
+
+@media (max-width: 680px) {
+  .editor-title-group {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .editor-actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dirty-dot {
+    animation: none;
+  }
+}

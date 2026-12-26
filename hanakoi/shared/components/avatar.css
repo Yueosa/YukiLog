@@ -1,0 +1,89 @@
+:host {
+  display: inline-flex;
+  flex: none;
+  vertical-align: middle;
+  line-height: 1;
+}
+
+.avatar {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: var(--avatar-size, var(--yk-avatar-size, 36px));
+  height: var(--avatar-size, var(--yk-avatar-size, 36px));
+  padding: 0;
+  border: 0;
+  border-radius: var(--yk-radius-pill);
+  overflow: hidden;
+  color: var(--yk-color-white);
+  font-family: var(--yk-font-serif);
+  font-size: var(--avatar-font-size, var(--yk-text-md));
+  font-weight: 700;
+  line-height: 1;
+  user-select: none;
+  flex: none;
+}
+
+.avatar.size-xs {
+  --avatar-size: 24px;
+  --avatar-font-size: var(--yk-text-2xs);
+}
+
+.avatar.size-sm {
+  --avatar-size: 30px;
+  --avatar-font-size: var(--yk-text-xs);
+}
+
+.avatar.size-md {
+  --avatar-size: 36px;
+  --avatar-font-size: var(--yk-text-md);
+}
+
+.avatar.size-lg {
+  --avatar-size: 48px;
+  --avatar-font-size: var(--yk-text-lg);
+}
+
+.avatar.size-xl {
+  --avatar-size: 68px;
+  --avatar-font-size: var(--yk-text-2xl);
+}
+
+.avatar-initial {
+  line-height: 1;
+  pointer-events: none;
+}
+
+.avatar-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity var(--yk-dur-fast) var(--yk-ease-out);
+}
+
+.avatar-img.is-loaded {
+  opacity: 1;
+}
+
+.avatar.is-zoomable {
+  cursor: zoom-in;
+  transition:
+    transform var(--yk-dur-fast) var(--yk-ease-out),
+    box-shadow var(--yk-dur-fast) var(--yk-ease-out);
+}
+
+.avatar.is-zoomable:hover:not(:disabled) {
+  transform: scale(1.04);
+  box-shadow: var(--yk-shadow-sm);
+}
+
+.avatar.is-zoomable:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.avatar.is-zoomable:disabled {
+  cursor: default;
+}

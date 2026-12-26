@@ -92,6 +92,28 @@ export const COMMON_COPY = Object.freeze({
   mediaToken: Object.freeze({
     imagePlaceholder: '[图片]',
   }),
+  commentMedia: Object.freeze({
+    addImageBtn: '附图',
+    addImageTip: '最多 3 张，单张 ≤ 2 MB，支持粘贴截图或拖拽',
+    imageAlt: '评论附图',
+    removeImageAria: '移除这张待发图片',
+    imageLimitReached: '每条评论最多只能附带 3 张图片',
+    imageUnsupported: '仅支持 JPG、PNG、WebP 或 GIF 格式的图片',
+    oversizePrompt: (files) => `${files} 超过 2 MB 限制，是否自动压缩至 2 MB 以内后上传？`,
+    oversizeGifPrompt: (files) => `${files} 超过 2 MB 限制；若继续压缩，GIF 动图将转为静态图（不再动），是否继续？`,
+    oversizeItemLabel: (name, size) => `${name}（${size}）`,
+    oversizeListSeparator: '、',
+    compressAndAdd: '压缩并添加',
+    compressing: '正在压缩图片…',
+    compressFailed: '图片压缩后仍超过 2 MB，请换一张小一点的图片',
+    gifBadge: 'GIF',
+  }),
+  confirm: Object.freeze({
+    defaultTitle: '确认操作',
+  }),
+  drawer: Object.freeze({
+    defaultAria: '抽屉面板',
+  }),
   share: Object.freeze({
     button: '分享',
     ariaLabel: '分享动态',

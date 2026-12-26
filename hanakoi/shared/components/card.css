@@ -19,16 +19,17 @@
     transform var(--yk-dur-normal) var(--yk-ease-out);
 }
 
-.card.is-interactive:hover {
+.card.is-interactive:hover,
+.panel.is-interactive:hover {
   border-color: color-mix(in srgb, var(--yk-color-primary) 55%, var(--yk-color-border));
   box-shadow: var(--yk-shadow-sm);
   transform: translateY(-2px);
 }
 
-.pad-none { padding: 0; }
-.pad-sm { padding: var(--yk-space-3) var(--yk-space-4); }
-.pad-md { padding: var(--yk-space-4) var(--yk-space-5); }
-.pad-lg { padding: var(--yk-space-6); }
+.card.pad-none { padding: 0; }
+.card.pad-sm { padding: var(--yk-space-3) var(--yk-space-4); }
+.card.pad-md { padding: var(--yk-space-4) var(--yk-space-5); }
+.card.pad-lg { padding: var(--yk-space-6); }
 
 .panel {
   height: 100%;
@@ -43,6 +44,28 @@
   display: flex;
   flex-direction: column;
   gap: var(--yk-space-3);
+  transition:
+    border-color var(--yk-dur-normal) var(--yk-ease-out),
+    box-shadow var(--yk-dur-normal) var(--yk-ease-out),
+    transform var(--yk-dur-normal) var(--yk-ease-out);
+}
+
+.panel.pad-none {
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+}
+.panel.pad-sm {
+  padding: var(--yk-space-3) var(--yk-space-4);
+  gap: var(--yk-space-2-5);
+}
+.panel.pad-md {
+  padding: var(--yk-space-4) var(--yk-space-5);
+  gap: var(--yk-space-3);
+}
+.panel.pad-lg {
+  padding: var(--yk-space-6);
+  gap: var(--yk-space-4);
 }
 
 .head {
@@ -55,12 +78,39 @@
   border-bottom: 1px solid var(--yk-color-border);
 }
 
+.panel.pad-none > .head {
+  padding: var(--yk-space-4) var(--yk-space-5) var(--yk-space-3);
+}
+
 .body {
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
   gap: var(--yk-space-3);
+}
+
+.panel.pad-none > .body {
+  gap: 0;
+}
+
+.foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--yk-space-3);
+  padding-top: var(--yk-space-3);
+  border-top: 1px solid var(--yk-color-border);
+}
+
+.foot[hidden] {
+  display: none;
+}
+
+.panel.pad-none > .foot {
+  padding: var(--yk-space-3) var(--yk-space-5);
+  background: var(--yk-color-surface-subtle);
 }
 
 .titles {

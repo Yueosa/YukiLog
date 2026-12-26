@@ -1,0 +1,101 @@
+:host {
+  display: contents;
+}
+
+.confirm-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yk-space-3);
+}
+
+.confirm-content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yk-space-2-5);
+}
+
+.confirm-content:empty {
+  display: none;
+}
+
+.confirm-msg {
+  margin: 0;
+  font-size: var(--yk-text-sm);
+  line-height: var(--yk-leading-normal);
+  color: var(--yk-color-ink);
+  word-break: break-word;
+}
+
+.confirm-detail {
+  margin: 0;
+  font-size: var(--yk-text-xs);
+  line-height: var(--yk-leading-normal);
+  color: var(--yk-color-ink-muted);
+  word-break: break-word;
+}
+
+.confirm-links-box {
+  padding: var(--yk-space-2-5) var(--yk-space-3);
+  border: 1px solid var(--yk-color-border);
+  border-radius: var(--yk-radius-sm);
+  background: var(--yk-color-surface-subtle);
+}
+
+.confirm-links-box.is-warn {
+  border-color: color-mix(in srgb, var(--yk-color-warn) 38%, var(--yk-color-border));
+  background: var(--yk-color-warn-soft);
+}
+
+.confirm-links {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yk-space-1-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.confirm-link-item {
+  min-width: 0;
+}
+
+.confirm-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--yk-space-1);
+  max-width: 100%;
+  padding: var(--yk-space-1) var(--yk-space-2);
+  border: 1px solid var(--yk-color-border);
+  border-radius: var(--yk-radius-xs);
+  background: var(--yk-color-surface);
+  color: var(--yk-color-primary-strong);
+  font-size: var(--yk-text-xs);
+  font-weight: 600;
+  line-height: var(--yk-leading-tight);
+  text-decoration: none;
+  transition:
+    border-color var(--yk-dur-fast) var(--yk-ease-out),
+    background var(--yk-dur-fast) var(--yk-ease-out),
+    color var(--yk-dur-fast) var(--yk-ease-out);
+}
+
+.confirm-link:hover {
+  border-color: var(--yk-color-primary);
+  background: var(--yk-color-primary-soft);
+}
+
+.confirm-link-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.confirm-link-plain {
+  display: block;
+  font-size: var(--yk-text-xs);
+  line-height: var(--yk-leading-normal);
+  color: var(--yk-color-ink-muted);
+  word-break: break-word;
+}

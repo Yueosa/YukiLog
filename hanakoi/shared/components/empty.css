@@ -2,6 +2,12 @@
   display: block;
 }
 
+:host([variant='surface']) {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
 .box {
   display: flex;
   flex-direction: column;
@@ -17,15 +23,27 @@
   font-size: var(--yk-text-sm);
 }
 
+.box.variant-surface {
+  flex: 1;
+  min-height: 220px;
+  padding: var(--yk-space-12) var(--yk-space-6);
+  border: 1px solid var(--yk-color-border);
+  border-radius: var(--yk-radius-card);
+  background: var(--yk-color-surface-glass);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: var(--yk-shadow-xs);
+  color: var(--yk-color-ink-muted);
+}
+
 .sk-list {
   display: flex;
   flex-direction: column;
   gap: var(--yk-space-3);
 }
 
-.bar {
-  height: var(--sk-h, 16px);
-  border-radius: var(--yk-radius-sm);
+.bar,
+.sk-media {
   background: linear-gradient(
     90deg,
     var(--yk-color-surface-muted) 25%,
@@ -36,8 +54,73 @@
   animation: yk-shimmer 1.4s ease-in-out infinite;
 }
 
-.bar:last-child:not(:first-child) {
+.bar {
+  height: var(--sk-h, 16px);
+  border-radius: var(--yk-radius-sm);
+}
+
+.sk-list .bar:last-child:not(:first-child) {
   width: 68%;
+}
+
+.sk-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: var(--yk-space-5);
+}
+
+.sk-grid.has-cols {
+  grid-template-columns: repeat(var(--sk-cols, 3), minmax(0, 1fr));
+}
+
+.sk-card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--yk-color-border);
+  border-radius: var(--yk-radius-card);
+  background: var(--yk-color-surface-glass);
+  box-shadow: var(--yk-shadow-xs);
+}
+
+.sk-media {
+  width: 100%;
+  aspect-ratio: 16 / 10;
+}
+
+.sk-grid.has-height .sk-media {
+  aspect-ratio: auto;
+  height: var(--sk-media-h);
+}
+
+.sk-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yk-space-2);
+  padding: var(--yk-space-4);
+}
+
+.sk-title {
+  height: 16px;
+  width: 78%;
+}
+
+.sk-meta {
+  height: 12px;
+  width: 48%;
+}
+
+@media (max-width: 900px) {
+  .sk-grid.has-cols {
+    grid-template-columns: repeat(min(var(--sk-cols, 2), 2), minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .sk-grid,
+  .sk-grid.has-cols {
+    grid-template-columns: 1fr;
+  }
 }
 
 @keyframes yk-shimmer {

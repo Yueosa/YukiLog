@@ -1,5 +1,5 @@
 /** <yukilog-select>：完全自定义样式下拉选择器，彻底取代浏览器原生 <select> 外观。
- * 支持通过 `.options = [{ value, label, meta? }]` 或子 `<option>` 声明选项，支持键盘上下/Enter/ESC。 */
+ * 支持通过 `.options = [{ value, label, meta? }]` 或子 `<option>` 声明选项，支持键盘上下/Home/End/Enter/Space/ESC 且全程保持焦点不丢。 */
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../core/element.js';
 import { html } from '../core/html.js';
@@ -15,13 +15,14 @@ export class YukilogSelect extends YukilogElement {
   #options = [];
   #value = '';
   #open = false;
-  #focusIndex = -1;
+  #activeIndex = -1;
 
   get options() {
     return this.#options;
   }
   set options(list) {
     this.#options = Array.isArray(list) ? list : [];
+    this.#activeIndex = -1;
     this.requestRender();
   }
 
@@ -30,7 +31,8 @@ export class YukilogSelect extends YukilogElement {
   }
   set value(next) {
     this.#value = String(next ?? '');
-    this.requestRender();
+    if (this.$('.trigger')) this.#syncSelectedState();
+    else this.requestRender();
   }
 
   onConnect() {
@@ -46,8 +48,7 @@ export class YukilogSelect extends YukilogElement {
       'click',
       (event) => {
         if (this.#open && !event.composedPath().includes(this)) {
-          this.#open = false;
-          this.requestRender();
+          this.#closeMenu({ restoreFocus: false });
         }
       },
       { signal: this.signal },
@@ -57,16 +58,95 @@ export class YukilogSelect extends YukilogElement {
   attributeChangedCallback(name, _old, next) {
     if (name === 'value') {
       this.#value = next ?? '';
-      this.requestRender();
+      if (this.$('.trigger')) this.#syncSelectedState();
+      else this.requestRender();
       return;
     }
-    super.attributeChangedCallback();
+    if (name === 'disabled' && next !== null) {
+      this.#open = false;
+      this.#activeIndex = -1;
+    }
+    super.attributeChangedCallback(name, _old, next);
   }
 
-  #selectOption(val) {
+  #syncOpenState() {
+    const trigger = this.$('.trigger');
+    const menu = this.$('.menu');
+    if (!trigger || !menu) return;
+    trigger.setAttribute('aria-expanded', this.#open ? 'true' : 'false');
+    menu.hidden = !this.#open;
+    if (!this.#open) trigger.removeAttribute('aria-activedescendant');
+  }
+
+  #syncActiveOption({ scroll = true } = {}) {
+    const trigger = this.$('.trigger');
+    const opts = this.$$('.opt');
+    let activeBtn = null;
+    opts.forEach((btn, idx) => {
+      const isActive = this.#open && idx === this.#activeIndex;
+      btn.classList.toggle('active', isActive);
+      if (isActive) activeBtn = btn;
+    });
+    if (trigger) {
+      if (activeBtn) trigger.setAttribute('aria-activedescendant', activeBtn.id);
+      else trigger.removeAttribute('aria-activedescendant');
+    }
+    if (scroll && activeBtn) {
+      activeBtn.scrollIntoView({ block: 'nearest' });
+    }
+  }
+
+  #syncSelectedState() {
+    const placeholder = this.getAttribute('placeholder') || COMMON_COPY.picker.selectPlaceholder;
+    const selected = this.#options.find((opt) => String(opt.value) === this.#value);
+    const textEl = this.$('.text');
+    if (textEl) {
+      textEl.textContent = selected ? selected.label : placeholder;
+      textEl.classList.toggle('is-placeholder', !selected);
+    }
+    for (const btn of this.$$('.opt')) {
+      const isSelected = (btn.dataset.value ?? '') === this.#value;
+      btn.classList.toggle('is-selected', isSelected);
+      btn.setAttribute('aria-selected', isSelected ? 'true' : 'false');
+    }
+  }
+
+  #openMenu(initialIndex) {
+    if (this.hasAttribute('disabled') || !this.#options.length) return;
+    this.#open = true;
+    if (typeof initialIndex === 'number') {
+      this.#activeIndex = Math.max(0, Math.min(this.#options.length - 1, initialIndex));
+    } else {
+      const selIdx = this.#options.findIndex((o) => String(o.value) === this.#value);
+      this.#activeIndex = selIdx >= 0 ? selIdx : 0;
+    }
+    this.#syncOpenState();
+    this.#syncActiveOption({ scroll: true });
+  }
+
+  #closeMenu({ restoreFocus = false } = {}) {
+    if (!this.#open) return;
+    this.#open = false;
+    this.#activeIndex = -1;
+    this.#syncOpenState();
+    this.#syncActiveOption({ scroll: false });
+    if (restoreFocus) this.$('.trigger')?.focus();
+  }
+
+  #setActiveIndex(nextIndex) {
+    if (!this.#options.length) return;
+    this.#activeIndex = Math.max(0, Math.min(this.#options.length - 1, nextIndex));
+    this.#syncActiveOption({ scroll: true });
+  }
+
+  #selectOption(val, { restoreFocus = true } = {}) {
     this.#value = String(val);
     this.#open = false;
-    this.requestRender();
+    this.#activeIndex = -1;
+    this.#syncSelectedState();
+    this.#syncOpenState();
+    this.#syncActiveOption({ scroll: false });
+    if (restoreFocus) this.$('.trigger')?.focus();
     this.emit('change', { value: this.#value });
   }
 
@@ -85,6 +165,7 @@ export class YukilogSelect extends YukilogElement {
             type="button"
             role="combobox"
             aria-haspopup="listbox"
+            aria-controls="yk-select-menu"
             aria-expanded="${this.#open ? 'true' : 'false'}"
             ${disabled ? 'disabled' : ''}
           >
@@ -93,17 +174,20 @@ export class YukilogSelect extends YukilogElement {
             </span>
             <yukilog-icon class="chevron" name="chevron-down" size="15"></yukilog-icon>
           </button>
-          <div class="menu" role="listbox" ${this.#open ? '' : 'hidden'}>
+          <div id="yk-select-menu" class="menu" role="listbox" ${this.#open ? '' : 'hidden'}>
             ${this.#options.map((opt, idx) => {
               const isSelected = String(opt.value) === this.#value;
-              const isFocused = idx === this.#focusIndex;
+              const isActive = this.#open && idx === this.#activeIndex;
               return html`
                 <button
-                  class="opt ${isSelected ? 'is-selected' : ''} ${isFocused ? 'is-focused' : ''}"
+                  id="yk-opt-${idx}"
+                  class="opt ${isSelected ? 'is-selected' : ''} ${isActive ? 'active' : ''}"
                   type="button"
+                  tabindex="-1"
                   role="option"
                   aria-selected="${isSelected ? 'true' : 'false'}"
                   data-value="${opt.value}"
+                  data-index="${idx}"
                 >
                   <span>${opt.label}</span>
                   ${opt.meta ? html`<span class="meta">${opt.meta}</span>` : ''}
@@ -117,38 +201,84 @@ export class YukilogSelect extends YukilogElement {
   }
 
   onRendered() {
+    if (this.#open) this.#syncActiveOption({ scroll: false });
+
     const trigger = this.$('.trigger');
     if (trigger) {
       trigger.addEventListener(
         'click',
         () => {
-          this.#open = !this.#open;
-          this.#focusIndex = this.#options.findIndex((o) => String(o.value) === this.#value);
-          this.requestRender();
+          if (this.#open) this.#closeMenu();
+          else this.#openMenu();
         },
         { signal: this.signal },
       );
       trigger.addEventListener(
         'keydown',
         (event) => {
-          if (event.key === 'Escape' && this.#open) {
-            event.preventDefault();
-            this.#open = false;
-            this.requestRender();
-          } else if (event.key === 'ArrowDown') {
-            event.preventDefault();
-            if (!this.#open) this.#open = true;
-            this.#focusIndex = Math.min(this.#options.length - 1, this.#focusIndex + 1);
-            this.requestRender();
-          } else if (event.key === 'ArrowUp') {
-            event.preventDefault();
-            if (!this.#open) this.#open = true;
-            this.#focusIndex = Math.max(0, this.#focusIndex - 1);
-            this.requestRender();
-          } else if (event.key === 'Enter' && this.#open && this.#focusIndex >= 0) {
-            event.preventDefault();
-            const opt = this.#options[this.#focusIndex];
-            if (opt) this.#selectOption(opt.value);
+          if (this.hasAttribute('disabled')) return;
+          switch (event.key) {
+            case 'ArrowDown': {
+              event.preventDefault();
+              if (!this.#open) {
+                const selIdx = this.#options.findIndex((o) => String(o.value) === this.#value);
+                this.#openMenu(selIdx >= 0 ? selIdx : 0);
+              } else {
+                const next = this.#activeIndex < 0 ? 0 : Math.min(this.#options.length - 1, this.#activeIndex + 1);
+                this.#setActiveIndex(next);
+              }
+              break;
+            }
+            case 'ArrowUp': {
+              event.preventDefault();
+              if (!this.#open) {
+                const selIdx = this.#options.findIndex((o) => String(o.value) === this.#value);
+                this.#openMenu(selIdx >= 0 ? selIdx : this.#options.length - 1);
+              } else {
+                const next = this.#activeIndex < 0 ? this.#options.length - 1 : Math.max(0, this.#activeIndex - 1);
+                this.#setActiveIndex(next);
+              }
+              break;
+            }
+            case 'Home': {
+              event.preventDefault();
+              if (!this.#open) this.#openMenu(0);
+              else this.#setActiveIndex(0);
+              break;
+            }
+            case 'End': {
+              event.preventDefault();
+              if (!this.#open) this.#openMenu(this.#options.length - 1);
+              else this.#setActiveIndex(this.#options.length - 1);
+              break;
+            }
+            case 'Enter':
+            case ' ':
+            case 'Spacebar': {
+              event.preventDefault();
+              if (this.#open) {
+                const opt = this.#activeIndex >= 0 ? this.#options[this.#activeIndex] : null;
+                if (opt) this.#selectOption(opt.value, { restoreFocus: true });
+                else this.#closeMenu({ restoreFocus: true });
+              } else {
+                this.#openMenu();
+              }
+              break;
+            }
+            case 'Escape': {
+              if (this.#open) {
+                event.preventDefault();
+                event.stopPropagation();
+                this.#closeMenu({ restoreFocus: true });
+              }
+              break;
+            }
+            case 'Tab': {
+              if (this.#open) this.#closeMenu({ restoreFocus: false });
+              break;
+            }
+            default:
+              break;
           }
         },
         { signal: this.signal },
@@ -157,8 +287,26 @@ export class YukilogSelect extends YukilogElement {
 
     for (const btn of this.$$('.opt')) {
       btn.addEventListener(
+        'mousedown',
+        (event) => {
+          event.preventDefault();
+        },
+        { signal: this.signal },
+      );
+      btn.addEventListener(
+        'pointerenter',
+        () => {
+          const idx = Number(btn.dataset.index);
+          if (Number.isInteger(idx) && idx !== this.#activeIndex) {
+            this.#activeIndex = idx;
+            this.#syncActiveOption({ scroll: false });
+          }
+        },
+        { signal: this.signal },
+      );
+      btn.addEventListener(
         'click',
-        () => this.#selectOption(btn.dataset.value ?? ''),
+        () => this.#selectOption(btn.dataset.value ?? '', { restoreFocus: true }),
         { signal: this.signal },
       );
     }

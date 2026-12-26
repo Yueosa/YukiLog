@@ -2,6 +2,8 @@
 
 import './icon.js';
 import './button.js';
+import './badge.js';
+import './avatar.js';
 import './action-menu.js';
 import './select.js';
 import './checkbox.js';
@@ -14,6 +16,9 @@ import './progress.js';
 import './empty.js';
 import './image-viewer.js';
 import './cover.js';
+import './comment-images.js';
+import './comment-uploader.js';
+import './drawer.js';
 
 export { resolveSocialIcon } from './icon.js';
 export { toast } from './toast.js';

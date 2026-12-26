@@ -1,0 +1,190 @@
+:host {
+  display: contents;
+}
+
+.drawer-root {
+  position: fixed;
+  z-index: var(--yk-z-drawer, 220);
+  inset: 0;
+  display: flex;
+  pointer-events: none;
+  visibility: hidden;
+  overscroll-behavior: contain;
+  transition: visibility 0s linear var(--yk-dur-normal);
+}
+
+.drawer-root.is-open {
+  pointer-events: auto;
+  visibility: visible;
+  transition: visibility 0s linear 0s;
+}
+
+.drawer-root.placement-bottom {
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.drawer-root.placement-right {
+  align-items: stretch;
+  justify-content: flex-end;
+}
+
+.drawer-backdrop {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--yk-color-backdrop) 66%, transparent);
+  backdrop-filter: blur(6px);
+  opacity: 0;
+  transition: opacity var(--yk-dur-normal) var(--yk-ease-out);
+}
+
+.drawer-root.is-open .drawer-backdrop {
+  opacity: 1;
+}
+
+.drawer-panel {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  background: var(--yk-color-surface);
+  color: var(--yk-color-ink);
+  box-shadow: var(--yk-shadow-lg);
+  opacity: 0;
+  overflow: hidden;
+  transition:
+    transform var(--yk-dur-normal) var(--yk-ease-out),
+    opacity var(--yk-dur-normal) var(--yk-ease-out);
+}
+
+.drawer-panel:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.drawer-root.placement-bottom .drawer-panel {
+  width: 100%;
+  max-height: min(86dvh, 720px);
+  border-top: 1px solid var(--yk-color-border);
+  border-radius: var(--yk-radius-lg) var(--yk-radius-lg) 0 0;
+  padding-bottom: env(safe-area-inset-bottom);
+  transform: translate3d(0, 100%, 0);
+}
+
+.drawer-root.placement-right .drawer-panel {
+  width: min(var(--yk-drawer-width, 420px), 100vw);
+  height: 100%;
+  max-height: 100dvh;
+  border-left: 1px solid var(--yk-color-border);
+  border-radius: var(--yk-radius-lg) 0 0 var(--yk-radius-lg);
+  padding-bottom: env(safe-area-inset-bottom);
+  transform: translate3d(100%, 0, 0);
+}
+
+.drawer-root.is-open .drawer-panel {
+  transform: translate3d(0, 0, 0);
+  opacity: 1;
+}
+
+.drawer-handle {
+  display: flex;
+  justify-content: center;
+  padding: var(--yk-space-2-5) 0 var(--yk-space-1);
+  flex: none;
+}
+
+.drawer-handle span {
+  width: 38px;
+  height: 4px;
+  border-radius: var(--yk-radius-pill);
+  background: var(--yk-color-border-strong);
+}
+
+.drawer-root.placement-right .drawer-handle {
+  display: none;
+}
+
+.drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--yk-space-3);
+  padding: var(--yk-space-3) var(--yk-space-5) var(--yk-space-3-5);
+  border-bottom: 1px solid var(--yk-color-border);
+  flex: none;
+}
+
+.drawer-root.placement-right .drawer-head {
+  padding-top: var(--yk-space-4);
+}
+
+.drawer-title {
+  margin: 0;
+  min-width: 0;
+  font-family: var(--yk-font-serif);
+  font-size: var(--yk-text-base);
+  font-weight: 700;
+  line-height: var(--yk-leading-tight);
+  color: var(--yk-color-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.drawer-head-ops {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--yk-space-2);
+  flex: none;
+}
+
+.drawer-close {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--yk-radius-pill);
+  background: var(--yk-color-surface-subtle);
+  color: var(--yk-color-ink-muted);
+  cursor: pointer;
+  transition:
+    background var(--yk-dur-fast) var(--yk-ease-out),
+    color var(--yk-dur-fast) var(--yk-ease-out);
+}
+
+.drawer-close:hover {
+  background: var(--yk-color-surface-muted);
+  color: var(--yk-color-ink);
+}
+
+.drawer-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--yk-space-4) var(--yk-space-5);
+}
+
+.drawer-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--yk-space-2);
+  padding: var(--yk-space-3) var(--yk-space-5);
+  border-top: 1px solid var(--yk-color-border);
+  background: var(--yk-color-surface-subtle);
+}
+
+.drawer-foot.is-empty {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .drawer-root,
+  .drawer-backdrop,
+  .drawer-panel {
+    transition-duration: 0.01ms;
+  }
+}
