@@ -1,7 +1,7 @@
 /**
  * 公开站互动版入口外壳：<yukilog-app>
  * - 外壳 DOM 仅初始化挂载一次，绝不因 site 数据异步到达而销毁重建 <yukilog-prelude> 或当前页面！
- * - 顶部三胶囊全站常驻：左(头像+名字→/admin + 书简版小胶囊 + 订阅铃铛) · 中(主导航) · 右(重构 · 叙事 · 幻想)，移除底部页脚。
+ * - 顶部三胶囊全站常驻：左(头像+名字单击→首页、长按→管理台 + 书简版小胶囊 + 订阅铃铛) · 中(主导航) · 右(重构 · 叙事 · 幻想)，移除底部页脚。
  */
 
 import '../shared/components/public.js';
@@ -112,6 +112,10 @@ export class YukilogApp extends YukilogElement {
   #immersiveNoticeTimer = 0;
   #immersiveNoticeShowTimer = 0;
   #immersiveNoticeHideTimer = 0;
+  #identityChargeTimer = 0;
+  #identityFireTimer = 0;
+  #identityPulseTimer = 0;
+  #identityFlagTimer = 0;
 
   #scheduleIdleRoutePreload() {
     if (this.#idlePreloadScheduled) return;
@@ -157,6 +161,10 @@ export class YukilogApp extends YukilogElement {
     clearTimeout(this.#immersiveNoticeTimer);
     clearTimeout(this.#immersiveNoticeShowTimer);
     clearTimeout(this.#immersiveNoticeHideTimer);
+    clearTimeout(this.#identityChargeTimer);
+    clearTimeout(this.#identityFireTimer);
+    clearTimeout(this.#identityPulseTimer);
+    clearTimeout(this.#identityFlagTimer);
   }
 
   #armImmersiveNoticeDismiss() {
@@ -680,6 +688,10 @@ export class YukilogApp extends YukilogElement {
                 <yukilog-icon name="article" size="20"></yukilog-icon>
                 <span>${PUBLIC_COPY.nav.ssrMode}</span>
               </a>
+              <button class="mobile-nav-item" type="button" data-act="mobile-subscribe">
+                <yukilog-icon name="bell" size="20"></yukilog-icon>
+                <span>${PUBLIC_COPY.nav.subscribeUpdates}</span>
+              </button>
             </nav>
           </section>
         </div>
@@ -692,6 +704,17 @@ export class YukilogApp extends YukilogElement {
       }, { signal: this.signal });
     }
     host.querySelector('[data-stop]')?.addEventListener('click', (e) => e.stopPropagation(), { signal: this.signal });
+    host.querySelector('[data-act="mobile-subscribe"]')?.addEventListener(
+      'click',
+      () => {
+        this.#mobileOpen = false;
+        this.#syncMobileDrawer();
+        const modal = this.$('yukilog-subscribe-modal');
+        if (modal && this.#site) modal.site = this.#site;
+        void openSubscribeModal();
+      },
+      { signal: this.signal },
+    );
     for (const a of host.querySelectorAll('a[data-spa]')) {
       a.addEventListener('click', (e) => {
         if (e.metaKey || e.ctrlKey || e.shiftKey) return;
@@ -717,7 +740,7 @@ export class YukilogApp extends YukilogElement {
     if (fromRenderPref) {
       url.searchParams.delete('render_preference');
       const clean = `${url.pathname}${url.search}${url.hash}`;
-      window.history.replaceState(null, '', clean);
+      window.history.replaceState(window.history.state, '', clean);
     }
     this.#immersiveNoticePending =
       fromSsrSwitch &&
@@ -753,12 +776,25 @@ export class YukilogApp extends YukilogElement {
         <div class="nav-left-group">
           <a
             class="nav-pill nav-pill-identity"
-            href="/admin"
-            data-tip="${navCopy.enterAdmin}"
+            href="/"
+            data-spa
+            data-tip="${navCopy.backHome}"
             data-tip-pos="bottom"
-            aria-label="${navCopy.enterAdmin}"
+            aria-label="${navCopy.backHome}"
           >
-            <span id="pill-avatar-slot"><span class="pill-avatar">${owner.slice(0, 1)}</span></span>
+            <span class="pill-avatar-wrap">
+              <span id="pill-avatar-slot"><span class="pill-avatar">${owner.slice(0, 1)}</span></span>
+              <svg class="pill-charge-ring" viewBox="0 0 36 36" aria-hidden="true">
+                <defs>
+                  <linearGradient id="pill-charge-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" class="pill-charge-stop-start"></stop>
+                    <stop offset="100%" class="pill-charge-stop-end"></stop>
+                  </linearGradient>
+                </defs>
+                <circle class="pill-charge-track" cx="18" cy="18" r="16.5"></circle>
+                <circle class="pill-charge-arc" cx="18" cy="18" r="16.5"></circle>
+              </svg>
+            </span>
             <span class="pill-name">${owner}</span>
           </a>
 
@@ -911,6 +947,8 @@ export class YukilogApp extends YukilogElement {
       }
     }
 
+    this.#bindIdentityLongPress();
+
     for (const a of this.$$('a[data-spa]')) {
       const warmTarget = () => {
         const href = a.getAttribute('href');
@@ -939,6 +977,111 @@ export class YukilogApp extends YukilogElement {
         { signal: this.signal },
       );
     }
+  }
+  #bindIdentityLongPress() {
+    const pill = this.$('.nav-pill-identity');
+    if (!pill) return;
+
+    let activePointerId = null;
+    let activePointerType = '';
+    let startX = 0;
+    let startY = 0;
+    let charging = false;
+    let triggeredLongPress = false;
+
+    const cancelCharge = () => {
+      clearTimeout(this.#identityChargeTimer);
+      clearTimeout(this.#identityFireTimer);
+      this.#identityChargeTimer = 0;
+      this.#identityFireTimer = 0;
+      activePointerId = null;
+      activePointerType = '';
+      charging = false;
+      pill.classList.remove('is-charging');
+    };
+
+    pill.addEventListener(
+      'pointerdown',
+      (e) => {
+        if (!e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return;
+        cancelCharge();
+        triggeredLongPress = false;
+        clearTimeout(this.#identityFlagTimer);
+        activePointerId = e.pointerId;
+        activePointerType = e.pointerType || '';
+        startX = e.clientX;
+        startY = e.clientY;
+
+        this.#identityChargeTimer = setTimeout(() => {
+          if (activePointerId === null) return;
+          charging = true;
+          pill.classList.add('is-charging');
+        }, 120);
+
+        this.#identityFireTimer = setTimeout(() => {
+          if (activePointerId === null) return;
+          cancelCharge();
+          triggeredLongPress = true;
+          clearTimeout(this.#identityFlagTimer);
+          this.#identityFlagTimer = setTimeout(() => {
+            triggeredLongPress = false;
+          }, 600);
+          pill.classList.add('is-charged');
+          clearTimeout(this.#identityPulseTimer);
+          this.#identityPulseTimer = setTimeout(() => {
+            pill.classList.remove('is-charged');
+          }, 420);
+          window.location.assign('/admin');
+        }, 650);
+      },
+      { signal: this.signal },
+    );
+
+    pill.addEventListener(
+      'pointermove',
+      (e) => {
+        if (activePointerId === null || e.pointerId !== activePointerId) return;
+        if (Math.hypot(e.clientX - startX, e.clientY - startY) > 8) {
+          cancelCharge();
+        }
+      },
+      { passive: true, signal: this.signal },
+    );
+
+    const onRelease = (e) => {
+      if (activePointerId === null) return;
+      if (e.pointerId !== undefined && e.pointerId !== activePointerId) return;
+      cancelCharge();
+    };
+    pill.addEventListener('pointerup', onRelease, { signal: this.signal });
+    pill.addEventListener('pointercancel', onRelease, { signal: this.signal });
+    pill.addEventListener('pointerleave', onRelease, { signal: this.signal });
+
+    pill.addEventListener(
+      'contextmenu',
+      (e) => {
+        if (charging && activePointerType === 'touch') {
+          e.preventDefault();
+          return;
+        }
+        cancelCharge();
+      },
+      { signal: this.signal },
+    );
+
+    pill.addEventListener(
+      'click',
+      (e) => {
+        if (triggeredLongPress) {
+          e.preventDefault();
+          e.stopPropagation();
+          e.stopImmediatePropagation();
+          triggeredLongPress = false;
+          clearTimeout(this.#identityFlagTimer);
+        }
+      },
+      { signal: this.signal },
+    );
   }
 }
 

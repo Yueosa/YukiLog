@@ -196,6 +196,8 @@ export class YukilogPageArticle extends YukilogElement {
           this.#episodesOpen = false;
           this.#syncPopovers();
         }
+        const tocDrawer = this.$('#toc-drawer');
+        if (tocDrawer?.open) tocDrawer.close();
       },
       { signal: this.signal },
     );
@@ -790,8 +792,11 @@ export class YukilogPageArticle extends YukilogElement {
 
     const track = this.$('.toc-progress');
     if (track && pctChanged) track.style.transform = `scaleY(${pct / 100})`;
-    const pctEl = this.$('.toc-foot b');
-    if (pctEl && pctChanged) pctEl.textContent = `${pct}%`;
+    if (pctChanged) {
+      for (const pctEl of this.$$('.toc-foot b, #toc-drawer-progress b')) {
+        pctEl.textContent = `${pct}%`;
+      }
+    }
 
     // 编程平滑滚动期间不断续期静止检测，绝不在半路（如 99% 处）提前解锁覆盖原正文高度！
     if (this.#programmaticScrolling) {
@@ -835,6 +840,8 @@ export class YukilogPageArticle extends YukilogElement {
     if (this.#toolsOpen || this.#episodesOpen) {
       const dockShare = this.$('#dock-share-menu');
       if (dockShare) dockShare.open = false;
+      const tocDrawer = this.$('#toc-drawer');
+      if (tocDrawer?.open) tocDrawer.close();
     }
     if (this.#episodesOpen) {
       requestAnimationFrame(() => {
@@ -864,6 +871,8 @@ export class YukilogPageArticle extends YukilogElement {
     this.#pulsedCommentAnchorId = '';
     this.#toolsOpen = false;
     this.#episodesOpen = false;
+    this.#activeHeading = '';
+    this.#readPct = 0;
     this.#savedScrollBeforeComments = null;
     this.#inCommentsZone = false;
     this.#noteMap.clear();
@@ -1782,7 +1791,7 @@ export class YukilogPageArticle extends YukilogElement {
 
             ${art.tags?.length
               ? html`<div class="post-tags">
-                  ${art.tags.map((t) => html`<a class="post-tag" href="/search?tag=${encodeURIComponent(t.slug)}" data-spa>#${t.name}</a>`)}
+                  ${art.tags.map((t) => html`<a class="post-tag" href="/articles?tag=${encodeURIComponent(t.slug)}" data-spa>#${t.name}</a>`)}
                 </div>`
               : ''}
 
@@ -1997,6 +2006,20 @@ export class YukilogPageArticle extends YukilogElement {
         : ''}
 
       <div class="reading-dock" id="reading-dock">
+        ${tocItems.length > 1
+          ? html`
+              <button
+                type="button"
+                class="dock-btn toc-fab"
+                id="toc-fab"
+                data-tip="${c.tocTitle}"
+                aria-label="${c.tocTitle}"
+              >
+                <yukilog-icon name="menu" size="18"></yukilog-icon>
+              </button>
+            `
+          : ''}
+
         <button
           type="button"
           class="dock-btn"
@@ -2078,6 +2101,30 @@ export class YukilogPageArticle extends YukilogElement {
           </button>
         </div>
       </div>
+
+      ${tocItems.length > 1
+        ? html`
+            <yukilog-drawer id="toc-drawer" heading="${c.tocTitle}" placement="right" aria-label="${c.tocTitle}">
+              <span slot="header-actions" class="toc-drawer-progress" id="toc-drawer-progress">
+                ${c.tocReadLabel} <b>${this.#readPct}%</b>
+              </span>
+              <nav class="toc-drawer-list" aria-label="${c.tocTitle}">
+                ${tocItems.map(
+                  (h) => html`
+                    <button
+                      type="button"
+                      class="post-toc-item level-${h.level} ${this.#activeHeading === h.id ? 'is-active' : ''}"
+                      data-target="${h.id}"
+                    >
+                      ${h.no ? html`<span class="no">${h.no}</span>` : ''}
+                      <span>${h.text}</span>
+                    </button>
+                  `,
+                )}
+              </nav>
+            </yukilog-drawer>
+          `
+        : ''}
     `;
   }
 
@@ -2181,6 +2228,41 @@ export class YukilogPageArticle extends YukilogElement {
           target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
           const mobileToc = this.$('.post-toc-mobile');
           if (mobileToc?.open) mobileToc.open = false;
+          const tocDrawer = this.$('#toc-drawer');
+          if (tocDrawer?.open) tocDrawer.close();
+        },
+        { signal: this.signal },
+      );
+    }
+
+    const tocDrawer = this.$('#toc-drawer');
+    const tocFab = this.$('#toc-fab');
+    if (tocFab && tocDrawer) {
+      tocFab.addEventListener(
+        'click',
+        () => {
+          const nextOpen = !tocDrawer.open;
+          if (nextOpen) {
+            this.#toolsOpen = false;
+            this.#episodesOpen = false;
+            this.#syncPopovers();
+            const dockShare = this.$('#dock-share-menu');
+            if (dockShare) dockShare.open = false;
+          }
+          tocDrawer.open = nextOpen;
+          tocFab.classList.toggle('is-active', nextOpen);
+          if (nextOpen) {
+            requestAnimationFrame(() => {
+              tocDrawer.querySelector('.post-toc-item.is-active')?.scrollIntoView({ block: 'nearest' });
+            });
+          }
+        },
+        { signal: this.signal },
+      );
+      tocDrawer.addEventListener(
+        'close',
+        () => {
+          tocFab.classList.remove('is-active');
         },
         { signal: this.signal },
       );

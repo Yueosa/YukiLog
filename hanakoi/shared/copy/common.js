@@ -61,6 +61,8 @@ export const COMMON_COPY = Object.freeze({
     close: '关闭',
     prev: '上一张',
     next: '下一张',
+    openOriginal: '新标签打开原图',
+    download: '下载图片',
     hint: '滚轮缩放 · 拖拽平移 · 双击复位 · ESC 关闭',
   }),
   nav: Object.freeze({

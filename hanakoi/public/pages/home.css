@@ -478,3 +478,44 @@
 .grid-feed-rail.is-staging .rail-sub {
   opacity: 0;
 }
+
+/* 顶部防误触回弹轻提示胶囊（首次上滚停在顶缘时浮现，二次上滚回到首屏） */
+.hero-return-hint {
+  position: fixed;
+  top: calc(var(--yk-nav-height) + var(--yk-space-2));
+  left: 50%;
+  z-index: var(--yk-z-nav);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--yk-space-1-5);
+  padding: var(--yk-space-1-5) var(--yk-space-3-5);
+  border: 1px solid color-mix(in srgb, var(--yk-color-primary) 34%, var(--yk-color-border));
+  border-radius: var(--yk-radius-pill);
+  background: var(--yk-color-surface-glass);
+  backdrop-filter: blur(14px) saturate(150%);
+  -webkit-backdrop-filter: blur(14px) saturate(150%);
+  box-shadow: var(--yk-shadow-md);
+  color: var(--yk-color-ink);
+  font-size: var(--yk-text-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transform: translate3d(-50%, calc(var(--yk-space-2) * -1), 0);
+  transition:
+    opacity var(--yk-dur-normal) var(--yk-ease-out),
+    transform var(--yk-dur-normal) var(--yk-ease-spring),
+    visibility var(--yk-dur-normal);
+}
+
+.hero-return-hint yukilog-icon {
+  color: var(--yk-color-primary-strong);
+}
+
+.hero-return-hint.is-visible {
+  opacity: 1;
+  visibility: visible;
+  transform: translate3d(-50%, 0, 0);
+}

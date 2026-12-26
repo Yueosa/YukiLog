@@ -231,7 +231,7 @@ export class YukilogPageSearch extends YukilogElement {
 
   async #runSearch({ syncUrl = true } = {}) {
     if (syncUrl) {
-      window.history.replaceState(null, '', this.#buildUrl());
+      window.history.replaceState(window.history.state, '', this.#buildUrl());
     }
     this.#syncControls();
     this.#syncFilterControls();

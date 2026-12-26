@@ -15,6 +15,7 @@ export const PUBLIC_COPY = Object.freeze({
     ariaMain: '主导航',
     openMenu: '打开菜单',
     closeMenu: '关闭菜单',
+    backHome: '返回首页',
     enterAdmin: '进入管理台',
     switchSsr: '切换书简版',
     subscribeUpdates: '订阅更新',
@@ -86,6 +87,7 @@ export const PUBLIC_COPY = Object.freeze({
       recent: '最近文章',
     }),
     sortAria: '文章排序',
+    wheelReturnHint: '再次向上滚动返回首屏',
   }),
   articles: Object.freeze({
     title: '文章',
