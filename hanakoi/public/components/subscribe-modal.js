@@ -188,9 +188,10 @@ export class YukilogSubscribeModal extends YukilogElement {
                   <span class="rss-url">${origin}${path}</span>
                 </div>
                 <div class="rss-actions">
-                  <button type="button" class="mini-btn" data-copy="${path}">
-                    <yukilog-icon name="copy" size="12"></yukilog-icon>${copy.copyBtn}
-                  </button>
+                  <yukilog-button size="xs" tone="secondary" pill data-copy="${path}">
+                    <yukilog-icon name="copy" size="12"></yukilog-icon>
+                    <span>${copy.copyBtn}</span>
+                  </yukilog-button>
                   <a class="mini-btn" href="${path}" target="_blank" rel="noopener">${copy.openBtn}</a>
                 </div>
               </div>
@@ -224,9 +225,9 @@ export class YukilogSubscribeModal extends YukilogElement {
               <h2>${copy.title}</h2>
               <span class="head-badge">${copy.badge}</span>
             </div>
-            <button type="button" class="close-btn" data-act="close" aria-label="${copy.closeAria}">
+            <yukilog-button icon size="sm" tone="ghost" pill data-act="close" aria-label="${copy.closeAria}">
               <yukilog-icon name="close" size="18"></yukilog-icon>
-            </button>
+            </yukilog-button>
           </header>
 
           <div class="body">
@@ -241,9 +242,10 @@ export class YukilogSubscribeModal extends YukilogElement {
                         <span class="rss-url">${origin}${f.path}</span>
                       </div>
                       <div class="rss-actions">
-                        <button type="button" class="mini-btn" data-copy="${f.path}">
-                          <yukilog-icon name="copy" size="12"></yukilog-icon>${copy.copyBtn}
-                        </button>
+                        <yukilog-button size="xs" tone="secondary" pill data-copy="${f.path}">
+                          <yukilog-icon name="copy" size="12"></yukilog-icon>
+                          <span>${copy.copyBtn}</span>
+                        </yukilog-button>
                         <a class="mini-btn" href="${f.path}" target="_blank" rel="noopener">${copy.openBtn}</a>
                       </div>
                     </div>
@@ -256,7 +258,7 @@ export class YukilogSubscribeModal extends YukilogElement {
                     <div class="rss-sub-head">
                       <p class="rss-subhead">${copy.rssSeriesSubhead(this.#seriesList.length)}</p>
                       ${this.#seriesList.length > 4
-                        ? html`<input class="series-filter" type="search" id="series-filter" placeholder="${copy.rssSeriesFilterPlaceholder}" value="${this.#seriesQuery}">`
+                        ? html`<yukilog-input class="series-filter" type="search" id="series-filter" placeholder="${copy.rssSeriesFilterPlaceholder}" value="${this.#seriesQuery}"></yukilog-input>`
                         : ''}
                     </div>
                     <div class="rss-series-scroll" id="series-rss-list"></div>
@@ -269,16 +271,22 @@ export class YukilogSubscribeModal extends YukilogElement {
               <div class="mail-card">
                 <p class="mail-lead">${copy.lead}</p>
 
-                <form class="mail-form" id="sub-modal-form">
-                  <input type="email" placeholder="${copy.emailPlaceholder}" value="${this.#email}" required>
+                <form class="mail-form" id="sub-modal-form" novalidate>
+                  <yukilog-input
+                    type="email"
+                    id="sub-modal-email"
+                    placeholder="${copy.emailPlaceholder}"
+                    value="${this.#email}"
+                    required
+                  ></yukilog-input>
                   <div class="mail-checks">
                     <yukilog-checkbox label="${copy.articles}" data-sc="articles" ${this.#subArticles ? 'checked' : ''}></yukilog-checkbox>
                     <yukilog-checkbox label="${copy.series}" data-sc="series" ${this.#subSeries ? 'checked' : ''}></yukilog-checkbox>
                     <yukilog-checkbox label="${copy.dynamics}" data-sc="dynamics" ${this.#subDynamics ? 'checked' : ''}></yukilog-checkbox>
                   </div>
-                  <button type="submit" class="submit-btn" ${this.#busy ? 'disabled' : ''}>
+                  <yukilog-button type="submit" tone="ink" size="lg" pill full ${this.#busy ? 'loading' : ''}>
                     ${this.#busy ? copy.submitting : copy.submit}
-                  </button>
+                  </yukilog-button>
                 </form>
 
                 <ul class="mail-perks">
@@ -331,13 +339,13 @@ export class YukilogSubscribeModal extends YukilogElement {
       btn.addEventListener('click', () => void this.#copyUrl(btn.dataset.copy), { signal: this.signal });
     }
     this.$('#series-filter')?.addEventListener('input', (e) => {
-      this.#seriesQuery = e.target.value;
+      this.#seriesQuery = e.detail?.value ?? '';
       this.#renderSeriesRows();
     }, { signal: this.signal });
 
     const form = this.$('#sub-modal-form');
     if (form) {
-      form.querySelector('input[type="email"]')?.addEventListener('input', (e) => { this.#email = e.target.value; }, { signal: this.signal });
+      form.querySelector('#sub-modal-email')?.addEventListener('input', (e) => { this.#email = e.detail?.value ?? ''; }, { signal: this.signal });
       form.querySelector('[data-sc="articles"]')?.addEventListener('change', (e) => { this.#subArticles = e.detail.checked; }, { signal: this.signal });
       form.querySelector('[data-sc="series"]')?.addEventListener('change', (e) => { this.#subSeries = e.detail.checked; }, { signal: this.signal });
       form.querySelector('[data-sc="dynamics"]')?.addEventListener('change', (e) => { this.#subDynamics = e.detail.checked; }, { signal: this.signal });

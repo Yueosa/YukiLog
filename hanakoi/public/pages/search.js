@@ -13,7 +13,6 @@ import { animateEntrance, animateStagger, isReducedMotion, notifyBootPageReady, 
 import { formatDotDate } from '../../shared/core/format.js';
 import { dynamicSharePath } from '../../shared/core/yukilog-share.js';
 import { navigatePath, parseQuery } from '../../shared/core/router.js';
-import { paletteFor } from '../../shared/components/cover.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
 import { toast } from '../../shared/components/toast.js';
@@ -346,9 +345,13 @@ export class YukilogPageSearch extends YukilogElement {
     }
 
     const filterCount = this.#activeFilterCount();
+    const isOpen = this.#filtersOpen || filterCount > 0;
     const toggleBtn = this.$('#filter-toggle');
     const badge = this.$('#filter-badge');
-    toggleBtn?.classList.toggle('is-open', this.#filtersOpen || filterCount > 0);
+    if (toggleBtn) {
+      toggleBtn.classList.toggle('is-open', isOpen);
+      toggleBtn.setAttribute('tone', isOpen ? 'primary' : 'secondary');
+    }
     if (badge) {
       badge.textContent = String(filterCount);
       badge.classList.toggle('is-hidden', filterCount === 0);
@@ -450,14 +453,14 @@ export class YukilogPageSearch extends YukilogElement {
       renderInto(
         footHost,
         activeChips.length
-          ? html`
+            ? html`
               <div class="filter-foot">
                 <div class="active-chips">
                   ${activeChips.map(
-                    (ch) => html`<button type="button" class="chip is-removable" data-rm="${ch.key}">${ch.label} ×</button>`,
+                    (ch) => html`<yukilog-chip tone="primary" size="sm" removable data-rm="${ch.key}">${ch.label}</yukilog-chip>`,
                   )}
                 </div>
-                <button type="button" class="reset-link" id="reset-filters">${c.filterClear}</button>
+                <yukilog-button size="xs" tone="ghost" pill id="reset-filters">${c.filterClear}</yukilog-button>
               </div>
             `
           : '',
@@ -520,10 +523,7 @@ export class YukilogPageSearch extends YukilogElement {
                   <div class="explore-chips">
                     ${categories.map(
                       (item) => html`
-                        <button type="button" class="chip" data-pick-cat="${item.slug}">
-                          <span>${item.name}</span>
-                          <span class="chip-count">${item.count}</span>
-                        </button>
+                        <yukilog-chip size="sm" count="${item.count}" data-pick-cat="${item.slug}">${item.name}</yukilog-chip>
                       `,
                     )}
                   </div>
@@ -538,10 +538,7 @@ export class YukilogPageSearch extends YukilogElement {
                   <div class="explore-chips">
                     ${tags.slice(0, 18).map(
                       (item) => html`
-                        <button type="button" class="chip" data-pick-tag="${item.slug}">
-                          <span>#${item.name}</span>
-                          <span class="chip-count">${item.count}</span>
-                        </button>
+                        <yukilog-chip size="sm" count="${item.count}" data-pick-tag="${item.slug}">#${item.name}</yukilog-chip>
                       `,
                     )}
                   </div>
@@ -556,10 +553,7 @@ export class YukilogPageSearch extends YukilogElement {
                   <div class="explore-chips">
                     ${series.map(
                       (item) => html`
-                        <button type="button" class="chip" data-pick-series="${item.slug}">
-                          <span>${item.name}</span>
-                          <span class="chip-count">${item.count}</span>
-                        </button>
+                        <yukilog-chip size="sm" count="${item.count}" data-pick-series="${item.slug}">${item.name}</yukilog-chip>
                       `,
                     )}
                   </div>
@@ -644,16 +638,21 @@ export class YukilogPageSearch extends YukilogElement {
                 <div class="section-head">
                   <h2 class="section-cap">${c.seriesHeading(r.series.total)}</h2>
                   ${this.#scope === 'all' && r.series.total > seriesHits.length
-                    ? html`<button type="button" class="section-more" data-jump-scope="series">${c.viewAllScope(r.series.total)}</button>`
+                    ? html`<yukilog-button size="xs" tone="ghost" pill data-jump-scope="series">${c.viewAllScope(r.series.total)}</yukilog-button>`
                     : ''}
                 </div>
                 <div class="series-grid">
                   ${seriesHits.map(
                     (ser) => html`
                       <a class="series-hit" href="/series/${encodeURIComponent(ser.slug)}" data-spa>
-                        ${ser.coverUrl
-                          ? html`<img class="series-thumb" src="${ser.coverUrl}" alt="${ser.name}" loading="lazy">`
-                          : html`<span class="series-thumb-fallback" style="background:${paletteFor(ser.slug)}">${ser.name.slice(0, 1)}</span>`}
+                        <yukilog-cover
+                          class="series-thumb"
+                          fill
+                          fit="cover"
+                          src="${ser.coverUrl || ''}"
+                          alt="${ser.name}"
+                          seed="${ser.slug}"
+                        ></yukilog-cover>
                         <div class="series-body">
                           <h3 class="series-title">${highlightTermsHtml(ser.name, terms)}</h3>
                           ${ser.snippet ? html`<p class="series-desc">${highlightTermsHtml(ser.snippet, terms)}</p>` : ''}
@@ -676,7 +675,7 @@ export class YukilogPageSearch extends YukilogElement {
                 <div class="section-head">
                   <h2 class="section-cap">${c.articlesHeading(r.articles.total)}</h2>
                   ${this.#scope === 'all' && r.articles.total > articleHits.length
-                    ? html`<button type="button" class="section-more" data-jump-scope="articles">${c.viewAllScope(r.articles.total)}</button>`
+                    ? html`<yukilog-button size="xs" tone="ghost" pill data-jump-scope="articles">${c.viewAllScope(r.articles.total)}</yukilog-button>`
                     : ''}
                 </div>
                 <div class="hit-list">
@@ -713,7 +712,7 @@ export class YukilogPageSearch extends YukilogElement {
                 <div class="section-head">
                   <h2 class="section-cap">${c.dynamicsHeading(r.dynamics.total)}</h2>
                   ${this.#scope === 'all' && r.dynamics.total > dynamicHits.length
-                    ? html`<button type="button" class="section-more" data-jump-scope="dynamics">${c.viewAllScope(r.dynamics.total)}</button>`
+                    ? html`<yukilog-button size="xs" tone="ghost" pill data-jump-scope="dynamics">${c.viewAllScope(r.dynamics.total)}</yukilog-button>`
                     : ''}
                 </div>
                 <div class="hit-list">
@@ -791,26 +790,29 @@ export class YukilogPageSearch extends YukilogElement {
               value="${this.#q}"
             >
             <span class="kbd-hint" aria-hidden="true">/</span>
-            <button
-              type="button"
+            <yukilog-button
+              icon
+              size="xs"
+              tone="ghost"
+              pill
               class="clear-btn ${this.#q ? '' : 'is-hidden'}"
               id="search-clear"
               aria-label="${c.clearAria}"
             >
               <yukilog-icon name="close" size="14"></yukilog-icon>
-            </button>
-            <button type="submit" class="submit-btn">${COMMON_COPY.actions.search}</button>
+            </yukilog-button>
+            <yukilog-button type="submit" tone="ink" pill class="submit-btn">${COMMON_COPY.actions.search}</yukilog-button>
           </form>
 
           <div class="control-bar">
             <yukilog-segmented id="scope-seg" tone="ink" memory-key="search:scope" value="${this.#scope}"></yukilog-segmented>
             <div class="right-controls">
               <yukilog-segmented id="sort-seg" tone="ink" memory-key="search:sort" value="${this.#sort}"></yukilog-segmented>
-              <button type="button" class="filter-toggle" id="filter-toggle">
+              <yukilog-button class="filter-toggle" tone="secondary" pill id="filter-toggle">
                 <yukilog-icon name="sliders" size="14"></yukilog-icon>
                 <span>${c.filterToggle}</span>
                 <span class="filter-badge is-hidden" id="filter-badge">0</span>
-              </button>
+              </yukilog-button>
             </div>
           </div>
 

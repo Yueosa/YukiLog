@@ -206,18 +206,8 @@
 }
 
 .bond-avatar {
-  position: relative;
-  display: grid;
-  width: 60px;
-  height: 60px;
   flex: none;
-  place-items: center;
-  overflow: hidden;
-  border-radius: 50%;
-  color: var(--yk-color-white);
-  font-family: var(--yk-font-serif);
-  font-size: var(--yk-text-xl);
-  font-weight: 700;
+  border-radius: var(--yk-radius-pill);
 }
 
 .bond-card.is-mine .bond-avatar {
@@ -230,15 +220,6 @@
   box-shadow:
     0 0 0 3px var(--yk-color-white),
     0 0 0 5px color-mix(in srgb, var(--yk-color-secondary) 60%, transparent);
-}
-
-.bond-avatar img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  background: var(--yk-color-surface);
 }
 
 .bond-copy {
@@ -492,12 +473,6 @@
   .bond-bridge {
     height: 76px;
     margin-inline: 0;
-  }
-
-  .bond-avatar {
-    width: 50px;
-    height: 50px;
-    font-size: var(--yk-text-lg);
   }
 
   .bond-card {
