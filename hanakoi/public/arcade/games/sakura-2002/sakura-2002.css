@@ -71,6 +71,7 @@ yukilog-badge {
   background: var(--yk-color-hero-bg-bottom);
   box-shadow: var(--yk-shadow-md);
   overflow: hidden;
+  contain: layout paint style;
 }
 
 .arena-canvas {
@@ -98,42 +99,18 @@ yukilog-badge {
   margin: 0;
   padding: var(--yk-space-1) var(--yk-space-3);
   border-radius: var(--yk-radius-pill);
-  background: var(--yk-color-hero-glass);
-  border: 1px solid var(--yk-color-hero-glass-border);
+  background: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 82%, transparent);
+  border: 1px solid var(--yk-color-border);
   color: var(--yk-color-ink-inverse);
   font-family: var(--yk-font-mono);
-  font-size: var(--yk-text-2xs);
+  font-size: var(--yk-text-xs);
   white-space: nowrap;
-  opacity: 0.78;
+  opacity: 0.84;
 }
 
 .mobile-kbd-trigger {
   pointer-events: auto;
   margin-left: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--yk-space-1-5);
-  padding: var(--yk-space-1) var(--yk-space-2-5);
-  border-radius: var(--yk-radius-pill);
-  border: 1px solid color-mix(in srgb, var(--yk-color-primary) 42%, var(--yk-color-hero-glass-border));
-  background: var(--yk-color-hero-glass);
-  color: var(--yk-color-ink-inverse);
-  font-family: var(--yk-font-sans);
-  font-size: var(--yk-text-2xs);
-  font-weight: 600;
-  cursor: pointer;
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  transition:
-    border-color var(--yk-dur-fast) var(--yk-ease-out),
-    background-color var(--yk-dur-fast) var(--yk-ease-out),
-    transform var(--yk-dur-fast) var(--yk-ease-out);
-}
-
-.mobile-kbd-trigger:hover {
-  border-color: var(--yk-color-primary);
-  background: color-mix(in srgb, var(--yk-color-primary) 26%, var(--yk-color-hero-bg-bottom));
-  transform: translateY(-1px);
 }
 
 /* 移动端隐藏透明输入代理（不干扰画面与滚动） */
@@ -150,7 +127,7 @@ yukilog-badge {
   font-size: var(--yk-text-base);
 }
 
-/* ===== 覆盖层（flex + margin: auto 防止矮屏顶部裁切） ===== */
+/* ===== 覆盖层（flex + margin: auto 防止矮屏顶部裁切，零实时模糊零卡顿） ===== */
 .stage-overlay {
   position: absolute;
   inset: 0;
@@ -158,9 +135,7 @@ yukilog-badge {
   display: flex;
   flex-direction: column;
   padding: var(--yk-space-4);
-  background: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 74%, transparent);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 86%, transparent);
   overflow-y: auto;
 }
 
@@ -169,9 +144,7 @@ yukilog-badge {
 }
 
 .stage-overlay.is-pause {
-  background: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 64%, transparent);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  background: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 78%, transparent);
 }
 
 /* 开局准备卡片 */
@@ -201,7 +174,7 @@ yukilog-badge {
 .gameover-title {
   margin: 0;
   font-family: var(--yk-font-serif);
-  font-size: var(--yk-text-xl);
+  font-size: var(--yk-text-2xl);
   font-weight: 700;
   color: var(--yk-color-ink);
   line-height: var(--yk-leading-tight);
@@ -210,7 +183,7 @@ yukilog-badge {
 .ready-lead,
 .gameover-desc {
   margin: 0;
-  font-size: var(--yk-text-sm);
+  font-size: var(--yk-text-md);
   color: var(--yk-color-ink-muted);
   line-height: var(--yk-leading-normal);
   max-width: 54ch;
@@ -225,7 +198,7 @@ yukilog-badge {
 }
 
 .dict-heading {
-  font-size: var(--yk-text-xs);
+  font-size: var(--yk-text-sm);
   font-weight: 700;
   color: var(--yk-color-ink-muted);
   letter-spacing: 0.03em;
@@ -290,7 +263,7 @@ yukilog-badge {
 
 .dict-name {
   font-family: var(--yk-font-serif);
-  font-size: var(--yk-text-base);
+  font-size: var(--yk-text-lg);
   font-weight: 700;
   color: var(--yk-color-ink);
 }
@@ -324,7 +297,7 @@ yukilog-badge {
 
 .dict-desc {
   margin: 0;
-  font-size: var(--yk-text-xs);
+  font-size: var(--yk-text-sm);
   color: var(--yk-color-ink-muted);
   line-height: var(--yk-leading-normal);
 }
@@ -334,7 +307,7 @@ yukilog-badge {
   padding-top: var(--yk-space-1-5);
   border-top: 1px dashed var(--yk-color-border);
   font-family: var(--yk-font-mono);
-  font-size: var(--yk-text-2xs);
+  font-size: var(--yk-text-xs);
   color: var(--yk-color-primary);
 }
 
@@ -364,7 +337,7 @@ yukilog-badge {
   display: inline-flex;
   align-items: center;
   gap: var(--yk-space-1-5);
-  font-size: var(--yk-text-xs);
+  font-size: var(--yk-text-sm);
   font-weight: 700;
   color: var(--yk-color-ink);
 }
@@ -375,9 +348,9 @@ yukilog-badge {
 
 .feature-desc {
   margin: 0;
-  font-size: var(--yk-text-2xs);
+  font-size: var(--yk-text-xs);
   color: var(--yk-color-ink-muted);
-  line-height: var(--yk-leading-tight);
+  line-height: var(--yk-leading-normal);
 }
 
 .ready-cta {
@@ -390,7 +363,7 @@ yukilog-badge {
 .ready-start-hint {
   margin: 0;
   font-family: var(--yk-font-mono);
-  font-size: var(--yk-text-2xs);
+  font-size: var(--yk-text-xs);
   color: var(--yk-color-ink-muted);
 }
 
@@ -510,13 +483,13 @@ yukilog-badge {
 }
 
 .recap-k {
-  font-size: var(--yk-text-2xs);
+  font-size: var(--yk-text-xs);
   color: var(--yk-color-ink-muted);
 }
 
 .recap-v {
   font-family: var(--yk-font-mono);
-  font-size: var(--yk-text-md);
+  font-size: var(--yk-text-base);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: var(--yk-color-ink);
@@ -551,6 +524,7 @@ yukilog-badge {
   background: var(--yk-color-surface);
   box-shadow: var(--yk-shadow-xs);
   overflow-y: auto;
+  contain: layout paint style;
   scrollbar-width: thin;
   scrollbar-color: var(--yk-color-border-strong) transparent;
 }
@@ -604,7 +578,7 @@ yukilog-badge {
 }
 
 .tele-label {
-  font-size: var(--yk-text-2xs);
+  font-size: var(--yk-text-xs);
   font-weight: 600;
   color: var(--yk-color-ink-muted);
 }
@@ -643,7 +617,7 @@ yukilog-badge {
 
 .tele-sub {
   font-family: var(--yk-font-mono);
-  font-size: var(--yk-text-2xs);
+  font-size: var(--yk-text-xs);
   color: var(--yk-color-ink-faint);
   white-space: nowrap;
 }
@@ -671,7 +645,7 @@ yukilog-badge {
   align-items: center;
   justify-content: space-between;
   gap: var(--yk-space-2);
-  font-size: var(--yk-text-xs);
+  font-size: var(--yk-text-sm);
 }
 
 .vital-label {
@@ -775,7 +749,7 @@ yukilog-badge {
 
 .rail-sec-title {
   font-family: var(--yk-font-serif);
-  font-size: var(--yk-text-sm);
+  font-size: var(--yk-text-md);
   font-weight: 700;
   color: var(--yk-color-ink);
 }
@@ -794,7 +768,7 @@ yukilog-badge {
 
 .feed-empty {
   margin: var(--yk-space-3) 0;
-  font-size: var(--yk-text-xs);
+  font-size: var(--yk-text-sm);
   color: var(--yk-color-ink-faint);
   text-align: center;
   line-height: var(--yk-leading-normal);
@@ -809,7 +783,7 @@ yukilog-badge {
   border: 1px solid var(--yk-color-border);
   border-left: 3px solid var(--yk-color-primary-strong);
   background: var(--yk-color-surface-subtle);
-  font-size: var(--yk-text-xs);
+  font-size: var(--yk-text-sm);
 }
 
 .feed-item.is-cruiser {
@@ -844,7 +818,7 @@ yukilog-badge {
 .feed-pts {
   flex: none;
   font-family: var(--yk-font-mono);
-  font-size: var(--yk-text-2xs);
+  font-size: var(--yk-text-xs);
   font-weight: 700;
   color: var(--yk-color-ink-muted);
 }
@@ -876,20 +850,20 @@ yukilog-badge {
   flex: none;
   display: inline-grid;
   place-items: center;
-  min-width: 42px;
+  min-width: 44px;
   padding: 2px var(--yk-space-1-5);
   border-radius: var(--yk-radius-xs);
   border: 1px solid var(--yk-color-border-strong);
   background: var(--yk-color-surface-subtle);
   font-family: var(--yk-font-mono);
-  font-size: var(--yk-text-2xs);
+  font-size: var(--yk-text-xs);
   font-weight: 700;
   color: var(--yk-color-ink);
 }
 
 .key-desc {
   min-width: 0;
-  font-size: var(--yk-text-2xs);
+  font-size: var(--yk-text-xs);
   color: var(--yk-color-ink-muted);
   white-space: nowrap;
   overflow: hidden;

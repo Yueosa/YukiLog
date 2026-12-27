@@ -367,9 +367,13 @@ class Sakura2048Vfx {
   #dpr = 1;
   #rafId = 0;
   #lastTs = 0;
+  #lastAmbientDrawTs = 0;
   #time = 0;
   #vfxDirty = false;
   #paused = false;
+  #transitionPaused = false;
+  #started = false;
+  #destroyed = false;
 
   #stars = [];
   #ambientPetals = [];
@@ -382,24 +386,47 @@ class Sakura2048Vfx {
   #edgeArcs = [];
   #floaters = [];
 
+  #onVisibility = () => {
+    this.#syncLoopState();
+  };
+
+  #onTransition = (event) => {
+    this.#transitionPaused = Boolean(event?.detail?.active);
+    this.#syncLoopState();
+  };
+
   constructor(ambientCanvas, vfxCanvas) {
     this.#ambientCanvas = ambientCanvas;
     this.#ambientCtx = ambientCanvas.getContext('2d');
     this.#vfxCanvas = vfxCanvas;
     this.#vfxCtx = vfxCanvas.getContext('2d');
     this.#palette = readTokenPalette();
+    document.addEventListener('visibilitychange', this.#onVisibility);
+    window.addEventListener('yukilog:transition-state', this.#onTransition);
   }
 
   setPaused(paused) {
     this.#paused = Boolean(paused);
-    if (!this.#paused) {
-      this.#lastTs = performance.now();
+    this.#syncLoopState();
+  }
+
+  #shouldRun() {
+    return this.#started && !this.#destroyed && !this.#paused && !this.#transitionPaused && !document.hidden;
+  }
+
+  #syncLoopState() {
+    if (this.#shouldRun()) {
+      this.#ensureRaf();
+    } else if (this.#rafId) {
+      cancelAnimationFrame(this.#rafId);
+      this.#rafId = 0;
     }
   }
 
   resize(width, height) {
     if (width <= 0 || height <= 0) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    // 封顶 DPR 1.5（与全站樱雪氛围层一致），高分屏填充量直降 44%
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     if (Math.abs(width - this.#w) < 1 && Math.abs(height - this.#h) < 1 && dpr === this.#dpr) {
       return;
     }
@@ -412,6 +439,7 @@ class Sakura2048Vfx {
       canvas.height = Math.round(height * dpr);
     }
     this.#seedAmbient();
+    this.#stepAndDrawAmbient(0.016);
   }
 
   #seedAmbient() {
@@ -444,19 +472,44 @@ class Sakura2048Vfx {
   }
 
   start() {
-    if (this.#rafId) return;
+    this.#started = true;
+    this.#syncLoopState();
+  }
+
+  #ensureRaf() {
+    if (this.#rafId || !this.#shouldRun()) return;
     this.#lastTs = performance.now();
+    this.#lastAmbientDrawTs = 0;
     const tick = (now) => {
+      this.#rafId = 0;
+      if (!this.#shouldRun()) return;
       this.#rafId = requestAnimationFrame(tick);
-      if (this.#paused || document.hidden) {
-        this.#lastTs = now;
+
+      const hasVfx =
+        this.#vfxDirty ||
+        this.#edgeArcs.length > 0 ||
+        this.#rings.length > 0 ||
+        this.#petals.length > 0 ||
+        this.#sparks.length > 0 ||
+        this.#floaters.length > 0;
+
+      // 静止无粒子特效时远景星海自动降频至 ~24fps，减少 60% GPU 填充；有交互粒子即刻满帧 60fps
+      if (!hasVfx && this.#lastAmbientDrawTs > 0 && now - this.#lastAmbientDrawTs < 40) {
         return;
       }
+
       const dt = Math.min(0.05, Math.max(0.001, (now - this.#lastTs) / 1000));
       this.#lastTs = now;
       this.#time += dt;
-      this.#stepAndDrawAmbient(dt);
-      this.#stepAndDrawVfx(dt);
+
+      if (now - this.#lastAmbientDrawTs >= 36) {
+        const ambDt = this.#lastAmbientDrawTs > 0 ? Math.min(0.08, (now - this.#lastAmbientDrawTs) / 1000) : dt;
+        this.#lastAmbientDrawTs = now;
+        this.#stepAndDrawAmbient(ambDt);
+      }
+      if (hasVfx) {
+        this.#stepAndDrawVfx(dt);
+      }
     };
     this.#rafId = requestAnimationFrame(tick);
   }
@@ -1041,6 +1094,10 @@ class Sakura2048Vfx {
   }
 
   destroy() {
+    this.#destroyed = true;
+    this.#started = false;
+    document.removeEventListener('visibilitychange', this.#onVisibility);
+    window.removeEventListener('yukilog:transition-state', this.#onTransition);
     if (this.#rafId) {
       cancelAnimationFrame(this.#rafId);
       this.#rafId = 0;
@@ -1932,18 +1989,19 @@ export class YukilogGame2048 extends YukilogElement {
               data-tip-pos="bottom"
               aria-label="${c.dangerTip}"
             >!</span>
-            <button
-              type="button"
-              class="stage-icon-btn"
+            <yukilog-button
               id="btn-audio"
+              size="sm"
+              tone="secondary"
+              icon
+              pill
               data-tip="${c.audioOnTip}"
               data-tip-pos="bottom"
               aria-label="${c.audioOnTip}"
               aria-pressed="false"
             >
               <yukilog-icon name="music" size="15"></yukilog-icon>
-              <span class="mute-slash" aria-hidden="true"></span>
-            </button>
+            </yukilog-button>
           </div>
         </header>
 
