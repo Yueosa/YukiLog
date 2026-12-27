@@ -7,14 +7,9 @@
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html } from '../../shared/core/html.js';
 import { isReducedMotion, scaleEnterMs } from '../../shared/core/motion.js';
+import { cssUrl } from '../../shared/core/format.js';
 
 const sheet = await loadStyleSheet(new URL('./page-head.css', import.meta.url));
-
-function cssUrl(url) {
-  if (!url) return '';
-  const safe = String(url).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\r|\n/g, '');
-  return `url("${safe}")`;
-}
 
 export class YukilogPageHead extends YukilogElement {
   static styles = [sheet];

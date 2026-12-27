@@ -955,16 +955,16 @@ export class Sakura2099Engine {
     if (m.reward === 'heal' && this.#shield < this.#stats.maxShield) {
       const heal = Math.round(this.#stats.maxShield * 0.18);
       this.#shield = Math.min(this.#stats.maxShield, this.#shield + heal);
-      this.#spawnFloater(m.x, m.y, `+${heal} 护盾`, this.#palette.healBright, true);
+      this.#spawnFloater(m.x, m.y, ARCADE_2099_COPY.floaterShield(heal), this.#palette.healBright, true);
       this.#callbacks.onNotice?.(c.meteorHealToast(heal));
     } else if (m.reward === 'overdrive' && this.#overdriveLeft > 0) {
       // 过载期间捕获流星真实延长 2 秒爆发时长，绝不静默吞奖励！
       this.#overdriveLeft = Math.min(this.#overdriveMax, this.#overdriveLeft + 2.0);
-      this.#spawnFloater(m.x, m.y, '+2.0s 过载', this.#palette.glow, true);
+      this.#spawnFloater(m.x, m.y, ARCADE_2099_COPY.floaterOverdriveTime, this.#palette.glow, true);
       this.#callbacks.onNotice?.(c.meteorExtendToast);
     } else if (m.reward === 'overdrive') {
       this.#addOverdriveCharge(35);
-      this.#spawnFloater(m.x, m.y, '+35% 过载', this.#palette.glow, true);
+      this.#spawnFloater(m.x, m.y, ARCADE_2099_COPY.floaterOverdrivePct, this.#palette.glow, true);
       this.#callbacks.onNotice?.(c.meteorOverdriveToast);
     } else {
       const bonus = 300 + this.#wave * 30;
@@ -2565,7 +2565,7 @@ export class Sakura2099Engine {
           const heal = Math.min(this.#stats.maxShield - this.#shield, this.#stats.vampPer12Kills);
           this.#shield += heal;
           const t = this.#turretPos();
-          this.#spawnFloater(t.x, t.y - 36, `+${Math.round(heal)} 护盾`, this.#palette.healBright, false);
+          this.#spawnFloater(t.x, t.y - 36, ARCADE_2099_COPY.floaterShield(Math.round(heal)), this.#palette.healBright, false);
         } else {
           this.#vampCounter = 11;
         }
@@ -3588,7 +3588,7 @@ export class Sakura2099Engine {
     ctx.font = `700 12px ${p.fontSerif}`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
-    ctx.fillText(`BOSS · ${this.#bossName}${boss.bossPhase === 2 ? ' [狂暴]' : ''}`, bx, by);
+    ctx.fillText(ARCADE_2099_COPY.bossHudLabel(this.#bossName, boss.bossPhase === 2 ? ARCADE_2099_COPY.bossRageTag : ''), bx, by);
 
     ctx.font = `700 11px ${p.fontMono}`;
     ctx.textAlign = 'right';

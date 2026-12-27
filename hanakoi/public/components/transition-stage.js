@@ -9,6 +9,7 @@
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html } from '../../shared/core/html.js';
 import { registerTransitionStage, scaleEnterMs } from '../../shared/core/motion.js';
+import { cssUrl } from '../../shared/core/format.js';
 
 const SLASH_COVER_MS = 420;
 const SLASH_REVEAL_MS = 520;
@@ -113,7 +114,7 @@ export class YukilogTransitionStage extends YukilogElement {
       wrap.dataset.bgMode = 'none';
       return;
     }
-    const bgImg = `url("${backdrop.url}")`;
+    const bgImg = cssUrl(backdrop.url);
     for (const el of wrap.querySelectorAll('.slash-bg-layer')) {
       if (el.style.backgroundImage !== bgImg) {
         el.style.backgroundImage = bgImg;
@@ -215,7 +216,7 @@ export class YukilogTransitionStage extends YukilogElement {
         img.classList.add('is-visible');
       }
       if (fb) fb.classList.remove('is-visible');
-      if (ambBg) ambBg.style.backgroundImage = `url("${origin.src}")`;
+      if (ambBg) ambBg.style.backgroundImage = cssUrl(origin.src);
     } else {
       if (img) img.classList.remove('is-visible');
       if (fb) {

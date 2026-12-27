@@ -17,6 +17,7 @@ import {
 } from '../../shared/core/motion.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
 import { resolveSocialIcon } from '../../shared/components/icon.js';
+import { cssUrl } from '../../shared/core/format.js';
 
 const SOCIAL_COLORS = Object.freeze([
   '#8698a8',
@@ -41,12 +42,6 @@ const decodedUrlCache = new Set();
 const retainedImageCache = new Map();
 
 const sheet = await loadStyleSheet(new URL('./hero.css', import.meta.url));
-
-function cssUrl(url) {
-  if (!url) return '';
-  const safe = String(url).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\r|\n/g, '');
-  return `url("${safe}")`;
-}
 
 export class YukilogHero extends YukilogElement {
   static styles = [sheet];

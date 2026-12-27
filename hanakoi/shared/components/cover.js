@@ -7,6 +7,7 @@
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../core/element.js';
 import { html } from '../core/html.js';
+import { cssUrl } from '../core/format.js';
 
 export const COVER_PALETTES = Object.freeze([
   'linear-gradient(150deg, #3d5a80, #7eb6d9 55%, #c9a0b4)',
@@ -75,7 +76,7 @@ export class YukilogCover extends YukilogElement {
       <div class="${cls}" style="${styleParts.join(';')}">
         ${showImage
           ? html`
-              <div class="bg" aria-hidden="true" style="background-image:url('${src}')"></div>
+              <div class="bg" aria-hidden="true"></div>
               <img class="fg" src="${src}" alt="${alt}" loading="lazy" decoding="async">
             `
           : ''}
@@ -86,6 +87,9 @@ export class YukilogCover extends YukilogElement {
   onRendered() {
     const img = this.$('img.fg');
     if (!img) return;
+    const bg = this.$('.bg');
+    const bgImage = cssUrl(img.getAttribute('src') || '');
+    if (bg && bg.style.backgroundImage !== bgImage) bg.style.backgroundImage = bgImage;
     const applyLoaded = () => {
       const { naturalWidth, naturalHeight } = img;
       if (!naturalWidth || !naturalHeight) {

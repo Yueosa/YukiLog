@@ -72,3 +72,10 @@ export function truncate(text, max = 80) {
   const chars = [...trimmed];
   return chars.length > max ? `${chars.slice(0, max).join('')}…` : trimmed;
 }
+
+/** 将任意 URL 安全转义为 CSS `url("...")` 值（转义反斜杠/双引号并剔除换行），供运行时 style 赋值使用。 */
+export function cssUrl(url) {
+  if (!url) return '';
+  const safe = String(url).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\r|\n/g, '');
+  return `url("${safe}")`;
+}

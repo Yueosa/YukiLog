@@ -26,7 +26,7 @@ import {
   scrollToHashTarget,
 } from '../../shared/core/motion.js';
 import { FONT_PRESETS, LAYOUT_PRESETS, readingPrefs } from '../../shared/core/reading-prefs.js';
-import { formatDate, formatDotDate } from '../../shared/core/format.js';
+import { formatDate, formatDotDate, cssUrl } from '../../shared/core/format.js';
 import { buildCommentAvatarChain, hostOfUrl } from '../../shared/core/avatar.js';
 import {
   getPublicViewer,
@@ -74,12 +74,6 @@ function groupNotes(notes) {
 function noteDisplayLabel(anchor) {
   const raw = anchor.replace(/^note-/, '');
   return raw.includes('.') ? raw : raw.padStart(2, '0');
-}
-
-function cssUrl(url) {
-  if (!url) return '';
-  const safe = String(url).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\r|\n/g, '');
-  return `url("${safe}")`;
 }
 
 function showShareToast(msg, tone) {

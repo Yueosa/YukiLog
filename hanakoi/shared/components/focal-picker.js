@@ -9,6 +9,7 @@ import { html } from '../core/html.js';
 import { COMMON_COPY } from '../copy/common.js';
 import './modal.js';
 import './button.js';
+import { cssUrl } from '../core/format.js';
 
 const sheet = await loadStyleSheet(new URL('./focal-picker.css', import.meta.url));
 
@@ -60,7 +61,7 @@ export class YukilogFocalPicker extends YukilogElement {
     const bgSize = this.#zoom > 100 ? `${this.#zoom}% ${this.#zoom}%` : 'cover';
 
     if (canvas) {
-      canvas.style.backgroundImage = this.#src ? `url("${this.#src}")` : '';
+      canvas.style.backgroundImage = cssUrl(this.#src);
       canvas.style.backgroundPosition = posStr;
       canvas.style.backgroundSize = bgSize;
     }

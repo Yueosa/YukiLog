@@ -468,7 +468,7 @@ export class YukilogPageFriends extends YukilogElement {
 
     return html`
       <main class="inner-page ${bg ? '' : 'no-head-bg'} ${this.#revealed ? '' : 'is-staging'}">
-        <yukilog-page-head kicker="YukiLog — Friends" title="${c.title}" lead="${c.lead}" bg="${bg}" compact ${this.#revealed ? '' : 'staged'}>
+        <yukilog-page-head kicker="${c.kicker}" title="${c.title}" lead="${c.lead}" bg="${bg}" compact ${this.#revealed ? '' : 'staged'}>
           <span slot="top-right" class="head-stat" id="friends-total-stat">${c.totalStat(this.#items.length)}</span>
           <div slot="bottom-right" class="head-actions">
             <button type="button" class="wander-btn mobile-apply-btn" data-act="open-drawer">
