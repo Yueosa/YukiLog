@@ -2,21 +2,23 @@
 
 :host {
   --yk-color-ink: var(--yk-color-ink-inverse);
-  --yk-color-ink-muted: color-mix(in srgb, var(--yk-color-ink-inverse) 72%, transparent);
-  --yk-color-ink-faint: color-mix(in srgb, var(--yk-color-ink-inverse) 50%, transparent);
-  --yk-color-surface: color-mix(in srgb, var(--yk-color-hero-bg-top) 84%, var(--yk-color-sidebar-surface));
-  --yk-color-surface-glass: color-mix(in srgb, var(--yk-color-hero-bg-top) 92%, var(--yk-color-hero-bg-bottom));
-  --yk-color-surface-subtle: color-mix(in srgb, var(--yk-color-hero-glass) 88%, var(--yk-color-hero-bg-bottom));
-  --yk-color-surface-muted: color-mix(in srgb, var(--yk-color-ink-inverse) 10%, var(--yk-color-hero-bg-bottom));
-  --yk-color-border: var(--yk-color-hero-glass-border);
-  --yk-color-border-strong: color-mix(in srgb, var(--yk-color-ink-inverse) 26%, transparent);
-  --yk-color-primary-soft: color-mix(in srgb, var(--yk-color-primary) 22%, transparent);
-  --yk-color-secondary-soft: color-mix(in srgb, var(--yk-color-secondary) 22%, transparent);
-  --yk-color-accent-soft: color-mix(in srgb, var(--yk-color-accent) 24%, transparent);
-  --yk-color-warn-soft: color-mix(in srgb, var(--yk-color-warn) 24%, transparent);
-  --yk-color-danger-soft: color-mix(in srgb, var(--yk-color-danger) 24%, transparent);
-  --yk-color-success-soft: color-mix(in srgb, var(--yk-color-success) 24%, transparent);
-  --yk-badge-danger-ink: color-mix(in srgb, var(--yk-color-danger) 55%, var(--yk-color-white));
+  --yk-color-ink-muted: color-mix(in srgb, var(--yk-color-ink-inverse) 74%, transparent);
+  --yk-color-ink-faint: color-mix(in srgb, var(--yk-color-ink-inverse) 52%, transparent);
+  --yk-color-surface: color-mix(in srgb, var(--yk-color-primary) 11%, var(--yk-color-hero-bg-top));
+  --yk-color-surface-subtle: color-mix(in srgb, var(--yk-color-white) 7%, var(--yk-color-hero-bg-top));
+  --yk-color-surface-muted: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 84%, var(--yk-color-hero-bg-top));
+  --yk-color-surface-glass: color-mix(in srgb, var(--yk-color-primary) 15%, var(--yk-color-hero-bg-top));
+  --yk-color-border: color-mix(in srgb, var(--yk-color-white) 13%, transparent);
+  --yk-color-border-strong: color-mix(in srgb, var(--yk-color-white) 24%, transparent);
+  --yk-dk-primary-ink: color-mix(in srgb, var(--yk-color-primary) 72%, var(--yk-color-white));
+  --yk-dk-danger-ink: color-mix(in srgb, var(--yk-color-danger) 48%, var(--yk-color-white));
+  --yk-dk-success-ink: color-mix(in srgb, var(--yk-color-success) 52%, var(--yk-color-white));
+  --yk-dk-warn-ink: color-mix(in srgb, var(--yk-color-warn) 46%, var(--yk-color-highlight));
+  --yk-dk-primary-bg: color-mix(in srgb, var(--yk-color-primary) 24%, var(--yk-color-hero-bg-top));
+  --yk-dk-secondary-bg: color-mix(in srgb, var(--yk-color-secondary) 24%, var(--yk-color-hero-bg-top));
+  --yk-dk-warn-bg: color-mix(in srgb, var(--yk-color-warn) 26%, var(--yk-color-hero-bg-top));
+  --yk-dk-danger-bg: color-mix(in srgb, var(--yk-color-danger) 28%, var(--yk-color-hero-bg-top));
+  --yk-dk-success-bg: color-mix(in srgb, var(--yk-color-success) 26%, var(--yk-color-hero-bg-top));
   display: flex;
   width: 100%;
   height: 100%;
@@ -30,10 +32,16 @@ yukilog-button[tone='ink'] {
 }
 
 yukilog-badge {
-  --yk-color-primary-strong: var(--yk-color-primary);
-  --yk-color-secondary-strong: var(--yk-color-secondary);
+  --yk-color-primary-strong: var(--yk-dk-primary-ink);
+  --yk-color-primary-soft: var(--yk-dk-primary-bg);
+  --yk-color-secondary-strong: var(--yk-color-hero-accent-glow);
+  --yk-color-secondary-soft: var(--yk-dk-secondary-bg);
   --yk-color-warn: var(--yk-color-highlight);
-  --yk-color-danger: var(--yk-badge-danger-ink);
+  --yk-color-warn-soft: var(--yk-dk-warn-bg);
+  --yk-color-danger: var(--yk-dk-danger-ink);
+  --yk-color-danger-soft: var(--yk-dk-danger-bg);
+  --yk-color-success: var(--yk-dk-success-ink);
+  --yk-color-success-soft: var(--yk-dk-success-bg);
 }
 
 .stage-split {
@@ -254,20 +262,20 @@ yukilog-badge {
 }
 
 .dict-card.is-selected {
-  border-color: var(--yk-color-primary-strong);
+  border-color: var(--yk-color-primary);
   background: linear-gradient(
     155deg,
-    color-mix(in srgb, var(--yk-color-primary-soft) 72%, var(--yk-color-surface)),
+    color-mix(in srgb, var(--yk-color-primary) 24%, var(--yk-color-hero-bg-top)),
     var(--yk-color-surface)
   );
   box-shadow: var(--yk-shadow-primary);
 }
 
 .dict-card.is-selected.is-starlight {
-  border-color: var(--yk-color-secondary-strong);
+  border-color: var(--yk-color-secondary);
   background: linear-gradient(
     155deg,
-    color-mix(in srgb, var(--yk-color-secondary-soft) 78%, var(--yk-color-surface)),
+    color-mix(in srgb, var(--yk-color-secondary) 24%, var(--yk-color-hero-bg-top)),
     var(--yk-color-surface)
   );
   box-shadow: var(--yk-shadow-secondary);
@@ -437,8 +445,8 @@ yukilog-badge {
   border-color: color-mix(in srgb, var(--yk-color-secondary-strong) 56%, var(--yk-color-border));
   background: linear-gradient(
     135deg,
-    color-mix(in srgb, var(--yk-color-secondary-soft) 72%, var(--yk-color-surface)),
-    color-mix(in srgb, var(--yk-color-primary-soft) 64%, var(--yk-color-surface))
+    color-mix(in srgb, var(--yk-color-secondary) 24%, var(--yk-color-hero-bg-top)),
+    color-mix(in srgb, var(--yk-color-primary) 22%, var(--yk-color-hero-bg-top))
   );
 }
 
@@ -581,7 +589,7 @@ yukilog-badge {
   border-color: color-mix(in srgb, var(--yk-color-primary) 46%, var(--yk-color-border));
   background: linear-gradient(
     155deg,
-    color-mix(in srgb, var(--yk-color-primary-soft) 66%, var(--yk-color-surface)),
+    color-mix(in srgb, var(--yk-color-primary) 20%, var(--yk-color-hero-bg-top)),
     var(--yk-color-surface-subtle)
   );
 }
@@ -590,7 +598,7 @@ yukilog-badge {
   border-color: color-mix(in srgb, var(--yk-color-secondary) 46%, var(--yk-color-border));
   background: linear-gradient(
     155deg,
-    color-mix(in srgb, var(--yk-color-secondary-soft) 66%, var(--yk-color-surface)),
+    color-mix(in srgb, var(--yk-color-secondary) 20%, var(--yk-color-hero-bg-top)),
     var(--yk-color-surface-subtle)
   );
 }
@@ -626,11 +634,11 @@ yukilog-badge {
 }
 
 .tele-num.is-high-acc {
-  color: var(--yk-color-success);
+  color: var(--yk-dk-success-ink);
 }
 
 .tele-num.is-low-acc {
-  color: var(--yk-color-warn);
+  color: var(--yk-dk-warn-ink);
 }
 
 .tele-sub {
@@ -702,9 +710,13 @@ yukilog-badge {
 }
 
 .shield-slots.is-critical .shield-slot.is-on {
-  border-color: var(--yk-color-danger);
-  background: var(--yk-color-danger);
-  box-shadow: none;
+  border-color: color-mix(in srgb, var(--yk-color-danger) 70%, var(--yk-color-highlight));
+  background: linear-gradient(
+    90deg,
+    var(--yk-color-danger),
+    color-mix(in srgb, var(--yk-color-danger) 55%, var(--yk-color-highlight))
+  );
+  box-shadow: 0 0 10px color-mix(in srgb, var(--yk-color-danger) 52%, transparent);
 }
 
 .emp-track {
@@ -810,12 +822,12 @@ yukilog-badge {
 
 .feed-item.is-comet {
   border-left-color: var(--yk-color-warn);
-  background: color-mix(in srgb, var(--yk-color-warn-soft) 55%, var(--yk-color-surface));
+  background: color-mix(in srgb, var(--yk-color-warn) 22%, var(--yk-color-hero-bg-top));
 }
 
 .feed-item.is-boss {
   border-left-color: var(--yk-color-secondary-strong);
-  background: color-mix(in srgb, var(--yk-color-secondary-soft) 64%, var(--yk-color-surface));
+  background: color-mix(in srgb, var(--yk-color-secondary) 22%, var(--yk-color-hero-bg-top));
 }
 
 .feed-word {

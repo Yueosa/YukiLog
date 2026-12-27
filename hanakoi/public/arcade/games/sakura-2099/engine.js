@@ -55,26 +55,79 @@ function computeLeadAngle(sx, sy, target, projSpeed) {
   return Math.atan2(py - sy, px - sx);
 }
 
+function parseHexChannels(colorStr, fallback = [126, 182, 217]) {
+  const s = String(colorStr || '').trim();
+  const hex = s.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+  if (hex) {
+    const raw = hex[1];
+    if (raw.length === 3) {
+      return [
+        parseInt(raw[0] + raw[0], 16),
+        parseInt(raw[1] + raw[1], 16),
+        parseInt(raw[2] + raw[2], 16),
+      ];
+    }
+    return [
+      parseInt(raw.slice(0, 2), 16),
+      parseInt(raw.slice(2, 4), 16),
+      parseInt(raw.slice(4, 6), 16),
+    ];
+  }
+  const nums = s.match(/\d+/g);
+  if (nums && nums.length >= 3) {
+    return [Number(nums[0]), Number(nums[1]), Number(nums[2])];
+  }
+  return fallback;
+}
+
+function mixRgb(colorA, colorB, weightB = 0.5) {
+  const a = parseHexChannels(colorA);
+  const b = parseHexChannels(colorB);
+  const t = clamp(weightB, 0, 1);
+  const r = Math.round(a[0] * (1 - t) + b[0] * t);
+  const g = Math.round(a[1] * (1 - t) + b[1] * t);
+  const bl = Math.round(a[2] * (1 - t) + b[2] * t);
+  return `rgb(${r}, ${g}, ${bl})`;
+}
+
 /** 预先解析真实 CSS 颜色与字体栈（修复 Canvas ctx.font 不解析 var() 的硬伤）。 */
 function readThemePalette() {
   const cs = getComputedStyle(document.documentElement);
   const pick = (name, fallback) => cs.getPropertyValue(name).trim() || fallback;
+  const bgTop = pick('--yk-color-hero-bg-top', '#122539');
+  const bgBottom = pick('--yk-color-hero-bg-bottom', '#0e1d30');
+  const primary = pick('--yk-color-primary', '#7eb6d9');
+  const primaryStrong = pick('--yk-color-primary-strong', '#4a93c2');
+  const secondary = pick('--yk-color-secondary', '#e8a4b4');
+  const secondaryStrong = pick('--yk-color-secondary-strong', '#d57f95');
+  const accent = pick('--yk-color-accent', '#5c7cfa');
+  const warn = pick('--yk-color-warn', '#cc7a32');
+  const highlight = pick('--yk-color-highlight', '#fff3c4');
+  const danger = pick('--yk-color-danger', '#c94a4a');
+  const success = pick('--yk-color-success', '#469661');
+  const white = pick('--yk-color-white', '#ffffff');
+  const ink = pick('--yk-color-ink', '#1c2733');
+  const inkInverse = pick('--yk-color-ink-inverse', '#f4f7fa');
+  const glow = pick('--yk-color-hero-accent-glow', '#f4b7c6');
   return {
-    bgTop: pick('--yk-color-hero-bg-top', '#122539'),
-    bgBottom: pick('--yk-color-hero-bg-bottom', '#0e1d30'),
-    primary: pick('--yk-color-primary', '#7eb6d9'),
-    primaryStrong: pick('--yk-color-primary-strong', '#4a93c2'),
-    secondary: pick('--yk-color-secondary', '#e8a4b4'),
-    secondaryStrong: pick('--yk-color-secondary-strong', '#d57f95'),
-    accent: pick('--yk-color-accent', '#5c7cfa'),
-    warn: pick('--yk-color-warn', '#cc7a32'),
-    highlight: pick('--yk-color-highlight', '#fff3c4'),
-    danger: pick('--yk-color-danger', '#c94a4a'),
-    success: pick('--yk-color-success', '#469661'),
-    white: pick('--yk-color-white', '#ffffff'),
-    ink: pick('--yk-color-ink', '#1c2733'),
-    inkInverse: pick('--yk-color-ink-inverse', '#f4f7fa'),
-    glow: pick('--yk-color-hero-accent-glow', '#f4b7c6'),
+    bgTop,
+    bgBottom,
+    primary,
+    primaryStrong,
+    secondary,
+    secondaryStrong,
+    accent,
+    warn,
+    highlight,
+    danger,
+    success,
+    white,
+    ink,
+    inkInverse,
+    glow,
+    burnBright: mixRgb(highlight, warn, 0.45),
+    healBright: mixRgb(success, white, 0.46),
+    dangerBright: mixRgb(danger, white, 0.4),
     fontMono: pick('--yk-font-mono', 'ui-monospace, monospace'),
     fontSerif: pick('--yk-font-serif', 'system-ui, sans-serif'),
   };
@@ -790,7 +843,7 @@ export class Sakura2099Engine {
     if (m.reward === 'heal' && this.#shield < this.#stats.maxShield) {
       const heal = Math.round(this.#stats.maxShield * 0.18);
       this.#shield = Math.min(this.#stats.maxShield, this.#shield + heal);
-      this.#spawnFloater(m.x, m.y, `+${heal} 护盾`, this.#palette.success, true);
+      this.#spawnFloater(m.x, m.y, `+${heal} 护盾`, this.#palette.healBright, true);
       this.#callbacks.onNotice?.(c.meteorHealToast(heal));
     } else if (m.reward === 'overdrive' && this.#overdriveLeft > 0) {
       // 过载期间捕获流星真实延长 2 秒爆发时长，绝不静默吞奖励！
@@ -828,7 +881,7 @@ export class Sakura2099Engine {
             entry.x + randRange(-8, 8),
             entry.y - 16,
             entry.hadCrit ? `${entry.total}!` : String(entry.total),
-            entry.hadCrit ? this.#palette.highlight : this.#palette.inkInverse,
+            entry.hadCrit ? this.#palette.highlight : this.#palette.white,
             entry.hadCrit,
           );
         }
@@ -2296,7 +2349,7 @@ export class Sakura2099Engine {
     this.#shieldFlash = 1;
     this.#shake = Math.max(this.#shake, heavy ? 7.5 : 5);
     this.#audio?.playHitShield?.(heavy);
-    this.#spawnFloater(x, y - 8, `-${amount}`, this.#palette.danger, true);
+    this.#spawnFloater(x, y - 8, `-${amount}`, this.#palette.dangerBright, true);
 
     if (this.#shield <= 0 && this.#phase !== 'gameover') {
       this.#phase = 'gameover';
@@ -2369,8 +2422,8 @@ export class Sakura2099Engine {
       const color = isCrit
         ? this.#palette.highlight
         : opts.source === 'burn' || opts.source === 'scorch'
-          ? this.#palette.secondary
-          : this.#palette.inkInverse;
+          ? this.#palette.burnBright
+          : this.#palette.white;
       this.#spawnFloater(
         enemy.x + randRange(-8, 8),
         enemy.y - enemy.radius,
@@ -2400,7 +2453,7 @@ export class Sakura2099Engine {
           const heal = Math.min(this.#stats.maxShield - this.#shield, this.#stats.vampPer12Kills);
           this.#shield += heal;
           const t = this.#turretPos();
-          this.#spawnFloater(t.x, t.y - 36, `+${Math.round(heal)} 护盾`, this.#palette.success, false);
+          this.#spawnFloater(t.x, t.y - 36, `+${Math.round(heal)} 护盾`, this.#palette.healBright, false);
         } else {
           this.#vampCounter = 11;
         }
@@ -2912,20 +2965,28 @@ export class Sakura2099Engine {
     // 9. 底部 6 套专属武器造型星轨炮台
     this.#drawTurret(ctx, p);
 
-    // 10. 带深色描边的清晰飘字（真实解析字体栈 + 暴击缩放弹入）
+    // 10. 高对比度伤害飘字（62% 全亮阅读平台期 + 实色深描边 + 暴击暖金光晕）
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     for (const f of this.#floaters) {
       const progress = 1 - f.life / f.maxLife;
-      const pop = f.big && progress < 0.2 ? 1 + (0.2 - progress) * 2.1 : 1;
+      const alpha = progress < 0.62 ? 1 : clamp((1 - progress) / 0.38, 0, 1);
+      const pop = f.big && progress < 0.22 ? 1 + (0.22 - progress) * 2.0 : 1;
       ctx.save();
-      ctx.globalAlpha = clamp(f.life / f.maxLife, 0, 1);
+      ctx.globalAlpha = alpha;
       ctx.translate(f.x, f.y);
       ctx.scale(pop, pop);
-      ctx.font = f.big ? `800 14px ${p.fontMono}` : `700 11.5px ${p.fontMono}`;
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = `${p.bgBottom}dd`;
+      ctx.font = f.big ? `800 16.5px ${p.fontMono}` : `800 13px ${p.fontMono}`;
+      ctx.lineJoin = 'round';
+      ctx.miterLimit = 2;
+      ctx.lineWidth = f.big ? 4 : 3.4;
+      ctx.strokeStyle = p.bgBottom;
+      if (f.big) {
+        ctx.shadowColor = p.warn;
+        ctx.shadowBlur = 10;
+      }
       ctx.strokeText(f.text, 0, 0);
+      ctx.shadowBlur = 0;
       ctx.fillStyle = f.color;
       ctx.fillText(f.text, 0, 0);
       ctx.restore();
@@ -2951,16 +3012,7 @@ export class Sakura2099Engine {
       ctx.restore();
     }
 
-    // 12. 过载边缘呼吸光框
-    if (this.#overdriveLeft > 0) {
-      const pulse = 0.35 + 0.25 * Math.sin(this.#time * 10);
-      ctx.strokeStyle = p.secondaryStrong;
-      ctx.globalAlpha = pulse;
-      ctx.lineWidth = 6;
-      ctx.strokeRect(3, 3, w - 6, h - 6);
-      ctx.globalAlpha = 1;
-    }
-
+    // 12. 过载边缘圆角辉光已交由 CSS .arena-canvas-wrap.is-overdrive 同心圆角渲染，彻底杜绝直角内边
     if (activeBoss) this.#drawBossBar(ctx, activeBoss, p);
     if (this.#waveBannerTimer > 0 && this.#waveBannerText) this.#drawWaveBanner(ctx, p, Boolean(activeBoss));
 
@@ -2977,6 +3029,17 @@ export class Sakura2099Engine {
 
       ctx.save();
       ctx.lineCap = 'round';
+
+      // 外焰柔光束（贴合 2099.webp 能量光柱层次）
+      ctx.globalAlpha = 0.22;
+      ctx.strokeStyle = outerColor;
+      ctx.lineWidth = outerW * 1.9;
+      ctx.beginPath();
+      ctx.moveTo(t.x, t.y - 12);
+      ctx.lineTo(beam.endX, beam.endY);
+      ctx.stroke();
+
+      ctx.globalAlpha = 1;
       ctx.strokeStyle = `${outerColor}88`;
       ctx.lineWidth = outerW;
       ctx.beginPath();
@@ -3128,10 +3191,17 @@ export class Sakura2099Engine {
               ? p.secondaryStrong
               : p.primary;
 
-    // 深曜石低饱和壳体（凸显高亮边缘与玩家光弹）
-    ctx.fillStyle = e.hitFlash > 0.2 ? p.white : p.ink;
+    // 微染边缘色的深曜石渐变壳体（在暗夜背景上具象立现，且绝不与高明度玩家弹幕打架）
+    if (e.hitFlash > 0.2) {
+      ctx.fillStyle = p.white;
+    } else {
+      const hullGrad = ctx.createRadialGradient(0, 0, 1, 0, 0, e.radius * 1.05);
+      hullGrad.addColorStop(0, mixRgb(p.ink, rim, 0.24));
+      hullGrad.addColorStop(1, p.bgBottom);
+      ctx.fillStyle = hullGrad;
+    }
     ctx.strokeStyle = rim;
-    ctx.lineWidth = e.isBoss ? 2.8 : 1.9;
+    ctx.lineWidth = e.isBoss ? 2.8 : 2;
 
     if (e.isBoss) {
       ctx.beginPath();
@@ -3167,7 +3237,7 @@ export class Sakura2099Engine {
       ctx.stroke();
       ctx.fillStyle = rim;
       ctx.beginPath();
-      ctx.arc(0, 0, 2.8, 0, TAU);
+      ctx.arc(0, 0, 3.6, 0, TAU);
       ctx.fill();
     } else if (e.kind === 'armored') {
       ctx.beginPath();
@@ -3210,7 +3280,7 @@ export class Sakura2099Engine {
       ctx.stroke();
       ctx.fillStyle = rim;
       ctx.beginPath();
-      ctx.arc(0, 0, 3, 0, TAU);
+      ctx.arc(0, 0, 3.6, 0, TAU);
       ctx.fill();
     }
     ctx.restore();

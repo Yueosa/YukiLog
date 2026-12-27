@@ -526,7 +526,10 @@ mod tests {
         let plugin = find_plugin(GAME_2048).expect("2048 plugin must be registered");
         assert_eq!(plugin.id(), "2048");
         assert_eq!(plugin.name(), "夜樱 2048");
-        assert_eq!(plugin.subtitle(), "8×8 / 4×4 滑块合并 · Z 键撤回");
+        assert_eq!(
+            plugin.subtitle(),
+            "滑动合并相同数字，在大盘或经典棋盘里挑战更高分数"
+        );
         assert_eq!(plugin.tag(), "益智");
         assert_eq!(plugin.default_variant(), "8x8");
         assert_eq!(plugin.variants(), &["8x8", "4x4"]);
@@ -535,7 +538,10 @@ mod tests {
         let plugin_1999 = find_plugin(sakura_1999::GAME_1999).expect("1999 plugin must be registered");
         assert_eq!(plugin_1999.id(), "1999");
         assert_eq!(plugin_1999.name(), "夜樱 1999");
-        assert_eq!(plugin_1999.subtitle(), "等级扫雷 · 打怪升级清空棋盘");
+        assert_eq!(
+            plugin_1999.subtitle(),
+            "结合数字推理与打怪升级，从低到高清空整盘怪物"
+        );
         assert_eq!(plugin_1999.tag(), "扫雷");
         assert_eq!(plugin_1999.default_variant(), "classic");
         assert_eq!(plugin_1999.variants(), &["classic", "expert"]);
@@ -544,7 +550,10 @@ mod tests {
         let plugin_2002 = find_plugin(sakura_2002::GAME_2002).expect("2002 plugin must be registered");
         assert_eq!(plugin_2002.id(), "2002");
         assert_eq!(plugin_2002.name(), "夜樱 2002");
-        assert_eq!(plugin_2002.subtitle(), "打字防线 · 敲字击落来袭目标");
+        assert_eq!(
+            plugin_2002.subtitle(),
+            "敲出屏幕上的英文单词发射激光，在目标撞线前守住防线"
+        );
         assert_eq!(plugin_2002.tag(), "打字");
         assert_eq!(plugin_2002.default_variant(), "geek");
         assert_eq!(plugin_2002.variants(), &["geek", "starlight"]);

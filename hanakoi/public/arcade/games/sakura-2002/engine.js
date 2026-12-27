@@ -63,6 +63,15 @@ function withAlpha(channels, alpha) {
   return `rgba(${channels[0]}, ${channels[1]}, ${channels[2]}, ${a.toFixed(3)})`;
 }
 
+function mixCh(a, b, weightB = 0.5) {
+  const t = clamp(weightB, 0, 1);
+  return [
+    Math.round(a[0] * (1 - t) + b[0] * t),
+    Math.round(a[1] * (1 - t) + b[1] * t),
+    Math.round(a[2] * (1 - t) + b[2] * t),
+  ];
+}
+
 /** 预先解析真实 --yk-* Token 与字体栈（解决 Canvas ctx.font 不解析 var() 问题）。 */
 function readThemePalette() {
   const cs = getComputedStyle(document.documentElement);
@@ -1570,7 +1579,7 @@ export class Sakura2002Engine {
         amp: 34,
         bandH: 96,
         speed: 0.28,
-        c1: ch.primary,
+        c1: mixCh(ch.primary, ch.success, 0.42),
         c2: ch.secondary,
         alpha: 0.15,
       },
@@ -1892,7 +1901,7 @@ export class Sakura2002Engine {
     const grad = ctx.createLinearGradient(-r, -r, r, r);
     grad.addColorStop(0, withAlpha(ch.white, 0.82));
     grad.addColorStop(0.35, withAlpha(main, 0.78));
-    grad.addColorStop(1, withAlpha(ch.bgBottom, 0.88));
+    grad.addColorStop(1, withAlpha(ch.primaryStrong, 0.84));
     ctx.fillStyle = grad;
     ctx.fill();
     ctx.strokeStyle = withAlpha(rim, isLocked ? 0.95 : 0.78);
@@ -2009,7 +2018,7 @@ export class Sakura2002Engine {
     const grad = ctx.createRadialGradient(0, -4, 2, 0, 0, r * 0.8);
     grad.addColorStop(0, withAlpha(ch.white, 0.92));
     grad.addColorStop(0.5, withAlpha(coreCh, 0.86));
-    grad.addColorStop(1, withAlpha(ch.bgBottom, 0.92));
+    grad.addColorStop(1, withAlpha(ch.accent, 0.72));
     ctx.fillStyle = grad;
     ctx.fill();
     ctx.strokeStyle = withAlpha(isLocked ? ch.white : ch.secondary, 0.9);
@@ -2145,11 +2154,15 @@ export class Sakura2002Engine {
     ctx.closePath();
     ctx.fill();
 
-    // 旗舰上方名称微标 + 3 段水晶护盾胶囊
+    // 旗舰上方名称微标 + 3 段水晶护盾胶囊（补深描边确保激光爆闪时锐利可读）
     ctx.font = `700 10.5px ${this.#palette.fontSans}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'bottom';
-    ctx.fillStyle = withAlpha(ch.highlight, 0.92);
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = withAlpha(ch.bgBottom, 0.9);
+    ctx.strokeText(e.bossName, 0, -r * 1.28);
+    ctx.fillStyle = withAlpha(ch.highlight, 0.96);
     ctx.fillText(e.bossName, 0, -r * 1.28);
 
     const pipW = 16;
@@ -2255,15 +2268,16 @@ export class Sakura2002Engine {
       const baseCh = this.#toneCh(k.tint);
       const activeCh = miss > 0.1 ? ch.danger : glow > 0.08 ? this.#toneCh(k.beamTone) : baseCh;
 
-      // 击键时的绽放底光
+      // 击键时的绽放底光（待敲键帽统一流金光晕，与词牌锁敌金标上下呼应）
       if (glow > 0.05 || isNext) {
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
         const radSize = k.w * (0.72 + glow * 0.48);
         const aura = ctx.createRadialGradient(k.x, k.y + pressY, 2, k.x, k.y + pressY, radSize);
-        const auraAlpha = glow > 0.05 ? glow * 0.65 : 0.2 + 0.14 * Math.sin(this.#time * 7);
-        aura.addColorStop(0, withAlpha(glow > 0.05 ? activeCh : ch.primary, auraAlpha));
-        aura.addColorStop(1, withAlpha(activeCh, 0));
+        const auraCh = glow > 0.05 ? activeCh : ch.highlight;
+        const auraAlpha = glow > 0.05 ? glow * 0.65 : 0.26 + 0.14 * Math.sin(this.#time * 7);
+        aura.addColorStop(0, withAlpha(auraCh, auraAlpha));
+        aura.addColorStop(1, withAlpha(auraCh, 0));
         ctx.fillStyle = aura;
         ctx.beginPath();
         ctx.arc(k.x, k.y + pressY, radSize, 0, TAU);
@@ -2426,27 +2440,41 @@ export class Sakura2002Engine {
 
       ctx.font = `700 ${fontSize}px ${this.#palette.fontMono}`;
 
-      // 词牌深曜石玻璃背板
-      ctx.fillStyle = isLocked
-        ? withAlpha(ch.bgBottom, 0.95)
-        : withAlpha(ch.bgBottom, 0.85);
+      // 词牌深曜石玻璃背板（危急临近防线时叠加珊瑚红呼吸警戒底色与发光边框）
+      const dangerPulse = dangerProx ? 0.5 + 0.5 * Math.sin(this.#time * 12) : 0;
+      if (dangerProx) {
+        ctx.fillStyle = withAlpha(mixCh(ch.bgBottom, ch.danger, 0.24 + dangerPulse * 0.14), 0.94);
+      } else {
+        ctx.fillStyle = isLocked
+          ? withAlpha(ch.bgBottom, 0.95)
+          : withAlpha(ch.bgBottom, 0.86);
+      }
       ctx.beginPath();
       ctx.roundRect(left, top, boxW, boxH, 9);
       ctx.fill();
 
       // 词牌描边颜色按状态语义区分
-      let borderCh = ch.primary;
-      if (e.mistypeTimer > 0) borderCh = ch.danger;
-      else if (isLocked) borderCh = ch.secondary;
-      else if (dangerProx) borderCh = ch.danger;
-      else if (e.kind === 'comet') borderCh = ch.highlight;
-      else if (e.kind === 'boss') borderCh = ch.secondary;
+      let borderStyle = withAlpha(ch.primary, 0.72);
+      if (e.mistypeTimer > 0) {
+        borderStyle = withAlpha(mixCh(ch.danger, ch.white, 0.25), 0.98);
+      } else if (dangerProx) {
+        borderStyle = withAlpha(mixCh(ch.danger, ch.white, 0.34), 0.8 + dangerPulse * 0.2);
+        ctx.shadowColor = withAlpha(ch.danger, 0.72);
+        ctx.shadowBlur = 10 + dangerPulse * 6;
+      } else if (isLocked) {
+        borderStyle = withAlpha(ch.secondary, 0.98);
+      } else if (e.kind === 'comet') {
+        borderStyle = withAlpha(ch.highlight, 0.88);
+      } else if (e.kind === 'boss') {
+        borderStyle = withAlpha(ch.secondary, 0.82);
+      }
 
-      ctx.strokeStyle = withAlpha(borderCh, isLocked ? 0.98 : 0.68);
-      ctx.lineWidth = isLocked ? 2 : 1.25;
+      ctx.strokeStyle = borderStyle;
+      ctx.lineWidth = isLocked || dangerProx ? 2 : 1.25;
       ctx.stroke();
+      ctx.shadowBlur = 0;
 
-      // 逐段绘制字符：已敲前缀（暖金微隐） / 下一字符（锁敌冰白高亮+底划线；未锁暖金高亮） / 剩余字符（纯白）
+      // 逐段绘制字符：已敲前缀（退后冰蓝） / 下一字符（锁敌流金高光聚焦；未锁冰白蓝扫读） / 剩余字符（纯白）
       const typedStr = word.slice(0, e.typed);
       const nextChar = word[e.typed] || '';
       const restStr = word.slice(e.typed + 1);
@@ -2457,7 +2485,7 @@ export class Sakura2002Engine {
       const textY = py + 0.5;
 
       if (typedStr) {
-        ctx.fillStyle = withAlpha(ch.highlight, 0.54);
+        ctx.fillStyle = withAlpha(ch.primary, 0.46);
         ctx.fillText(typedStr, cursorX, textY);
         cursorX += ctx.measureText(typedStr).width;
       }
@@ -2465,20 +2493,21 @@ export class Sakura2002Engine {
       if (nextChar) {
         const nextW = ctx.measureText(nextChar).width;
         if (isLocked) {
-          // 下一待敲字符高亮底框 + 锐利底划线
-          ctx.fillStyle = withAlpha(ch.primary, 0.26);
+          const isMiss = e.mistypeTimer > 0;
+          // 锁敌下一待敲字符：全场最高视觉焦点（流金高光胶囊 + 樱粉底划线；误键瞬闪珊瑚红）
+          ctx.fillStyle = isMiss ? withAlpha(ch.danger, 0.52) : withAlpha(ch.highlight, 0.24);
           ctx.beginPath();
           ctx.roundRect(cursorX - 2, top + 4, nextW + 4, boxH - 8, 4);
           ctx.fill();
 
-          ctx.fillStyle = withAlpha(ch.white, 1);
+          ctx.fillStyle = isMiss ? withAlpha(ch.white, 1) : withAlpha(ch.highlight, 1);
           ctx.fillText(nextChar, cursorX, textY);
 
-          ctx.fillStyle = withAlpha(ch.primary, 0.98);
+          ctx.fillStyle = isMiss ? withAlpha(ch.danger, 0.98) : withAlpha(ch.glow, 0.98);
           ctx.fillRect(cursorX - 1, top + boxH - 5, nextW + 2, 2.2);
         } else {
-          // 未锁定时暖金高亮首字母，毫秒级扫清可敲入口
-          ctx.fillStyle = withAlpha(ch.highlight, 1);
+          // 未锁定时清澈冰白蓝高亮首字母，毫秒级扫读入口而不抢锁敌金标风头
+          ctx.fillStyle = withAlpha(mixCh(ch.primary, ch.white, 0.45), 0.98);
           ctx.fillText(nextChar, cursorX, textY);
         }
         cursorX += nextW;
@@ -2496,7 +2525,7 @@ export class Sakura2002Engine {
   #drawFloatersAndBanner(ctx, w) {
     const ch = this.#palette.ch;
 
-    // 漂浮战报字
+    // 漂浮战报字（补深色描边，激光爆闪时依然清晰锐利）
     for (const f of this.#floaters) {
       const t = f.life / f.maxLife;
       const alpha = t < 0.2 ? t / 0.2 : 1 - (t - 0.2) / 0.8;
@@ -2504,6 +2533,10 @@ export class Sakura2002Engine {
       ctx.font = `700 13px ${this.#palette.fontSans}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = withAlpha(ch.bgBottom, alpha * 0.88);
+      ctx.strokeText(f.text, f.x, f.y);
       ctx.fillStyle = withAlpha(this.#toneCh(f.tone), alpha);
       ctx.fillText(f.text, f.x, f.y);
       ctx.restore();

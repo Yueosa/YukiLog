@@ -67,7 +67,7 @@ impl ArcadeGamePlugin for Sakura2002Plugin {
     }
 
     fn subtitle(&self) -> &'static str {
-        "打字防线 · 敲字击落来袭目标"
+        "敲出屏幕上的英文单词发射激光，在目标撞线前守住防线"
     }
 
     fn tag(&self) -> &'static str {

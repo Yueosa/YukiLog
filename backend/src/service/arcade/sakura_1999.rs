@@ -76,7 +76,7 @@ impl ArcadeGamePlugin for Sakura1999Plugin {
     }
 
     fn subtitle(&self) -> &'static str {
-        "等级扫雷 · 打怪升级清空棋盘"
+        "结合数字推理与打怪升级，从低到高清空整盘怪物"
     }
 
     fn tag(&self) -> &'static str {

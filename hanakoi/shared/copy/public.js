@@ -513,7 +513,7 @@ export const PUBLIC_COPY = Object.freeze({
     games: Object.freeze({
       sakura2048: Object.freeze({
         title: '夜樱 2048',
-        subtitle: '8×8 / 4×4 滑块合并 · Z 键撤回',
+        subtitle: '滑动合并相同数字，在大盘或经典棋盘里挑战更高分数',
         tag: '益智',
         variantLabel: '8×8',
         scoreLabel: '得分',

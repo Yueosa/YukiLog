@@ -2,7 +2,7 @@
 
 export const ARCADE_2099_COPY = Object.freeze({
   title: '夜樱 2099',
-  subtitle: '自动炮台打怪 · 过关抽卡升级',
+  subtitle: '选一把武器自动迎敌，每波抽卡升级、打败 Boss 装上副武装',
   tag: '塔防肉鸽',
   variantLabel: '闯关升级',
   scoreLabel: '得分',
