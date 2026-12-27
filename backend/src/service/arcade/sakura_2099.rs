@@ -61,7 +61,7 @@ impl ArcadeGamePlugin for Sakura2099Plugin {
     }
 
     fn subtitle(&self) -> &'static str {
-        "自动炮台打怪 · 过关抽卡升级"
+        "选一把武器自动迎敌，每波抽卡升级、打败 Boss 装上副武装"
     }
 
     fn tag(&self) -> &'static str {

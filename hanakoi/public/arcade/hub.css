@@ -61,20 +61,20 @@
   display: none;
 }
 
-/* 桌面端锁定精确 100dvh 一屏展示（与文章/系列/动态/友链页一致，4 卡 2×2 吃满一屏零纵滚） */
+/* 桌面端锁定精确 100dvh 一屏展示（全幅海报叠压排版，4 卡 2×2 + 未来分页器宽松吃满一屏零纵滚） */
 @media (min-width: 961px) and (min-height: 680px) {
   .lobby-shell {
     height: 100dvh;
     max-height: 100dvh;
-    padding: calc(var(--yk-nav-height) + var(--yk-space-2)) 0 var(--yk-space-4);
-    gap: var(--yk-space-3-5);
+    padding: calc(var(--yk-nav-height) + var(--yk-space-2)) 0 var(--yk-space-3-5);
+    gap: var(--yk-space-3);
     overflow: hidden;
   }
 
   .arcade-stage {
     flex: 1 1 0;
     min-height: 0;
-    gap: var(--yk-space-3);
+    gap: var(--yk-space-2-5);
   }
 
   .arcade-grid:not(.is-single) {
@@ -89,17 +89,11 @@
     height: 100%;
   }
 
-  .arcade-grid:not(.is-single) .arcade-cover {
+  .arcade-grid:not(.is-single) .arcade-poster {
     flex: 1 1 0;
     min-height: 0;
     aspect-ratio: auto;
     padding: var(--yk-space-3) var(--yk-space-3-5);
-  }
-
-  .arcade-grid:not(.is-single) .arcade-info {
-    flex: none;
-    gap: var(--yk-space-2);
-    padding: var(--yk-space-3) var(--yk-space-4);
   }
 
   .arcade-grid:not(.is-single) .game-title {
@@ -113,16 +107,14 @@
     text-overflow: ellipsis;
   }
 
-  .arcade-grid:not(.is-single) .arcade-record {
-    padding: var(--yk-space-1-5) var(--yk-space-2-5);
-  }
-
-  .arcade-grid:not(.is-single) .arcade-actions {
-    padding-top: 0;
+  .arcade-pager-host {
+    margin-top: 0;
+    padding-top: var(--yk-space-1);
+    flex: none;
   }
 }
 
-/* 1 款游戏：大气双栏图文展卡；2+ 款游戏：清爽 2×2 分页视觉海报画廊 */
+/* 1 款游戏：大气全幅横屏海报；2+ 款游戏：清爽 2×2 分页全幅图文海报画廊 */
 .arcade-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -137,9 +129,9 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid var(--yk-color-border);
+  border: 1px solid color-mix(in srgb, var(--yk-color-primary) 22%, var(--yk-color-border));
   border-radius: var(--yk-radius-lg);
-  background: var(--yk-color-surface);
+  background: var(--yk-color-hero-bg-bottom);
   box-shadow: var(--yk-shadow-xs);
   transition:
     transform var(--yk-dur-normal) var(--yk-ease-out),
@@ -147,31 +139,36 @@
     box-shadow var(--yk-dur-normal) var(--yk-ease-out);
 }
 
+.arcade-card[data-theme='sakura'] {
+  --yk-poster-play-bg: color-mix(in srgb, var(--yk-color-secondary-strong) 82%, var(--yk-color-danger));
+}
+
 .arcade-grid.is-single .arcade-card {
-  display: grid;
-  grid-template-columns: minmax(0, 1.32fr) minmax(300px, 1fr);
-  min-height: 340px;
+  min-height: 360px;
 }
 
 .arcade-card:hover {
   transform: translateY(-4px);
-  border-color: color-mix(in srgb, var(--yk-color-primary) 54%, var(--yk-color-border));
-  box-shadow: var(--yk-shadow-md);
+  border-color: color-mix(in srgb, var(--yk-color-hero-accent-glow) 60%, var(--yk-color-primary));
+  box-shadow:
+    var(--yk-shadow-md),
+    0 0 24px color-mix(in srgb, var(--yk-color-primary) 22%, transparent);
 }
 
-/* ===== 高对比度暗夜星幕游戏视觉封面 ===== */
-.arcade-cover {
+/* ===== 全幅暗夜星幕海报（信息、榜首与操作按钮直接悬浮叠压于画幅之上） ===== */
+.arcade-poster {
   position: relative;
+  flex: 1 1 auto;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  min-height: 240px;
-  padding: var(--yk-space-4) var(--yk-space-5);
-  border: 0;
+  gap: var(--yk-space-3);
+  min-height: 236px;
+  padding: var(--yk-space-3-5) var(--yk-space-4);
   background: linear-gradient(
     145deg,
     var(--yk-color-hero-bg-top) 0%,
-    var(--yk-color-sidebar-bg) 52%,
+    color-mix(in srgb, var(--yk-color-hero-bg-top) 54%, var(--yk-color-hero-bg-bottom)) 54%,
     var(--yk-color-hero-bg-bottom) 100%
   );
   color: var(--yk-color-white);
@@ -180,12 +177,11 @@
   cursor: pointer;
 }
 
-.arcade-grid:not(.is-single) .arcade-cover {
-  min-height: 184px;
-  aspect-ratio: 16 / 9;
+.arcade-grid:not(.is-single) .arcade-poster {
+  aspect-ratio: 16 / 9.4;
 }
 
-.arcade-cover:focus-visible {
+.arcade-poster:focus-visible {
   outline: 2px solid var(--yk-color-secondary-strong);
   outline-offset: -3px;
 }
@@ -227,18 +223,29 @@
     );
 }
 
+/* 6 段缓动夜靛柔雾遮罩：上部 42% 原画 100% 通透，底部亮区仍保证白字 WCAG AAA ≥7.4:1 */
 .cover-scrim {
   position: absolute;
   inset: 0;
   z-index: 1;
   pointer-events: none;
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--yk-color-hero-bg-bottom) 30%, transparent) 0%,
-    transparent 34%,
-    transparent 74%,
-    color-mix(in srgb, var(--yk-color-hero-bg-bottom) 24%, transparent) 100%
-  );
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--yk-color-hero-bg-bottom) 54%, transparent) 0%,
+      color-mix(in srgb, var(--yk-color-hero-bg-bottom) 16%, transparent) 16%,
+      transparent 28%
+    ),
+    linear-gradient(
+      180deg,
+      transparent 0%,
+      transparent 42%,
+      color-mix(in srgb, var(--yk-color-hero-bg-bottom) 20%, transparent) 53%,
+      color-mix(in srgb, var(--yk-color-hero-bg-bottom) 58%, transparent) 66%,
+      color-mix(in srgb, var(--yk-color-hero-bg-bottom) 84%, transparent) 79%,
+      color-mix(in srgb, var(--yk-color-hero-bg-bottom) 94%, transparent) 91%,
+      color-mix(in srgb, var(--yk-color-hero-bg-bottom) 97%, transparent) 100%
+    );
 }
 
 .cover-stars {
@@ -534,16 +541,19 @@
   stroke-width: 2.2;
 }
 
-.cover-top {
+/* ===== 海报顶部标签胶囊 + 磨砂琉璃榜首记录 ===== */
+.poster-top {
   position: relative;
   z-index: 2;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--yk-space-2);
+  min-width: 0;
 }
 
 .cover-chips {
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: var(--yk-space-1-5);
@@ -552,50 +562,116 @@
 .cover-chip {
   display: inline-flex;
   align-items: center;
-  padding: var(--yk-space-1) var(--yk-space-3);
+  padding: var(--yk-space-1) var(--yk-space-2-5);
   border-radius: var(--yk-radius-pill);
-  border: 1px solid var(--yk-color-hero-glass-border);
-  background: var(--yk-color-hero-glass);
+  border: 1px solid color-mix(in srgb, var(--yk-color-white) 18%, transparent);
+  background: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 62%, transparent);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   color: var(--yk-color-white);
   font-size: var(--yk-text-xs);
   font-weight: 600;
   letter-spacing: 0.04em;
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 12%, transparent);
 }
 
 .cover-chip.is-mono {
   font-family: var(--yk-font-mono);
 }
 
-/* ===== 卡片右侧/底部精简信息区 ===== */
-.arcade-info {
+.poster-record {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--yk-space-1-5);
+  max-width: min(58%, 296px);
+  min-width: 0;
+  padding: var(--yk-space-1) var(--yk-space-3);
+  border-radius: var(--yk-radius-pill);
+  border: 1px solid color-mix(in srgb, var(--yk-color-white) 16%, transparent);
+  background: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 64%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 12%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.record-loading {
+  font-family: var(--yk-font-mono);
+  font-size: var(--yk-text-xs);
+  color: color-mix(in srgb, var(--yk-color-ink-inverse) 64%, transparent);
+}
+
+.record-trophy {
+  flex: none;
+  display: inline-flex;
+  color: var(--yk-color-highlight);
+}
+
+.record-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: var(--yk-text-xs);
+  color: color-mix(in srgb, var(--yk-color-ink-inverse) 76%, transparent);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.poster-record.has-top .record-main {
+  font-weight: 700;
+  color: var(--yk-color-white);
+}
+
+.record-count {
+  flex: none;
+  font-family: var(--yk-font-mono);
+  font-size: var(--yk-text-2xs);
+  color: color-mix(in srgb, var(--yk-color-primary-soft) 72%, transparent);
+}
+
+/* ===== 海报底部图文叠压信息区 + 双操作胶囊 ===== */
+.poster-bottom {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--yk-space-3);
+  min-width: 0;
+}
+
+.poster-meta {
+  flex: 1 1 auto;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--yk-space-3-5);
-  padding: var(--yk-space-6);
+  gap: var(--yk-space-1-5);
 }
 
 .arcade-title-row {
   display: flex;
   align-items: center;
-  gap: var(--yk-space-2-5);
+  gap: var(--yk-space-2);
+  min-width: 0;
 }
 
 .game-icon-chip {
   flex: none;
   display: inline-grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
+  width: 32px;
+  height: 32px;
   border-radius: var(--yk-radius-sm);
-  background: linear-gradient(145deg, var(--yk-color-secondary-soft), var(--yk-color-primary-soft));
-  color: var(--yk-color-secondary-strong);
+  border: 1px solid color-mix(in srgb, var(--yk-color-hero-accent-glow) 46%, transparent);
+  background: color-mix(in srgb, var(--yk-color-secondary) 24%, var(--yk-color-hero-bg-top));
+  color: var(--yk-color-hero-accent-glow);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
 }
 
 .arcade-card[data-theme='accent'] .game-icon-chip {
-  background: linear-gradient(145deg, var(--yk-color-accent-soft), var(--yk-color-primary-soft));
-  color: var(--yk-color-accent);
+  border-color: color-mix(in srgb, var(--yk-color-primary) 48%, transparent);
+  background: color-mix(in srgb, var(--yk-color-primary) 24%, var(--yk-color-hero-bg-top));
+  color: var(--yk-color-primary-soft);
 }
 
 .game-title {
@@ -604,66 +680,49 @@
   font-size: var(--yk-text-xl);
   font-weight: 700;
   line-height: var(--yk-leading-tight);
-  color: var(--yk-color-ink);
-}
-
-.game-subtitle {
-  margin: 0;
-  font-size: var(--yk-text-sm);
-  line-height: var(--yk-leading-normal);
-  color: var(--yk-color-ink-muted);
-}
-
-.arcade-record {
-  display: flex;
-  align-items: center;
-  gap: var(--yk-space-2);
-  padding: var(--yk-space-2-5) var(--yk-space-3-5);
-  border-radius: var(--yk-radius-md);
-  background: var(--yk-color-surface-subtle);
-  border: 1px solid var(--yk-color-border);
-  min-width: 0;
-}
-
-.record-trophy {
-  flex: none;
-  display: inline-flex;
-  color: var(--yk-color-warn);
-}
-
-.record-main {
-  flex: 1 1 auto;
-  min-width: 0;
-  font-size: var(--yk-text-sm);
-  color: var(--yk-color-ink-muted);
+  color: var(--yk-color-white);
+  text-shadow: 0 2px 14px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 90%, transparent);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.record-main.has-top {
-  font-weight: 700;
-  color: var(--yk-color-ink);
-}
-
-.record-count {
-  flex: none;
-  font-family: var(--yk-font-mono);
+.game-subtitle {
+  margin: 0;
   font-size: var(--yk-text-xs);
-  color: var(--yk-color-ink-faint);
+  line-height: var(--yk-leading-normal);
+  color: color-mix(in srgb, var(--yk-color-ink-inverse) 86%, transparent);
+  text-shadow: 0 1px 8px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 84%, transparent);
 }
 
 .arcade-actions {
-  margin-top: auto;
-  padding-top: var(--yk-space-1);
-  display: flex;
+  flex: none;
+  display: inline-flex;
   align-items: center;
   justify-content: flex-end;
-  gap: var(--yk-space-2-5);
-  flex-wrap: wrap;
+  gap: var(--yk-space-2);
 }
 
-/* ===== Mode 2：真·全屏沉浸暗夜星光舞台（100vw × 100dvh，彻底脱离白底博客框束缚） ===== */
+.poster-btn-lb {
+  --yk-color-surface: color-mix(in srgb, var(--yk-color-hero-bg-top) 64%, transparent);
+  --yk-color-surface-subtle: color-mix(in srgb, var(--yk-color-primary) 28%, var(--yk-color-hero-bg-top));
+  --yk-color-border: color-mix(in srgb, var(--yk-color-white) 24%, transparent);
+  --yk-color-ink: var(--yk-color-white);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border-radius: var(--yk-radius-pill);
+}
+
+.poster-btn-play {
+  filter: drop-shadow(0 6px 16px color-mix(in srgb, var(--yk-color-primary-strong) 44%, transparent));
+}
+
+.arcade-card[data-theme='sakura'] .poster-btn-play {
+  --yk-color-primary-strong: var(--yk-poster-play-bg);
+  filter: drop-shadow(0 6px 16px color-mix(in srgb, var(--yk-color-secondary-strong) 44%, transparent));
+}
+
+/* ===== Mode 2：真·全屏沉浸暗夜星光舞台（100vw × 100dvh，纯夜靛 4 阶玻璃体系） ===== */
 .cinema-stage {
   position: fixed;
   inset: 0;
@@ -686,7 +745,7 @@
     linear-gradient(
       160deg,
       var(--yk-color-hero-bg-top) 0%,
-      var(--yk-color-sidebar-bg) 52%,
+      color-mix(in srgb, var(--yk-color-hero-bg-top) 52%, var(--yk-color-hero-bg-bottom)) 54%,
       var(--yk-color-hero-bg-bottom) 100%
     );
   color: var(--yk-color-ink-inverse);
@@ -699,15 +758,17 @@
 
 .cinema-bar {
   --yk-color-ink: var(--yk-color-ink-inverse);
-  --yk-color-ink-muted: color-mix(in srgb, var(--yk-color-ink-inverse) 72%, transparent);
-  --yk-color-ink-faint: color-mix(in srgb, var(--yk-color-ink-inverse) 54%, transparent);
-  --yk-color-surface: color-mix(in srgb, var(--yk-color-hero-glass) 92%, var(--yk-color-sidebar-surface));
-  --yk-color-surface-subtle: color-mix(in srgb, var(--yk-color-hero-glass) 78%, transparent);
-  --yk-color-surface-muted: color-mix(in srgb, var(--yk-color-hero-glass) 96%, transparent);
-  --yk-color-border: var(--yk-color-hero-glass-border);
-  --yk-color-border-strong: color-mix(in srgb, var(--yk-color-ink-inverse) 28%, transparent);
-  --yk-color-primary-soft: color-mix(in srgb, var(--yk-color-primary) 24%, transparent);
-  --yk-color-secondary-soft: color-mix(in srgb, var(--yk-color-secondary) 24%, transparent);
+  --yk-color-ink-muted: color-mix(in srgb, var(--yk-color-ink-inverse) 74%, transparent);
+  --yk-color-ink-faint: color-mix(in srgb, var(--yk-color-ink-inverse) 52%, transparent);
+  --yk-color-surface: color-mix(in srgb, var(--yk-color-white) 9%, var(--yk-color-hero-bg-top));
+  --yk-color-surface-subtle: color-mix(in srgb, var(--yk-color-white) 12%, var(--yk-color-hero-bg-top));
+  --yk-color-surface-muted: color-mix(in srgb, var(--yk-color-white) 13%, var(--yk-color-hero-bg-top));
+  --yk-color-border: color-mix(in srgb, var(--yk-color-white) 14%, transparent);
+  --yk-color-border-strong: color-mix(in srgb, var(--yk-color-white) 26%, transparent);
+  --yk-dk-primary-ink: color-mix(in srgb, var(--yk-color-primary) 72%, var(--yk-color-white));
+  --yk-dk-primary-bg: color-mix(in srgb, var(--yk-color-primary) 24%, var(--yk-color-hero-bg-top));
+  --yk-dk-secondary-bg: color-mix(in srgb, var(--yk-color-secondary) 24%, var(--yk-color-hero-bg-top));
+  --yk-dk-warn-bg: color-mix(in srgb, var(--yk-color-warn) 26%, var(--yk-color-hero-bg-top));
   flex: none;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
@@ -715,17 +776,20 @@
   gap: var(--yk-space-3);
   min-height: 56px;
   padding: var(--yk-space-2) var(--yk-space-5);
-  border-bottom: 1px solid var(--yk-color-hero-glass-border);
-  background: color-mix(in srgb, var(--yk-color-hero-bg-top) 76%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--yk-color-white) 13%, transparent);
+  background: color-mix(in srgb, var(--yk-color-hero-bg-top) 78%, transparent);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
   box-shadow: 0 8px 28px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 46%, transparent);
 }
 
 .cinema-bar yukilog-badge {
-  --yk-color-primary-strong: var(--yk-color-primary);
-  --yk-color-secondary-strong: var(--yk-color-secondary);
+  --yk-color-primary-strong: var(--yk-dk-primary-ink);
+  --yk-color-primary-soft: var(--yk-dk-primary-bg);
+  --yk-color-secondary-strong: var(--yk-color-hero-accent-glow);
+  --yk-color-secondary-soft: var(--yk-dk-secondary-bg);
   --yk-color-warn: var(--yk-color-highlight);
+  --yk-color-warn-soft: var(--yk-dk-warn-bg);
 }
 
 .cinema-left {
@@ -739,7 +803,7 @@
 .cinema-divider {
   width: 1px;
   height: 18px;
-  background: var(--yk-color-hero-glass-border);
+  background: color-mix(in srgb, var(--yk-color-white) 16%, transparent);
   flex: none;
 }
 
@@ -768,9 +832,9 @@
   align-items: baseline;
   gap: var(--yk-space-1-5);
   padding: var(--yk-space-1-5) var(--yk-space-3);
-  border: 1px solid var(--yk-color-hero-glass-border);
+  border: 1px solid color-mix(in srgb, var(--yk-color-white) 16%, transparent);
   border-radius: var(--yk-radius-pill);
-  background: color-mix(in srgb, var(--yk-color-hero-glass) 88%, var(--yk-color-sidebar-surface));
+  background: color-mix(in srgb, var(--yk-color-white) 7%, var(--yk-color-hero-bg-top));
   box-shadow: inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 10%, transparent);
 }
 
@@ -787,7 +851,7 @@
 .hud-metric-label {
   font-size: var(--yk-text-xs);
   font-weight: 600;
-  color: color-mix(in srgb, var(--yk-color-ink-inverse) 72%, transparent);
+  color: color-mix(in srgb, var(--yk-color-ink-inverse) 74%, transparent);
 }
 
 .hud-metric-value {
@@ -800,11 +864,11 @@
 }
 
 .hud-metric.tone-primary .hud-metric-value {
-  color: var(--yk-color-primary);
+  color: color-mix(in srgb, var(--yk-color-primary) 70%, var(--yk-color-white));
 }
 
 .hud-metric.tone-secondary .hud-metric-value {
-  color: var(--yk-color-secondary);
+  color: var(--yk-color-hero-accent-glow);
 }
 
 .cinema-right {
@@ -1057,14 +1121,28 @@
   }
 }
 
+@media (max-width: 1120px) {
+  .poster-bottom {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--yk-space-2-5);
+  }
+
+  .arcade-actions {
+    justify-content: flex-end;
+  }
+}
+
 @media (max-width: 820px) {
-  .arcade-grid,
-  .arcade-grid.is-single .arcade-card {
+  .arcade-grid {
     grid-template-columns: 1fr;
+  }
+
+  .arcade-grid.is-single .arcade-card {
     min-height: 0;
   }
 
-  .arcade-grid.is-single .arcade-cover {
+  .arcade-grid.is-single .arcade-poster {
     aspect-ratio: 16 / 10;
   }
 }
@@ -1076,8 +1154,17 @@
     gap: var(--yk-space-5);
   }
 
-  .arcade-info {
-    padding: var(--yk-space-5);
+  .arcade-poster {
+    min-height: 224px;
+    padding: var(--yk-space-3);
+  }
+
+  .poster-top {
+    flex-wrap: wrap;
+  }
+
+  .poster-record {
+    max-width: 100%;
   }
 
   .cinema-bar {

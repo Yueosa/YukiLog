@@ -252,67 +252,67 @@ export class YukilogArcadeHub extends YukilogElement {
           const hasTop = stats?.topScore !== null && stats?.topScore !== undefined && stats?.topNickname;
           return html`
             <article class="arcade-card" data-theme="${game.theme || 'sakura'}">
-              <button
-                type="button"
-                class="arcade-cover"
-                data-play-game="${game.id}"
-                aria-label="${c.coverPlayAria(game.title)}"
-              >
+              <div class="arcade-poster" data-play-game="${game.id}">
                 ${this.#renderCoverArtwork(game)}
 
-                <span class="cover-top">
+                <div class="poster-top">
                   <span class="cover-chips">
                     <span class="cover-chip">${game.tag}</span>
                     <span class="cover-chip is-mono">${game.variantLabel}</span>
                   </span>
-                </span>
-              </button>
 
-              <div class="arcade-info">
-                <div class="arcade-title-row">
-                  <span class="game-icon-chip" aria-hidden="true">
-                    <yukilog-icon name="${game.icon}" size="18"></yukilog-icon>
-                  </span>
-                  <h2 class="game-title">${game.title}</h2>
+                  <div class="poster-record ${hasTop ? 'has-top' : ''}">
+                    ${this.#catalogLoading && !stats
+                      ? html`<span class="record-loading">…</span>`
+                      : html`
+                          <span class="record-trophy" aria-hidden="true">
+                            <yukilog-icon name="trophy" size="13"></yukilog-icon>
+                          </span>
+                          <span class="record-main">
+                            ${hasTop
+                              ? c.topRecord(stats.topNickname, formatArcadeNumber(stats.topScore))
+                              : c.topRecordEmpty}
+                          </span>
+                          ${totalEntries > 0
+                            ? html`<span class="record-count">${c.entriesStat(totalEntries)}</span>`
+                            : ''}
+                        `}
+                  </div>
                 </div>
 
-                <p class="game-subtitle">${game.subtitle}</p>
+                <div class="poster-bottom">
+                  <div class="poster-meta">
+                    <div class="arcade-title-row">
+                      <span class="game-icon-chip" aria-hidden="true">
+                        <yukilog-icon name="${game.icon}" size="17"></yukilog-icon>
+                      </span>
+                      <h2 class="game-title">${game.title}</h2>
+                    </div>
+                    <p class="game-subtitle">${game.subtitle}</p>
+                  </div>
 
-                <div class="arcade-record">
-                  ${this.#catalogLoading && !stats
-                    ? html`<yukilog-skeleton lines="1" height="18"></yukilog-skeleton>`
-                    : html`
-                        <span class="record-trophy" aria-hidden="true">
-                          <yukilog-icon name="trophy" size="15"></yukilog-icon>
-                        </span>
-                        <span class="record-main ${hasTop ? 'has-top' : ''}">
-                          ${hasTop
-                            ? c.topRecord(stats.topNickname, formatArcadeNumber(stats.topScore))
-                            : c.topRecordEmpty}
-                        </span>
-                        <span class="record-count">${c.entriesStat(totalEntries)}</span>
-                      `}
-                </div>
-
-                <div class="arcade-actions">
-                  <yukilog-button
-                    tone="secondary"
-                    size="md"
-                    pill
-                    data-lb-game="${game.id}"
-                  >
-                    <yukilog-icon name="trophy" size="14"></yukilog-icon>
-                    <span>${c.leaderboardBtn}</span>
-                  </yukilog-button>
-                  <yukilog-button
-                    tone="ink"
-                    size="md"
-                    pill
-                    data-play-game="${game.id}"
-                  >
-                    <yukilog-icon name="play" size="14"></yukilog-icon>
-                    <span>${c.playBtn}</span>
-                  </yukilog-button>
+                  <div class="arcade-actions">
+                    <yukilog-button
+                      tone="secondary"
+                      size="sm"
+                      pill
+                      class="poster-btn-lb"
+                      data-lb-game="${game.id}"
+                    >
+                      <yukilog-icon name="trophy" size="13"></yukilog-icon>
+                      <span>${c.leaderboardBtn}</span>
+                    </yukilog-button>
+                    <yukilog-button
+                      tone="primary"
+                      size="sm"
+                      pill
+                      class="poster-btn-play"
+                      data-play-game="${game.id}"
+                    >
+                      <yukilog-icon name="play" size="13"></yukilog-icon>
+                      <span>${c.playBtn}</span>
+                    </yukilog-button>
+                  </div>
                 </div>
               </div>
             </article>
@@ -321,23 +321,26 @@ export class YukilogArcadeHub extends YukilogElement {
       `,
     );
 
-    for (const btn of host.querySelectorAll('[data-play-game]')) {
+    for (const btn of host.querySelectorAll('[data-lb-game]')) {
       btn.addEventListener(
         'click',
-        () => {
-          const game = findArcadeGame(btn.dataset.playGame);
-          if (game) void this.#enterCinema(game);
+        (event) => {
+          event.stopPropagation();
+          const game = findArcadeGame(btn.dataset.lbGame);
+          if (game) this.#openLeaderboard(game);
         },
         { signal: this.signal },
       );
     }
 
-    for (const btn of host.querySelectorAll('[data-lb-game]')) {
-      btn.addEventListener(
+    for (const el of host.querySelectorAll('[data-play-game]')) {
+      el.addEventListener(
         'click',
-        () => {
-          const game = findArcadeGame(btn.dataset.lbGame);
-          if (game) this.#openLeaderboard(game);
+        (event) => {
+          if (event.target?.closest?.('[data-lb-game]')) return;
+          event.stopPropagation();
+          const game = findArcadeGame(el.dataset.playGame);
+          if (game) void this.#enterCinema(game);
         },
         { signal: this.signal },
       );

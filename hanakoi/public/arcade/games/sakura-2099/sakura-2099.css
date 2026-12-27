@@ -2,17 +2,23 @@
 
 :host {
   --yk-color-ink: var(--yk-color-ink-inverse);
-  --yk-color-ink-muted: color-mix(in srgb, var(--yk-color-ink-inverse) 72%, transparent);
-  --yk-color-ink-faint: color-mix(in srgb, var(--yk-color-ink-inverse) 50%, transparent);
-  --yk-color-surface: color-mix(in srgb, var(--yk-color-hero-bg-top) 82%, var(--yk-color-sidebar-surface));
-  --yk-color-surface-subtle: color-mix(in srgb, var(--yk-color-hero-glass) 88%, var(--yk-color-hero-bg-bottom));
-  --yk-color-surface-muted: color-mix(in srgb, var(--yk-color-ink-inverse) 10%, var(--yk-color-hero-bg-bottom));
-  --yk-color-border: var(--yk-color-hero-glass-border);
-  --yk-color-border-strong: color-mix(in srgb, var(--yk-color-ink-inverse) 26%, transparent);
-  --yk-color-primary-soft: color-mix(in srgb, var(--yk-color-primary) 22%, transparent);
-  --yk-color-secondary-soft: color-mix(in srgb, var(--yk-color-secondary) 22%, transparent);
-  --yk-color-accent-soft: color-mix(in srgb, var(--yk-color-accent) 24%, transparent);
-  --yk-color-warn-soft: color-mix(in srgb, var(--yk-color-warn) 24%, transparent);
+  --yk-color-ink-muted: color-mix(in srgb, var(--yk-color-ink-inverse) 74%, transparent);
+  --yk-color-ink-faint: color-mix(in srgb, var(--yk-color-ink-inverse) 52%, transparent);
+  --yk-color-surface: color-mix(in srgb, var(--yk-color-primary) 11%, var(--yk-color-hero-bg-top));
+  --yk-color-surface-subtle: color-mix(in srgb, var(--yk-color-white) 7%, var(--yk-color-hero-bg-top));
+  --yk-color-surface-muted: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 84%, var(--yk-color-hero-bg-top));
+  --yk-color-surface-glass: color-mix(in srgb, var(--yk-color-primary) 15%, var(--yk-color-hero-bg-top));
+  --yk-color-border: color-mix(in srgb, var(--yk-color-white) 13%, transparent);
+  --yk-color-border-strong: color-mix(in srgb, var(--yk-color-white) 24%, transparent);
+  --yk-dk-primary-ink: color-mix(in srgb, var(--yk-color-primary) 72%, var(--yk-color-white));
+  --yk-dk-danger-ink: color-mix(in srgb, var(--yk-color-danger) 48%, var(--yk-color-white));
+  --yk-dk-success-ink: color-mix(in srgb, var(--yk-color-success) 52%, var(--yk-color-white));
+  --yk-dk-warn-ink: color-mix(in srgb, var(--yk-color-warn) 46%, var(--yk-color-highlight));
+  --yk-dk-primary-bg: color-mix(in srgb, var(--yk-color-primary) 24%, var(--yk-color-hero-bg-top));
+  --yk-dk-secondary-bg: color-mix(in srgb, var(--yk-color-secondary) 24%, var(--yk-color-hero-bg-top));
+  --yk-dk-warn-bg: color-mix(in srgb, var(--yk-color-warn) 26%, var(--yk-color-hero-bg-top));
+  --yk-dk-danger-bg: color-mix(in srgb, var(--yk-color-danger) 28%, var(--yk-color-hero-bg-top));
+  --yk-dk-success-bg: color-mix(in srgb, var(--yk-color-success) 26%, var(--yk-color-hero-bg-top));
   display: flex;
   width: 100%;
   height: 100%;
@@ -27,9 +33,16 @@ yukilog-button[tone='ink'] {
 }
 
 yukilog-badge {
-  --yk-color-primary-strong: var(--yk-color-primary);
-  --yk-color-secondary-strong: var(--yk-color-secondary);
+  --yk-color-primary-strong: var(--yk-dk-primary-ink);
+  --yk-color-primary-soft: var(--yk-dk-primary-bg);
+  --yk-color-secondary-strong: var(--yk-color-hero-accent-glow);
+  --yk-color-secondary-soft: var(--yk-dk-secondary-bg);
   --yk-color-warn: var(--yk-color-highlight);
+  --yk-color-warn-soft: var(--yk-dk-warn-bg);
+  --yk-color-danger: var(--yk-dk-danger-ink);
+  --yk-color-danger-soft: var(--yk-dk-danger-bg);
+  --yk-color-success: var(--yk-dk-success-ink);
+  --yk-color-success-soft: var(--yk-dk-success-bg);
 }
 
 .stage-split {
@@ -61,6 +74,41 @@ yukilog-badge {
     0 20px 52px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 74%, transparent),
     inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 10%, transparent);
   overflow: hidden;
+  transition:
+    border-color var(--yk-dur-normal) var(--yk-ease-out),
+    box-shadow var(--yk-dur-normal) var(--yk-ease-out);
+}
+
+/* 过载态同心圆角内辉光（纯 CSS border-radius: inherit，绝不出现直角内边！） */
+.arena-canvas-wrap::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: calc(var(--yk-z-base) + 2);
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  box-shadow:
+    inset 0 0 0 1.5px color-mix(in srgb, var(--yk-color-hero-accent-glow) 64%, transparent),
+    inset 0 0 36px color-mix(in srgb, var(--yk-color-secondary-strong) 42%, transparent);
+  transition: opacity var(--yk-dur-normal) var(--yk-ease-out);
+}
+
+.arena-canvas-wrap.is-overdrive {
+  border-color: color-mix(in srgb, var(--yk-color-hero-accent-glow) 76%, var(--yk-color-secondary-strong));
+  box-shadow:
+    0 20px 52px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 74%, transparent),
+    0 0 28px color-mix(in srgb, var(--yk-color-secondary-strong) 34%, transparent);
+}
+
+.arena-canvas-wrap.is-overdrive::after {
+  opacity: 1;
+  animation: yk2099-od-glow 1.3s var(--yk-ease-out) infinite alternate;
+}
+
+@keyframes yk2099-od-glow {
+  from { opacity: 0.56; }
+  to { opacity: 0.96; }
 }
 
 .arena-canvas {
@@ -191,17 +239,13 @@ yukilog-badge {
   flex-direction: column;
   gap: var(--yk-space-2-5);
   padding: var(--yk-space-3-5);
-  border: 1px solid var(--yk-color-hero-glass-border);
+  border: 1px solid var(--yk-color-border);
   border-radius: var(--yk-radius-card);
-  background: linear-gradient(
-    165deg,
-    color-mix(in srgb, var(--yk-color-sidebar-surface) 78%, var(--yk-color-hero-bg-top)) 0%,
-    color-mix(in srgb, var(--yk-color-hero-bg-bottom) 88%, transparent) 100%
-  );
+  background: var(--yk-color-surface-subtle);
   color: var(--yk-color-ink-inverse);
   text-align: left;
   cursor: pointer;
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 8%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 10%, transparent);
   transition:
     transform var(--yk-dur-fast) var(--yk-ease-out),
     border-color var(--yk-dur-fast) var(--yk-ease-out),
@@ -384,13 +428,9 @@ yukilog-badge {
   flex-direction: column;
   gap: var(--yk-space-2-5);
   padding: var(--yk-space-4);
-  border: 1px solid var(--yk-color-hero-glass-border);
+  border: 1px solid var(--yk-color-border);
   border-radius: var(--yk-radius-card);
-  background: linear-gradient(
-    165deg,
-    color-mix(in srgb, var(--yk-color-sidebar-surface) 82%, var(--yk-color-hero-bg-top)) 0%,
-    color-mix(in srgb, var(--yk-color-hero-bg-bottom) 90%, transparent) 100%
-  );
+  background: var(--yk-color-surface-subtle);
   color: var(--yk-color-ink-inverse);
   text-align: left;
   cursor: pointer;
@@ -557,8 +597,8 @@ yukilog-badge {
   gap: var(--yk-space-1);
   padding: var(--yk-space-2-5);
   border-radius: var(--yk-radius-md);
-  border: 1px solid var(--yk-color-hero-glass-border);
-  background: color-mix(in srgb, var(--yk-color-hero-glass) 84%, transparent);
+  border: 1px solid var(--yk-color-border);
+  background: var(--yk-color-surface-subtle);
 }
 
 .recap-k {
@@ -611,7 +651,7 @@ yukilog-badge {
   gap: var(--yk-space-2);
 }
 
-/* ===== 右栏：暗夜星光武装属性 & 构筑面板 ===== */
+/* ===== 右栏：暗夜星光武装属性 & 构筑面板（L1 玻璃面板 → L2 卡片 → L-1 轨道） ===== */
 .build-rail {
   min-width: 0;
   min-height: 0;
@@ -620,14 +660,10 @@ yukilog-badge {
   gap: var(--yk-space-3-5);
   padding: var(--yk-space-4);
   border-radius: var(--yk-radius-lg);
-  border: 1px solid color-mix(in srgb, var(--yk-color-primary) 26%, var(--yk-color-hero-glass-border));
-  background: linear-gradient(
-    170deg,
-    color-mix(in srgb, var(--yk-color-hero-bg-top) 84%, var(--yk-color-sidebar-surface)) 0%,
-    color-mix(in srgb, var(--yk-color-hero-bg-bottom) 92%, transparent) 100%
-  );
+  border: 1px solid color-mix(in srgb, var(--yk-color-primary) 26%, var(--yk-color-border));
+  background: var(--yk-color-surface);
   box-shadow:
-    0 18px 46px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 66%, transparent),
+    0 18px 46px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 60%, transparent),
     inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 10%, transparent);
   overflow: hidden;
 }
@@ -657,8 +693,8 @@ yukilog-badge {
   gap: var(--yk-space-2-5);
   padding: var(--yk-space-3);
   border-radius: var(--yk-radius-md);
-  background: color-mix(in srgb, var(--yk-color-hero-glass) 88%, var(--yk-color-hero-bg-bottom));
-  border: 1px solid var(--yk-color-hero-glass-border);
+  background: var(--yk-color-surface-subtle);
+  border: 1px solid var(--yk-color-border);
 }
 
 .meter-block {
@@ -676,7 +712,7 @@ yukilog-badge {
 
 .meter-label {
   font-weight: 600;
-  color: color-mix(in srgb, var(--yk-color-ink-inverse) 72%, transparent);
+  color: var(--yk-color-ink-muted);
 }
 
 .meter-val {
@@ -689,7 +725,7 @@ yukilog-badge {
 .meter-track {
   height: 7px;
   border-radius: var(--yk-radius-pill);
-  background: color-mix(in srgb, var(--yk-color-ink-inverse) 12%, transparent);
+  background: var(--yk-color-surface-muted);
   overflow: hidden;
 }
 
@@ -707,17 +743,26 @@ yukilog-badge {
 }
 
 .meter-fill.is-shield.is-low {
-  background: var(--yk-color-danger);
+  background: linear-gradient(
+    90deg,
+    var(--yk-color-danger),
+    color-mix(in srgb, var(--yk-color-danger) 55%, var(--yk-color-highlight))
+  );
   box-shadow: 0 0 10px color-mix(in srgb, var(--yk-color-danger) 65%, transparent);
 }
 
 .meter-fill.is-overdrive {
-  background: linear-gradient(90deg, var(--yk-color-secondary), var(--yk-color-secondary-strong));
+  background: linear-gradient(90deg, var(--yk-color-secondary-strong), var(--yk-color-hero-accent-glow));
   box-shadow: 0 0 10px color-mix(in srgb, var(--yk-color-secondary) 55%, transparent);
 }
 
 .meter-fill.is-overdrive.is-active {
-  background: linear-gradient(90deg, var(--yk-color-highlight), var(--yk-color-secondary-strong));
+  background: linear-gradient(
+    90deg,
+    var(--yk-color-secondary-strong),
+    var(--yk-color-hero-accent-glow),
+    var(--yk-color-highlight)
+  );
   box-shadow: 0 0 14px color-mix(in srgb, var(--yk-color-highlight) 70%, transparent);
 }
 
@@ -759,8 +804,8 @@ yukilog-badge {
   gap: calc(var(--yk-space-1) / 2);
   padding: var(--yk-space-2) var(--yk-space-2-5);
   border-radius: var(--yk-radius-sm);
-  border: 1px solid var(--yk-color-hero-glass-border);
-  background: color-mix(in srgb, var(--yk-color-hero-glass) 82%, transparent);
+  border: 1px solid var(--yk-color-border);
+  background: var(--yk-color-surface-subtle);
 }
 
 .stat-label {
@@ -824,8 +869,8 @@ yukilog-badge {
   gap: var(--yk-space-2);
   padding: var(--yk-space-2) var(--yk-space-2-5);
   border-radius: var(--yk-radius-sm);
-  border: 1px solid var(--yk-color-hero-glass-border);
-  background: color-mix(in srgb, var(--yk-color-hero-glass) 82%, transparent);
+  border: 1px solid var(--yk-color-border);
+  background: var(--yk-color-surface-subtle);
   font-size: var(--yk-text-xs);
 }
 

@@ -94,6 +94,7 @@ export class YukilogGame2099 extends YukilogElement {
     this.#engine?.stop();
     this.#previewStats = null;
     this.#showWeaponSelect();
+    this.$('#arena-canvas-wrap')?.classList.remove('is-overdrive');
     this.#renderDraft(null);
     this.#renderGameOver(null);
     this.emit('arcade-state', this.getState());
@@ -129,6 +130,7 @@ export class YukilogGame2099 extends YukilogElement {
 
     const selectEl = this.$('#weapon-select-overlay');
     if (selectEl) selectEl.hidden = true;
+    this.$('#arena-canvas-wrap')?.classList.remove('is-overdrive');
     this.#renderDraft(null);
     this.#renderGameOver(null);
 
@@ -213,6 +215,7 @@ export class YukilogGame2099 extends YukilogElement {
       odBar.style.width = `${Math.max(0, Math.min(100, snap.overdrivePct))}%`;
       odBar.classList.toggle('is-active', snap.overdriveActive);
     }
+    this.$('#arena-canvas-wrap')?.classList.toggle('is-overdrive', Boolean(snap.overdriveActive));
     if (odLabel) {
       odLabel.textContent = snap.overdriveActive ? c.overdriveActiveLabel : c.overdriveLabel;
     }

@@ -2,7 +2,7 @@
 
 export const ARCADE_2002_COPY = Object.freeze({
   title: '夜樱 2002',
-  subtitle: '打字防线 · 敲字击落来袭目标',
+  subtitle: '敲出屏幕上的英文单词发射激光，在目标撞线前守住防线',
   tag: '打字',
   scoreLabel: '得分',
   wpmLabel: '速度',

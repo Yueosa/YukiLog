@@ -2,7 +2,7 @@
 
 export const ARCADE_1999_COPY = Object.freeze({
   title: '夜樱 1999',
-  subtitle: '等级扫雷 · 打怪升级清空棋盘',
+  subtitle: '结合数字推理与打怪升级，从低到高清空整盘怪物',
   tag: '扫雷',
 
   scoreLabel: '得分',

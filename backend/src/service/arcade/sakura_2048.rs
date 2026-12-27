@@ -77,7 +77,7 @@ impl ArcadeGamePlugin for Sakura2048Plugin {
     }
 
     fn subtitle(&self) -> &'static str {
-        "8×8 / 4×4 滑块合并 · Z 键撤回"
+        "滑动合并相同数字，在大盘或经典棋盘里挑战更高分数"
     }
 
     fn tag(&self) -> &'static str {
