@@ -16,17 +16,12 @@ import { openImageViewer } from '../../shared/components/image-viewer.js';
 import { adminApi } from '../api/client.js';
 import { adminStore } from '../state/store.js';
 import { classifyMediaList } from '../state/media-usage.js';
+import { cssUrl } from '../../shared/core/format.js';
 
 const sheet = await loadStyleSheet(new URL('./settings.css', import.meta.url));
 
 function heroIdOf(item) {
   return typeof item === 'string' ? item : item?.mediaId || '';
-}
-
-function cssUrl(url) {
-  if (!url) return '';
-  const safe = String(url).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\r|\n/g, '');
-  return `url("${safe}")`;
 }
 
 function renderAccentTitle(title, accent) {

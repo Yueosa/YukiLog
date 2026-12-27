@@ -36,6 +36,7 @@ import { ADMIN_COPY } from '../shared/copy/admin.js';
 import { COMMON_COPY } from '../shared/copy/common.js';
 import { confirmModal } from '../shared/components/confirm-modal.js';
 import { adminStore } from './state/store.js';
+import { cssUrl } from '../shared/core/format.js';
 
 const NAV_ITEMS = Object.freeze([
   { key: 'dashboard', label: ADMIN_COPY.navShort.dashboard, fullLabel: ADMIN_COPY.nav.dashboard, href: '#/', icon: 'dashboard' },
@@ -318,7 +319,7 @@ export class YukilogAdmin extends YukilogElement {
       backdrop.dataset.src = bgUrl;
       const img = new Image();
       img.onload = () => {
-        backdrop.style.backgroundImage = `url("${bgUrl}")`;
+        backdrop.style.backgroundImage = cssUrl(bgUrl);
         backdrop.classList.add('is-ready');
       };
       img.src = bgUrl;
