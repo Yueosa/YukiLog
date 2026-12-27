@@ -27,7 +27,11 @@ pub struct PreviewResponse {
 pub async fn render_preview(source: String, inspect: bool) -> Result<PreviewResponse, AppError> {
     tokio::task::spawn_blocking(move || {
         let front_matter = front_matter::extract(&source);
-        let rendered = if inspect { markup::inspect(&source) } else { markup::render(&source) };
+        let rendered = if inspect {
+            markup::inspect(&source)
+        } else {
+            markup::render_preview(&source)
+        };
         PreviewResponse {
             html: rendered.html,
             headings: rendered.headings,

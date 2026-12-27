@@ -194,7 +194,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
   #previewIdleHandle = 0;
   #previewIdleUsesRic = false;
   #previewPendingData = null;
-  #pendingPreviewScrollRatio = null;
+  #pendingPreviewAnchor = null;
   #savedEditorScrollTop = null;
   #previewUserScrolled = false;
   #previewStage = new ArticlePreviewStageController({
@@ -203,7 +203,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
     getProse: () => this.$('yukilog-prose'),
     onUserScroll: () => {
       this.#previewUserScrolled = true;
-      this.#pendingPreviewScrollRatio = null;
+      this.#pendingPreviewAnchor = null;
     },
   });
   #detectedMatter = null;
@@ -561,7 +561,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
     this.#mode = 'write';
     this.#previewWide = false;
     this.#cancelPreviewWork({ resetCache: true });
-    this.#pendingPreviewScrollRatio = null;
+    this.#pendingPreviewAnchor = null;
     this.#savedEditorScrollTop = null;
     this.#previewUserScrolled = false;
     this.#previewStage.reset();
@@ -638,9 +638,14 @@ export class YukilogAdminArticleEdit extends YukilogElement {
     if (target === this.#mode) return;
     if (target === 'preview') {
       const ed = this.$('yukilog-editor');
-      const ratio = ed?.getScrollRatio?.() ?? 0;
+      const anchor = ed?.getViewportAnchor?.() || {
+        edge: 'middle',
+        line: 1,
+        focusFrac: 0.5,
+        ratio: ed?.getScrollRatio?.() ?? 0,
+      };
       this.#savedEditorScrollTop = ed?.getScrollTop?.() ?? null;
-      this.#pendingPreviewScrollRatio = ratio;
+      this.#pendingPreviewAnchor = anchor;
       this.#previewUserScrolled = false;
       this.#mode = 'preview';
 
@@ -656,33 +661,42 @@ export class YukilogAdminArticleEdit extends YukilogElement {
       const hideUntilReady = needsFreshFetch && !this.#previewHtml && Boolean(source.trim());
       previewPane?.classList.toggle('is-syncing', hideUntilReady);
 
+      // 桌面端预排版区保持真实尺寸：可在揭开预览面板前先完成精确滚位，彻底零闪动
+      const preMeasured = Boolean(previewPane && previewPane.clientWidth > 0);
+      if (!hideUntilReady && preMeasured) {
+        this.#previewStage.syncLayoutNow();
+        this.#applyPreviewAnchor(anchor);
+      }
+
       this.#syncModeView();
 
       if (!hideUntilReady) {
-        this.#previewStage.syncLayoutNow();
-        this.#applyPreviewScrollRatio(ratio);
+        if (!preMeasured) {
+          this.#previewStage.syncLayoutNow();
+        }
+        this.#applyPreviewAnchor(anchor);
         this.#previewStage.updateScrollStateNow();
         if (isExactCached && this.#previewProseReady) {
-          this.#pendingPreviewScrollRatio = null;
+          this.#pendingPreviewAnchor = null;
         }
       }
 
       if (needsFreshFetch) {
         clearTimeout(this.#previewTimer);
         this.#previewTimer = 0;
-        void this.#loadPreview(ratio);
+        void this.#loadPreview(anchor);
       }
       return;
     }
 
-    // 返回写作时绝不跟随预览滚动位置，严格保持切去预览前的写作视口原位
+    // 返回写作时绝不跟随预览滚动位置；桌面端因编辑器未进 display:none，原位零跳动保留
     const savedTop = this.#savedEditorScrollTop;
-    this.#pendingPreviewScrollRatio = null;
+    this.#pendingPreviewAnchor = null;
     this.#mode = 'write';
     this.$('#preview-pane')?.classList.remove('is-syncing');
     this.#syncModeView();
     const ed = this.$('yukilog-editor');
-    if (Number.isFinite(savedTop)) {
+    if (Number.isFinite(savedTop) && Math.abs((ed?.getScrollTop?.() ?? 0) - savedTop) > 1) {
       ed?.setScrollTop?.(savedTop);
     }
     if (focusEditor) {
@@ -691,7 +705,9 @@ export class YukilogAdminArticleEdit extends YukilogElement {
     if (Number.isFinite(savedTop)) {
       requestAnimationFrame(() => {
         if (this.#mode !== 'write') return;
-        ed?.setScrollTop?.(savedTop);
+        if (Math.abs((ed?.getScrollTop?.() ?? 0) - savedTop) > 1) {
+          ed?.setScrollTop?.(savedTop);
+        }
         if (focusEditor) ed?.focus?.({ preventScroll: true });
       });
     }
@@ -702,8 +718,18 @@ export class YukilogAdminArticleEdit extends YukilogElement {
     if (modeSeg && modeSeg.value !== this.#mode) modeSeg.value = this.#mode;
     const isWrite = this.#mode === 'write';
     const c = ADMIN_COPY.articles;
-    this.$('#editor-pane')?.classList.toggle('is-hidden', !isWrite);
-    this.$('#preview-pane')?.classList.toggle('is-hidden', isWrite);
+
+    const editorPane = this.$('#editor-pane');
+    if (editorPane) {
+      editorPane.classList.toggle('pane-inactive', !isWrite);
+      editorPane.toggleAttribute('inert', !isWrite);
+    }
+    const previewPane = this.$('#preview-pane');
+    if (previewPane) {
+      previewPane.classList.toggle('pane-inactive', isWrite);
+      previewPane.toggleAttribute('inert', isWrite);
+    }
+
     this.$('#insert-media-btn')?.classList.toggle('is-hidden', !isWrite);
     this.$('#art-punct-btn')?.classList.toggle('is-hidden', !isWrite);
 
@@ -831,20 +857,161 @@ export class YukilogAdminArticleEdit extends YukilogElement {
     );
   }
 
-  #getPreviewScrollRatio() {
+  #collectPreviewSourceBlocks() {
     const pane = this.$('#preview-pane');
-    if (!pane) return 0;
-    const max = pane.scrollHeight - pane.clientHeight;
-    if (max <= 0) return 0;
-    return Math.max(0, Math.min(1, pane.scrollTop / max));
+    const prose = this.$('yukilog-prose');
+    if (!pane || !prose?.root) return [];
+    const paneRect = pane.getBoundingClientRect();
+    const scrollTop = pane.scrollTop;
+    const blocks = [];
+    for (const el of prose.root.querySelectorAll('[data-lm-source-start]')) {
+      const start = Number(el.dataset.lmSourceStart);
+      if (!Number.isFinite(start) || start <= 0) continue;
+      const rawEnd = Number(el.dataset.lmSourceEnd);
+      const end = Number.isFinite(rawEnd) && rawEnd >= start ? rawEnd : start;
+      const rect = el.getBoundingClientRect();
+      if (rect.height <= 0 && rect.width <= 0) continue;
+      const top = rect.top - paneRect.top + scrollTop;
+      blocks.push({
+        start,
+        end,
+        span: end - start,
+        top,
+        bottom: top + rect.height,
+        height: rect.height,
+      });
+    }
+    return blocks;
   }
 
-  #applyPreviewScrollRatio(ratio) {
+  #resolvePreviewScrollTop(anchor) {
     const pane = this.$('#preview-pane');
-    if (!pane || !Number.isFinite(ratio)) return;
-    const clamped = Math.max(0, Math.min(1, ratio));
-    const max = pane.scrollHeight - pane.clientHeight;
-    pane.scrollTop = max > 0 ? Math.round(max * clamped) : 0;
+    if (!pane || !anchor) return 0;
+    const maxScroll = Math.max(0, pane.scrollHeight - pane.clientHeight);
+    if (maxScroll <= 0 || anchor.edge === 'top') return 0;
+    if (anchor.edge === 'bottom') return maxScroll;
+
+    const blocks = this.#collectPreviewSourceBlocks();
+    const fallbackRatio = Math.max(0, Math.min(1, Number(anchor.ratio) || 0));
+    if (!blocks.length || !Number.isFinite(anchor.line)) {
+      return Math.round(maxScroll * fallbackRatio);
+    }
+
+    const line = anchor.line;
+    let hit = null;
+    let prev = null;
+    let next = null;
+
+    for (const b of blocks) {
+      if (line >= b.start && line <= b.end + 1) {
+        if (!hit || b.span < hit.span || (b.span === hit.span && b.height < hit.height)) {
+          hit = b;
+        }
+      } else if (b.end < line) {
+        if (!prev || b.end > prev.end || (b.end === prev.end && b.span < prev.span)) {
+          prev = b;
+        }
+      } else if (b.start > line) {
+        if (!next || b.start < next.start || (b.start === next.start && b.span < next.span)) {
+          next = b;
+        }
+      }
+    }
+
+    let targetDocY;
+    if (hit) {
+      const denom = Math.max(1, hit.end - hit.start + 1);
+      const frac = Math.max(0, Math.min(1, (line - hit.start) / denom));
+      targetDocY = hit.top + frac * hit.height;
+    } else if (prev && next) {
+      const gap = Math.max(1, next.start - prev.end);
+      const frac = Math.max(0, Math.min(1, (line - prev.end) / gap));
+      targetDocY = prev.bottom + frac * Math.max(0, next.top - prev.bottom);
+    } else if (next) {
+      const frac = Math.max(0, Math.min(1, (line - 1) / Math.max(1, next.start - 1)));
+      targetDocY = frac * next.top;
+    } else if (prev) {
+      targetDocY = prev.bottom;
+    } else {
+      return Math.round(maxScroll * fallbackRatio);
+    }
+
+    const focusFrac = Number.isFinite(anchor.focusFrac)
+      ? Math.max(0, Math.min(1, anchor.focusFrac))
+      : 0.5;
+    // 顶部半屏过渡区平滑抵消封面刊头高度差，避免从 scrollTop=0 轻滚几像素就跨过整张封面图
+    let mastheadBlend = 0;
+    if (focusFrac < 0.5 && blocks.length) {
+      const firstBlockTop = Math.min(...blocks.map((b) => b.top));
+      const t = focusFrac / 0.5;
+      mastheadBlend = (1 - t) * Math.max(0, firstBlockTop);
+    }
+    const desired = targetDocY - pane.clientHeight * focusFrac - mastheadBlend;
+    return Math.max(0, Math.min(maxScroll, Math.round(desired)));
+  }
+
+  #applyPreviewAnchor(anchor) {
+    const pane = this.$('#preview-pane');
+    if (!pane || !anchor) return;
+    pane.scrollTop = this.#resolvePreviewScrollTop(anchor);
+  }
+
+  #getPreviewViewportAnchor() {
+    const pane = this.$('#preview-pane');
+    if (!pane) return null;
+    const scrollTop = pane.scrollTop;
+    const clientHeight = pane.clientHeight;
+    const maxScroll = Math.max(0, pane.scrollHeight - clientHeight);
+    const ratio = maxScroll > 0 ? Math.max(0, Math.min(1, scrollTop / maxScroll)) : 0;
+
+    if (maxScroll <= 1 || scrollTop <= 8) {
+      return { edge: 'top', line: 1, focusFrac: 0, ratio: 0 };
+    }
+    if (scrollTop >= maxScroll - 8) {
+      return { edge: 'bottom', line: Infinity, focusFrac: 1, ratio: 1 };
+    }
+
+    const edgeSpan = Math.min(clientHeight * 0.5, maxScroll * 0.5);
+    let focusFrac = 0.5;
+    if (edgeSpan > 0) {
+      if (scrollTop < edgeSpan) focusFrac = 0.5 * (scrollTop / edgeSpan);
+      else if (scrollTop > maxScroll - edgeSpan) {
+        focusFrac = 1 - 0.5 * ((maxScroll - scrollTop) / edgeSpan);
+      }
+    }
+
+    const sampleY = scrollTop + clientHeight * focusFrac;
+    const blocks = this.#collectPreviewSourceBlocks();
+    let hit = null;
+    let prev = null;
+    let next = null;
+    for (const b of blocks) {
+      if (sampleY >= b.top && sampleY <= b.bottom) {
+        if (!hit || b.span < hit.span || (b.span === hit.span && b.height < hit.height)) hit = b;
+      } else if (b.bottom < sampleY) {
+        if (!prev || b.bottom > prev.bottom || (b.bottom === prev.bottom && b.span < prev.span)) prev = b;
+      } else if (b.top > sampleY) {
+        if (!next || b.top < next.top || (b.top === next.top && b.span < next.span)) next = b;
+      }
+    }
+
+    let line = 1;
+    if (hit) {
+      const frac = hit.height > 0 ? Math.max(0, Math.min(1, (sampleY - hit.top) / hit.height)) : 0;
+      line = hit.start + frac * Math.max(1, hit.end - hit.start + 1);
+    } else if (prev && next) {
+      const gapY = Math.max(1, next.top - prev.bottom);
+      const frac = Math.max(0, Math.min(1, (sampleY - prev.bottom) / gapY));
+      line = prev.end + frac * Math.max(1, next.start - prev.end);
+    } else if (next) {
+      line = 1 + (sampleY / Math.max(1, next.top)) * Math.max(0, next.start - 1);
+    } else if (prev) {
+      line = prev.end + 1;
+    } else {
+      return { edge: 'middle', line: 1, focusFrac, ratio };
+    }
+
+    return { edge: 'middle', line, focusFrac, ratio };
   }
 
   #scheduleMatterDetection() {
@@ -1505,10 +1672,10 @@ export class YukilogAdminArticleEdit extends YukilogElement {
       if (prose) prose.contentHtml = '';
       this.#refreshMatterDetection(res?.frontMatter ?? null);
       this.$('#preview-pane')?.classList.remove('is-syncing');
-      if (this.#mode === 'preview' && this.#pendingPreviewScrollRatio !== null && !this.#previewUserScrolled) {
-        const ratio = this.#pendingPreviewScrollRatio;
-        this.#pendingPreviewScrollRatio = null;
-        this.#applyPreviewScrollRatio(ratio);
+      if (this.#mode === 'preview' && this.#pendingPreviewAnchor && !this.#previewUserScrolled) {
+        const anchor = this.#pendingPreviewAnchor;
+        this.#pendingPreviewAnchor = null;
+        this.#applyPreviewAnchor(anchor);
         this.#previewStage.updateScrollStateNow();
       }
       return;
@@ -1518,10 +1685,10 @@ export class YukilogAdminArticleEdit extends YukilogElement {
       this.$('#preview-pane')?.classList.remove('is-syncing');
       if (this.#mode === 'preview') {
         this.#previewStage.syncLayoutNow();
-        if (this.#pendingPreviewScrollRatio !== null && !this.#previewUserScrolled) {
-          const ratio = this.#pendingPreviewScrollRatio;
-          this.#pendingPreviewScrollRatio = null;
-          this.#applyPreviewScrollRatio(ratio);
+        if (this.#pendingPreviewAnchor && !this.#previewUserScrolled) {
+          const anchor = this.#pendingPreviewAnchor;
+          this.#pendingPreviewAnchor = null;
+          this.#applyPreviewAnchor(anchor);
         }
         this.#previewStage.updateScrollStateNow();
       }
@@ -1542,10 +1709,10 @@ export class YukilogAdminArticleEdit extends YukilogElement {
 
     if (this.#mode === 'preview' && !htmlChanged) {
       this.#previewStage.syncLayoutNow();
-      if (this.#pendingPreviewScrollRatio !== null && !this.#previewUserScrolled) {
-        const ratio = this.#pendingPreviewScrollRatio;
-        this.#pendingPreviewScrollRatio = null;
-        this.#applyPreviewScrollRatio(ratio);
+      if (this.#pendingPreviewAnchor && !this.#previewUserScrolled) {
+        const anchor = this.#pendingPreviewAnchor;
+        this.#pendingPreviewAnchor = null;
+        this.#applyPreviewAnchor(anchor);
       }
       this.#previewStage.updateScrollStateNow();
       this.$('#preview-pane')?.classList.remove('is-syncing');
@@ -1659,10 +1826,10 @@ export class YukilogAdminArticleEdit extends YukilogElement {
     }
   }
 
-  async #loadPreview(targetRatio = null) {
+  async #loadPreview(targetAnchor = null) {
     const source = this.#draft.body_markdown;
-    if (Number.isFinite(targetRatio)) {
-      this.#pendingPreviewScrollRatio = targetRatio;
+    if (targetAnchor) {
+      this.#pendingPreviewAnchor = targetAnchor;
     }
     await this.#fetchPreviewForSource(source, { background: false });
   }
@@ -1947,7 +2114,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
           <div class="editor-pane" id="editor-pane">
             <yukilog-editor placeholder="${c.sourcePlaceholder}"></yukilog-editor>
           </div>
-          <div class="preview-box is-hidden" id="preview-pane">
+          <div class="preview-box pane-inactive" id="preview-pane" inert>
             <div class="preview-stage" id="preview-stage">
               <aside class="preview-toc-rail" id="preview-toc-rail" aria-label="${c.previewTocTitle}"></aside>
               <div class="preview-head-slot">
@@ -2037,7 +2204,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
           return;
         }
         const line = Number(target.dataset.checkLine);
-        this.#pendingPreviewScrollRatio = null;
+        this.#pendingPreviewAnchor = null;
         this.#savedEditorScrollTop = null;
         this.#mode = 'write';
         this.#syncModeView();
@@ -2065,6 +2232,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
     const previewPane = this.$('#preview-pane');
     const markUserScrolled = () => {
       this.#previewUserScrolled = true;
+      this.#pendingPreviewAnchor = null;
     };
     previewPane?.addEventListener('wheel', markUserScrolled, { passive: true, signal: this.signal });
     previewPane?.addEventListener('touchstart', markUserScrolled, {
@@ -2075,6 +2243,16 @@ export class YukilogAdminArticleEdit extends YukilogElement {
       passive: true,
       signal: this.signal,
     });
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (this.#mode !== 'preview') return;
+        if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(e.key)) {
+          markUserScrolled();
+        }
+      },
+      { passive: true, signal: this.signal },
+    );
 
     this.#previewStage.connect(this.signal);
 
@@ -2091,10 +2269,10 @@ export class YukilogAdminArticleEdit extends YukilogElement {
         this.#previewStage.onProseReady();
         if (this.#mode === 'preview') {
           this.#previewStage.syncLayoutNow();
-          if (this.#pendingPreviewScrollRatio !== null && !this.#previewUserScrolled) {
-            const ratio = this.#pendingPreviewScrollRatio;
-            this.#pendingPreviewScrollRatio = null;
-            this.#applyPreviewScrollRatio(ratio);
+          if (this.#pendingPreviewAnchor && !this.#previewUserScrolled) {
+            const anchor = this.#pendingPreviewAnchor;
+            this.#pendingPreviewAnchor = null;
+            this.#applyPreviewAnchor(anchor);
           }
           this.#previewStage.updateScrollStateNow();
           this.$('#preview-pane')?.classList.remove('is-syncing');
@@ -2106,11 +2284,11 @@ export class YukilogAdminArticleEdit extends YukilogElement {
     this.$('#preview-wide-btn')?.addEventListener(
       'click',
       () => {
-        const ratio = this.#getPreviewScrollRatio();
+        const anchor = this.#getPreviewViewportAnchor();
         this.#previewWide = !this.#previewWide;
         this.#syncModeView();
         this.#previewStage.syncLayoutNow();
-        this.#applyPreviewScrollRatio(ratio);
+        if (anchor) this.#applyPreviewAnchor(anchor);
         this.#previewStage.updateScrollStateNow();
       },
       { signal: this.signal },
