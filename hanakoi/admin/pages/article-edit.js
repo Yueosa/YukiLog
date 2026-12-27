@@ -1613,11 +1613,11 @@ export class YukilogAdminArticleEdit extends YukilogElement {
       for (const job of jobs) {
         try {
           const res = await adminApi.uploadMedia(job.file, {
-            onProgress: ({ pct, stage }) => {
+            onProgress: ({ percent, phase }) => {
               if (!this.isConnected || epoch !== this.#articleSessionEpoch) return;
               const now = performance.now();
-              const cleanPct = Math.max(0, Math.min(100, Math.round(pct || 0)));
-              const isProc = stage === 'processing' || cleanPct >= 100;
+              const cleanPct = Math.max(0, Math.min(100, Math.round(percent || 0)));
+              const isProc = phase === 'processing' || cleanPct >= 100;
               const nextStage = isProc ? 'processing' : 'uploading';
               const stageChanged = nextStage !== job.lastStage;
               if (!stageChanged && (cleanPct - job.lastPct < 4 || now - job.lastEmitAt < 120)) {
