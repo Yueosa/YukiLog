@@ -18,6 +18,7 @@ import { navigateHash } from '../../shared/core/router.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
 import { toast } from '../../shared/components/toast.js';
+import { isImageViewerOpen } from '../../shared/components/image-viewer.js';
 import { confirmModal } from '../../shared/components/confirm-modal.js';
 import '../../shared/components/checkbox.js';
 import '../../shared/components/modal.js';
@@ -619,6 +620,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
 
   #hasOpenModal() {
     if (
+      isImageViewerOpen() ||
       this.$('#cover-media-picker')?.open ||
       this.$('#inline-media-picker')?.open ||
       this.$('#matter-modal')?.open ||
@@ -628,7 +630,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
     }
     return Boolean(
       document.querySelector(
-        'yukilog-modal[open], yukilog-confirm-modal[open], yukilog-dispatch-modal[open], yukilog-image-viewer[open]',
+        'yukilog-modal[open], yukilog-confirm-modal[open], yukilog-dispatch-modal[open]',
       ),
     );
   }
