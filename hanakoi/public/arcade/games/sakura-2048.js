@@ -4,7 +4,7 @@
  * - 双层持久化 Tile-ID 物理引擎（115ms GPU 滑行 + 果冻弹性合并 + 极速连按优雅 settle 绝不吞键）
  * - 高 DPI Canvas 2D 碰撞与合成粒子特效层（边缘撞击星光弧 + 回弹星屑 + 樱花粒子爆破 + 冲击波环 + 原地飘分 + 微震屏）
  * - 4×4 经典 / 8×8 巨盘实时切换（100% 保留 90%/10% 刷块与标准合并计分，完美对接后端双榜反作弊校验）
- * - 零 localStorage、零原生 title/select、不拦截 Escape 键，完整遵守电玩插件契约。
+ * - 接入游戏厅统一存档契约（`exportSave` / `importSave` / 双模式独立自动续玩），不拦截 Escape 键。
  */
 
 import '../../../shared/components/segmented.js';
@@ -13,6 +13,16 @@ import { html } from '../../../shared/core/html.js';
 import { ARCADE_2048_COPY } from '../../../shared/copy/arcade-2048.js';
 import { toast } from '../../../shared/components/toast.js';
 import { formatArcadeNumber } from '../registry.js';
+import {
+  clearGameSaveSlot,
+  getGameMuted,
+  getGameSaveSlot,
+  getLastVariant,
+  setGameMuted,
+  setGameSaveSlot,
+  setLastVariant,
+  validateGameSlot,
+} from '../saves.js';
 import { SynthAudio2048 } from './sakura-2048-audio.js';
 
 const arcadeDarkSheet = await loadStyleSheet(new URL('../arcade-dark.css', import.meta.url));
@@ -1132,6 +1142,8 @@ export class YukilogGame2048 extends YukilogElement {
   #gameOver = false;
   #undoSnapshot = null;
   #startedAt = 0;
+  #elapsedBaseMs = 0;
+  #restoredFromSave = false;
 
   // 持久化 Tile DOM 映射与在途动画收尾队列
   #tileDomMap = new Map();
@@ -1158,11 +1170,23 @@ export class YukilogGame2048 extends YukilogElement {
   }
 
   onConnect() {
-    this.#initBoardState();
+    this.#audio.setMuted(getGameMuted('2048'));
+    const savedVariant = getLastVariant('2048', '8x8');
+    this.#variant = savedVariant === '4x4' ? '4x4' : '8x8';
+    this.#boardSize = variantToSize(this.#variant);
+    const saved = getGameSaveSlot('2048', this.#variant);
+    if (saved) {
+      this.#applySavedState(saved);
+      this.#restoredFromSave = true;
+    } else {
+      this.#initBoardState();
+      this.#restoredFromSave = false;
+    }
     window.addEventListener('keydown', this.#onKeyDown, { signal: this.signal });
   }
 
   onDisconnect() {
+    this.#persistSave();
     window.removeEventListener('keydown', this.#onKeyDown);
     this.#clearAnimTimers();
     clearTimeout(this.#milestoneTimer);
@@ -1209,12 +1233,126 @@ export class YukilogGame2048 extends YukilogElement {
     };
   }
 
+  /** 公共插件接口：导出当前进行中棋盘存档（供统一存档管理器持久化或跨设备导出）。 */
+  exportSave() {
+    if (this.#gameOver || (this.#moves === 0 && this.#score === 0)) return null;
+    const packSlice = (tiles, score, moves, maxTile, comboStreak, maxCombo, milestones) => ({
+      board: tiles.map((t) => (t ? t.value : 0)),
+      score,
+      moves,
+      maxTile,
+      comboStreak,
+      maxCombo,
+      unlockedMilestones: [...milestones],
+    });
+    const undo = this.#undoSnapshot
+      ? packSlice(
+          this.#undoSnapshot.tiles,
+          this.#undoSnapshot.score,
+          this.#undoSnapshot.moves,
+          this.#undoSnapshot.maxTile,
+          this.#undoSnapshot.comboStreak,
+          this.#undoSnapshot.maxCombo,
+          this.#undoSnapshot.unlockedMilestones,
+        )
+      : null;
+    return {
+      variant: this.#variant,
+      ...packSlice(
+        this.#tiles,
+        this.#score,
+        this.#moves,
+        this.#maxTile,
+        this.#comboStreak,
+        this.#maxCombo,
+        this.#unlockedMilestones,
+      ),
+      durationMs: this.#elapsedMs(),
+      undo,
+    };
+  }
+
+  /** 公共插件接口：热加载并恢复一份已校验的存档。 */
+  importSave(rawSlot) {
+    const slot = validateGameSlot('2048', rawSlot);
+    if (!slot) return false;
+    this.#settlePendingAnimations(false);
+    this.#hideTransientBanners();
+    this.#vfx?.clearCombatVfx();
+    this.#applySavedState(slot);
+    setLastVariant('2048', this.#variant);
+    if (this.#shellMounted) {
+      this.#applyVariantLayout();
+      this.#rebuildTileLayer({ animateSpawn: false });
+      this.#syncTelemetry();
+      this.#syncGameOverOverlay();
+      const seg = this.$('#seg-variant');
+      if (seg) seg.value = this.#variant;
+    }
+    this.#persistSave();
+    this.#emitState();
+    return true;
+  }
+
+  #unpackBoardToTiles(board, size) {
+    const tiles = createEmptyTiles(size);
+    for (let i = 0; i < board.length; i += 1) {
+      const val = board[i];
+      if (val > 0) {
+        tiles[i] = {
+          id: this.#allocTileId(),
+          value: val,
+          row: Math.floor(i / size),
+          col: i % size,
+        };
+      }
+    }
+    return tiles;
+  }
+
+  #applySavedState(slot) {
+    this.#variant = slot.variant === '4x4' ? '4x4' : '8x8';
+    this.#boardSize = variantToSize(this.#variant);
+    this.#tiles = this.#unpackBoardToTiles(slot.board, this.#boardSize);
+    this.#score = slot.score;
+    this.#moves = slot.moves;
+    this.#maxTile = slot.maxTile;
+    this.#comboStreak = slot.comboStreak;
+    this.#maxCombo = slot.maxCombo;
+    this.#unlockedMilestones = new Set(slot.unlockedMilestones || []);
+    this.#gameOver = !hasLegalMoves(this.#tiles, this.#boardSize);
+    this.#elapsedBaseMs = slot.durationMs || 0;
+    this.#startedAt = 0;
+    this.#undoSnapshot = slot.undo
+      ? {
+          variant: this.#variant,
+          tiles: this.#unpackBoardToTiles(slot.undo.board, this.#boardSize),
+          score: slot.undo.score,
+          moves: slot.undo.moves,
+          maxTile: slot.undo.maxTile,
+          comboStreak: slot.undo.comboStreak,
+          maxCombo: slot.undo.maxCombo,
+          unlockedMilestones: [...(slot.undo.unlockedMilestones || [])],
+        }
+      : null;
+  }
+
+  #persistSave() {
+    if (this.#gameOver || (this.#moves === 0 && this.#score === 0)) {
+      clearGameSaveSlot('2048', this.#variant);
+      return;
+    }
+    const snap = this.exportSave();
+    if (snap) setGameSaveSlot('2048', this.#variant, snap);
+  }
+
   /** 公共插件接口：重新开始一局。 */
   restart() {
     this.#settlePendingAnimations(false);
     this.#hideTransientBanners();
     this.#vfx?.clearCombatVfx();
     this.#initBoardState();
+    clearGameSaveSlot('2048', this.#variant);
     this.#rebuildTileLayer({ animateSpawn: true });
     this.#syncTelemetry();
     this.#syncGameOverOverlay();
@@ -1248,6 +1386,7 @@ export class YukilogGame2048 extends YukilogElement {
     this.#syncTileLayerFromState();
     this.#syncTelemetry();
     this.#syncGameOverOverlay();
+    this.#persistSave();
     this.#emitState();
     toast.info(ARCADE_2048_COPY.undoDoneToast);
   }
@@ -1259,8 +1398,8 @@ export class YukilogGame2048 extends YukilogElement {
   };
 
   #elapsedMs() {
-    if (!this.#startedAt) return 0;
-    return Math.min(MAX_DURATION_MS, Math.max(0, Math.round(performance.now() - this.#startedAt)));
+    const running = this.#startedAt ? Math.max(0, Math.round(performance.now() - this.#startedAt)) : 0;
+    return Math.min(MAX_DURATION_MS, Math.max(0, this.#elapsedBaseMs + running));
   }
 
   #initBoardState() {
@@ -1278,6 +1417,7 @@ export class YukilogGame2048 extends YukilogElement {
     this.#gameOver = false;
     this.#undoSnapshot = null;
     this.#startedAt = 0;
+    this.#elapsedBaseMs = 0;
   }
 
   #switchVariant(nextVariant) {
@@ -1289,11 +1429,20 @@ export class YukilogGame2048 extends YukilogElement {
     this.#hideTransientBanners();
     this.#vfx?.clearCombatVfx();
 
+    // 切换模式前自动保留原棋盘进度，再按目标模式尝试恢复已有存档
+    this.#persistSave();
     this.#variant = nextVariant;
     this.#boardSize = variantToSize(nextVariant);
-    this.#initBoardState();
+    setLastVariant('2048', nextVariant);
+
+    const savedNext = getGameSaveSlot('2048', nextVariant);
+    if (savedNext) {
+      this.#applySavedState(savedNext);
+    } else {
+      this.#initBoardState();
+    }
     this.#applyVariantLayout();
-    this.#rebuildTileLayer({ animateSpawn: true });
+    this.#rebuildTileLayer({ animateSpawn: !savedNext });
     this.#syncTelemetry();
     this.#syncGameOverOverlay();
     this.#emitState();
@@ -1435,8 +1584,9 @@ export class YukilogGame2048 extends YukilogElement {
     // 2. 更新持久化 Tile DOM 坐标触发 115ms 物理滑行
     this.#animateMoveInDom(direction, result, spawned, unlockedMilestone);
 
-    // 3. 同步遥测带与 HUD 状态
+    // 3. 同步遥测带、自动落盘与 HUD 状态
     this.#syncTelemetry();
+    this.#persistSave();
     this.#emitState();
 
     if (mergeCount >= 3) {
@@ -1890,15 +2040,21 @@ export class YukilogGame2048 extends YukilogElement {
   }
 
   #toggleMute() {
-    const c = ARCADE_2048_COPY;
     const nextMuted = this.#audio.toggleMuted();
+    setGameMuted('2048', nextMuted);
+    this.#syncAudioButton();
+  }
+
+  #syncAudioButton() {
+    const c = ARCADE_2048_COPY;
+    const muted = this.#audio.muted;
     const btn = this.$('#btn-audio');
     if (btn) {
-      btn.classList.toggle('is-muted', nextMuted);
-      const tip = nextMuted ? c.audioOffTip : c.audioOnTip;
+      btn.classList.toggle('is-muted', muted);
+      const tip = muted ? c.audioOffTip : c.audioOnTip;
       btn.setAttribute('data-tip', tip);
       btn.setAttribute('aria-label', tip);
-      btn.setAttribute('aria-pressed', nextMuted ? 'true' : 'false');
+      btn.setAttribute('aria-pressed', muted ? 'true' : 'false');
     }
   }
 
@@ -2073,11 +2229,12 @@ export class YukilogGame2048 extends YukilogElement {
     const opts = { signal: this.signal };
     const c = ARCADE_2048_COPY;
 
-    // 1. 初始化双层网格与首局水晶方块
+    // 1. 初始化双层网格与首局/存档水晶方块
     this.#applyVariantLayout();
-    this.#rebuildTileLayer({ animateSpawn: true });
+    this.#rebuildTileLayer({ animateSpawn: !this.#restoredFromSave });
     this.#syncTelemetry();
     this.#syncGameOverOverlay();
+    this.#syncAudioButton();
     this.#emitState();
 
     // 2. 初始化 Canvas 2D 远景星海 + 碰撞粒子特效引擎

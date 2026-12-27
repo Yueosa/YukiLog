@@ -4,12 +4,22 @@
  * - 首击 3×3 零星灵安全区 + 洪泛展开；
  * - 丝滑动态「剩余星灵等级之和」+ 收服自动递减跳变 + 安全洞察呼吸光晕 + 智能快捷连开（Chord）；
  * - 右键循环星印 / 悬停 1–5 速标 / 0 清除 / 右栏星印画笔与可点击五阶星灵图鉴；
- * - 零 localStorage、零硬编码中文、不拦截 Escape 键，严格遵守电玩厅插件事件契约。
+ * - 接入游戏厅统一存档契约（`exportSave` / `importSave` / 双图独立自动续玩），不拦截 Escape 键。
  */
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../../../../shared/core/element.js';
 import { html, renderInto } from '../../../../shared/core/html.js';
 import { ARCADE_1999_COPY } from '../../../../shared/copy/arcade-1999.js';
+import {
+  clearGameSaveSlot,
+  getGameMuted,
+  getGameSaveSlot,
+  getLastVariant,
+  setGameMuted,
+  setGameSaveSlot,
+  setLastVariant,
+  validateGameSlot,
+} from '../../saves.js';
 import { SynthAudio1999 } from './audio.js';
 import { renderAstrolabeBadgeSvg, renderShieldHeartSvg, renderSpiritSvg } from './sprites.js';
 
@@ -134,6 +144,7 @@ export class YukilogGame1999 extends YukilogElement {
   }
 
   onDisconnect() {
+    this.#persistSave();
     clearTimeout(this.#bannerTimer);
     clearTimeout(this.#shakeTimer);
     clearTimeout(this.#peekTimer);
@@ -191,13 +202,146 @@ export class YukilogGame1999 extends YukilogElement {
     };
   }
 
+  /** 公共插件接口：导出当前进行中星盘存档。 */
+  exportSave() {
+    if (this.#phase !== 'playing') return null;
+    const total = this.#cells.length;
+    if (total !== this.#cfg.cols * this.#cfg.rows) return null;
+    const spirits = new Array(total);
+    const states = new Array(total);
+    const marks = new Array(total);
+    for (let i = 0; i < total; i += 1) {
+      const cell = this.#cells[i];
+      spirits[i] = String(cell.spiritLv || 0);
+      states[i] = cell.captured ? '2' : cell.exposed ? '3' : cell.revealed ? '1' : '0';
+      marks[i] = String(cell.mark || 0);
+    }
+    return {
+      variant: this.#variant,
+      level: this.#level,
+      exp: this.#exp,
+      hp: this.#hp,
+      score: this.#score,
+      streak: this.#streak,
+      defeated: this.#defeated,
+      mistakes: this.#mistakes,
+      brush: this.#brush,
+      durationMs: this.#getDurationMs(),
+      spirits: spirits.join(''),
+      states: states.join(''),
+      marks: marks.join(''),
+    };
+  }
+
+  /** 公共插件接口：热加载并恢复一份已校验的星盘存档。 */
+  importSave(rawSlot) {
+    const slot = validateGameSlot('1999', rawSlot);
+    if (!slot) return false;
+
+    clearTimeout(this.#bannerTimer);
+    clearTimeout(this.#shakeTimer);
+    clearTimeout(this.#peekTimer);
+    this.#clearPeek();
+
+    this.#variant = slot.variant === 'expert' ? 'expert' : 'classic';
+    this.#cfg = MODE_CONFIGS[this.#variant];
+    this.#totalSpirits = totalSpiritsOf(this.#cfg);
+    this.#phase = 'playing';
+
+    this.#level = slot.level;
+    this.#exp = slot.exp;
+    this.#hp = slot.hp;
+    this.#score = slot.score;
+    this.#streak = slot.streak;
+    this.#defeated = slot.defeated;
+    this.#mistakes = slot.mistakes;
+    this.#cleared = false;
+    this.#clearBonusAwarded = 0;
+    this.#brush = slot.brush || 0;
+    this.#hoveredIdx = -1;
+    this.#inspectingBoard = false;
+    this.#accumulatedMs = slot.durationMs || 0;
+    this.#runActiveSince = this.#paused ? 0 : performance.now();
+    this.#renderedHp = -1;
+
+    const totalCells = this.#cfg.cols * this.#cfg.rows;
+    const remainByLv = [0, 0, 0, 0, 0, 0];
+    this.#cells = new Array(totalCells);
+    for (let i = 0; i < totalCells; i += 1) {
+      const sp = slot.spirits.charCodeAt(i) - 48;
+      const st = slot.states.charCodeAt(i) - 48;
+      const mk = slot.marks.charCodeAt(i) - 48;
+      const captured = st === 2;
+      const exposed = st === 3;
+      const revealed = st === 1 || captured;
+      if (sp > 0 && !captured) remainByLv[sp] += 1;
+      this.#cells[i] = {
+        idx: i,
+        r: Math.floor(i / this.#cfg.cols),
+        c: i % this.#cfg.cols,
+        spiritLv: sp,
+        captured,
+        wasCaptured: captured,
+        revealed,
+        exposed,
+        finalReveal: false,
+        mark: revealed || exposed ? 0 : mk,
+        remSum: 0,
+      };
+    }
+    this.#remainByLv = remainByLv;
+    for (const cell of this.#cells) {
+      cell.remSum = this.#computeCellRemainingSum(cell);
+    }
+
+    setLastVariant('1999', this.#variant);
+    const seg = this.$('#seg-mode');
+    if (seg && seg.value !== this.#variant) {
+      seg.value = this.#variant;
+    }
+
+    this.$('#fx-layer')?.replaceChildren();
+    const frame = this.$('#board-frame');
+    frame?.classList.remove('is-shake', 'is-hurt-flash', 'is-levelup-flash');
+    frame?.classList.toggle('is-brush-active', this.#brush > 0);
+    this.#hideBanner();
+    this.#renderResultOverlay(false);
+    this.#mountBoardCells();
+    this.#syncAllCells();
+    this.#syncBoardGeometry();
+    this.#syncRail();
+    this.#syncStageFoot();
+    this.#persistSave();
+    this.emit('arcade-state', this.getState());
+    return true;
+  }
+
+  #persistSave() {
+    if (this.#phase === 'playing') {
+      const snap = this.exportSave();
+      if (snap) setGameSaveSlot('1999', this.#variant, snap);
+      return;
+    }
+    if (this.#phase === 'victory' || this.#phase === 'gameover') {
+      clearGameSaveSlot('1999', this.#variant);
+    }
+  }
+
   restart() {
+    clearGameSaveSlot('1999', this.#variant);
     this.#initNewRun(this.#variant);
   }
 
   #switchMode(nextVariant) {
     const key = nextVariant === 'expert' ? 'expert' : 'classic';
     if (key === this.#variant && this.#phase === 'ready') return;
+    this.#persistSave();
+    setLastVariant('1999', key);
+    const saved = getGameSaveSlot('1999', key);
+    if (saved) {
+      this.importSave(saved);
+      return;
+    }
     this.#initNewRun(key);
   }
 
@@ -524,6 +668,7 @@ export class YukilogGame1999 extends YukilogElement {
       this.#syncAllCells();
       this.#syncRail();
       this.#syncStageFoot();
+      this.#persistSave();
       this.emit('arcade-state', this.getState());
       return;
     }
@@ -702,6 +847,7 @@ export class YukilogGame1999 extends YukilogElement {
 
     this.#syncAllCells(shiftedSet);
     this.#syncRail();
+    this.#persistSave();
     this.emit('arcade-state', this.getState());
   }
 
@@ -734,6 +880,7 @@ export class YukilogGame1999 extends YukilogElement {
     this.#syncRail();
     this.#syncStageFoot();
     this.#renderResultOverlay(true);
+    clearGameSaveSlot('1999', this.#variant);
 
     const finalState = this.getState();
     this.emit('arcade-state', finalState);
@@ -760,6 +907,7 @@ export class YukilogGame1999 extends YukilogElement {
     this.#syncRail();
     this.#syncStageFoot();
     this.#renderResultOverlay(true);
+    clearGameSaveSlot('1999', this.#variant);
 
     const finalState = this.getState();
     this.emit('arcade-state', finalState);
@@ -782,6 +930,7 @@ export class YukilogGame1999 extends YukilogElement {
       if (n.revealed) this.#syncCell(n.idx, false);
     }
     this.#syncRail();
+    this.#persistSave();
   }
 
   #handleCellRightClick(idx, backwards = false) {
@@ -819,15 +968,21 @@ export class YukilogGame1999 extends YukilogElement {
   }
 
   #toggleMute() {
-    const c = ARCADE_1999_COPY;
     const nextMuted = !this.#audio.muted;
     this.#audio.setMuted(nextMuted);
     if (!nextMuted) this.#audio.unlock();
+    setGameMuted('1999', nextMuted);
+    this.#syncAudioButton();
+  }
+
+  #syncAudioButton() {
+    const c = ARCADE_1999_COPY;
+    const muted = this.#audio.muted;
     const btn = this.$('#btn-audio');
     if (btn) {
-      btn.classList.toggle('is-muted', nextMuted);
-      btn.setAttribute('data-tip', nextMuted ? c.audioOffTip : c.audioOnTip);
-      btn.setAttribute('aria-label', nextMuted ? c.audioOffTip : c.audioOnTip);
+      btn.classList.toggle('is-muted', muted);
+      btn.setAttribute('data-tip', muted ? c.audioOffTip : c.audioOnTip);
+      btn.setAttribute('aria-label', muted ? c.audioOffTip : c.audioOnTip);
     }
   }
 
@@ -1671,7 +1826,16 @@ export class YukilogGame1999 extends YukilogElement {
       this.#resizeObserver.observe(viewport);
     }
 
-    this.#initNewRun(this.#variant);
+    this.#audio.setMuted(getGameMuted('1999'));
+    this.#syncAudioButton();
+    const initialVariant = getLastVariant('1999', 'classic');
+    this.#variant = initialVariant === 'expert' ? 'expert' : 'classic';
+    const saved = getGameSaveSlot('1999', this.#variant);
+    if (saved) {
+      this.importSave(saved);
+    } else {
+      this.#initNewRun(this.#variant);
+    }
     requestAnimationFrame(() => this.#syncBoardGeometry());
   }
 }

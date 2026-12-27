@@ -8,7 +8,13 @@
  */
 
 import { ARCADE_2099_COPY } from '../../../../shared/copy/arcade-2099.js';
-import { computeBuildStats, rollBossRelicDraft, rollWaveDraft } from './cards.js';
+import {
+  computeBuildStats,
+  findCard2099,
+  findRelic2099,
+  rollBossRelicDraft,
+  rollWaveDraft,
+} from './cards.js';
 import { findWeapon2099 } from './weapons.js';
 
 const TAU = Math.PI * 2;
@@ -238,6 +244,7 @@ export class Sakura2099Engine {
 
   #draft = null;
   #lastStateEmitTs = 0;
+  #waveCheckpoint = null;
 
   #onVisibility = () => {
     this.#syncLoop();
@@ -295,12 +302,20 @@ export class Sakura2099Engine {
 
   setSpeedMult(mult) {
     this.#speedMult = mult >= 2 ? 2 : 1;
+    if (this.#waveCheckpoint) {
+      this.#waveCheckpoint = { ...this.#waveCheckpoint, speedMult: this.#speedMult };
+      this.#callbacks.onCheckpoint?.({ ...this.#waveCheckpoint });
+    }
     this.#emitUiSnapshot(true);
   }
 
   setTargetMode(mode) {
     if (['nearest', 'strongest', 'lowest'].includes(mode)) {
       this.#targetMode = mode;
+      if (this.#waveCheckpoint) {
+        this.#waveCheckpoint = { ...this.#waveCheckpoint, targetMode: this.#targetMode };
+        this.#callbacks.onCheckpoint?.({ ...this.#waveCheckpoint });
+      }
       this.#emitUiSnapshot(true);
     }
   }
@@ -491,9 +506,199 @@ export class Sakura2099Engine {
     this.#phase = 'playing';
 
     this.#beginWave(1);
-    this.#startLoop();
+    this.#syncLoop();
     this.#emitUiSnapshot(true);
     this.#emitHubState();
+  }
+
+  /** 导出当前波次/抽卡检查点快照（防中途反复刷新刷分，确保续玩干净稳定）。 */
+  exportSnapshot() {
+    if (this.#phase !== 'playing' && this.#phase !== 'draft') return null;
+    return this.#waveCheckpoint ? { ...this.#waveCheckpoint } : null;
+  }
+
+  #buildCheckpointSnapshot() {
+    if (this.#phase !== 'playing' && this.#phase !== 'draft') return null;
+    const cards = {};
+    for (const [k, v] of this.#cardCounts.entries()) {
+      if (v > 0) cards[k] = v;
+    }
+    const relics = {};
+    for (const [k, v] of this.#ownedRelics.entries()) {
+      if (v > 0) relics[k] = v;
+    }
+    const draft =
+      this.#phase === 'draft' && this.#draft
+        ? {
+            kind: this.#draft.kind,
+            wave: this.#draft.wave,
+            rerollsLeft: this.#draft.rerollsLeft,
+            optionIds: this.#draft.options.map((o) => o.id),
+          }
+        : null;
+    return {
+      variant: 'endless',
+      phase: this.#phase,
+      weaponId: this.#weaponId,
+      wave: this.#wave,
+      score: this.#score,
+      kills: this.#kills,
+      bossesKilled: this.#bossesKilled,
+      maxCrit: this.#maxCrit,
+      dmgBreakdown: { ...this.#dmgBreakdown },
+      vampCounter: this.#vampCounter,
+      shield: Math.max(1, Math.ceil(this.#shield)),
+      overdriveCharge: Math.round(this.#overdriveCharge),
+      runElapsedMs: Math.round(this.#runElapsedMs),
+      speedMult: this.#speedMult,
+      targetMode: this.#targetMode,
+      cards,
+      relics,
+      knownSynergies: [...this.#knownSynergies],
+      draft,
+    };
+  }
+
+  #commitCheckpoint() {
+    const snap = this.#buildCheckpointSnapshot();
+    this.#waveCheckpoint = snap;
+    if (snap) {
+      this.#callbacks.onCheckpoint?.({ ...snap });
+    }
+  }
+
+  /** 从已校验的检查点恢复构筑与波次/抽卡态。 */
+  restoreSnapshot(slot) {
+    if (!slot) return false;
+    this.#stopped = false;
+    this.#palette = readThemePalette();
+    this.#rebuildBgCache();
+
+    this.#weaponId = findWeapon2099(slot.weaponId).id;
+    this.#cardCounts = new Map(Object.entries(slot.cards || {}));
+    this.#ownedRelics = new Map(Object.entries(slot.relics || {}));
+    this.#knownSynergies = new Set(slot.knownSynergies || []);
+    this.#stats = computeBuildStats(this.#weaponId, this.#cardCounts, this.#ownedRelics);
+
+    this.#wave = slot.wave || 1;
+    this.#waveEvent = null;
+    this.#isBossWave = this.#wave % 5 === 0;
+    this.#bossDefeatedThisWave = Boolean(slot.phase === 'draft' && slot.draft?.kind === 'boss');
+    const names = ARCADE_2099_COPY.bossNames;
+    this.#bossName = this.#isBossWave ? names[(Math.floor(this.#wave / 5) - 1) % names.length] : '';
+    this.#waveClearBuffer = 0;
+    this.#hitstopLeft = 0;
+
+    this.#score = slot.score || 0;
+    this.#kills = slot.kills || 0;
+    this.#bossesKilled = slot.bossesKilled || 0;
+    this.#maxCrit = slot.maxCrit || 0;
+    this.#dmgBreakdown = {
+      main: slot.dmgBreakdown?.main || 0,
+      dot: slot.dmgBreakdown?.dot || 0,
+      relic: slot.dmgBreakdown?.relic || 0,
+      patrol: slot.dmgBreakdown?.patrol || 0,
+    };
+    this.#vampCounter = slot.vampCounter || 0;
+    this.#shield = clamp(slot.shield || this.#stats.maxShield, 1, this.#stats.maxShield);
+    this.#shieldFlash = 0;
+    this.#shake = 0;
+    this.#runElapsedMs = slot.runElapsedMs || 0;
+    this.#speedMult = slot.speedMult >= 2 ? 2 : 1;
+    this.#targetMode = ['nearest', 'strongest', 'lowest'].includes(slot.targetMode) ? slot.targetMode : 'nearest';
+
+    this.#overdriveCharge = clamp(slot.overdriveCharge || 0, 0, 100);
+    this.#overdriveLeft = 0;
+    this.#overdriveMax = this.#stats.overdriveDuration;
+    this.#critChargeCd = 0;
+    this.#focusActive = false;
+
+    this.#enemies = [];
+    this.#bossOrbs = [];
+    this.#projectiles = [];
+    this.#waves = [];
+    this.#aftershockQueue = [];
+    this.#scorchZones = [];
+    this.#vortexZones = [];
+    this.#clouds = [];
+    this.#blades = [];
+    this.#patrolBlades = [];
+    this.#beams = [];
+    this.#subLaserBeam = null;
+    this.#arcEffects = [];
+    this.#impactRings = [];
+    this.#meteors = [];
+    this.#particles = [];
+    this.#floaters = [];
+    this.#laserDmgAccum.clear();
+
+    this.#turretAngle = -Math.PI / 2;
+    this.#turretRecoil = 0;
+    this.#muzzleFlash = 0;
+    this.#fireCooldown = 0.16;
+    this.#subWaveCooldown = 1.5;
+    this.#subArcCooldown = 1.2;
+    this.#twinDroneCooldown = 0.45;
+    this.#syncPatrolBladeCount();
+
+    if (slot.phase === 'draft' && slot.draft) {
+      const isBoss = slot.draft.kind === 'boss';
+      const options = (slot.draft.optionIds || [])
+        .map((id) => (isBoss ? findRelic2099(id) : findCard2099(id)))
+        .filter(Boolean);
+      if (options.length > 0) {
+        this.#draft = {
+          kind: slot.draft.kind,
+          wave: slot.draft.wave || this.#wave,
+          bossName: isBoss ? this.#bossName : '',
+          rerollsLeft: slot.draft.rerollsLeft || 0,
+          options,
+        };
+        this.#phase = 'draft';
+        this.#commitCheckpoint();
+        this.#callbacks.onDraftChange?.(this.#draft);
+        this.#emitUiSnapshot(true);
+        this.#emitHubState();
+        this.#draw();
+        this.#syncLoop();
+        return true;
+      }
+    }
+
+    this.#draft = null;
+    this.#phase = 'playing';
+    this.#callbacks.onDraftChange?.(null);
+    this.#beginWave(this.#wave);
+    this.#syncLoop();
+    this.#emitUiSnapshot(true);
+    this.#emitHubState();
+    return true;
+  }
+
+  /** 重开回到选武界面（保留生命周期监听，不清 bgCache）。 */
+  resetToIdle() {
+    this.#phase = 'idle';
+    this.#waveCheckpoint = null;
+    this.#draft = null;
+    this.#focusActive = false;
+    this.#enemies = [];
+    this.#bossOrbs = [];
+    this.#projectiles = [];
+    this.#waves = [];
+    this.#scorchZones = [];
+    this.#vortexZones = [];
+    this.#clouds = [];
+    this.#blades = [];
+    this.#patrolBlades = [];
+    this.#beams = [];
+    this.#subLaserBeam = null;
+    this.#arcEffects = [];
+    this.#impactRings = [];
+    this.#meteors = [];
+    this.#particles = [];
+    this.#floaters = [];
+    this.#syncLoop();
+    this.#draw();
   }
 
   stop() {
@@ -589,6 +794,7 @@ export class Sakura2099Engine {
     };
     this.#audio?.playDraft?.();
     this.#callbacks.onDraftChange?.(this.#draft);
+    this.#commitCheckpoint();
   }
 
   getRecap() {
@@ -721,6 +927,7 @@ export class Sakura2099Engine {
     this.#waveClearBuffer = 0;
     this.#waveEvent = null;
     this.#spawnQueue = [];
+    this.#commitCheckpoint();
 
     const { left, right } = this.#laneBounds();
     const laneW = right - left;
@@ -1140,6 +1347,7 @@ export class Sakura2099Engine {
     this.#phase = 'draft';
     this.#audio?.playDraft?.();
     this.#callbacks.onDraftChange?.(this.#draft);
+    this.#commitCheckpoint();
     this.#emitUiSnapshot(true);
   }
 
@@ -2465,6 +2673,7 @@ export class Sakura2099Engine {
 
     if (this.#shield <= 0 && this.#phase !== 'gameover') {
       this.#phase = 'gameover';
+      this.#waveCheckpoint = null;
       this.#focusActive = false;
       this.#beams = [];
       this.#subLaserBeam = null;

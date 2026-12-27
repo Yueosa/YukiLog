@@ -8,6 +8,7 @@
  */
 
 import '../components/page-head.js';
+import './save-modal.js';
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html, renderInto } from '../../shared/core/html.js';
 import {
@@ -24,6 +25,14 @@ import { COMMON_COPY } from '../../shared/copy/common.js';
 import { toast } from '../../shared/components/toast.js';
 import { publicApi } from '../api/client.js';
 import { ARCADE_GAMES, findArcadeGame, formatArcadeNumber } from './registry.js';
+import {
+  getArcadePrefs,
+  getPreferredGameSave,
+  listAllSavedSlots,
+  patchArcadePrefs,
+  setGameSaveSlot,
+  setLastVariant,
+} from './saves.js';
 
 const arcadeDarkSheet = await loadStyleSheet(new URL('./arcade-dark.css', import.meta.url));
 const sheet = await loadStyleSheet(new URL('./hub.css', import.meta.url));
@@ -89,14 +98,17 @@ export class YukilogArcadeHub extends YukilogElement {
   }
 
   onConnect() {
+    this.#nickname = getArcadePrefs().nickname || '';
     this.#syncDocumentTitle();
     window.addEventListener('keydown', this.#onKeyDown, { signal: this.signal });
+    window.addEventListener('pagehide', this.#onPageHide, { signal: this.signal });
     onPageReveal(() => this.#playEntrance(), { signal: this.signal });
     void this.#loadCatalog();
     notifyBootPageReady();
   }
 
   onDisconnect() {
+    this.#flushActiveGameSave();
     clearTimeout(this.#cinemaTimer);
     this.#cinemaTimer = 0;
     this.#cinemaSeq += 1;
@@ -108,6 +120,93 @@ export class YukilogArcadeHub extends YukilogElement {
     if (lobby) lobby.hidden = false;
     document.documentElement.style.overflow = '';
     window.dispatchEvent(new CustomEvent('yukilog:arcade-fullscreen', { detail: { active: false } }));
+  }
+
+  #onPageHide = () => {
+    this.#flushActiveGameSave();
+  };
+
+  #flushActiveGameSave() {
+    if (!this.#cinemaActive || !this.#activeGame || !this.#activeGameEl) return;
+    if (typeof this.#activeGameEl.exportSave !== 'function') return;
+    const snap = this.#activeGameEl.exportSave();
+    if (snap) {
+      setGameSaveSlot(this.#activeGame.id, snap.variant || this.#activeGame.defaultVariant, snap);
+    }
+  }
+
+  #syncPausedState() {
+    if (!this.#activeGameEl || !('paused' in this.#activeGameEl)) return;
+    const drawerOpen = Boolean(this.$('#arcade-lb-drawer')?.open);
+    const saveOpen = Boolean(this.$('#arcade-save-modal')?.open);
+    this.#activeGameEl.paused = drawerOpen || saveOpen;
+  }
+
+  #syncSaveManagerButton() {
+    const labelEl = this.$('#btn-open-saves-label');
+    if (!labelEl) return;
+    const count = listAllSavedSlots().length;
+    const c = PUBLIC_COPY.arcade;
+    labelEl.textContent = count > 0 ? c.saveManagerBtnWithCount(count) : c.saveManagerBtn;
+  }
+
+  #openSaveManager() {
+    this.#flushActiveGameSave();
+    const modal = this.$('#arcade-save-modal');
+    if (!modal) return;
+    modal.openModal({ activeGameId: this.#cinemaActive ? this.#activeGame?.id || null : null });
+    this.#syncPausedState();
+  }
+
+  #handleSaveChanged(detail) {
+    this.#syncSaveManagerButton();
+    this.#renderPlayableGrid();
+
+    const savedNick = getArcadePrefs().nickname || '';
+    if (savedNick && !this.#nickname) {
+      this.#nickname = savedNick;
+      const nickInput = this.$('#lb-nick');
+      if (nickInput) nickInput.value = savedNick;
+    }
+
+    if (!this.#cinemaActive || !this.#activeGame || !this.#activeGameEl) return;
+    const affected = Array.isArray(detail?.affectedGames) ? detail.affectedGames : [];
+    if (!affected.includes(this.#activeGame.id)) return;
+
+    if (detail.action === 'import') {
+      const saved = getPreferredGameSave(this.#activeGame.id);
+      if (saved && typeof this.#activeGameEl.importSave === 'function') {
+        const ok = this.#activeGameEl.importSave(saved.data);
+        if (ok) {
+          toast.info(PUBLIC_COPY.arcade.saves.importReloadedCurrentToast(this.#activeGame.title));
+        }
+      }
+      return;
+    }
+
+    if (detail.action === 'clear-all') {
+      this.#activeGameEl.restart?.();
+      return;
+    }
+
+    if (detail.action === 'delete') {
+      const curVariant = this.#activeState?.variant || this.#activeGame.defaultVariant;
+      if (!detail.deletedVariant || detail.deletedVariant === curVariant) {
+        this.#activeGameEl.restart?.();
+      }
+    }
+  }
+
+  #handleSavePlay({ gameId, variant } = {}) {
+    const game = findArcadeGame(gameId);
+    if (!game) return;
+    if (variant) setLastVariant(game.id, variant);
+    if (this.#cinemaActive && this.#activeGame?.id === game.id) {
+      const saved = getPreferredGameSave(game.id);
+      if (saved) this.#activeGameEl?.importSave?.(saved.data);
+      return;
+    }
+    void this.#enterCinema(game);
   }
 
   #syncDocumentTitle() {
@@ -254,6 +353,8 @@ export class YukilogArcadeHub extends YukilogElement {
           const stats = this.#catalogById.get(game.id) || null;
           const totalEntries = Number(stats?.totalEntries || 0);
           const hasTop = stats?.topScore !== null && stats?.topScore !== undefined && stats?.topNickname;
+          const savedSlot = getPreferredGameSave(game.id);
+          const saveSummary = savedSlot && game.formatSaveSlot ? game.formatSaveSlot(savedSlot.data) : '';
           return html`
             <article class="arcade-card" data-theme="${game.theme || 'sakura'}">
               <div class="arcade-poster" data-play-game="${game.id}">
@@ -263,6 +364,17 @@ export class YukilogArcadeHub extends YukilogElement {
                   <span class="cover-chips">
                     <span class="cover-chip">${game.tag}</span>
                     <span class="cover-chip is-mono">${game.variantLabel}</span>
+                    ${savedSlot
+                      ? html`
+                          <span
+                            class="cover-chip is-save"
+                            data-tip="${c.resumeCardTip(saveSummary)}"
+                            data-tip-pos="bottom"
+                          >
+                            ${c.resumeCardBadge}
+                          </span>
+                        `
+                      : ''}
                   </span>
 
                   <div class="poster-record ${hasTop ? 'has-top' : ''}">
@@ -458,6 +570,7 @@ export class YukilogArcadeHub extends YukilogElement {
     if (seq !== this.#cinemaSeq || !this.isConnected || !this.#cinemaActive) return;
 
     if (res.ok) {
+      const savedBefore = getPreferredGameSave(game.id);
       const gameEl = document.createElement(game.elementTag);
       gameEl.setAttribute('fullscreen', '');
       body.replaceChildren(gameEl);
@@ -466,6 +579,12 @@ export class YukilogArcadeHub extends YukilogElement {
       const initial = typeof gameEl.getState === 'function' ? gameEl.getState() : null;
       if (initial) {
         this.#applyGameState(initial);
+      }
+      if (savedBefore && game.formatSaveSlot) {
+        const summary = game.formatSaveSlot(savedBefore.data);
+        if (summary) {
+          toast.info(PUBLIC_COPY.arcade.saveRestoredToast(game.title, summary));
+        }
       }
       return;
     }
@@ -499,8 +618,11 @@ export class YukilogArcadeHub extends YukilogElement {
 
     const drawer = this.$('#arcade-lb-drawer');
     if (drawer?.open) drawer.close();
+    const saveModal = this.$('#arcade-save-modal');
+    if (saveModal?.open) saveModal.close();
 
-    // 退场转场期间先暂停游戏渲染循环，避免与全屏樱雪斜切抢占 GPU
+    // 退场前先落盘当前机台进度并暂停渲染循环，避免丢进度且不与樱雪斜切抢占 GPU
+    this.#flushActiveGameSave();
     if (this.#activeGameEl && 'paused' in this.#activeGameEl) {
       this.#activeGameEl.paused = true;
     }
@@ -533,6 +655,8 @@ export class YukilogArcadeHub extends YukilogElement {
       document.documentElement.style.overflow = '';
       window.dispatchEvent(new CustomEvent('yukilog:arcade-fullscreen', { detail: { active: false } }));
       this.#syncDocumentTitle();
+      this.#syncSaveManagerButton();
+      this.#renderPlayableGrid();
       void this.#loadCatalog();
     };
 
@@ -624,9 +748,12 @@ export class YukilogArcadeHub extends YukilogElement {
       drawer.open = true;
     }
 
-    if (this.#activeGameEl && 'paused' in this.#activeGameEl) {
-      this.#activeGameEl.paused = true;
+    const nickInput = this.$('#lb-nick');
+    if (nickInput && this.#nickname && !nickInput.value) {
+      nickInput.value = this.#nickname;
     }
+
+    this.#syncPausedState();
 
     this.#syncSubmitControls();
     void this.#loadLeaderboard();
@@ -760,6 +887,8 @@ export class YukilogArcadeHub extends YukilogElement {
     this.#syncSubmitControls();
     try {
       const res = await publicApi.submitArcadeScore(this.#lbGame.id, payload);
+      this.#nickname = rawNick;
+      patchArcadePrefs({ nickname: rawNick });
       const entry = res?.entry || null;
       const recordStatus = res?.recordStatus || 'created';
       const previousBestScore = res?.previousBestScore ?? null;
@@ -901,8 +1030,14 @@ export class YukilogArcadeHub extends YukilogElement {
   #onKeyDown = (event) => {
     if (event.defaultPrevented) return;
 
+    const saveModal = this.$('#arcade-save-modal');
     const drawer = this.$('#arcade-lb-drawer');
     if (event.key === 'Escape') {
+      if (saveModal?.open) {
+        event.preventDefault();
+        saveModal.close();
+        return;
+      }
       if (drawer?.open) {
         event.preventDefault();
         drawer.close();
@@ -916,8 +1051,13 @@ export class YukilogArcadeHub extends YukilogElement {
       return;
     }
 
-    // 大厅分页键盘左右翻页（仅大厅态、未开抽屉、非输入框聚焦时响应）
-    if (!this.#cinemaActive && !drawer?.open && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+    // 大厅分页键盘左右翻页（仅大厅态、未开抽屉或存档弹窗、非输入框聚焦时响应）
+    if (
+      !this.#cinemaActive &&
+      !drawer?.open &&
+      !saveModal?.open &&
+      (event.key === 'ArrowLeft' || event.key === 'ArrowRight')
+    ) {
       const tag = event.target?.tagName?.toLowerCase();
       if (tag === 'input' || tag === 'textarea') return;
       const totalPages = Math.max(1, Math.ceil(ARCADE_GAMES.length / PAGE_SIZE));
@@ -946,7 +1086,19 @@ export class YukilogArcadeHub extends YukilogElement {
           lead="${c.subtitle}"
           bg="${bg}"
         >
-          <span slot="bottom-right" class="head-stat">${c.totalGamesStat(ARCADE_GAMES.length)}</span>
+          <div slot="bottom-right" class="head-right-group">
+            <yukilog-button
+              id="btn-open-saves"
+              class="head-save-btn"
+              size="sm"
+              tone="secondary"
+              pill
+            >
+              <yukilog-icon name="download" size="14"></yukilog-icon>
+              <span id="btn-open-saves-label">${c.saveManagerBtn}</span>
+            </yukilog-button>
+            <span class="head-stat">${c.totalGamesStat(ARCADE_GAMES.length)}</span>
+          </div>
         </yukilog-page-head>
 
         <section class="arcade-stage">
@@ -992,6 +1144,17 @@ export class YukilogArcadeHub extends YukilogElement {
             >
               <yukilog-icon name="refresh" size="14"></yukilog-icon>
               <span class="btn-text">${c.restartLabel}</span>
+            </yukilog-button>
+            <yukilog-button
+              size="sm"
+              tone="ghost"
+              pill
+              id="btn-open-saves-cinema"
+              data-tip="${c.saveCinemaTip}"
+              data-tip-pos="bottom"
+            >
+              <yukilog-icon name="download" size="14"></yukilog-icon>
+              <span class="btn-text">${c.saveCinemaBtn}</span>
             </yukilog-button>
             <yukilog-button size="sm" tone="primary" pill id="btn-open-lb">
               <yukilog-icon name="trophy" size="14"></yukilog-icon>
@@ -1062,17 +1225,22 @@ export class YukilogArcadeHub extends YukilogElement {
           <div class="leaderboard-host" id="lb-list-host"></div>
         </div>
       </yukilog-drawer>
+
+      <yukilog-arcade-save-modal id="arcade-save-modal"></yukilog-arcade-save-modal>
     `;
   }
 
   onRendered() {
     this.#syncHead();
+    this.#syncSaveManagerButton();
     this.#renderPlayableGrid();
     if (this.#revealed) {
       this.$('yukilog-page-head')?.playEntrance?.();
     }
 
     const opts = { signal: this.signal };
+    this.$('#btn-open-saves')?.addEventListener('click', () => this.#openSaveManager(), opts);
+    this.$('#btn-open-saves-cinema')?.addEventListener('click', () => this.#openSaveManager(), opts);
     this.$('#btn-exit-cinema')?.addEventListener('click', () => this.#exitCinema(), opts);
     this.$('#btn-esc-cinema')?.addEventListener('click', () => this.#exitCinema(), opts);
     this.$('#btn-game-undo')?.addEventListener('click', () => this.#activeGameEl?.undo?.(), opts);
@@ -1116,13 +1284,18 @@ export class YukilogArcadeHub extends YukilogElement {
     }
 
     const drawer = this.$('#arcade-lb-drawer');
-    drawer?.addEventListener(
-      'close',
-      () => {
-        if (this.#activeGameEl && 'paused' in this.#activeGameEl) {
-          this.#activeGameEl.paused = false;
-        }
-      },
+    drawer?.addEventListener('close', () => this.#syncPausedState(), opts);
+
+    const saveModal = this.$('#arcade-save-modal');
+    saveModal?.addEventListener('close', () => this.#syncPausedState(), opts);
+    saveModal?.addEventListener(
+      'arcade-save-changed',
+      (event) => this.#handleSaveChanged(event.detail),
+      opts,
+    );
+    saveModal?.addEventListener(
+      'arcade-save-play',
+      (event) => this.#handleSavePlay(event.detail),
       opts,
     );
 
@@ -1138,6 +1311,9 @@ export class YukilogArcadeHub extends YukilogElement {
     );
 
     const nickInput = this.$('#lb-nick');
+    if (nickInput && this.#nickname) {
+      nickInput.value = this.#nickname;
+    }
     nickInput?.addEventListener(
       'input',
       (event) => {

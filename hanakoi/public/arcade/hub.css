@@ -23,6 +23,13 @@
   display: none;
 }
 
+.head-right-group {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--yk-space-2);
+  flex-wrap: wrap;
+}
+
 .head-stat {
   display: inline-flex;
   align-items: center;
@@ -36,6 +43,13 @@
   font-weight: 600;
   letter-spacing: 0.06em;
   white-space: nowrap;
+}
+
+.lobby-shell:not(.no-head-bg) .head-save-btn {
+  --yk-color-surface: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 78%, transparent);
+  --yk-color-surface-subtle: color-mix(in srgb, var(--yk-color-hero-bg-top) 88%, var(--yk-color-primary));
+  --yk-color-ink: var(--yk-color-white);
+  --yk-color-border: var(--yk-color-hero-glass-border);
 }
 
 .lobby-shell.no-head-bg .head-stat {
@@ -581,6 +595,12 @@
 
 .cover-chip.is-mono {
   font-family: var(--yk-font-mono);
+}
+
+.cover-chip.is-save {
+  border-color: color-mix(in srgb, var(--yk-color-highlight) 62%, transparent);
+  background: color-mix(in srgb, var(--yk-color-warn) 36%, var(--yk-color-hero-bg-bottom));
+  color: var(--yk-color-highlight);
 }
 
 .poster-record {

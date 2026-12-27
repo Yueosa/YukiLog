@@ -5,12 +5,12 @@
  * 未来新增《夜航幸存者》《挂机炮台》等小游戏时，只需：
  * 1. 在 `hanakoi/public/arcade/games/<game>.js` + `.css` 实现自定义元素 `<yukilog-game-xxx>`；
  *    - 接收属性 `fullscreen`（全屏沉浸舞台标记）与可选属性/属性器 `paused`（抽屉打开时暂停键盘响应）；
- *    - 暴露公共方法：`restart()`、`getState()`，若支持撤回则额外暴露 `undo()`；
+ *    - 暴露公共方法：`restart()`、`getState()`、`exportSave()`、`importSave(slot)`，若支持撤回则额外暴露 `undo()`；
  *    - 通过 `this.emit(...)`（bubbles: true, composed: true）派发标准事件：
  *      * `'arcade-state'`：{ score, canSubmit, canUndo, variant, durationMs, meta, metrics: [{ key, label, value, tone }] }
  *      * `'arcade-gameover'`：{ score, variant, durationMs, meta }
  *      * `'arcade-open-leaderboard'`：请求大厅打开全站榜单抽屉并聚焦昵称输入；
- *    - 严格零排行榜 UI、零 localStorage，一切分数与榜单由 `<yukilog-arcade-hub>` 统一对接后端 `/api/public/arcade/*`。
+ *    - 严格零排行榜 UI，全站榜单与本地存档统一由 `<yukilog-arcade-hub>` 与 `saves.js` 托管。
  * 2. 在下方 `ARCADE_GAMES` 注册声明式元数据、`theme` 主题色、封面图 `coverUrl` 或视觉艺术封面 `coverKind`
  *    与 `loader: () => import('./games/<game>.js')` 懒加载入口，并提供 `formatMetrics(entry)` 与 `formatRunSummary(state)`。
  */
@@ -65,6 +65,13 @@ export const ARCADE_GAMES = Object.freeze([
     elementTag: 'yukilog-game-2048',
     supportsUndo: true,
     loader: () => import('./games/sakura-2048.js'),
+    variantDisplayName(variant) {
+      return variant === '4x4' ? '4×4 经典' : '8×8 巨盘';
+    },
+    formatSaveSlot(slot) {
+      if (!slot) return '';
+      return copy2048.runSummary(formatArcadeNumber(slot.score), slot.maxTile || 0, slot.moves || 0);
+    },
     formatRunSummary(state) {
       if (!state || Number(state.score) <= 0) {
         return copy2048.runSummaryIdle;
@@ -100,6 +107,14 @@ export const ARCADE_GAMES = Object.freeze([
     elementTag: 'yukilog-game-2099',
     supportsUndo: false,
     loader: () => import('./games/sakura-2099/sakura-2099.js'),
+    variantDisplayName() {
+      return copy2099.variantLabel;
+    },
+    formatSaveSlot(slot) {
+      if (!slot) return '';
+      const wName = weaponLabel2099(slot.weaponId) || copy2099.weapons.bow.shortName;
+      return copy2099.runSummary(formatArcadeNumber(slot.score), slot.wave || 1, slot.kills || 0, wName);
+    },
     formatRunSummary(state) {
       if (!state || Number(state.score) <= 0) {
         return copy2099.runSummaryIdle;
@@ -139,6 +154,19 @@ export const ARCADE_GAMES = Object.freeze([
     elementTag: 'yukilog-game-1999',
     supportsUndo: false,
     loader: () => import('./games/sakura-1999/sakura-1999.js'),
+    variantDisplayName(variant) {
+      const m = copy1999.modes.find((item) => item.value === variant);
+      return m ? m.label : copy1999.modes[0].label;
+    },
+    formatSaveSlot(slot) {
+      if (!slot) return '';
+      return copy1999.runSummary(
+        formatArcadeNumber(slot.score),
+        slot.level || 1,
+        slot.defeated || 0,
+        false,
+      );
+    },
     formatRunSummary(state) {
       if (!state || Number(state.score) <= 0) {
         return copy1999.runSummaryIdle;
@@ -176,6 +204,21 @@ export const ARCADE_GAMES = Object.freeze([
     elementTag: 'yukilog-game-2002',
     supportsUndo: false,
     loader: () => import('./games/sakura-2002/sakura-2002.js'),
+    variantDisplayName(variant) {
+      return copy2002.variants[variant]?.label || copy2002.variants.geek.label;
+    },
+    formatSaveSlot(slot) {
+      if (!slot) return '';
+      const vLabel = copy2002.variants[slot.variant]?.label || copy2002.variants.geek.label;
+      const wpm = slot.typingElapsedSec > 0 ? Math.round((slot.correctKeys / 5) / (slot.typingElapsedSec / 60)) : 0;
+      return copy2002.runSummary(
+        formatArcadeNumber(slot.score),
+        wpm,
+        slot.wave || 1,
+        slot.words || 0,
+        vLabel,
+      );
+    },
     formatRunSummary(state) {
       if (!state || Number(state.score) <= 0 || state.canSubmit === false) {
         return copy2002.runSummaryIdle;

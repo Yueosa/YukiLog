@@ -44,6 +44,10 @@ export const ARCADE_2002_COPY = Object.freeze({
   readyDictHeading: '选择词库',
   readyStartBtn: '开始游戏',
   readyStartHint: '点击开始，或直接敲任意英文字母开局',
+  resumeBadge: (wave) => `已加载第 ${wave} 波存档`,
+  resumeMeta: (score, words, shield) => `当前 ${score} 分 · 已击落 ${words} 词 · 护盾 ${shield}/4`,
+  resumeStartBtn: (wave) => `继续第 ${wave} 波`,
+  resumeStartHint: '点击继续，或直接敲任意英文字母从当前波次开火',
   readyFeatures: Object.freeze([
     Object.freeze({
       icon: 'search',

@@ -2,13 +2,23 @@
  * 《夜樱 2002》终端星流打字防线游戏插件：<yukilog-game-2002>。
  * - 72:28 左右分栏全屏沉浸舞台：左侧星夜极光与水晶键帽 Canvas 2D 画布，右侧终端遥测面板；
  * - 开局准备层支持词库选择、点击启动或直接敲任意字母即时开火；
- * - 严格遵守电玩厅插件契约：零排行榜 UI、零 localStorage、永不拦截 Escape、paused 时 100% 键盘静默。
+ * - 严格遵守电玩厅插件契约：零排行榜 UI、接入统一波次检查点存档、永不拦截 Escape、paused 时 100% 键盘静默。
  */
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../../../../shared/core/element.js';
 import { html, renderInto } from '../../../../shared/core/html.js';
 import { ARCADE_2002_COPY } from '../../../../shared/copy/arcade-2002.js';
 import { toast } from '../../../../shared/components/toast.js';
+import {
+  clearGameSaveSlot,
+  getGameMuted,
+  getGameSaveSlot,
+  getLastVariant,
+  setGameMuted,
+  setGameSaveSlot,
+  setLastVariant,
+  validateGameSlot,
+} from '../../saves.js';
 import { SynthAudio2002 } from './audio.js';
 import { Sakura2002Engine } from './engine.js';
 import { normalizeVariant2002 } from './words.js';
@@ -39,6 +49,7 @@ export class YukilogGame2002 extends YukilogElement {
   #prevCombo = 0;
   #prevEmpReady = null;
   #imeNotified = false;
+  #resumeSlot = null;
 
   get fullscreen() {
     return this.hasAttribute('fullscreen');
@@ -111,13 +122,76 @@ export class YukilogGame2002 extends YukilogElement {
     }
   }
 
+  /** 公共插件接口：导出当前波次检查点存档。 */
+  exportSave() {
+    if (this.#engine?.phase === 'gameover') return null;
+    return this.#engine?.exportSnapshot?.() || this.#resumeSlot || null;
+  }
+
+  /** 公共插件接口：热加载一份已校验的波次检查点并停留在安全就绪层等待开火。 */
+  importSave(rawSlot) {
+    const slot = validateGameSlot('2002', rawSlot);
+    if (!slot) return false;
+    this.#variant = normalizeVariant2002(slot.variant);
+    this.#resumeSlot = slot;
+    setLastVariant('2002', this.#variant);
+    setGameSaveSlot('2002', this.#variant, slot);
+    this.#renderedFeedSig = '';
+    this.#prevCombo = slot.combo || 0;
+    this.#prevEmpReady = null;
+    this.#syncVariantControls();
+    this.#renderGameOver(null);
+    this.#syncReadyOverlayCopy();
+    this.#showReadyOverlay(true);
+    this.#syncPauseOverlay();
+    this.#engine?.loadCheckpointReady(slot);
+    this.emit('arcade-state', this.getState());
+    return true;
+  }
+
+  #syncReadyOverlayCopy() {
+    const c = ARCADE_2002_COPY;
+    const badgeEl = this.$('#ready-badge');
+    const leadEl = this.$('#ready-lead');
+    const btnLabelEl = this.$('#btn-start-label');
+    const hintEl = this.$('#ready-start-hint');
+    const slot = this.#resumeSlot && this.#resumeSlot.variant === this.#variant ? this.#resumeSlot : null;
+
+    if (slot) {
+      if (badgeEl) {
+        badgeEl.textContent = c.resumeBadge(slot.wave);
+        badgeEl.setAttribute('tone', 'warn');
+      }
+      if (leadEl) {
+        leadEl.textContent = c.resumeMeta(
+          Number(slot.score || 0).toLocaleString('en-US'),
+          slot.words || 0,
+          slot.shield || 4,
+        );
+      }
+      if (btnLabelEl) btnLabelEl.textContent = c.resumeStartBtn(slot.wave);
+      if (hintEl) hintEl.textContent = c.resumeStartHint;
+    } else {
+      if (badgeEl) {
+        badgeEl.textContent = c.readyBadge;
+        badgeEl.setAttribute('tone', 'secondary');
+      }
+      if (leadEl) leadEl.textContent = c.readyLead;
+      if (btnLabelEl) btnLabelEl.textContent = c.readyStartBtn;
+      if (hintEl) hintEl.textContent = c.readyStartHint;
+    }
+  }
+
   restart() {
     this.#blurDeepActive();
+    clearGameSaveSlot('2002', this.#variant);
+    this.#resumeSlot = null;
     this.#renderedFeedSig = '';
     this.#prevCombo = 0;
     this.#prevEmpReady = null;
     this.#syncEmpButton(false);
     this.#renderGameOver(null);
+    this.#syncReadyOverlayCopy();
     this.#showReadyOverlay(true);
     this.#syncPauseOverlay();
     this.#engine?.resetToReady(this.#variant);
@@ -151,6 +225,7 @@ export class YukilogGame2002 extends YukilogElement {
     const next = normalizeVariant2002(nextRaw);
     if (next === this.#variant) return;
     this.#variant = next;
+    setLastVariant('2002', next);
     this.#syncVariantControls();
 
     const c = ARCADE_2002_COPY;
@@ -159,17 +234,37 @@ export class YukilogGame2002 extends YukilogElement {
 
     if (phase === 'gameover') {
       toast.info(c.variantSwitchedToast(label));
-      this.restart();
+      const saved = getGameSaveSlot('2002', next);
+      if (saved) {
+        this.importSave(saved);
+      } else {
+        this.restart();
+      }
       return;
     }
 
     if (fromRail && phase === 'playing') {
       toast.info(c.variantSwitchedToast(label));
-      this.#startRun();
+      const saved = getGameSaveSlot('2002', next);
+      if (saved) {
+        this.importSave(saved);
+      } else {
+        this.#resumeSlot = null;
+        this.#startRun();
+      }
       return;
     }
 
-    this.#engine?.setVariant(next);
+    const saved = getGameSaveSlot('2002', next);
+    if (saved) {
+      this.#resumeSlot = saved;
+      this.#syncReadyOverlayCopy();
+      this.#engine?.loadCheckpointReady(saved);
+    } else {
+      this.#resumeSlot = null;
+      this.#syncReadyOverlayCopy();
+      this.#engine?.resetToReady(next);
+    }
     this.emit('arcade-state', this.getState());
   }
 
@@ -195,7 +290,15 @@ export class YukilogGame2002 extends YukilogElement {
     this.#showReadyOverlay(false);
     this.#renderGameOver(null);
     this.#syncCanvasSize();
-    this.#engine?.startRun(this.#variant, openingLetter);
+    const resumeSlot =
+      this.#resumeSlot && this.#resumeSlot.variant === this.#variant ? this.#resumeSlot : null;
+    this.#resumeSlot = null;
+    this.#syncReadyOverlayCopy();
+    if (resumeSlot) {
+      this.#engine?.resumeFromCheckpoint(resumeSlot, openingLetter);
+    } else {
+      this.#engine?.startRun(this.#variant, openingLetter);
+    }
     this.#syncPauseOverlay();
   }
 
@@ -221,17 +324,23 @@ export class YukilogGame2002 extends YukilogElement {
   }
 
   #toggleMute() {
-    const c = ARCADE_2002_COPY;
     const nextMuted = !this.#audio.muted;
     this.#audio.setMuted(nextMuted);
     if (!nextMuted) this.#audio.unlock();
+    setGameMuted('2002', nextMuted);
+    this.#syncAudioButton();
+    this.#blurDeepActive();
+  }
+
+  #syncAudioButton() {
+    const c = ARCADE_2002_COPY;
+    const muted = this.#audio.muted;
     const audioBtn = this.$('#btn-audio');
     if (audioBtn) {
-      audioBtn.classList.toggle('is-muted', nextMuted);
-      audioBtn.setAttribute('data-tip', nextMuted ? c.audioOffTip : c.audioOnTip);
-      audioBtn.setAttribute('aria-label', nextMuted ? c.audioOffTip : c.audioOnTip);
+      audioBtn.classList.toggle('is-muted', muted);
+      audioBtn.setAttribute('data-tip', muted ? c.audioOffTip : c.audioOnTip);
+      audioBtn.setAttribute('aria-label', muted ? c.audioOffTip : c.audioOnTip);
     }
-    this.#blurDeepActive();
   }
 
   #onKeyDown = (event) => {
@@ -579,9 +688,9 @@ export class YukilogGame2002 extends YukilogElement {
             <div class="stage-overlay" id="ready-overlay">
               <div class="ready-panel">
                 <header class="ready-head">
-                  <yukilog-badge size="sm" tone="secondary">${c.readyBadge}</yukilog-badge>
+                  <yukilog-badge id="ready-badge" size="sm" tone="secondary">${c.readyBadge}</yukilog-badge>
                   <h2 class="ready-title">${c.readyTitle}</h2>
-                  <p class="ready-lead">${c.readyLead}</p>
+                  <p class="ready-lead" id="ready-lead">${c.readyLead}</p>
                 </header>
 
                 <div class="dict-section">
@@ -627,9 +736,9 @@ export class YukilogGame2002 extends YukilogElement {
                 <div class="ready-cta">
                   <yukilog-button id="btn-start-run" tone="primary" size="lg" pill>
                     <yukilog-icon name="play" size="15"></yukilog-icon>
-                    <span>${c.readyStartBtn}</span>
+                    <span id="btn-start-label">${c.readyStartBtn}</span>
                   </yukilog-button>
-                  <p class="ready-start-hint">${c.readyStartHint}</p>
+                  <p class="ready-start-hint" id="ready-start-hint">${c.readyStartHint}</p>
                 </div>
               </div>
             </div>
@@ -825,6 +934,12 @@ export class YukilogGame2002 extends YukilogElement {
       opts,
     );
 
+    this.#audio.setMuted(getGameMuted('2002'));
+    this.#syncAudioButton();
+    const initialVariant = normalizeVariant2002(getLastVariant('2002', 'geek'));
+    this.#variant = initialVariant;
+    this.#syncVariantControls();
+
     const canvas = this.$('#arena-canvas');
     const wrap = this.$('#arena-canvas-wrap');
     if (canvas) {
@@ -834,7 +949,12 @@ export class YukilogGame2002 extends YukilogElement {
         callbacks: {
           onHubState: (state) => this.emit('arcade-state', state),
           onUiTick: (snap) => this.#onUiTick(snap),
+          onCheckpoint: (snap) => {
+            if (snap) setGameSaveSlot('2002', snap.variant, snap);
+          },
           onGameOver: (state, recap) => {
+            clearGameSaveSlot('2002', this.#variant);
+            this.#resumeSlot = null;
             this.#renderGameOver(state, recap);
             this.emit('arcade-gameover', state);
           },
@@ -851,6 +971,13 @@ export class YukilogGame2002 extends YukilogElement {
         },
         opts,
       );
+    }
+
+    const saved = getGameSaveSlot('2002', this.#variant);
+    if (saved) {
+      this.importSave(saved);
+    } else {
+      this.#syncReadyOverlayCopy();
     }
 
     if (wrap && typeof ResizeObserver === 'function') {
