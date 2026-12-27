@@ -1,0 +1,195 @@
+:host {
+  display: block;
+  min-width: 0;
+}
+
+:host([hidden]) {
+  display: none;
+}
+
+/* ===== 文章完整表单外壳 ===== */
+.composer.is-article {
+  padding: var(--yk-space-3) var(--yk-space-4);
+  border: 1px solid var(--yk-color-border);
+  border-radius: var(--yk-radius-card);
+  background: var(--yk-color-surface-subtle);
+  transition:
+    border-color var(--yk-dur-normal) var(--yk-ease-out),
+    background var(--yk-dur-normal) var(--yk-ease-out),
+    box-shadow var(--yk-dur-normal) var(--yk-ease-out);
+}
+
+.composer.is-article.is-expanded {
+  border-color: var(--yk-color-primary);
+  background: var(--yk-color-surface);
+  box-shadow: var(--yk-shadow-primary);
+}
+
+/* ===== 动态右栏 / 移动抽屉紧凑表单外壳 ===== */
+.composer.is-compact {
+  padding: var(--yk-space-3) var(--yk-space-4) var(--yk-space-3-5);
+  border-top: 1px solid var(--yk-color-border);
+  background: color-mix(in srgb, var(--yk-color-surface-subtle) 65%, var(--yk-color-surface));
+  transition: box-shadow var(--yk-dur-fast) var(--yk-ease-out);
+}
+
+.composer.is-dragover {
+  border-color: var(--yk-color-primary);
+  box-shadow: var(--yk-shadow-primary);
+}
+
+/* ===== 三级回复态提示横条 ===== */
+.reply-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--yk-space-2);
+  margin-bottom: var(--yk-space-2-5);
+  padding: var(--yk-space-1-5) var(--yk-space-3);
+  border-radius: var(--yk-radius-sm);
+  background: var(--yk-color-primary-soft);
+  color: var(--yk-color-primary-strong);
+  font-size: var(--yk-text-xs);
+  font-weight: 600;
+}
+
+.composer.is-compact .reply-bar {
+  margin-bottom: var(--yk-space-2);
+  padding: var(--yk-space-1-5) var(--yk-space-2-5);
+}
+
+.reply-bar.is-hidden {
+  display: none;
+}
+
+/* ===== 零丢焦纯 CSS Grid 折叠抽屉 ===== */
+.composer-drawer {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows var(--yk-dur-normal) var(--yk-ease-wave),
+    opacity var(--yk-dur-fast) var(--yk-ease-out),
+    margin var(--yk-dur-normal) var(--yk-ease-out);
+}
+
+.composer-drawer > .composer-drawer-inner {
+  overflow: hidden;
+  min-width: 0;
+}
+
+.composer.is-expanded .composer-drawer-article {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.composer.is-expanded .composer-drawer-top {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  margin-bottom: var(--yk-space-2-5);
+}
+
+.composer.is-expanded .composer-drawer-bottom {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  margin-top: var(--yk-space-2);
+}
+
+/* ===== 访客三栏身份输入与实时名片预览 ===== */
+.composer-meta {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--yk-space-2-5);
+}
+
+.composer.is-article .composer-meta {
+  margin-top: var(--yk-space-2-5);
+  padding-top: var(--yk-space-3);
+  border-top: 1px dashed var(--yk-color-border);
+}
+
+.composer.is-compact .composer-meta {
+  gap: var(--yk-space-2);
+}
+
+.composer-preview {
+  margin-top: var(--yk-space-2-5);
+}
+
+.composer.is-compact .composer-preview {
+  margin-top: var(--yk-space-2);
+}
+
+/* ===== 附图预览条与操作区 ===== */
+.composer.is-article .composer-uploader {
+  margin-top: var(--yk-space-2);
+}
+
+.composer.is-compact .composer-uploader {
+  margin-bottom: var(--yk-space-2);
+}
+
+.composer-uploader:not([has-pending]) {
+  margin: 0;
+}
+
+.composer-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--yk-space-2-5);
+  flex-wrap: wrap;
+  margin-top: var(--yk-space-3);
+}
+
+.composer-foot-left {
+  display: flex;
+  align-items: center;
+  gap: var(--yk-space-2-5);
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.composer-row {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--yk-space-2);
+}
+
+.composer-row .content-input {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.pick-btn,
+.send-btn {
+  flex: none;
+}
+
+.pick-count {
+  font-family: var(--yk-font-mono);
+  font-size: var(--yk-text-2xs);
+  opacity: 0.85;
+}
+
+.pick-count:empty {
+  display: none;
+}
+
+.composer-hint {
+  margin: 0;
+  color: var(--yk-color-ink-faint);
+  font-size: var(--yk-text-xs);
+}
+
+@media (max-width: 760px) {
+  .composer.is-article .composer-meta {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 680px) {
+  .composer.is-compact .composer-meta {
+    grid-template-columns: 1fr;
+  }
+}
