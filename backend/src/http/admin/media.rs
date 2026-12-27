@@ -40,6 +40,11 @@ pub struct DuplicateReviewInput {
     decision: String,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct RenameMediaInput {
+    original_name: String,
+}
+
 #[derive(Debug, Serialize)]
 struct MediaDeleteConflict {
     code: &'static str,
@@ -148,6 +153,19 @@ pub async fn external_media_refs(
 ) -> Result<Json<Vec<ExternalRefDto>>, AppError> {
     guard::authorize_read(&state, &jar).await?;
     Ok(Json(media::external_media_refs(&state.database).await?))
+}
+
+pub async fn rename(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<Uuid>,
+    headers: HeaderMap,
+    jar: CookieJar,
+    Json(input): Json<RenameMediaInput>,
+) -> Result<Json<MediaDto>, AppError> {
+    guard::authorize_write(&state, &headers, &jar).await?;
+    let dto = media::rename(&state.database, id, &input.original_name).await?;
+    notify_content(&state, "media");
+    Ok(Json(dto))
 }
 
 pub async fn delete(

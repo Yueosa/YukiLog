@@ -95,6 +95,8 @@ export const adminApi = Object.freeze({
       body: { media_a_id, media_b_id, decision },
     }),
   externalMediaRefs: () => apiRequest('/api/admin/media/external-refs'),
+  renameMedia: (id, original_name) =>
+    apiRequest(`/api/admin/media/${id}`, { method: 'PATCH', body: { original_name } }),
   deleteMedia: (id) => apiRequest(`/api/admin/media/${id}`, { method: 'DELETE' }),
 
   /* 友链 */

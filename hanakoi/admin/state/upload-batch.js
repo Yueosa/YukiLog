@@ -12,6 +12,77 @@ import { adminStore } from './store.js';
 export const DEFAULT_UPLOAD_CONCURRENCY = 3;
 export const DEFAULT_MAX_AUTO_RETRIES = 2;
 
+const GENERIC_PASTE_STEMS = new Set([
+  '',
+  'image',
+  'img',
+  'blob',
+  'file',
+  'paste',
+  'clipboard',
+  'screenshot',
+  'untitled',
+  'picture',
+]);
+
+const MIME_TO_EXT = Object.freeze({
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+  'image/avif': 'avif',
+  'image/svg+xml': 'svg',
+  'video/mp4': 'mp4',
+  'video/webm': 'webm',
+  'audio/mpeg': 'mp3',
+  'audio/ogg': 'ogg',
+  'audio/wav': 'wav',
+  'audio/flac': 'flac',
+  'audio/mp4': 'm4a',
+  'audio/aac': 'aac',
+});
+
+function sanitizeFilePrefix(raw) {
+  return String(raw || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9\u4e00-\u9fa5_-]+/gi, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 36);
+}
+
+/**
+ * 为剪贴板粘贴产生的泛名文件（如 image.png / blob）自动生成「上下文前缀-日期时间」文件名；
+ * 保留真实有意义的文件名不动。
+ */
+export function normalizePastedMediaFile(file, prefix = 'paste', seq = 0) {
+  if (!file || typeof File === 'undefined') return file;
+  const rawName = String(file.name || '').trim();
+  const dotIdx = rawName.lastIndexOf('.');
+  const rawStem = (dotIdx > 0 ? rawName.slice(0, dotIdx) : rawName).trim().toLowerCase();
+  const rawExt = dotIdx > 0 ? rawName.slice(dotIdx + 1).trim().toLowerCase() : '';
+
+  if (!GENERIC_PASTE_STEMS.has(rawStem)) return file;
+
+  const ext = rawExt || MIME_TO_EXT[String(file.type || '').toLowerCase()] || 'png';
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+  const cleanPrefix = sanitizeFilePrefix(prefix) || 'paste';
+  const suffix = seq > 0 ? `-${seq + 1}` : '';
+  const nextName = `${cleanPrefix}-${stamp}${suffix}.${ext}`;
+
+  try {
+    return new File([file], nextName, {
+      type: file.type || undefined,
+      lastModified: file.lastModified || Date.now(),
+    });
+  } catch {
+    return file;
+  }
+}
+
 const RETRY_BACKOFF_MS = [1200, 3000];
 const MAX_OFFLINE_WAITS = 3;
 const ONLINE_STABILIZE_MS = 600;

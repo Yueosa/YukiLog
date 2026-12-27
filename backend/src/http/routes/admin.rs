@@ -154,7 +154,10 @@ pub(super) fn routes() -> Router<AppState> {
             "/api/admin/media/external-refs",
             get(media::external_media_refs),
         )
-        .route("/api/admin/media/{id}", delete(media::delete))
+        .route(
+            "/api/admin/media/{id}",
+            patch(media::rename).delete(media::delete),
+        )
         // 订阅与投递
         .route(
             "/api/admin/subscribers",

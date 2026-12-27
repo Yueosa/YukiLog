@@ -145,6 +145,23 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn admin_media_rename_route_is_registered_and_requires_auth() {
+        let id = "00000000-0000-0000-0000-000000000001";
+        let response = router(test_state())
+            .oneshot(
+                Request::builder()
+                    .method("PATCH")
+                    .uri(format!("/api/admin/media/{id}"))
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(r#"{"original_name":"demo.png"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
     async fn milestone2_admin_action_routes_are_registered_and_require_auth() {
         let app = router(test_state());
         let id = "00000000-0000-0000-0000-000000000001";
