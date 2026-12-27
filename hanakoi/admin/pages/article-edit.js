@@ -25,8 +25,10 @@ import '../../shared/components/badge.js';
 import { checkFrontMatter, checkRenderedArticle } from '../state/article-checks.js';
 import { adminApi } from '../api/client.js';
 import { openDispatchModal } from '../components/dispatch-modal.js';
+import '../components/punctuation-modal.js';
 import { adminStore } from '../state/store.js';
 import { classifyMediaList } from '../state/media-usage.js';
+import { normalizePastedMediaFile } from '../state/upload-batch.js';
 import {
   computeFrontMatterPlan,
   frontMatterFingerprint,
@@ -1213,23 +1215,28 @@ export class YukilogAdminArticleEdit extends YukilogElement {
     }
   }
 
-  async #uploadInlineMediaFiles(files) {
+  async #uploadInlineMediaFiles(files, { fromPaste = false } = {}) {
     const editor = this.$('yukilog-editor');
     if (!editor || !files.length) return;
     const c = ADMIN_COPY.articles;
     const epoch = this.#articleSessionEpoch;
+    const pastePrefix = this.#draft.slug || this.#draft.title || 'article';
 
-    const jobs = files.map((file) => {
+    const formatUploadingPlaceholder = (token, safeName, detail = '') =>
+      detail ? `<!-- uploading:${token}:${safeName} (${detail}) -->\n` : `<!-- uploading:${token}:${safeName} -->\n`;
+
+    const jobs = files.map((rawFile, idx) => {
+      const file = fromPaste ? normalizePastedMediaFile(rawFile, pastePrefix, idx) : rawFile;
       const token = `${++this.#uploadTokenSeq}-${Math.random().toString(36).slice(2, 6)}`;
       const safeName = sanitizePlaceholderName(file.name);
-      const placeholder = `<!-- uploading:${token}:${safeName} -->\n`;
-      return { file, placeholder };
+      const placeholder = formatUploadingPlaceholder(token, safeName, '0%');
+      return { file, token, safeName, placeholder, lastPct: -1, lastStage: '', lastEmitAt: 0 };
     });
 
     editor.insertAtCursor(jobs.map((j) => j.placeholder).join(''));
     toast.info(
       c.uploadingInline(
-        files.length > 1 ? `${files[0].name} (+${files.length - 1})` : files[0].name,
+        jobs.length > 1 ? `${jobs[0].file.name} (+${jobs.length - 1})` : jobs[0].file.name,
       ),
     );
 
@@ -1238,7 +1245,27 @@ export class YukilogAdminArticleEdit extends YukilogElement {
     try {
       for (const job of jobs) {
         try {
-          const res = await adminApi.uploadMedia(job.file);
+          const res = await adminApi.uploadMedia(job.file, {
+            onProgress: ({ pct, stage }) => {
+              if (!this.isConnected || epoch !== this.#articleSessionEpoch) return;
+              const now = performance.now();
+              const cleanPct = Math.max(0, Math.min(100, Math.round(pct || 0)));
+              const isProc = stage === 'processing' || cleanPct >= 100;
+              const nextStage = isProc ? 'processing' : 'uploading';
+              const stageChanged = nextStage !== job.lastStage;
+              if (!stageChanged && (cleanPct - job.lastPct < 4 || now - job.lastEmitAt < 120)) {
+                return;
+              }
+              job.lastPct = cleanPct;
+              job.lastStage = nextStage;
+              job.lastEmitAt = now;
+              const detail = isProc ? c.uploadingInlineStageProcessing : `${cleanPct}%`;
+              const nextPlaceholder = formatUploadingPlaceholder(job.token, job.safeName, detail);
+              if (nextPlaceholder !== job.placeholder && editor.replaceFirst(job.placeholder, nextPlaceholder)) {
+                job.placeholder = nextPlaceholder;
+              }
+            },
+          });
           const media = stripUploadMeta(res);
           adminStore.addMedia(media, { skipOverview: true });
           const snippet = formatMediaLy(media);
@@ -1486,6 +1513,17 @@ export class YukilogAdminArticleEdit extends YukilogElement {
             <yukilog-icon name="media" size="13"></yukilog-icon>
             <span>${c.insertMedia}</span>
           </yukilog-button>
+          <yukilog-button
+            id="art-punct-btn"
+            tone="secondary"
+            size="sm"
+            pill
+            data-tip="${c.punctuationTip}"
+            data-tip-pos="bottom"
+          >
+            <yukilog-icon name="sliders" size="13"></yukilog-icon>
+            <span>${c.punctuationBtn}</span>
+          </yukilog-button>
           <yukilog-segmented value="${this.#mode}" data-role="mode" memory-key="admin:editor-mode"></yukilog-segmented>
           <a
             class="topbar-public-link is-hidden"
@@ -1593,6 +1631,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
         <div id="matter-modal-body"></div>
         <div slot="footer" id="matter-modal-foot"></div>
       </yukilog-modal>
+      <yukilog-punctuation-modal id="art-punct-modal"></yukilog-punctuation-modal>
     `;
   }
 
@@ -1703,7 +1742,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
           if (!files.length) return;
           e.preventDefault();
           e.stopPropagation();
-          void this.#uploadInlineMediaFiles(files);
+          void this.#uploadInlineMediaFiles(files, { fromPaste: true });
         },
         { capture: true, signal: this.signal },
       );
@@ -1906,6 +1945,21 @@ export class YukilogAdminArticleEdit extends YukilogElement {
         inlinePicker.media = classifyMediaList(adminStore.media, adminStore);
         inlinePicker.setSelected([]);
         inlinePicker.open = true;
+      },
+      { signal: this.signal },
+    );
+
+    this.$('#art-punct-btn')?.addEventListener(
+      'click',
+      () => {
+        if (this.#mode !== 'write') {
+          this.#mode = 'write';
+          const seg = this.$('[data-role="mode"]');
+          if (seg) seg.value = 'write';
+          this.#syncModeView();
+        }
+        const ed = this.$('yukilog-editor');
+        this.$('#art-punct-modal')?.openForEditor?.(ed);
       },
       { signal: this.signal },
     );

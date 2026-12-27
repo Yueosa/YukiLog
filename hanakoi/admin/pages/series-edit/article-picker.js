@@ -84,34 +84,57 @@ export function createArticlePicker({ getDraftId, getMemberIds, getStore, onConf
       return;
     }
 
+    // 未被任何系列收录的文章优先排在最前，已属于其他系列的排在后面并标明将迁出原系列
+    const unassigned = [];
+    const inOtherSeries = [];
+    for (const art of candidates) {
+      if (art.series_id && art.series_id !== draftId) {
+        inOtherSeries.push(art);
+      } else {
+        unassigned.push(art);
+      }
+    }
+    const showGroupHeaders = unassigned.length > 0 && inOtherSeries.length > 0;
+
+    const renderRow = (art, isOther) => {
+      const checked = selected.has(art.id);
+      const otherSeries = isOther ? seriesNameMap.get(art.series_id) || '' : '';
+      return html`
+        <button
+          class="picker-row ${checked ? 'is-checked' : ''} ${isOther ? 'is-other-series' : ''}"
+          type="button"
+          data-pick-id="${art.id}"
+        >
+          <span class="pick-check ${checked ? 'is-checked' : ''}" aria-hidden="true">
+            ${checked ? html`<yukilog-icon name="check" size="12"></yukilog-icon>` : ''}
+          </span>
+          <div class="pick-main">
+            <div class="pick-title">${art.title}</div>
+            <div class="pick-meta">
+              <span>${catMap.get(art.category_id) || ADMIN_COPY.articles.uncategorized}</span>
+              <span>/${art.slug}</span>
+              ${otherSeries ? html`<span class="pick-warn">${c.pickerInOtherSeries(otherSeries)}</span>` : ''}
+            </div>
+          </div>
+          <yukilog-badge tone="${art.status === 'published' ? 'success' : 'warn'}">
+            ${COMMON_COPY.status[art.status] || art.status}
+          </yukilog-badge>
+        </button>
+      `;
+    };
+
     renderInto(
       host,
       html`
         <div class="picker-list">
-          ${candidates.map((art) => {
-            const checked = selected.has(art.id);
-            const otherSeries = art.series_id && art.series_id !== draftId
-              ? seriesNameMap.get(art.series_id) || ''
-              : '';
-            return html`
-              <button class="picker-row ${checked ? 'is-checked' : ''}" type="button" data-pick-id="${art.id}">
-                <span class="pick-check ${checked ? 'is-checked' : ''}" aria-hidden="true">
-                  ${checked ? html`<yukilog-icon name="check" size="12"></yukilog-icon>` : ''}
-                </span>
-                <div class="pick-main">
-                  <div class="pick-title">${art.title}</div>
-                  <div class="pick-meta">
-                    <span>${catMap.get(art.category_id) || ADMIN_COPY.articles.uncategorized}</span>
-                    <span>/${art.slug}</span>
-                    ${otherSeries ? html`<span class="pick-warn">${c.pickerInOtherSeries(otherSeries)}</span>` : ''}
-                  </div>
-                </div>
-                <yukilog-badge tone="${art.status === 'published' ? 'success' : 'warn'}">
-                  ${COMMON_COPY.status[art.status] || art.status}
-                </yukilog-badge>
-              </button>
-            `;
-          })}
+          ${showGroupHeaders
+            ? html`<div class="picker-group-head">${c.pickerUnassignedGroup(unassigned.length)}</div>`
+            : ''}
+          ${unassigned.map((art) => renderRow(art, false))}
+          ${showGroupHeaders
+            ? html`<div class="picker-group-head is-warn">${c.pickerOtherSeriesGroup(inOtherSeries.length)}</div>`
+            : ''}
+          ${inOtherSeries.map((art) => renderRow(art, true))}
         </div>
       `,
     );

@@ -25,8 +25,9 @@ import { toast } from '../../shared/components/toast.js';
 import { openImageViewer } from '../../shared/components/image-viewer.js';
 import { adminApi } from '../api/client.js';
 import { openDispatchModal } from '../components/dispatch-modal.js';
+import '../components/punctuation-modal.js';
 import { adminStore } from '../state/store.js';
-import { createMediaUploadQueue } from '../state/upload-batch.js';
+import { createMediaUploadQueue, normalizePastedMediaFile } from '../state/upload-batch.js';
 import { classifyMediaList, describeMediaRefs } from '../state/media-usage.js';
 
 const MAX_MEDIA = 9;
@@ -100,11 +101,14 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
       { signal: this.signal },
     );
 
-    // 支持页面内直接 Ctrl+V 粘贴剪贴板图片作为动态配图
+    // 支持页面内直接 Ctrl+V 粘贴剪贴板图片作为动态配图（泛名自动按动态与时间戳命名）
     window.addEventListener(
       'paste',
       (event) => {
-        const files = [...(event.clipboardData?.files || [])].filter((f) => f.type.startsWith('image/'));
+        const prefix = this.#draft.short_id ? `dynamic-${this.#draft.short_id}` : 'dynamic';
+        const files = [...(event.clipboardData?.files || [])]
+          .filter((f) => f.type.startsWith('image/'))
+          .map((f, idx) => normalizePastedMediaFile(f, prefix, idx));
         if (!files.length) return;
         event.preventDefault();
         void this.#uploadImages(files);
@@ -831,6 +835,17 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
         </div>
 
         <div class="topbar-right">
+          <yukilog-button
+            id="dyn-punct-btn"
+            tone="secondary"
+            size="sm"
+            pill
+            data-tip="${ADMIN_COPY.punctuation.btnTip}"
+            data-tip-pos="bottom"
+          >
+            <yukilog-icon name="sliders" size="13"></yukilog-icon>
+            <span>${ADMIN_COPY.punctuation.btnLabel}</span>
+          </yukilog-button>
           <yukilog-segmented value="${this.#mode}" data-role="mode" memory-key="admin:dyn-editor-mode"></yukilog-segmented>
           <a
             class="public-btn is-hidden"
@@ -958,6 +973,7 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
       </div>
 
       <yukilog-media-picker multiple images-only title="${c.pickerTitle}"></yukilog-media-picker>
+      <yukilog-punctuation-modal id="dyn-punct-modal"></yukilog-punctuation-modal>
     `;
   }
 
@@ -981,6 +997,21 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
         { signal: this.signal },
       );
     }
+
+    this.$('#dyn-punct-btn')?.addEventListener(
+      'click',
+      () => {
+        if (this.#mode !== 'write') {
+          this.#mode = 'write';
+          const seg = this.$('[data-role="mode"]');
+          if (seg) seg.value = 'write';
+          this.#syncModeView();
+        }
+        const ed = this.$('yukilog-editor');
+        this.$('#dyn-punct-modal')?.openForEditor?.(ed);
+      },
+      { signal: this.signal },
+    );
 
     this.$('yukilog-editor')?.addEventListener(
       'input',

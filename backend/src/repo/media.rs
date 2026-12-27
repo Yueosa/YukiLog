@@ -51,6 +51,16 @@ pub async fn find_by_id(
     Ok(media_assets::Entity::find_by_id(id).one(db).await?)
 }
 
+pub async fn update_original_name(
+    db: &impl ConnectionTrait,
+    model: media_assets::Model,
+    original_name: String,
+) -> Result<media_assets::Model, AppError> {
+    let mut active = model.into_active_model();
+    active.original_name = Set(original_name);
+    Ok(active.update(db).await?)
+}
+
 pub async fn find_by_ids(
     db: &impl ConnectionTrait,
     ids: &[Uuid],

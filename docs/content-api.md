@@ -53,6 +53,7 @@
 - `GET /api/admin/media/external-refs`：实时扫描文章/动态正文的
   `![alt](http...)` 外链图片，按 URL 归组返回 `usages`（kind/id/label）；
 - `PUT /api/admin/media/duplicate-review`：对一对媒体设置或清除人工重复裁决（`{ media_a_id, media_b_id, decision: "confirmed" | "ignored" | "clear" }`），用于标记「非重复」永久忽略或「确认同图」归入同图多版本分组；
+- `PATCH /api/admin/media/{id}`：重命名媒体显示名（请求体 `{ "original_name": "..." }`，自动清理首尾空白与路径/控制字符并校验 1–255 字符；只更新 `original_name`，不改动磁盘存储键与公开访问 URL，不影响任何正文或封面引用）；
 - `DELETE /api/admin/media/{id}`：删除媒体记录并尝试删除磁盘文件。仍被引用时
   返回 `409` 与 `references` 引用清单（文章封面 `article_cover`、系列封面
   `series_cover`、动态配图 `dynamic_media`、站点头像 `site_avatar`、刊头背景

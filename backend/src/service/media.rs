@@ -762,9 +762,56 @@ pub(crate) async fn hero_background_urls<C: ConnectionTrait>(
         .collect()
 }
 
+/// 清洗并校验媒体展示文件名（不改动磁盘 `storage_key` 与外链 URL）。
+pub fn sanitize_media_name(raw: &str) -> Result<String, AppError> {
+    let cleaned: String = raw
+        .chars()
+        .filter(|c| !c.is_control() && *c != '/' && *c != '\\')
+        .collect();
+    let trimmed = cleaned.trim();
+    let char_len = trimmed.chars().count();
+    if char_len == 0 || char_len > 255 {
+        return Err(AppError::InvalidRequest("文件名长度必须为 1–255 个字符"));
+    }
+    Ok(trimmed.to_owned())
+}
+
+/// 仅修改媒体资产的展示文件名 `original_name`，保持 `storage_key` 与所有已发布引用零断链。
+pub async fn rename(
+    db: &DatabaseConnection,
+    id: Uuid,
+    raw_name: &str,
+) -> Result<MediaDto, AppError> {
+    let next_name = sanitize_media_name(raw_name)?;
+    let existing = repo::media::find_by_id(db, id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    if existing.original_name == next_name {
+        return Ok(MediaDto::from(existing));
+    }
+    let updated = repo::media::update_original_name(db, existing, next_name).await?;
+    Ok(MediaDto::from(updated))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sanitize_media_name_trims_and_rejects_invalid() {
+        assert_eq!(
+            sanitize_media_name("  电路图-v2.png \n").unwrap(),
+            "电路图-v2.png"
+        );
+        assert_eq!(
+            sanitize_media_name("a/b\\c.webp").unwrap(),
+            "abc.webp"
+        );
+        assert!(sanitize_media_name("   \t\r\n  ").is_err());
+        assert!(sanitize_media_name("///").is_err());
+        assert!(sanitize_media_name(&"字".repeat(256)).is_err());
+        assert_eq!(sanitize_media_name(&"字".repeat(255)).unwrap().chars().count(), 255);
+    }
 
     #[test]
     fn external_ref_dedupes_same_url_within_same_document() {

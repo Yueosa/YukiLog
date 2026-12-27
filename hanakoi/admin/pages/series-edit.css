@@ -730,6 +730,24 @@
   display: none;
 }
 
+.picker-group-head {
+  padding: var(--yk-space-1) var(--yk-space-1-5) var(--yk-space-1);
+  font-size: var(--yk-text-xs);
+  font-weight: 700;
+  color: var(--yk-color-ink-muted);
+}
+
+.picker-group-head.is-warn {
+  margin-top: var(--yk-space-2);
+  padding-top: var(--yk-space-2-5);
+  border-top: 1px dashed var(--yk-color-border);
+  color: var(--yk-color-warn);
+}
+
+.picker-row.is-other-series {
+  background: color-mix(in srgb, var(--yk-color-warn-soft) 24%, var(--yk-color-surface));
+}
+
 .picker-row {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;

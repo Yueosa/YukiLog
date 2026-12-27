@@ -1,4 +1,5 @@
 :host {
+  position: relative;
   display: block;
   width: 100%;
   height: 100%;
@@ -12,4 +13,79 @@
 .mount {
   width: 100%;
   height: 100%;
+}
+
+/* ===== 标点转换高亮覆层（纯定位叠层，零文字重排与行宽抖动） ===== */
+.mark-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: calc(var(--yk-z-base) + 2);
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.mark-box {
+  position: absolute;
+  border-radius: var(--yk-radius-xs);
+  border: 1px solid color-mix(in srgb, var(--yk-color-warn) 68%, var(--yk-color-secondary));
+  background: color-mix(in srgb, var(--yk-color-warn) 26%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--yk-color-secondary) 22%, transparent);
+  pointer-events: none;
+}
+
+.mark-undo-btn {
+  position: absolute;
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--yk-color-secondary-strong) 45%, var(--yk-color-border));
+  border-radius: var(--yk-radius-pill);
+  background: var(--yk-color-surface);
+  color: var(--yk-color-secondary-strong);
+  font-family: var(--yk-font-sans);
+  font-size: var(--yk-text-2xs);
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: var(--yk-shadow-xs);
+  cursor: pointer;
+  pointer-events: auto;
+  transition:
+    transform var(--yk-dur-fast) var(--yk-ease-out),
+    background var(--yk-dur-fast) var(--yk-ease-out),
+    color var(--yk-dur-fast) var(--yk-ease-out),
+    border-color var(--yk-dur-fast) var(--yk-ease-out);
+}
+
+.mark-undo-btn:hover {
+  transform: scale(1.14);
+  border-color: var(--yk-color-secondary-strong);
+  background: var(--yk-color-secondary-strong);
+  color: var(--yk-color-white);
+}
+
+.mark-status-bar {
+  position: absolute;
+  right: var(--yk-space-3);
+  bottom: var(--yk-space-2-5);
+  z-index: calc(var(--yk-z-base) + 3);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--yk-space-2);
+  padding: var(--yk-space-1) var(--yk-space-2) var(--yk-space-1) var(--yk-space-3);
+  border: 1px solid color-mix(in srgb, var(--yk-color-warn) 44%, var(--yk-color-border));
+  border-radius: var(--yk-radius-pill);
+  background: color-mix(in srgb, var(--yk-color-surface) 94%, var(--yk-color-warn-soft));
+  box-shadow: var(--yk-shadow-sm);
+  font-size: var(--yk-text-xs);
+  color: var(--yk-color-ink-muted);
+}
+
+.mark-status-bar[hidden] {
+  display: none;
+}
+
+.mark-status-text {
+  white-space: nowrap;
 }

@@ -603,6 +603,7 @@ export class YukilogAdminMedia extends YukilogElement {
         this.#syncHash();
         this.#renderLibrary(0, true);
       },
+      onRenameItem: (item) => this.#openRenameModal(item),
       onDeleteItem: (item) => void openDeleteMediaModal(item, this.#selectedUnused),
     });
 
@@ -612,6 +613,85 @@ export class YukilogAdminMedia extends YukilogElement {
 
     if (animate) {
       animateStagger(bodyHost.querySelectorAll('.media-card'), { direction, stagger: 16, distance: 12, duration: 240 });
+    }
+  }
+
+  #renamingItem = null;
+  #renamingBusy = false;
+
+  #openRenameModal(item) {
+    if (!item) return;
+    this.#renamingItem = item;
+    const modal = this.$('#media-rename-modal');
+    const input = this.$('#media-rename-input');
+    const saveBtn = this.$('#media-rename-save');
+    if (input) input.value = item.original_name || '';
+    if (saveBtn) {
+      saveBtn.disabled = false;
+      saveBtn.loading = false;
+    }
+    if (modal) modal.open = true;
+    requestAnimationFrame(() => {
+      input?.focus();
+    });
+  }
+
+  async #submitRename(event) {
+    event?.preventDefault();
+    if (this.#renamingBusy || !this.#renamingItem) return;
+    const c = ADMIN_COPY.media;
+    const input = this.$('#media-rename-input');
+    const raw = String(input?.value ?? '').trim();
+    if (!raw) {
+      toast.error(c.renameRequired);
+      input?.focus();
+      return;
+    }
+    // 若用户只输入了主文件名未带扩展名，自动沿用原扩展名防误删后缀
+    let nextName = raw;
+    const oldName = String(this.#renamingItem.original_name || '');
+    const oldDot = oldName.lastIndexOf('.');
+    const oldExt = oldDot > 0 ? oldName.slice(oldDot) : '';
+    if (oldExt && !raw.includes('.') && raw.length + oldExt.length <= 255) {
+      nextName = `${raw}${oldExt}`;
+    }
+    if (nextName.length > 255) {
+      toast.error(c.renameTooLong);
+      return;
+    }
+
+    const saveBtn = this.$('#media-rename-save');
+    this.#renamingBusy = true;
+    if (saveBtn) {
+      saveBtn.loading = true;
+      saveBtn.disabled = true;
+    }
+    try {
+      const updated = await adminApi.renameMedia(this.#renamingItem.id, nextName);
+      // 保留列表已有的视觉相似/分组元数据，原地无闪更新展示文件名
+      const merged = {
+        ...this.#renamingItem,
+        ...updated,
+        similar_peers: updated.similar_peers?.length
+          ? updated.similar_peers
+          : this.#renamingItem.similar_peers || [],
+        confirmed_peers: updated.confirmed_peers?.length
+          ? updated.confirmed_peers
+          : this.#renamingItem.confirmed_peers || [],
+      };
+      adminStore.addMedia(merged, { skipOverview: true });
+      const modal = this.$('#media-rename-modal');
+      if (modal) modal.open = false;
+      this.#renamingItem = null;
+      toast.success(c.renamedToast(merged.original_name));
+    } catch (error) {
+      toast.error(error?.message || COMMON_COPY.status.unknownError);
+    } finally {
+      this.#renamingBusy = false;
+      if (saveBtn) {
+        saveBtn.loading = false;
+        saveBtn.disabled = false;
+      }
     }
   }
 
@@ -721,6 +801,26 @@ export class YukilogAdminMedia extends YukilogElement {
 
       <yukilog-modal id="media-video-modal" size="md" heading="${c.videoPreviewTitle}">
         <div id="media-video-body"></div>
+      </yukilog-modal>
+
+      <yukilog-modal id="media-rename-modal" size="sm" heading="${c.renameTitle}">
+        <form class="rename-form" id="media-rename-form">
+          <yukilog-input
+            id="media-rename-input"
+            label="${c.renameFieldLabel}"
+            placeholder="${c.renameFieldPlaceholder}"
+            maxlength="255"
+          ></yukilog-input>
+          <p class="rename-hint">${c.renameHint}</p>
+        </form>
+        <div slot="footer" class="rename-foot">
+          <yukilog-button id="media-rename-cancel" size="sm" tone="ghost" pill>
+            ${COMMON_COPY.actions.cancel}
+          </yukilog-button>
+          <yukilog-button id="media-rename-save" size="sm" tone="ink" pill>
+            ${COMMON_COPY.actions.save}
+          </yukilog-button>
+        </div>
       </yukilog-modal>
     `;
   }
@@ -925,6 +1025,32 @@ export class YukilogAdminMedia extends YukilogElement {
     this.$('#media-video-modal')?.addEventListener(
       'close',
       () => stopPreviewMedia(this),
+      { signal: this.signal },
+    );
+
+    this.$('#media-rename-form')?.addEventListener(
+      'submit',
+      (e) => void this.#submitRename(e),
+      { signal: this.signal },
+    );
+    this.$('#media-rename-save')?.addEventListener(
+      'click',
+      () => void this.#submitRename(),
+      { signal: this.signal },
+    );
+    this.$('#media-rename-cancel')?.addEventListener(
+      'click',
+      () => {
+        const modal = this.$('#media-rename-modal');
+        if (modal) modal.open = false;
+      },
+      { signal: this.signal },
+    );
+    this.$('#media-rename-modal')?.addEventListener(
+      'close',
+      () => {
+        this.#renamingItem = null;
+      },
       { signal: this.signal },
     );
   }

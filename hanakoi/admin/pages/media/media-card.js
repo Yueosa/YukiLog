@@ -249,8 +249,21 @@ export function renderMediaCard(item, galleryIdx, { category, selectedUnused, fr
       </div>
 
       <div class="card-meta">
-        <div class="card-name-wrap" data-tip="${item.original_name}">
-          <div class="card-name">${item.original_name}</div>
+        <div class="card-name-row">
+          <div class="card-name-wrap" data-tip="${item.original_name}">
+            <div class="card-name">${item.original_name}</div>
+          </div>
+          <yukilog-button
+            class="card-rename-btn"
+            size="xs"
+            icon
+            tone="ghost"
+            data-rename-id="${item.id}"
+            data-tip="${c.renameTip}"
+            aria-label="${c.renameTip}"
+          >
+            <yukilog-icon name="edit" size="12"></yukilog-icon>
+          </yukilog-button>
         </div>
         <div class="card-sub">
           <span class="card-sub-text">
@@ -314,6 +327,7 @@ export function bindMediaGridEvents(
     onReviewSimilar,
     onReviewConfirmed,
     onSwitchConfirmedCategory,
+    onRenameItem,
     onDeleteItem,
   },
 ) {
@@ -400,6 +414,14 @@ export function bindMediaGridEvents(
       const item = byId.get(btn.dataset.copyLy);
       if (!item) return;
       void navigator.clipboard.writeText(buildLySnippet(item)).then(() => toast.success(c.copiedMarkup));
+    });
+  }
+
+  for (const btn of bodyHost.querySelectorAll('[data-rename-id]')) {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const item = byId.get(btn.dataset.renameId);
+      if (item) onRenameItem?.(item);
     });
   }
 

@@ -845,8 +845,46 @@ input[type='file'] {
   min-width: 0;
 }
 
-.card-name-wrap {
+.card-name-row {
+  display: flex;
+  align-items: center;
+  gap: var(--yk-space-1);
   min-width: 0;
+}
+
+.card-name-wrap {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.card-rename-btn {
+  flex: none;
+  opacity: 0.65;
+  transition: opacity var(--yk-dur-fast) var(--yk-ease-out);
+}
+
+.media-card:hover .card-rename-btn,
+.card-rename-btn:focus-within {
+  opacity: 1;
+}
+
+.rename-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yk-space-3);
+}
+
+.rename-hint {
+  margin: 0;
+  font-size: var(--yk-text-xs);
+  line-height: var(--yk-leading-normal);
+  color: var(--yk-color-ink-muted);
+}
+
+.rename-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--yk-space-2);
 }
 
 .card-name {
