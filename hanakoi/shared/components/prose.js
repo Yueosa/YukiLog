@@ -36,6 +36,7 @@ export class YukilogProse extends YukilogElement {
   static styles = [hostSheet, proseSheet];
 
   #html = '';
+  #hasMounted = false;
   #enhanceAbort = null;
   #stripLayouts = [];
   #copyTimers = new Map();
@@ -44,17 +45,20 @@ export class YukilogProse extends YukilogElement {
     return this.#html;
   }
   set contentHtml(value) {
-    this.#html = String(value ?? '');
+    const next = String(value ?? '');
+    if (this.#hasMounted && next === this.#html) return;
+    this.#html = next;
     if (this.isConnected) void this.#mountContent();
   }
 
   onConnect() {
-    if (this.#html) void this.#mountContent();
+    if (this.#html && !this.#hasMounted) void this.#mountContent();
   }
 
   onDisconnect() {
     this.#enhanceAbort?.abort();
     this.#clearCopyTimers();
+    this.#hasMounted = false;
   }
 
   #clearCopyTimers() {
@@ -88,7 +92,8 @@ export class YukilogProse extends YukilogElement {
   async #mountContent() {
     this.#enhanceAbort?.abort();
     this.#clearCopyTimers();
-    this.#enhanceAbort = new AbortController();
+    const abort = new AbortController();
+    this.#enhanceAbort = abort;
     const article = document.createElement('article');
     article.className = 'prose lm-prose';
     article.innerHTML = this.#html;
@@ -126,6 +131,7 @@ export class YukilogProse extends YukilogElement {
     }
 
     this.root.replaceChildren(article);
+    this.#hasMounted = true;
 
     if (article.querySelector('.lm-math')) {
       void adoptKatexStyleSheet(this.root).catch(() => {});
@@ -133,9 +139,10 @@ export class YukilogProse extends YukilogElement {
 
     const { stripLayouts } = await enhanceProse(article, {
       vendorBase: '/static/vendor',
-      signal: this.#enhanceAbort.signal,
+      signal: abort.signal,
       bindWheel: true,
     });
+    if (abort.signal.aborted || !this.isConnected) return;
     this.#stripLayouts = stripLayouts;
 
     article.addEventListener(
@@ -190,9 +197,10 @@ export class YukilogProse extends YukilogElement {
           openImageViewer(items, Math.max(0, imgs.indexOf(img)));
         }
       },
-      { signal: this.#enhanceAbort.signal },
+      { signal: abort.signal },
     );
 
+    if (abort.signal.aborted || !this.isConnected) return;
     this.emit('prose-ready', { root: article, stripLayouts: this.#stripLayouts });
   }
 

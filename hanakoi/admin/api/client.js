@@ -32,8 +32,8 @@ export const adminApi = Object.freeze({
   withdrawArticle: (id) => apiRequest(`/api/admin/articles/${id}/withdraw`, { method: 'POST' }),
   setArticleFeatured: (id, featured) =>
     apiRequest(`/api/admin/articles/${id}/featured`, { method: 'PUT', body: { featured } }),
-  previewMarkup: (source) =>
-    apiRequest('/api/admin/markup-preview', { method: 'POST', body: { source } }),
+  previewMarkup: (source, signal) =>
+    apiRequest('/api/admin/markup-preview', { method: 'POST', body: { source }, signal }),
   inspectMarkup: (source, signal) =>
     apiRequest('/api/admin/markup-preview', { method: 'POST', body: { source, inspect: true }, signal }),
 

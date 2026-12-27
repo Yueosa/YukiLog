@@ -27,6 +27,10 @@ export class YukilogPunctuationModal extends YukilogElement {
   #matches = [];
   #excludedIds = new Set();
 
+  get open() {
+    return Boolean(this.$('#punct-modal')?.open);
+  }
+
   openForEditor(editorEl) {
     if (!editorEl) return;
     this.#editor = editorEl;

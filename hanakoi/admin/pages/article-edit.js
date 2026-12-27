@@ -139,6 +139,11 @@ function sanitizePlaceholderName(name) {
     .trim() || 'media';
 }
 
+const IS_APPLE_PLATFORM =
+  typeof navigator !== 'undefined' &&
+  /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || '');
+const MODE_TOGGLE_SHORTCUT = IS_APPLE_PLATFORM ? '⌘E' : 'Ctrl+E';
+
 function localDraftStorageKey(id) {
   return `yukilog:article-draft:${id || 'new'}`;
 }
@@ -181,7 +186,16 @@ export class YukilogAdminArticleEdit extends YukilogElement {
   #mode = 'write'; // write | preview
   #previewWide = false;
   #previewHtml = '';
+  #previewCachedSource = null;
+  #previewProseReady = false;
+  #previewTimer = 0;
+  #previewAbort = null;
+  #previewInflight = null;
+  #previewIdleHandle = 0;
+  #previewIdleUsesRic = false;
+  #previewPendingData = null;
   #pendingPreviewScrollRatio = null;
+  #savedEditorScrollTop = null;
   #previewUserScrolled = false;
   #previewStage = new ArticlePreviewStageController({
     getRoot: () => this.root,
@@ -452,9 +466,22 @@ export class YukilogAdminArticleEdit extends YukilogElement {
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
           e.preventDefault();
           void this.#save(false);
+          return;
+        }
+        if (
+          !e.isComposing &&
+          !e.altKey &&
+          !e.shiftKey &&
+          (IS_APPLE_PLATFORM ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) &&
+          (e.code === 'KeyE' || e.key?.toLowerCase() === 'e')
+        ) {
+          if (this.#hasOpenModal()) return;
+          e.preventDefault();
+          e.stopPropagation();
+          this.#setMode(this.#mode === 'preview' ? 'write' : 'preview', { focusEditor: true });
         }
       },
-      { signal: this.signal },
+      { capture: true, signal: this.signal },
     );
 
     window.addEventListener(
@@ -468,6 +495,43 @@ export class YukilogAdminArticleEdit extends YukilogElement {
     void this.#syncArticle();
   }
 
+  #currentMediaContext() {
+    return {
+      kind: 'article',
+      id: this.#draft.id || null,
+      title: this.#draft.title || '',
+      body: this.#draft.body_markdown || '',
+      coverMediaId: this.#draft.cover_media_id || null,
+    };
+  }
+
+  #cancelPreviewIdleMount() {
+    if (!this.#previewIdleHandle) return;
+    if (this.#previewIdleUsesRic && typeof cancelIdleCallback === 'function') {
+      cancelIdleCallback(this.#previewIdleHandle);
+    } else {
+      clearTimeout(this.#previewIdleHandle);
+    }
+    this.#previewIdleHandle = 0;
+    this.#previewIdleUsesRic = false;
+  }
+
+  #cancelPreviewWork({ resetCache = false } = {}) {
+    clearTimeout(this.#previewTimer);
+    this.#previewTimer = 0;
+    this.#previewAbort?.abort();
+    this.#previewAbort = null;
+    this.#previewInflight = null;
+    this.#cancelPreviewIdleMount();
+    this.#previewPendingData = null;
+    if (resetCache) {
+      this.#previewHtml = '';
+      this.#previewCachedSource = null;
+      this.#previewProseReady = false;
+      this.$('#preview-pane')?.classList.remove('is-syncing');
+    }
+  }
+
   onDisconnect() {
     clearTimeout(this.#matterTimer);
     this.#matterTimer = 0;
@@ -477,6 +541,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
     this.#localDraftTimer = 0;
     this.#checkAbort?.abort();
     this.#checkSource = null;
+    this.#cancelPreviewWork();
     this.#previewStage.disconnect();
   }
 
@@ -495,8 +560,9 @@ export class YukilogAdminArticleEdit extends YukilogElement {
     this.#loadedId = id;
     this.#mode = 'write';
     this.#previewWide = false;
-    this.#previewHtml = '';
+    this.#cancelPreviewWork({ resetCache: true });
     this.#pendingPreviewScrollRatio = null;
+    this.#savedEditorScrollTop = null;
     this.#previewUserScrolled = false;
     this.#previewStage.reset();
     clearTimeout(this.#matterTimer);
@@ -548,6 +614,86 @@ export class YukilogAdminArticleEdit extends YukilogElement {
     } catch (error) {
       if (epoch !== this.#articleSessionEpoch || !this.isConnected) return;
       toast.error(error?.message || ADMIN_COPY.articles.loadFailed);
+    }
+  }
+
+  #hasOpenModal() {
+    if (
+      this.$('#cover-media-picker')?.open ||
+      this.$('#inline-media-picker')?.open ||
+      this.$('#matter-modal')?.open ||
+      this.$('#art-punct-modal')?.open
+    ) {
+      return true;
+    }
+    return Boolean(
+      document.querySelector(
+        'yukilog-modal[open], yukilog-confirm-modal[open], yukilog-dispatch-modal[open], yukilog-image-viewer[open]',
+      ),
+    );
+  }
+
+  #setMode(nextMode, { focusEditor = false } = {}) {
+    const target = nextMode === 'preview' ? 'preview' : 'write';
+    if (target === this.#mode) return;
+    if (target === 'preview') {
+      const ed = this.$('yukilog-editor');
+      const ratio = ed?.getScrollRatio?.() ?? 0;
+      this.#savedEditorScrollTop = ed?.getScrollTop?.() ?? null;
+      this.#pendingPreviewScrollRatio = ratio;
+      this.#previewUserScrolled = false;
+      this.#mode = 'preview';
+
+      const source = this.#draft.body_markdown;
+      if (this.#previewPendingData?.source === source) {
+        this.#applyCommittedPreview(source, this.#previewPendingData.res);
+      }
+      this.#syncPreviewMasthead();
+
+      const isExactCached = this.#previewCachedSource === source;
+      const needsFreshFetch = !isExactCached;
+      const previewPane = this.$('#preview-pane');
+      const hideUntilReady = needsFreshFetch && !this.#previewHtml && Boolean(source.trim());
+      previewPane?.classList.toggle('is-syncing', hideUntilReady);
+
+      this.#syncModeView();
+
+      if (!hideUntilReady) {
+        this.#previewStage.syncLayoutNow();
+        this.#applyPreviewScrollRatio(ratio);
+        this.#previewStage.updateScrollStateNow();
+        if (isExactCached && this.#previewProseReady) {
+          this.#pendingPreviewScrollRatio = null;
+        }
+      }
+
+      if (needsFreshFetch) {
+        clearTimeout(this.#previewTimer);
+        this.#previewTimer = 0;
+        void this.#loadPreview(ratio);
+      }
+      return;
+    }
+
+    // 返回写作时绝不跟随预览滚动位置，严格保持切去预览前的写作视口原位
+    const savedTop = this.#savedEditorScrollTop;
+    this.#pendingPreviewScrollRatio = null;
+    this.#mode = 'write';
+    this.$('#preview-pane')?.classList.remove('is-syncing');
+    this.#syncModeView();
+    const ed = this.$('yukilog-editor');
+    if (Number.isFinite(savedTop)) {
+      ed?.setScrollTop?.(savedTop);
+    }
+    if (focusEditor) {
+      ed?.focus?.({ preventScroll: true });
+    }
+    if (Number.isFinite(savedTop)) {
+      requestAnimationFrame(() => {
+        if (this.#mode !== 'write') return;
+        ed?.setScrollTop?.(savedTop);
+        if (focusEditor) ed?.focus?.({ preventScroll: true });
+      });
     }
   }
 
@@ -1136,7 +1282,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
     for (const btn of host.querySelectorAll('[data-act="pick-cover"]')) {
       btn.addEventListener('click', () => {
         if (!picker) return;
-        picker.media = classifyMediaList(adminStore.media, adminStore);
+        picker.media = classifyMediaList(adminStore.media, adminStore, this.#currentMediaContext());
         picker.setSelected(this.#draft.cover_media_id);
         picker.open = true;
       });
@@ -1181,7 +1327,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
       tagInput.value = this.#draft.tag_ids;
     }
 
-    const classified = classifyMediaList(adminStore.media, adminStore);
+    const classified = classifyMediaList(adminStore.media, adminStore, this.#currentMediaContext());
     const coverPicker = this.$('#cover-media-picker');
     if (coverPicker) coverPicker.media = classified;
     const inlinePicker = this.$('#inline-media-picker');
@@ -1205,7 +1351,8 @@ export class YukilogAdminArticleEdit extends YukilogElement {
     }
 
     const prose = this.$('yukilog-prose');
-    if (prose) prose.contentHtml = this.#previewHtml;
+    if (prose && this.#previewCachedSource === null) prose.contentHtml = this.#previewHtml;
+    this.#schedulePreviewPreload(120);
 
     const titleInput = this.$('[data-field="title"]');
     if (titleInput) titleInput.value = this.#draft.title;
@@ -1274,7 +1421,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
     const pastePrefix = this.#draft.slug || this.#draft.title || 'article';
 
     const formatUploadingPlaceholder = (token, safeName, detail = '') =>
-      detail ? `<!-- uploading:${token}:${safeName} (${detail}) -->\n` : `<!-- uploading:${token}:${safeName} -->\n`;
+      detail ? `// uploading:${token}:${safeName} (${detail})\n` : `// uploading:${token}:${safeName}\n`;
 
     const jobs = files.map((rawFile, idx) => {
       const file = fromPaste ? normalizePastedMediaFile(rawFile, pastePrefix, idx) : rawFile;
@@ -1340,45 +1487,184 @@ export class YukilogAdminArticleEdit extends YukilogElement {
     }
   }
 
-  async #loadPreview(targetRatio = null) {
+  #applyCommittedPreview(source, res) {
+    this.#cancelPreviewIdleMount();
+    this.#previewPendingData = null;
+    if (!this.isConnected || source !== this.#draft.body_markdown) return;
+
     const prose = this.$('yukilog-prose');
-    const epoch = this.#articleSessionEpoch;
+    const nextHtml = String(res?.html || '');
+    const unchanged = this.#previewCachedSource === source && this.#previewHtml === nextHtml;
+    this.#previewCachedSource = source;
     this.#syncPreviewMasthead();
-    if (!this.#draft.body_markdown.trim()) {
+
+    if (!source.trim() || !nextHtml) {
       this.#previewHtml = '';
+      this.#previewProseReady = true;
       this.#previewStage.reset();
       if (prose) prose.contentHtml = '';
-      this.#refreshMatterDetection(null);
-      if (Number.isFinite(targetRatio) && this.#mode === 'preview' && !this.#previewUserScrolled) {
-        requestAnimationFrame(() => {
-          if (this.#mode === 'preview' && !this.#previewUserScrolled) {
-            this.#applyPreviewScrollRatio(targetRatio);
-          }
-        });
+      this.#refreshMatterDetection(res?.frontMatter ?? null);
+      this.$('#preview-pane')?.classList.remove('is-syncing');
+      if (this.#mode === 'preview' && this.#pendingPreviewScrollRatio !== null && !this.#previewUserScrolled) {
+        const ratio = this.#pendingPreviewScrollRatio;
+        this.#pendingPreviewScrollRatio = null;
+        this.#applyPreviewScrollRatio(ratio);
+        this.#previewStage.updateScrollStateNow();
       }
       return;
     }
-    try {
-      const res = await adminApi.previewMarkup(this.#draft.body_markdown);
-      if (epoch !== this.#articleSessionEpoch || !this.isConnected) return;
-      this.#previewHtml = res.html;
-      this.#previewStage.setData({
-        headings: res.headings || [],
-        notes: res.notes || [],
-      });
-      if (prose) prose.contentHtml = this.#previewHtml;
-      this.#refreshMatterDetection(res.frontMatter || parseFrontMatter(this.#draft.body_markdown));
-      if (Number.isFinite(targetRatio) && this.#mode === 'preview' && !this.#previewUserScrolled) {
-        requestAnimationFrame(() => {
-          if (this.#mode === 'preview' && !this.#previewUserScrolled) {
-            this.#applyPreviewScrollRatio(targetRatio);
-          }
-        });
+
+    if (unchanged && this.#previewProseReady) {
+      this.$('#preview-pane')?.classList.remove('is-syncing');
+      if (this.#mode === 'preview') {
+        this.#previewStage.syncLayoutNow();
+        if (this.#pendingPreviewScrollRatio !== null && !this.#previewUserScrolled) {
+          const ratio = this.#pendingPreviewScrollRatio;
+          this.#pendingPreviewScrollRatio = null;
+          this.#applyPreviewScrollRatio(ratio);
+        }
+        this.#previewStage.updateScrollStateNow();
       }
-    } catch (error) {
-      if (epoch !== this.#articleSessionEpoch || !this.isConnected) return;
-      toast.error(error?.message || ADMIN_COPY.articles.previewFailed);
+      return;
     }
+
+    const htmlChanged = nextHtml !== this.#previewHtml || !this.#previewProseReady;
+    this.#previewHtml = nextHtml;
+    this.#previewStage.setData({
+      headings: res.headings || [],
+      notes: res.notes || [],
+    });
+    if (htmlChanged) {
+      this.#previewProseReady = false;
+      if (prose) prose.contentHtml = nextHtml;
+    }
+    this.#refreshMatterDetection(res.frontMatter || parseFrontMatter(source));
+
+    if (this.#mode === 'preview' && !htmlChanged) {
+      this.#previewStage.syncLayoutNow();
+      if (this.#pendingPreviewScrollRatio !== null && !this.#previewUserScrolled) {
+        const ratio = this.#pendingPreviewScrollRatio;
+        this.#pendingPreviewScrollRatio = null;
+        this.#applyPreviewScrollRatio(ratio);
+      }
+      this.#previewStage.updateScrollStateNow();
+      this.$('#preview-pane')?.classList.remove('is-syncing');
+    }
+  }
+
+  #commitPreviewResult(source, res, { immediate = false } = {}) {
+    if (!this.isConnected || source !== this.#draft.body_markdown) return;
+    if (immediate || this.#mode === 'preview') {
+      this.#applyCommittedPreview(source, res);
+      return;
+    }
+    this.#cancelPreviewIdleMount();
+    this.#previewPendingData = { source, res };
+    const flush = () => {
+      this.#previewIdleHandle = 0;
+      this.#previewIdleUsesRic = false;
+      if (this.#previewPendingData?.source === source) {
+        this.#applyCommittedPreview(source, this.#previewPendingData.res);
+      }
+    };
+    if (typeof requestIdleCallback === 'function') {
+      this.#previewIdleUsesRic = true;
+      this.#previewIdleHandle = requestIdleCallback(flush, { timeout: 400 });
+    } else {
+      this.#previewIdleUsesRic = false;
+      this.#previewIdleHandle = setTimeout(flush, 32);
+    }
+  }
+
+  #schedulePreviewPreload(delayMs = 750) {
+    clearTimeout(this.#previewTimer);
+    this.#previewTimer = 0;
+    if (!this.#mounted || !this.isConnected) return;
+
+    const source = this.#draft.body_markdown;
+    if (this.#previewPendingData && this.#previewPendingData.source !== source) {
+      this.#cancelPreviewIdleMount();
+      this.#previewPendingData = null;
+    }
+    if (this.#previewInflight && this.#previewInflight.source !== source) {
+      this.#previewAbort?.abort();
+      this.#previewAbort = null;
+      this.#previewInflight = null;
+    }
+
+    if (source === this.#previewCachedSource || this.#previewPendingData?.source === source) return;
+    if (this.#previewInflight?.source === source) return;
+
+    if (!source.trim()) {
+      this.#applyCommittedPreview(source, { html: '', headings: [], notes: [], frontMatter: null });
+      return;
+    }
+
+    const epoch = this.#articleSessionEpoch;
+    this.#previewTimer = setTimeout(() => {
+      this.#previewTimer = 0;
+      if (!this.isConnected || epoch !== this.#articleSessionEpoch) return;
+      void this.#fetchPreviewForSource(this.#draft.body_markdown, { background: true });
+    }, delayMs);
+  }
+
+  async #fetchPreviewForSource(source, { background = false } = {}) {
+    const epoch = this.#articleSessionEpoch;
+    if (!source.trim()) {
+      this.#applyCommittedPreview(source, { html: '', headings: [], notes: [], frontMatter: null });
+      return;
+    }
+    if (this.#previewPendingData?.source === source) {
+      if (!background) this.#applyCommittedPreview(source, this.#previewPendingData.res);
+      return;
+    }
+    if (this.#previewCachedSource === source) return;
+
+    if (this.#previewInflight?.source === source) {
+      try {
+        const res = await this.#previewInflight.promise;
+        if (epoch !== this.#articleSessionEpoch || !this.isConnected || this.#draft.body_markdown !== source) return;
+        if (!background && res) this.#applyCommittedPreview(source, res);
+      } catch (error) {
+        if (error?.name === 'AbortError' || epoch !== this.#articleSessionEpoch || !this.isConnected) return;
+        if (!background) {
+          this.$('#preview-pane')?.classList.remove('is-syncing');
+          toast.error(error?.message || ADMIN_COPY.articles.previewFailed);
+        }
+      }
+      return;
+    }
+
+    this.#previewAbort?.abort();
+    const controller = new AbortController();
+    this.#previewAbort = controller;
+    const promise = adminApi.previewMarkup(source, controller.signal);
+    const entry = { source, promise };
+    this.#previewInflight = entry;
+
+    try {
+      const res = await promise;
+      if (this.#previewInflight === entry) this.#previewInflight = null;
+      if (controller.signal.aborted || epoch !== this.#articleSessionEpoch || !this.isConnected) return;
+      if (this.#draft.body_markdown !== source) return;
+      this.#commitPreviewResult(source, res, { immediate: !background || this.#mode === 'preview' });
+    } catch (error) {
+      if (this.#previewInflight === entry) this.#previewInflight = null;
+      if (controller.signal.aborted || error?.name === 'AbortError') return;
+      if (epoch !== this.#articleSessionEpoch || !this.isConnected) return;
+      if (!background) {
+        this.$('#preview-pane')?.classList.remove('is-syncing');
+        toast.error(error?.message || ADMIN_COPY.articles.previewFailed);
+      }
+    }
+  }
+
+  async #loadPreview(targetRatio = null) {
+    const source = this.#draft.body_markdown;
+    if (Number.isFinite(targetRatio)) {
+      this.#pendingPreviewScrollRatio = targetRatio;
+    }
+    await this.#fetchPreviewForSource(source, { background: false });
   }
 
   async #withdraw() {
@@ -1610,7 +1896,13 @@ export class YukilogAdminArticleEdit extends YukilogElement {
             <yukilog-icon name="sidebar" size="13"></yukilog-icon>
             <span id="preview-wide-label">${c.previewWideExpand}</span>
           </yukilog-button>
-          <yukilog-segmented value="${this.#mode}" data-role="mode" memory-key="admin:editor-mode"></yukilog-segmented>
+          <yukilog-segmented
+            value="${this.#mode}"
+            data-role="mode"
+            memory-key="admin:editor-mode"
+            data-tip="${c.editorModeToggleTip(MODE_TOGGLE_SHORTCUT)}"
+            data-tip-pos="bottom"
+          ></yukilog-segmented>
           <a
             class="topbar-public-link is-hidden"
             id="art-public-link"
@@ -1746,6 +2038,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
         }
         const line = Number(target.dataset.checkLine);
         this.#pendingPreviewScrollRatio = null;
+        this.#savedEditorScrollTop = null;
         this.#mode = 'write';
         this.#syncModeView();
         requestAnimationFrame(() => this.$('yukilog-editor')?.revealLine(line));
@@ -1763,22 +2056,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
       modeSeg.addEventListener(
         'change',
         (e) => {
-          const nextMode = e.detail?.value || 'write';
-          if (nextMode === this.#mode) return;
-          if (nextMode === 'preview') {
-            const ratio = this.$('yukilog-editor')?.getScrollRatio?.() ?? 0;
-            this.#pendingPreviewScrollRatio = ratio;
-            this.#previewUserScrolled = false;
-            this.#mode = 'preview';
-            this.#syncModeView();
-            void this.#loadPreview(ratio);
-          } else {
-            const ratio = this.#getPreviewScrollRatio();
-            this.#pendingPreviewScrollRatio = null;
-            this.#mode = 'write';
-            this.#syncModeView();
-            requestAnimationFrame(() => this.$('yukilog-editor')?.setScrollRatio?.(ratio));
-          }
+          this.#setMode(e.detail?.value || 'write');
         },
         { signal: this.signal },
       );
@@ -1803,19 +2081,23 @@ export class YukilogAdminArticleEdit extends YukilogElement {
     this.$('yukilog-prose')?.addEventListener(
       'prose-ready',
       () => {
+        this.#previewProseReady = true;
+        const prose = this.$('yukilog-prose');
+        if (prose?.root) {
+          for (const img of prose.root.querySelectorAll('img')) {
+            if (img.loading === 'lazy') img.loading = 'eager';
+          }
+        }
         this.#previewStage.onProseReady();
-        if (
-          this.#mode === 'preview' &&
-          this.#pendingPreviewScrollRatio !== null &&
-          !this.#previewUserScrolled
-        ) {
-          const ratio = this.#pendingPreviewScrollRatio;
-          this.#pendingPreviewScrollRatio = null;
-          requestAnimationFrame(() => {
-            if (this.#mode === 'preview' && !this.#previewUserScrolled) {
-              this.#applyPreviewScrollRatio(ratio);
-            }
-          });
+        if (this.#mode === 'preview') {
+          this.#previewStage.syncLayoutNow();
+          if (this.#pendingPreviewScrollRatio !== null && !this.#previewUserScrolled) {
+            const ratio = this.#pendingPreviewScrollRatio;
+            this.#pendingPreviewScrollRatio = null;
+            this.#applyPreviewScrollRatio(ratio);
+          }
+          this.#previewStage.updateScrollStateNow();
+          this.$('#preview-pane')?.classList.remove('is-syncing');
         }
       },
       { signal: this.signal },
@@ -1824,8 +2106,12 @@ export class YukilogAdminArticleEdit extends YukilogElement {
     this.$('#preview-wide-btn')?.addEventListener(
       'click',
       () => {
+        const ratio = this.#getPreviewScrollRatio();
         this.#previewWide = !this.#previewWide;
         this.#syncModeView();
+        this.#previewStage.syncLayoutNow();
+        this.#applyPreviewScrollRatio(ratio);
+        this.#previewStage.updateScrollStateNow();
       },
       { signal: this.signal },
     );
@@ -1837,6 +2123,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
         this.#draft.body_markdown = e.detail?.value ?? '';
         this.#syncWordCount();
         this.#scheduleMatterDetection();
+        this.#schedulePreviewPreload(750);
         this.#notifyDirty();
       },
       { signal: this.signal },
@@ -2060,7 +2347,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
       'click',
       () => {
         if (!inlinePicker) return;
-        inlinePicker.media = classifyMediaList(adminStore.media, adminStore);
+        inlinePicker.media = classifyMediaList(adminStore.media, adminStore, this.#currentMediaContext());
         inlinePicker.setSelected([]);
         inlinePicker.open = true;
       },

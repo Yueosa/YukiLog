@@ -31,6 +31,10 @@ import { createMediaUploadQueue, normalizePastedMediaFile } from '../state/uploa
 import { classifyMediaList, describeMediaRefs } from '../state/media-usage.js';
 
 const MAX_MEDIA = 9;
+const IS_APPLE_PLATFORM =
+  typeof navigator !== 'undefined' &&
+  /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || '');
+const MODE_TOGGLE_SHORTCUT = IS_APPLE_PLATFORM ? '⌘E' : 'Ctrl+E';
 
 const sheet = await loadStyleSheet(new URL('./dynamic-edit.css', import.meta.url));
 
@@ -46,6 +50,11 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
   #loadedId = '__init__';
   #mode = 'write'; // write | preview
   #previewHtml = '';
+  #previewCachedSource = null;
+  #previewTimer = 0;
+  #previewAbort = null;
+  #previewInflight = null;
+  #savedEditorScrollTop = null;
   #saving = false;
   #withdrawing = false;
   #savedSnapshot = '';
@@ -100,9 +109,22 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
           e.preventDefault();
           void this.#save(false);
+          return;
+        }
+        if (
+          !e.isComposing &&
+          !e.altKey &&
+          !e.shiftKey &&
+          (IS_APPLE_PLATFORM ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) &&
+          (e.code === 'KeyE' || e.key?.toLowerCase() === 'e')
+        ) {
+          if (this.#hasOpenModal()) return;
+          e.preventDefault();
+          e.stopPropagation();
+          this.#setMode(this.#mode === 'preview' ? 'write' : 'preview', { focusEditor: true });
         }
       },
-      { signal: this.signal },
+      { capture: true, signal: this.signal },
     );
 
     // 支持页面内直接 Ctrl+V 粘贴剪贴板图片作为动态配图（泛名自动按动态与时间戳命名）
@@ -123,7 +145,69 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
     void this.#syncDynamic();
   }
 
+  #currentMediaContext() {
+    return {
+      kind: 'dynamic',
+      id: this.#draft.id || null,
+      body: this.#draft.content_markdown || '',
+      mediaIds: Array.isArray(this.#draft.media_ids) ? this.#draft.media_ids : [],
+    };
+  }
+
+  #cancelPreviewWork({ resetCache = false } = {}) {
+    clearTimeout(this.#previewTimer);
+    this.#previewTimer = 0;
+    this.#previewAbort?.abort();
+    this.#previewAbort = null;
+    this.#previewInflight = null;
+    if (resetCache) {
+      this.#previewHtml = '';
+      this.#previewCachedSource = null;
+      this.#savedEditorScrollTop = null;
+    }
+  }
+
+  #hasOpenModal() {
+    if (this.$('yukilog-media-picker')?.open || this.$('#dyn-punct-modal')?.open) {
+      return true;
+    }
+    return Boolean(
+      document.querySelector(
+        'yukilog-modal[open], yukilog-confirm-modal[open], yukilog-dispatch-modal[open], yukilog-image-viewer[open]',
+      ),
+    );
+  }
+
+  #setMode(nextMode, { focusEditor = false } = {}) {
+    const target = nextMode === 'preview' ? 'preview' : 'write';
+    if (target === this.#mode) return;
+    if (target === 'preview') {
+      this.#savedEditorScrollTop = this.$('yukilog-editor')?.getScrollTop?.() ?? null;
+      this.#mode = 'preview';
+      this.#syncModeView();
+      this.#renderPreviewCard();
+      if (this.#previewCachedSource !== this.#draft.content_markdown) {
+        void this.#loadPreview();
+      }
+      return;
+    }
+    const savedTop = this.#savedEditorScrollTop;
+    this.#mode = 'write';
+    this.#syncModeView();
+    const ed = this.$('yukilog-editor');
+    if (Number.isFinite(savedTop)) ed?.setScrollTop?.(savedTop);
+    if (focusEditor) ed?.focus?.({ preventScroll: true });
+    if (Number.isFinite(savedTop)) {
+      requestAnimationFrame(() => {
+        if (this.#mode !== 'write') return;
+        ed?.setScrollTop?.(savedTop);
+        if (focusEditor) ed?.focus?.({ preventScroll: true });
+      });
+    }
+  }
+
   onDisconnect() {
+    this.#cancelPreviewWork();
     this.#uploadQueue?.destroy();
     this.#uploadQueue = null;
     this.#uploadState = null;
@@ -176,7 +260,7 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
     this.#loadedId = id;
     this.#savedSnapshot = '';
     this.#mode = 'write';
-    this.#previewHtml = '';
+    this.#cancelPreviewWork({ resetCache: true });
     this.$('#dyn-back-pill')?.refresh?.();
     if (this.#mounted) this.#syncDropStatus();
 
@@ -588,19 +672,79 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
     }
   }
 
-  async #loadPreview() {
-    if (!this.#draft.content_markdown.trim()) {
+  #schedulePreviewPreload(delayMs = 750) {
+    clearTimeout(this.#previewTimer);
+    this.#previewTimer = 0;
+    if (!this.#mounted || !this.isConnected) return;
+    const source = this.#draft.content_markdown;
+    if (this.#previewInflight && this.#previewInflight.source !== source) {
+      this.#previewAbort?.abort();
+      this.#previewAbort = null;
+      this.#previewInflight = null;
+    }
+    if (source === this.#previewCachedSource || this.#previewInflight?.source === source) return;
+    if (!source.trim()) {
+      this.#previewCachedSource = source;
       this.#previewHtml = '';
       this.#renderPreviewCard();
       return;
     }
+    this.#previewTimer = setTimeout(() => {
+      this.#previewTimer = 0;
+      if (!this.isConnected) return;
+      void this.#fetchPreviewForSource(this.#draft.content_markdown, { background: true });
+    }, delayMs);
+  }
+
+  async #fetchPreviewForSource(source, { background = false } = {}) {
+    if (!source.trim()) {
+      this.#previewCachedSource = source;
+      this.#previewHtml = '';
+      this.#renderPreviewCard();
+      return;
+    }
+    if (this.#previewCachedSource === source) {
+      if (!background) this.#renderPreviewCard();
+      return;
+    }
+    if (this.#previewInflight?.source === source) {
+      try {
+        await this.#previewInflight.promise;
+        if (!background && this.isConnected && this.#draft.content_markdown === source) {
+          this.#renderPreviewCard();
+        }
+      } catch (error) {
+        if (!background && error?.name !== 'AbortError' && this.isConnected) {
+          toast.error(error?.message || ADMIN_COPY.dynamics.previewFailed);
+        }
+      }
+      return;
+    }
+
+    this.#previewAbort?.abort();
+    const controller = new AbortController();
+    this.#previewAbort = controller;
+    const promise = adminApi.previewMarkup(source, controller.signal);
+    const entry = { source, promise };
+    this.#previewInflight = entry;
     try {
-      const res = await adminApi.previewMarkup(this.#draft.content_markdown);
-      this.#previewHtml = res.html;
+      const res = await promise;
+      if (this.#previewInflight === entry) this.#previewInflight = null;
+      if (controller.signal.aborted || !this.isConnected || this.#draft.content_markdown !== source) return;
+      this.#previewCachedSource = source;
+      this.#previewHtml = res.html || '';
       this.#renderPreviewCard();
     } catch (error) {
-      toast.error(error?.message || ADMIN_COPY.dynamics.previewFailed);
+      if (this.#previewInflight === entry) this.#previewInflight = null;
+      if (controller.signal.aborted || error?.name === 'AbortError' || !this.isConnected) return;
+      if (!background) toast.error(error?.message || ADMIN_COPY.dynamics.previewFailed);
     }
+  }
+
+  async #loadPreview() {
+    clearTimeout(this.#previewTimer);
+    this.#previewTimer = 0;
+    await this.#fetchPreviewForSource(this.#draft.content_markdown, { background: false });
   }
 
   #remainingMediaSlots() {
@@ -650,7 +794,7 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
         }
 
         if (firstSimilar && !summary.aborted) {
-          const classified = classifyMediaList(adminStore.media, adminStore);
+          const classified = classifyMediaList(adminStore.media, adminStore, this.#currentMediaContext());
           const refsText = describeMediaRefs(classified.find((item) => item.id === firstSimilar.id));
           toast.info(ADMIN_COPY.media.similarDynamicToast(firstSimilar.similarity, refsText));
         }
@@ -727,6 +871,7 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
     if (editor && editor.value !== this.#draft.content_markdown) {
       editor.value = this.#draft.content_markdown;
     }
+    this.#schedulePreviewPreload(120);
 
     const moodInput = this.$('#mood-input');
     if (moodInput && moodInput.value !== this.#draft.mood) {
@@ -850,7 +995,13 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
             <yukilog-icon name="sliders" size="13"></yukilog-icon>
             <span>${ADMIN_COPY.punctuation.btnLabel}</span>
           </yukilog-button>
-          <yukilog-segmented value="${this.#mode}" data-role="mode" memory-key="admin:dyn-editor-mode"></yukilog-segmented>
+          <yukilog-segmented
+            value="${this.#mode}"
+            data-role="mode"
+            memory-key="admin:dyn-editor-mode"
+            data-tip="${c.editorModeToggleTip(MODE_TOGGLE_SHORTCUT)}"
+            data-tip-pos="bottom"
+          ></yukilog-segmented>
           <a
             class="public-btn is-hidden"
             id="dyn-public-link"
@@ -994,9 +1145,7 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
       modeSeg.addEventListener(
         'change',
         (e) => {
-          this.#mode = e.detail?.value || 'write';
-          this.#syncModeView();
-          if (this.#mode === 'preview') void this.#loadPreview();
+          this.#setMode(e.detail?.value || 'write');
         },
         { signal: this.signal },
       );
@@ -1022,6 +1171,7 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
       (e) => {
         this.#draft.content_markdown = e.detail?.value ?? '';
         this.#syncCounters();
+        this.#schedulePreviewPreload(750);
         this.#notifyDirty();
       },
       { signal: this.signal },
@@ -1157,7 +1307,7 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
       'click',
       () => {
         if (!picker) return;
-        picker.media = classifyMediaList(adminStore.media, adminStore);
+        picker.media = classifyMediaList(adminStore.media, adminStore, this.#currentMediaContext());
         picker.setSelected(this.#draft.media_ids);
         picker.open = true;
       },

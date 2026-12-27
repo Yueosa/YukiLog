@@ -172,18 +172,26 @@ export class ArticlePreviewStageController {
     this.#syncGridMode();
   }
 
+  syncLayoutNow() {
+    const pane = this.#getPane();
+    if (!pane || pane.classList.contains('is-hidden')) return;
+    this.#lastPaneWidth = pane.clientWidth || 0;
+    this.#syncGridMode();
+    this.#getProse()?.relayout?.();
+    this.relayoutSidenotes();
+  }
+
+  updateScrollStateNow() {
+    this.#updateScrollState();
+  }
+
   onModeChange(isPreview) {
     if (!isPreview) {
       this.closeFrom(0);
       return;
     }
-    requestAnimationFrame(() => {
-      this.#lastPaneWidth = this.#getPane()?.clientWidth || 0;
-      this.#syncGridMode();
-      this.#getProse()?.relayout?.();
-      this.relayoutSidenotes();
-      this.#updateScrollState();
-    });
+    this.syncLayoutNow();
+    this.#updateScrollState();
   }
 
   hasOpenPopover() {

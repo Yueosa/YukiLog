@@ -170,6 +170,10 @@
   display: none;
 }
 
+.preview-box.is-syncing .preview-stage {
+  opacity: 0;
+}
+
 /* 预览刊头（封面图 + 标题 + 摘要） */
 .preview-masthead {
   margin-bottom: var(--yk-space-6);

@@ -1,13 +1,13 @@
 /**
  * LianMarkup (.ly) 智能全角 ↔ 半角标点扫描与转换引擎（纯函数，零 DOM）。
  *
- * 自动保护以下源码区域不被误改：
- * - 顶部 YAML Frontmatter (`--- ... ---`)
- * - 围栏代码块 (``` / ~~~) 与行内代码 (`...`)
+ * 自动保护以下 LianMarkup 源码区域不被误改（LianMarkup 不含 HTML，不设 HTML 注释/标签特例）：
+ * - 顶部 YAML Frontmatter (`--- ... ---`) 与行注释 (`//` / `// ...`)
+ * - 围栏代码块 (```) / 原样块 (~~~) 与行内代码 (`...`)
  * - 块级与行内数学公式 (`$$...$$` / `$...$`)
- * - HTML 注释 (`<!-- ... -->`) 与 HTML 标签 (`<...>`)
- * - URL (`https://...` / `mailto:...`)、链接与媒体目标 `](...)`、属性块 `{#id}` / `{type=...}`
- * - LianMarkup 指令行 (`@toc` / `@grid` / `@card` / `@details` / `@end`)、有序列表编号 `1. `、提示块前缀 `>i` / `>+` / `>!` / `>-`
+ * - 指令行 (`@toc depth=2`)、折叠前缀 (`>>>` / `>>>+` / `<<<`)、卡片组标记 (`::: cards` / `:::`)
+ * - 引用与 Callout 前缀 (`>` / `>?` / `>!` / `>+` / `>x` / `>i`)、任务项 (`- [ ] ` / `- [x] `)、单/多级有序列表编号 (`1. ` / `1.2 `)
+ * - 链接与媒体目标 `](...)`、样式/媒体属性块 `]{.class ...}` / `{type=...}`、标题锚点 `{#id}`、旁注标记 `[^`、反斜杠转义 (`\.` 等) 与 URL
  * - 小数/版本号 (`3.14` / `v1.2.3`)、千分位数字 (`1,000`)、时间/比例 (`12:30` / `16:9`)、英文标识符 (`foo.bar` / `std::vec`) 与英文缩写 (`don't`)
  */
 
@@ -189,21 +189,51 @@ export function findProtectedSpans(text) {
       continue;
     }
 
-    // LianMarkup 指令行（@toc / @grid / @card / @details / @end 等）
+    // LianMarkup 行注释（行首单独 `//` 或 `// `，含容器内缩进；字面 `\//` 不受影响）
+    if (/^\s*\/\/(?:\s|$)/.test(rawLine)) {
+      push(lineStart, lineEnd);
+      lineStart = hasNl ? lineEnd + 1 : len;
+      continue;
+    }
+
+    // LianMarkup 指令行（如 @toc depth=2）
     if (/^\s*@[a-zA-Z][\w-]*/.test(rawLine)) {
       push(lineStart, lineEnd);
       lineStart = hasNl ? lineEnd + 1 : len;
       continue;
     }
 
-    // 提示块标记（>i / >+ / >! / >- / >）
-    const calloutMatch = rawLine.match(/^\s*>[i+!-]?\s*/);
-    if (calloutMatch) {
-      push(lineStart, lineStart + calloutMatch[0].length);
+    // 折叠容器结束符 `<<<` 与起始前缀 `>>>` / `>>>+`
+    if (/^\s*<<<\s*$/.test(rawLine)) {
+      push(lineStart, lineEnd);
+      lineStart = hasNl ? lineEnd + 1 : len;
+      continue;
+    }
+    const foldMatch = rawLine.match(/^\s*>>>\+?\s*/);
+    if (foldMatch) {
+      push(lineStart, lineStart + foldMatch[0].length);
+    } else {
+      // 引用与 Callout 前缀（>? / >! / >+ / >x / >i / >）
+      const calloutMatch = rawLine.match(/^\s*>(?:[?!+xi](?=\s|$))?\s*/);
+      if (calloutMatch) {
+        push(lineStart, lineStart + calloutMatch[0].length);
+      }
     }
 
-    // 有序列表前缀（如 "1. " / "2) "）
-    const olMatch = rawLine.match(/^\s*\d+[.)]\s+/);
+    // 卡片组边界与起始前缀（::: cards [autoplay] / :::）
+    const cardMatch = rawLine.match(/^\s*:::(?:\s+cards(?:\s+autoplay)?)?\s*/);
+    if (cardMatch) {
+      push(lineStart, lineStart + cardMatch[0].length);
+    }
+
+    // 任务列表前缀（- [ ] / - [x] / * [ ] / * [x]）
+    const taskMatch = rawLine.match(/^\s*[-*]\s+\[[ xX]\]\s+/);
+    if (taskMatch) {
+      push(lineStart, lineStart + taskMatch[0].length);
+    }
+
+    // 单级与多级有序列表前缀（如 "1. " / "2) " / "1.2 " / "1.2. "）
+    const olMatch = rawLine.match(/^\s*(?:\d+(?:\.\d+)+\.?|\d+[.)])\s+/);
     if (olMatch) {
       push(lineStart, lineStart + olMatch[0].length);
     }
@@ -220,7 +250,7 @@ export function findProtectedSpans(text) {
   if (inFence) push(fenceStart, len);
   if (inMathBlock) push(mathBlockStart, len);
 
-  // 3. 行内受保护语法：HTML 注释、行内代码、数学公式、URL、链接目标、属性块、旁注符号
+  // 3. 行内受保护语法：反斜杠转义、行内代码、数学公式、链接与媒体目标、样式属性块、旁注前缀、URL
   const blockProtected = mergeSpans(spans);
   const insideBlock = (idx) => isInSpans(blockProtected, idx);
 
@@ -231,14 +261,11 @@ export function findProtectedSpans(text) {
       continue;
     }
 
-    // HTML 注释 <!-- ... -->
-    if (text.startsWith('<!--', i)) {
-      const end = text.indexOf('-->', i + 4);
-      if (end >= 0) {
-        push(i, end + 3);
-        i = end + 3;
-        continue;
-      }
+    // 反斜杠转义字符（如 1\.2 / \? / \!）
+    if (text[i] === '\\' && i + 1 < len && /[.,?!:;()[\]"'\\/*~`$|{}]/.test(text[i + 1])) {
+      push(i, i + 2);
+      i += 2;
+      continue;
     }
 
     // 行内代码 `...`
@@ -308,8 +335,18 @@ export function findProtectedSpans(text) {
       }
     }
 
-    // 旁注 / 脚注标记前缀 [^ 或 ^[
-    if ((text[i] === '[' && text[i + 1] === '^') || (text[i] === '^' && text[i + 1] === '[')) {
+    // LianMarkup 样式属性块：[重点]{.shake .gradient from=#ff6b6b to=#4ecdc4}
+    if (text[i] === ']' && text[i + 1] === '{') {
+      const braceClose = text.indexOf('}', i + 2);
+      if (braceClose > i + 1 && !text.slice(i, braceClose).includes('\n')) {
+        push(i, braceClose + 1);
+        i = braceClose + 1;
+        continue;
+      }
+    }
+
+    // 旁注标记前缀 [^
+    if (text[i] === '[' && text[i + 1] === '^') {
       push(i, i + 2);
       i += 2;
       continue;
@@ -326,16 +363,6 @@ export function findProtectedSpans(text) {
       push(i, j);
       i = j;
       continue;
-    }
-
-    // 简单 HTML 标签 <tag ...> / </tag>
-    if (text[i] === '<' && (ASCII_ALPHA_RE.test(text[i + 1] || '') || text[i + 1] === '/')) {
-      const close = text.indexOf('>', i + 1);
-      if (close > i && close - i < 180 && !text.slice(i, close).includes('\n')) {
-        push(i, close + 1);
-        i = close + 1;
-        continue;
-      }
     }
 
     i += 1;
@@ -497,9 +524,10 @@ export function scanPunctuationConversions(
           if (ASCII_WORD_RE.test(beforeOpen) && !CJK_RE.test(inner)) continue;
         }
       } else if (ch === '[' || ch === ']') {
-        // 保护 Markdown 链接文字框 [label](...) 或 footnote 结束框
-        if (ch === '[' && src.slice(i, lineEnd).includes('](')) continue;
-        if (ch === ']' && (next === '(' || src.slice(loc.lineStart, i).includes('[^') || src.slice(loc.lineStart, i).includes('^['))) {
+        // 保护链接/样式文字框 [label](...) / [label]{...} 或旁注结束框 [^...]
+        const restOfLine = src.slice(i, lineEnd);
+        if (ch === '[' && (restOfLine.includes('](') || restOfLine.includes(']{'))) continue;
+        if (ch === ']' && (next === '(' || next === '{' || src.slice(loc.lineStart, i).includes('[^'))) {
           continue;
         }
       }
