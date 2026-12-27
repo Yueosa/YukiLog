@@ -4,8 +4,8 @@
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  padding: 3px;
+  gap: var(--yk-space-1);
+  padding: var(--yk-space-1);
   border-radius: var(--yk-radius-pill);
   border: 1px solid var(--yk-color-border);
   background: var(--yk-color-surface);
@@ -23,7 +23,7 @@
   background: transparent;
   color: var(--yk-color-ink-muted);
   cursor: pointer;
-  transition: color var(--yk-dur-fast) var(--yk-ease-out), transform 140ms ease;
+  transition: color var(--yk-dur-fast) var(--yk-ease-out), transform var(--yk-dur-fast) ease;
 }
 
 .view-switch button:active {
@@ -35,7 +35,7 @@
 }
 
 .view-switch button[aria-pressed='true'] {
-  color: #ffffff;
+  color: var(--yk-color-white);
 }
 
 .shelf-wrap {
@@ -56,14 +56,14 @@
 .shelf.layout-grid-3 {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   grid-template-rows: repeat(2, minmax(0, 1fr));
-  gap: 18px;
+  gap: var(--yk-space-5);
 }
 
 /* 形态 B：2 列 × 3 行紧凑横卡 */
 .shelf.layout-grid-2 {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   grid-template-rows: repeat(3, minmax(0, 1fr));
-  gap: 16px;
+  gap: var(--yk-space-4);
 }
 
 .card {
@@ -72,27 +72,27 @@
   min-width: 0;
   overflow: hidden;
   border: 1px solid var(--yk-color-border);
-  border-radius: 16px;
+  border-radius: var(--yk-radius-card);
   background: var(--yk-color-surface);
-  box-shadow: 0 2px 10px rgb(28 39 51 / 4%);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--yk-color-ink) 4%, transparent);
   user-select: none;
   -webkit-user-select: none;
   -webkit-user-drag: none;
   transition:
-    transform 280ms cubic-bezier(0.22, 0.61, 0.36, 1),
-    box-shadow 280ms ease,
-    border-color 280ms ease;
+    transform var(--yk-dur-normal) var(--yk-ease-out),
+    box-shadow var(--yk-dur-normal) ease,
+    border-color var(--yk-dur-normal) ease;
 }
 
 .card:hover {
   transform: translateY(-3px);
   border-color: color-mix(in srgb, var(--yk-color-primary) 52%, var(--yk-color-border));
-  box-shadow: 0 18px 34px -18px rgb(74 147 194 / 36%);
+  box-shadow: 0 18px 34px -18px color-mix(in srgb, var(--yk-color-primary-strong) 36%, transparent);
 }
 
 .card:nth-child(even):hover {
   border-color: color-mix(in srgb, var(--yk-color-secondary) 54%, var(--yk-color-border));
-  box-shadow: 0 18px 34px -18px rgb(213 127 149 / 36%);
+  box-shadow: 0 18px 34px -18px color-mix(in srgb, var(--yk-color-secondary-strong) 36%, transparent);
 }
 
 /* 3×2 画报竖卡内部 */
@@ -112,8 +112,8 @@
   flex: none;
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  padding: 13px 16px 12px;
+  gap: var(--yk-space-2);
+  padding: var(--yk-space-3-5) var(--yk-space-4) var(--yk-space-3);
 }
 
 /* 2×3 紧凑横卡内部 */
@@ -132,9 +132,9 @@
 .shelf.layout-grid-2 .card-body {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--yk-space-1-5);
   min-width: 0;
-  padding: 14px 18px 12px;
+  padding: var(--yk-space-3-5) var(--yk-space-5) var(--yk-space-3);
 }
 
 .cover-img,
@@ -143,7 +143,7 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
-  transition: transform 480ms cubic-bezier(0.22, 0.61, 0.36, 1);
+  transition: transform var(--yk-dur-slow) var(--yk-ease-out);
 }
 
 .card:hover .cover-img {
@@ -152,36 +152,36 @@
 
 .cover-cat {
   position: absolute;
-  top: 10px;
-  left: 10px;
-  padding: 3px 10px;
+  top: var(--yk-space-2-5);
+  left: var(--yk-space-2-5);
+  padding: var(--yk-space-1) var(--yk-space-2-5);
   border-radius: var(--yk-radius-pill);
-  background: rgb(18 28 40 / 68%);
-  border: 1px solid rgb(255 255 255 / 20%);
+  background: color-mix(in srgb, var(--yk-color-ink) 68%, transparent);
+  border: 1px solid color-mix(in srgb, var(--yk-color-white) 20%, transparent);
   backdrop-filter: blur(6px);
-  color: #ffffff;
-  font-size: 11px;
+  color: var(--yk-color-white);
+  font-size: var(--yk-text-xs);
   font-weight: 600;
   letter-spacing: 0.06em;
 }
 
 .cover-date {
   position: absolute;
-  top: 10px;
-  right: 10px;
-  padding: 3px 9px;
+  top: var(--yk-space-2-5);
+  right: var(--yk-space-2-5);
+  padding: var(--yk-space-1) var(--yk-space-2-5);
   border-radius: var(--yk-radius-pill);
-  background: rgb(255 255 255 / 88%);
+  background: color-mix(in srgb, var(--yk-color-white) 88%, transparent);
   color: var(--yk-color-ink);
   font-family: var(--yk-font-mono);
-  font-size: 10.5px;
+  font-size: var(--yk-text-2xs);
   font-weight: 600;
 }
 
 .card-title {
   margin: 0;
   font-family: var(--yk-font-serif);
-  font-size: 16.5px;
+  font-size: var(--yk-text-base);
   font-weight: 700;
   line-height: 1.42;
   color: var(--yk-color-ink);
@@ -192,7 +192,7 @@
 }
 
 .shelf.layout-grid-2 .card-title {
-  font-size: 18px;
+  font-size: var(--yk-text-lg);
 }
 
 .card-title span {
@@ -200,7 +200,7 @@
   background-repeat: no-repeat;
   background-size: 0 1.5px;
   background-position: 0 97%;
-  transition: background-size 360ms cubic-bezier(0.22, 0.61, 0.36, 1);
+  transition: background-size var(--yk-dur-slow) var(--yk-ease-out);
 }
 
 .card:hover .card-title span {
@@ -210,7 +210,7 @@
 .card-summary {
   margin: 0;
   color: var(--yk-color-ink-muted);
-  font-size: 12.5px;
+  font-size: var(--yk-text-sm);
   line-height: 1.6;
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -221,12 +221,12 @@
 .card-foot {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--yk-space-2-5);
   margin-top: auto;
-  padding-top: 9px;
+  padding-top: var(--yk-space-2-5);
   border-top: 1px dashed var(--yk-color-border);
   color: var(--yk-color-ink-faint);
-  font-size: 11.5px;
+  font-size: var(--yk-text-xs);
 }
 
 .card-tags {
@@ -242,15 +242,15 @@
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--yk-space-2-5);
   font-family: var(--yk-font-mono);
-  font-size: 11px;
+  font-size: var(--yk-text-xs);
 }
 
 .stat-item {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: var(--yk-space-1);
 }
 
 .pager-wrap {
@@ -272,7 +272,7 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-template-rows: auto;
     height: auto;
-    gap: 16px;
+    gap: var(--yk-space-4);
   }
   .shelf.layout-grid-2 .card,
   .shelf.layout-grid-3 .card {

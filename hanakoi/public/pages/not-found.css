@@ -146,8 +146,8 @@
 
 .sat-star-spark {
   position: absolute;
-  top: -7px;
-  right: 10px;
+  top: calc(var(--yk-space-2) * -1);
+  right: var(--yk-space-2-5);
   font-size: var(--yk-text-xs);
   line-height: 1;
   color: var(--yk-color-secondary-strong);
@@ -260,7 +260,7 @@
 
 .digit-4 {
   font-family: var(--yk-font-sans);
-  font-size: clamp(84px, 14vw, 152px);
+  font-size: clamp(calc(var(--yk-text-2xl) * 3), 14vw, calc(var(--yk-text-2xl) * 5.43));
   font-weight: 800;
   line-height: 0.92;
   letter-spacing: -0.04em;
@@ -339,7 +339,7 @@
 .pat-bubble::after {
   content: '';
   position: absolute;
-  bottom: -6px;
+  bottom: calc(var(--yk-space-1-5) * -1);
   left: 50%;
   width: 10px;
   height: 10px;

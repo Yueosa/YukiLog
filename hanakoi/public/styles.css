@@ -18,16 +18,16 @@ body::before {
   z-index: -1;
   pointer-events: none;
   background-image:
-    radial-gradient(62% 48% at 10% 0%, rgb(126 182 217 / 13%) 0%, transparent 72%),
-    radial-gradient(56% 44% at 92% 10%, rgb(232 164 180 / 11%) 0%, transparent 72%),
-    radial-gradient(50% 45% at 50% 100%, rgb(126 182 217 / 7%) 0%, transparent 75%);
+    radial-gradient(62% 48% at 10% 0%, color-mix(in srgb, var(--yk-color-primary) 13%, transparent) 0%, transparent 72%),
+    radial-gradient(56% 44% at 92% 10%, color-mix(in srgb, var(--yk-color-secondary) 11%, transparent) 0%, transparent 72%),
+    radial-gradient(50% 45% at 50% 100%, color-mix(in srgb, var(--yk-color-primary) 7%, transparent) 0%, transparent 75%);
 }
 
 /* ==================== 首帧 0ms 纯 CSS「夜航启幕」开屏加载幕（JS 就绪后由 <yukilog-prelude> 原位无缝接管） ==================== */
 .yk-boot-prelude {
   position: fixed;
   inset: 0;
-  z-index: 420;
+  z-index: var(--yk-z-prelude);
   display: grid;
   place-items: center;
   overflow: hidden;
@@ -35,9 +35,9 @@ body::before {
   color: var(--yk-color-ink);
   cursor: pointer;
   transition:
-    opacity 540ms cubic-bezier(0.22, 0.61, 0.36, 1),
-    transform 540ms cubic-bezier(0.22, 0.61, 0.36, 1),
-    visibility 540ms;
+    opacity var(--yk-dur-slow) var(--yk-ease-out),
+    transform var(--yk-dur-slow) var(--yk-ease-out),
+    visibility var(--yk-dur-slow);
   will-change: opacity, transform;
 }
 
@@ -100,15 +100,15 @@ body::before {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 20px;
-  padding: 24px;
+  gap: var(--yk-space-5);
+  padding: var(--yk-space-6);
   text-align: center;
 }
 
 .yk-bp-emblem {
   width: 68px;
   height: 68px;
-  animation: yk-bp-pop 700ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation: yk-bp-pop calc(var(--yk-dur-slow) * 1.67) cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
 .yk-bp-orbit {
@@ -117,7 +117,7 @@ body::before {
   stroke-width: 1.4;
   stroke-dasharray: 180;
   stroke-dashoffset: 180;
-  animation: yk-bp-stroke 1.05s cubic-bezier(0.25, 0.7, 0.25, 1) 0.06s forwards;
+  animation: yk-bp-stroke calc(var(--yk-dur-slow) * 2.5) cubic-bezier(0.25, 0.7, 0.25, 1) calc(var(--yk-dur-fast) * 0.4) forwards;
 }
 
 .yk-bp-orbit-accent {
@@ -126,7 +126,7 @@ body::before {
   stroke-width: 1.4;
   stroke-dasharray: 160;
   stroke-dashoffset: 160;
-  animation: yk-bp-stroke 1.05s cubic-bezier(0.25, 0.7, 0.25, 1) 0.18s forwards;
+  animation: yk-bp-stroke calc(var(--yk-dur-slow) * 2.5) cubic-bezier(0.25, 0.7, 0.25, 1) var(--yk-dur-fast) forwards;
 }
 
 .yk-bp-star {
@@ -154,21 +154,21 @@ body::before {
 .yk-bp-title {
   margin: 0;
   font-family: var(--yk-font-serif);
-  font-size: clamp(36px, 6.2vw, 62px);
+  font-size: clamp(calc(var(--yk-text-2xl) * 1.29), 6.2vw, calc(var(--yk-text-2xl) * 2.21));
   font-weight: 700;
   letter-spacing: 0.14em;
   color: var(--yk-color-ink);
-  animation: yk-bp-rise 660ms cubic-bezier(0.2, 0.8, 0.2, 1) 0.1s both;
+  animation: yk-bp-rise calc(var(--yk-dur-slow) * 1.57) cubic-bezier(0.2, 0.8, 0.2, 1) var(--yk-dur-fast) both;
 }
 
 .yk-bp-sub {
-  margin: -6px 0 0;
+  margin: calc(var(--yk-space-1-5) * -1) 0 0;
   font-family: var(--yk-font-mono);
-  font-size: 11px;
+  font-size: var(--yk-text-xs);
   letter-spacing: 0.34em;
   text-transform: uppercase;
   color: var(--yk-color-ink-muted);
-  animation: yk-bp-rise 660ms cubic-bezier(0.2, 0.8, 0.2, 1) 0.2s both;
+  animation: yk-bp-rise calc(var(--yk-dur-slow) * 1.57) cubic-bezier(0.2, 0.8, 0.2, 1) var(--yk-dur-normal) both;
 }
 
 @keyframes yk-bp-rise {
@@ -180,9 +180,9 @@ body::before {
   position: relative;
   width: 176px;
   height: 3px;
-  margin-top: 6px;
+  margin-top: var(--yk-space-1-5);
   overflow: hidden;
-  border-radius: 999px;
+  border-radius: var(--yk-radius-pill);
   background: color-mix(in srgb, var(--yk-color-border) 85%, transparent);
 }
 
@@ -190,9 +190,9 @@ body::before {
   position: absolute;
   inset: 0;
   width: 46%;
-  border-radius: 999px;
+  border-radius: var(--yk-radius-pill);
   background: linear-gradient(90deg, var(--yk-color-primary), var(--yk-color-secondary));
-  animation: yk-bp-sweep 1.25s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+  animation: yk-bp-sweep calc(var(--yk-dur-slow) * 2.98) cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
 }
 
 @keyframes yk-bp-sweep {
@@ -202,10 +202,10 @@ body::before {
 
 .yk-bp-skip {
   position: fixed;
-  right: 26px;
-  bottom: 20px;
+  right: var(--yk-space-6);
+  bottom: var(--yk-space-5);
   font-family: var(--yk-font-mono);
-  font-size: 11px;
+  font-size: var(--yk-text-xs);
   letter-spacing: 0.18em;
   color: var(--yk-color-ink-faint);
 }
