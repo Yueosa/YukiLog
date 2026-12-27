@@ -397,7 +397,7 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: var(--yk-space-1);
 }
 
 .list-row-top {
@@ -541,7 +541,7 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: var(--yk-space-1);
 }
 
 .alert-item-head {

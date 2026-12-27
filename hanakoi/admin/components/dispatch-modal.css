@@ -47,7 +47,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--yk-space-1-5);
-  padding: 3px var(--yk-space-2-5);
+  padding: var(--yk-space-1) var(--yk-space-2-5);
   border-radius: var(--yk-radius-pill);
   font-size: var(--yk-text-xs);
   font-weight: 600;
@@ -72,7 +72,7 @@
 .meta-pill.is-action {
   background: var(--yk-color-surface);
   border: 1px solid var(--yk-color-border);
-  color: var(--yk-color-ink-soft);
+  color: var(--yk-color-ink-muted);
 }
 
 .meta-pill.is-audience {

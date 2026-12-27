@@ -32,7 +32,7 @@
 
 .filter-bar {
   position: relative;
-  z-index: 6;
+  z-index: calc(var(--yk-z-base) + 5);
   flex: none;
   display: flex;
   flex-wrap: wrap;
@@ -351,7 +351,7 @@
 /* ===== Tab 2：双维统计筛选毛玻璃面板 ===== */
 .dispatch-filter-card {
   position: relative;
-  z-index: 6;
+  z-index: calc(var(--yk-z-base) + 5);
   flex: none;
   display: flex;
   flex-direction: column;
@@ -789,7 +789,7 @@ a.batch-title.is-link:hover {
   height: 6px;
   border-radius: 50%;
   background: var(--yk-color-white);
-  animation: yk-reservoir-pulse 1.6s ease-in-out infinite;
+  animation: yk-reservoir-pulse calc(var(--yk-dur-slow) * 3.81) ease-in-out infinite;
 }
 
 .prog-pill.is-reservoir.is-due {
@@ -1035,7 +1035,7 @@ a.batch-title.is-link:hover {
 .showcase-foot {
   position: sticky;
   bottom: 0;
-  z-index: 8;
+  z-index: calc(var(--yk-z-base) + 7);
   margin-top: auto;
   flex: none;
   display: grid;
