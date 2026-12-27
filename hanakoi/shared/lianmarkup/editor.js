@@ -11,6 +11,7 @@ const bundleRelPath = import.meta.url.includes('/shared/lianmarkup/')
 const cm6 = await import(new URL(bundleRelPath, import.meta.url).href);
 
 export const lianMarkupLanguage = cm6.lianMarkupLanguage;
+export { computeFoldMap } from './editor-fold.js';
 
 export function mountLianMarkupEditor(parent, options = {}) {
   const editor = cm6.mountLianMarkupEditor(parent, options);

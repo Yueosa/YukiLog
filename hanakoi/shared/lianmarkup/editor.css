@@ -48,6 +48,26 @@
   min-width: 14px;
 }
 
+:where(#source-editor, .mount) .cm-foldPlaceholder {
+  display: inline-flex;
+  align-items: center;
+  margin: 0 0.35em;
+  padding: 0 0.45em;
+  border: 1px solid var(--line, var(--yk-color-border, #d9ded6));
+  border-radius: var(--yk-radius-xs, 4px);
+  background: var(--yk-color-surface-subtle, #f4f7f9);
+  color: var(--muted, var(--yk-color-ink-muted, #6d7f90));
+  font-size: 0.82em;
+  line-height: 1.45;
+  vertical-align: baseline;
+  cursor: pointer;
+}
+
+:where(#source-editor, .mount) .cm-foldPlaceholder:hover {
+  border-color: var(--blue, var(--yk-color-primary-strong, #4a93c2));
+  color: var(--blue, var(--yk-color-primary-strong, #4a93c2));
+}
+
 :where(#source-editor, .mount) .cm-activeLine,
 :where(#source-editor, .mount) .cm-activeLineGutter {
   background: color-mix(in srgb, var(--blue, var(--yk-color-primary, #80abc4)) 12%, transparent);
@@ -79,6 +99,11 @@
   background: #273645;
   color: #e1e8ef;
   border-color: var(--line, #394859);
+}
+
+[data-color-scheme='dark'] :where(#source-editor, .mount) .cm-foldPlaceholder:hover {
+  border-color: #7eb6d9;
+  color: #7eb6d9;
 }
 
 [data-color-scheme='dark'] :where(#source-editor, .mount) :is(.cm-button, .cm-textfield) {
