@@ -1,129 +1,77 @@
 /**
- * 《夜樱 2048（8×8 扩展版）》纯游戏插件组件：<yukilog-game-2048>
- * - 纯粹游戏核心，不包含任何排行榜面板或 localStorage；
- * - 标准 8×8 单步合并引擎、方向键 / WASD / 触控与指针滑动（≥ 26px）、严格单步 Z 撤回；
- * - 通过标准事件 `arcade-state` / `arcade-gameover` / `arcade-open-leaderboard` 与 `<yukilog-arcade-hub>` 通信。
+ * 《夜樱 2048》暗夜星光琉璃双模升级版插件组件：<yukilog-game-2048>
+ * - 暗夜星海舞台 + 飘落樱瓣 + 透亮发光水晶砖（16 阶色盘覆盖至 65536+，零撞衫）
+ * - 双层持久化 Tile-ID 物理引擎（115ms GPU 滑行 + 果冻弹性合并 + 极速连按优雅 settle 绝不吞键）
+ * - 高 DPI Canvas 2D 碰撞与合成粒子特效层（边缘撞击星光弧 + 回弹星屑 + 樱花粒子爆破 + 冲击波环 + 原地飘分 + 微震屏）
+ * - 4×4 经典 / 8×8 巨盘实时切换（100% 保留 90%/10% 刷块与标准合并计分，完美对接后端双榜反作弊校验）
+ * - 零 localStorage、零原生 title/select、不拦截 Escape 键，完整遵守电玩插件契约。
  */
 
+import '../../../shared/components/segmented.js';
 import { YukilogElement, defineElement, loadStyleSheet } from '../../../shared/core/element.js';
-import { html, renderInto } from '../../../shared/core/html.js';
-import { PUBLIC_COPY } from '../../../shared/copy/public.js';
+import { html } from '../../../shared/core/html.js';
+import { ARCADE_2048_COPY } from '../../../shared/copy/arcade-2048.js';
 import { toast } from '../../../shared/components/toast.js';
 import { formatArcadeNumber } from '../registry.js';
+import { SynthAudio2048 } from './sakura-2048-audio.js';
 
 const sheet = await loadStyleSheet(new URL('./sakura-2048.css', import.meta.url));
 
-const BOARD_SIZE = 8;
-const CELL_COUNT = BOARD_SIZE * BOARD_SIZE;
-const VARIANT_ID = '8x8';
-const SWIPE_THRESHOLD_PX = 26;
+const TAU = Math.PI * 2;
+const SWIPE_THRESHOLD_PX = 24;
 const MAX_DURATION_MS = 86_400_000;
+const SLIDE_IMPACT_MS = 92;
+const SPAWN_REVEAL_MS = 82;
+const DANGER_EMPTY_RATIO = 0.12;
 
-function emptyGrid() {
-  return Array(CELL_COUNT).fill(0);
+const MILESTONE_TIERS = Object.freeze([128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536]);
+
+const MAX_PETALS = 180;
+const MAX_SPARKS = 220;
+const MAX_RINGS = 32;
+const MAX_FLOATERS = 28;
+const MAX_EDGE_ARCS = 12;
+const AMBIENT_STAR_COUNT = 44;
+const AMBIENT_PETAL_COUNT = 10;
+
+function clamp(v, lo, hi) {
+  return Math.max(lo, Math.min(hi, v));
 }
 
-function spawnRandomTile(grid) {
-  const empties = [];
-  for (let i = 0; i < grid.length; i += 1) {
-    if (grid[i] === 0) empties.push(i);
-  }
-  if (!empties.length) return -1;
-  const pick = empties[Math.floor(Math.random() * empties.length)];
-  grid[pick] = Math.random() < 0.9 ? 2 : 4;
-  return pick;
+function rand(lo, hi) {
+  return lo + Math.random() * (hi - lo);
 }
 
-function slideLine(values) {
-  const nonZero = [];
-  for (let i = 0; i < values.length; i += 1) {
-    if (values[i] !== 0) nonZero.push(values[i]);
-  }
-  const line = [];
-  const mergedPositions = [];
-  let gained = 0;
-  let i = 0;
-  while (i < nonZero.length) {
-    if (i + 1 < nonZero.length && nonZero[i] === nonZero[i + 1]) {
-      const merged = nonZero[i] * 2;
-      line.push(merged);
-      mergedPositions.push(line.length - 1);
-      gained += merged;
-      i += 2;
-    } else {
-      line.push(nonZero[i]);
-      i += 1;
-    }
-  }
-  while (line.length < BOARD_SIZE) line.push(0);
-  let changed = false;
-  for (let idx = 0; idx < BOARD_SIZE; idx += 1) {
-    if (line[idx] !== values[idx]) {
-      changed = true;
-      break;
-    }
-  }
-  return { line, mergedPositions, gained, changed };
+function variantToSize(variant) {
+  return variant === '4x4' ? 4 : 8;
 }
 
-function computeMove(grid, direction) {
-  const nextGrid = [...grid];
-  const mergedIndices = new Set();
-  let totalGained = 0;
-  let anyChanged = false;
-
-  for (let outer = 0; outer < BOARD_SIZE; outer += 1) {
-    const indices = [];
-    for (let inner = 0; inner < BOARD_SIZE; inner += 1) {
-      if (direction === 'left') indices.push(outer * BOARD_SIZE + inner);
-      else if (direction === 'right') indices.push(outer * BOARD_SIZE + (BOARD_SIZE - 1 - inner));
-      else if (direction === 'up') indices.push(inner * BOARD_SIZE + outer);
-      else indices.push((BOARD_SIZE - 1 - inner) * BOARD_SIZE + outer);
-    }
-
-    const lineValues = indices.map((idx) => grid[idx]);
-    const { line, mergedPositions, gained, changed } = slideLine(lineValues);
-    if (changed) anyChanged = true;
-    totalGained += gained;
-
-    for (let pos = 0; pos < BOARD_SIZE; pos += 1) {
-      nextGrid[indices[pos]] = line[pos];
-    }
-    for (const pos of mergedPositions) {
-      mergedIndices.add(indices[pos]);
-    }
-  }
-
-  return { nextGrid, mergedIndices, gained: totalGained, changed: anyChanged };
-}
-
-function hasLegalMoves(grid) {
-  for (let r = 0; r < BOARD_SIZE; r += 1) {
-    for (let c = 0; c < BOARD_SIZE; c += 1) {
-      const val = grid[r * BOARD_SIZE + c];
-      if (val === 0) return true;
-      if (c + 1 < BOARD_SIZE && grid[r * BOARD_SIZE + c + 1] === val) return true;
-      if (r + 1 < BOARD_SIZE && grid[(r + 1) * BOARD_SIZE + c] === val) return true;
-    }
-  }
-  return false;
-}
-
-function maxOfGrid(grid) {
-  let best = 0;
-  for (let i = 0; i < grid.length; i += 1) {
-    if (grid[i] > best) best = grid[i];
-  }
-  return best;
+function variantToLabel(variant) {
+  return ARCADE_2048_COPY.variantLabels[variant] || '8×8';
 }
 
 function tileVisualKey(val) {
-  return val > 2048 ? 'super' : String(val);
+  if (val >= 65536) return '65536';
+  return String(val);
 }
 
 function tileDigitBucket(val) {
   const len = String(val).length;
-  return len >= 5 ? '5' : String(len);
+  return len >= 6 ? '6' : String(len);
+}
+
+function boardAuraTier(maxTile) {
+  if (maxTile >= 4096) return 'astral';
+  if (maxTile >= 1024) return 'gold';
+  if (maxTile >= 256) return 'high';
+  if (maxTile >= 64) return 'mid';
+  return 'low';
+}
+
+function tierDisplayName(val) {
+  const names = ARCADE_2048_COPY.tierNames;
+  if (val >= 65536) return names[65536];
+  return names[val] || names[2];
 }
 
 function isTypingTarget(event) {
@@ -145,25 +93,1002 @@ function isTypingTarget(event) {
   return false;
 }
 
+/* ==================== 纯数值 + Tile-ID 物理推演核心（100% 反作弊兼容） ==================== */
+
+function createEmptyTiles(size) {
+  return Array(size * size).fill(null);
+}
+
+function spawnRandomTile(tiles, size, allocId) {
+  const empties = [];
+  for (let i = 0; i < tiles.length; i += 1) {
+    if (tiles[i] === null) empties.push(i);
+  }
+  if (!empties.length) return null;
+  const pick = empties[Math.floor(Math.random() * empties.length)];
+  // 严格保留 90% 出 2、10% 出 4 经典概率
+  const value = Math.random() < 0.9 ? 2 : 4;
+  const tile = {
+    id: allocId(),
+    value,
+    row: Math.floor(pick / size),
+    col: pick % size,
+  };
+  tiles[pick] = tile;
+  return tile;
+}
+
+function lineIndexAt(size, direction, outer, inner) {
+  if (direction === 'left') return outer * size + inner;
+  if (direction === 'right') return outer * size + (size - 1 - inner);
+  if (direction === 'up') return inner * size + outer;
+  return (size - 1 - inner) * size + outer;
+}
+
+function computeTileMove(tiles, size, direction, allocId) {
+  const nextTiles = createEmptyTiles(size);
+  const retiring = [];
+  const merges = [];
+  const edgeHits = [];
+  let gained = 0;
+  let movedCount = 0;
+  let changed = false;
+
+  for (let outer = 0; outer < size; outer += 1) {
+    const entries = [];
+    for (let inner = 0; inner < size; inner += 1) {
+      const idx = lineIndexAt(size, direction, outer, inner);
+      const tile = tiles[idx];
+      if (tile) {
+        entries.push({ tile, origPos: inner });
+      }
+    }
+
+    let writePos = 0;
+    let i = 0;
+    let leadingStationary = null;
+    let secondSlidIntoFirst = false;
+
+    while (i < entries.length) {
+      const targetIdx = lineIndexAt(size, direction, outer, writePos);
+      const dstRow = Math.floor(targetIdx / size);
+      const dstCol = targetIdx % size;
+
+      const cur = entries[i];
+      const next = i + 1 < entries.length ? entries[i + 1] : null;
+
+      if (next && cur.tile.value === next.tile.value) {
+        const mergedVal = cur.tile.value * 2;
+        const mergedTile = {
+          id: allocId(),
+          value: mergedVal,
+          row: dstRow,
+          col: dstCol,
+        };
+        nextTiles[targetIdx] = mergedTile;
+        retiring.push(
+          { id: cur.tile.id, toRow: dstRow, toCol: dstCol },
+          { id: next.tile.id, toRow: dstRow, toCol: dstCol },
+        );
+        const maxDist = Math.max(Math.abs(cur.origPos - writePos), Math.abs(next.origPos - writePos));
+        merges.push({ tile: mergedTile, row: dstRow, col: dstCol, value: mergedVal, dist: maxDist });
+        gained += mergedVal;
+        movedCount += 2;
+        changed = true;
+
+        if (writePos === 0 && maxDist > 0) {
+          edgeHits.push({ row: dstRow, col: dstCol, value: mergedVal, dist: maxDist, direct: true });
+        }
+        writePos += 1;
+        i += 2;
+      } else {
+        const dist = Math.abs(cur.origPos - writePos);
+        const movedTile = {
+          id: cur.tile.id,
+          value: cur.tile.value,
+          row: dstRow,
+          col: dstCol,
+        };
+        nextTiles[targetIdx] = movedTile;
+        if (dist > 0) {
+          changed = true;
+          movedCount += 1;
+          if (writePos === 0) {
+            edgeHits.push({ row: dstRow, col: dstCol, value: movedTile.value, dist, direct: true });
+          } else if (writePos === 1 && leadingStationary) {
+            secondSlidIntoFirst = true;
+          }
+        } else if (writePos === 0) {
+          leadingStationary = movedTile;
+        }
+        writePos += 1;
+        i += 1;
+      }
+    }
+
+    // 若前排已靠墙且紧随方块高速撞上，传递轻微边缘波纹冲击
+    if (leadingStationary && secondSlidIntoFirst) {
+      edgeHits.push({
+        row: leadingStationary.row,
+        col: leadingStationary.col,
+        value: leadingStationary.value,
+        dist: 1,
+        direct: false,
+      });
+    }
+  }
+
+  return { nextTiles, retiring, merges, edgeHits, gained, movedCount, changed };
+}
+
+function collectBlockedEdgeTiles(tiles, size, direction) {
+  const hits = [];
+  for (let outer = 0; outer < size; outer += 1) {
+    const idx = lineIndexAt(size, direction, outer, 0);
+    const tile = tiles[idx];
+    if (tile) {
+      hits.push({ row: tile.row, col: tile.col, value: tile.value, dist: 1, direct: false });
+    }
+  }
+  return hits;
+}
+
+function hasLegalMoves(tiles, size) {
+  for (let r = 0; r < size; r += 1) {
+    for (let c = 0; c < size; c += 1) {
+      const cur = tiles[r * size + c];
+      if (!cur) return true;
+      if (c + 1 < size) {
+        const right = tiles[r * size + c + 1];
+        if (!right || right.value === cur.value) return true;
+      }
+      if (r + 1 < size) {
+        const down = tiles[(r + 1) * size + c];
+        if (!down || down.value === cur.value) return true;
+      }
+    }
+  }
+  return false;
+}
+
+function measureBoardStats(tiles) {
+  let maxTile = 0;
+  let sumAll = 0;
+  let emptyCount = 0;
+  for (let i = 0; i < tiles.length; i += 1) {
+    const t = tiles[i];
+    if (!t) {
+      emptyCount += 1;
+    } else {
+      sumAll += t.value;
+      if (t.value > maxTile) maxTile = t.value;
+    }
+  }
+  return { maxTile, sumAll, emptyCount };
+}
+
+function cloneTiles(tiles) {
+  return tiles.map((t) => (t ? { id: t.id, value: t.value, row: t.row, col: t.col } : null));
+}
+
+/* ==================== 设计 Token 解析与 Canvas 2D 双层粒子特效引擎 ==================== */
+
+function rgbaOf(rgb, alpha) {
+  const a = clamp(alpha, 0, 1);
+  return `rgb(${rgb[0]} ${rgb[1]} ${rgb[2]} / ${a.toFixed(3)})`;
+}
+
+function readTokenPalette() {
+  const cs = getComputedStyle(document.documentElement);
+  const pick = (name) => cs.getPropertyValue(name).trim();
+  const probe = typeof document !== 'undefined' ? document.createElement('canvas') : null;
+  if (probe) {
+    probe.width = 1;
+    probe.height = 1;
+  }
+  const ctx = probe ? probe.getContext('2d', { willReadFrequently: true }) : null;
+  const toRgb = (name) => {
+    const cssColor = pick(name);
+    if (!ctx || !cssColor) return [255, 255, 255];
+    ctx.clearRect(0, 0, 1, 1);
+    ctx.fillStyle = cssColor;
+    ctx.fillRect(0, 0, 1, 1);
+    const data = ctx.getImageData(0, 0, 1, 1).data;
+    return [data[0], data[1], data[2]];
+  };
+  return {
+    white: toRgb('--yk-color-white'),
+    ink: toRgb('--yk-color-on-primary'),
+    bgTop: toRgb('--yk-color-hero-bg-top'),
+    bgBottom: toRgb('--yk-color-hero-bg-bottom'),
+    primary: toRgb('--yk-color-primary'),
+    primarySoft: toRgb('--yk-color-primary-soft'),
+    primaryStrong: toRgb('--yk-color-primary-strong'),
+    secondary: toRgb('--yk-color-secondary'),
+    secondaryStrong: toRgb('--yk-color-secondary-strong'),
+    glow: toRgb('--yk-color-hero-accent-glow'),
+    accent: toRgb('--yk-color-accent'),
+    warn: toRgb('--yk-color-warn'),
+    highlight: toRgb('--yk-color-highlight'),
+    success: toRgb('--yk-color-success'),
+    danger: toRgb('--yk-color-danger'),
+    fontMono: pick('--yk-font-mono') || 'ui-monospace, monospace',
+  };
+}
+
+function paletteForTileValue(val, p) {
+  if (val >= 65536) return [p.primary, p.accent, p.secondaryStrong, p.highlight, p.white];
+  if (val >= 32768) return [p.danger, p.warn, p.highlight, p.white];
+  if (val >= 16384) return [p.highlight, p.primarySoft, p.white, p.warn];
+  if (val >= 8192) return [p.success, p.primary, p.primarySoft, p.white];
+  if (val >= 4096) return [p.accent, p.secondary, p.glow, p.white];
+  if (val >= 256) return [p.highlight, p.warn, p.secondaryStrong, p.white];
+  if (val >= 32) return [p.glow, p.secondary, p.secondaryStrong, p.white];
+  return [p.primary, p.primarySoft, p.white, p.glow];
+}
+
+function drawSakuraPetal(ctx, size) {
+  const w = size * 0.62;
+  const h = size;
+  ctx.beginPath();
+  ctx.moveTo(0, h * 0.48);
+  ctx.bezierCurveTo(-w * 1.15, h * 0.14, -w * 0.92, -h * 0.56, -w * 0.14, -h * 0.56);
+  ctx.lineTo(0, -h * 0.3);
+  ctx.lineTo(w * 0.14, -h * 0.56);
+  ctx.bezierCurveTo(w * 0.92, -h * 0.56, w * 1.15, h * 0.14, 0, h * 0.48);
+  ctx.closePath();
+  ctx.fill();
+}
+
+function drawStar4(ctx, r) {
+  const inner = r * 0.26;
+  ctx.beginPath();
+  ctx.moveTo(0, -r);
+  ctx.lineTo(inner, -inner);
+  ctx.lineTo(r, 0);
+  ctx.lineTo(inner, inner);
+  ctx.lineTo(0, r);
+  ctx.lineTo(-inner, inner);
+  ctx.lineTo(-r, 0);
+  ctx.lineTo(-inner, -inner);
+  ctx.closePath();
+  ctx.fill();
+}
+
+class Sakura2048Vfx {
+  #ambientCanvas;
+  #ambientCtx;
+  #vfxCanvas;
+  #vfxCtx;
+  #palette;
+
+  #w = 0;
+  #h = 0;
+  #dpr = 1;
+  #rafId = 0;
+  #lastTs = 0;
+  #time = 0;
+  #vfxDirty = false;
+  #paused = false;
+
+  #stars = [];
+  #ambientPetals = [];
+  #shootingStar = null;
+  #nextShootAt = 3.2;
+
+  #petals = [];
+  #sparks = [];
+  #rings = [];
+  #edgeArcs = [];
+  #floaters = [];
+
+  constructor(ambientCanvas, vfxCanvas) {
+    this.#ambientCanvas = ambientCanvas;
+    this.#ambientCtx = ambientCanvas.getContext('2d');
+    this.#vfxCanvas = vfxCanvas;
+    this.#vfxCtx = vfxCanvas.getContext('2d');
+    this.#palette = readTokenPalette();
+  }
+
+  setPaused(paused) {
+    this.#paused = Boolean(paused);
+    if (!this.#paused) {
+      this.#lastTs = performance.now();
+    }
+  }
+
+  resize(width, height) {
+    if (width <= 0 || height <= 0) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (Math.abs(width - this.#w) < 1 && Math.abs(height - this.#h) < 1 && dpr === this.#dpr) {
+      return;
+    }
+    this.#w = width;
+    this.#h = height;
+    this.#dpr = dpr;
+
+    for (const canvas of [this.#ambientCanvas, this.#vfxCanvas]) {
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(height * dpr);
+    }
+    this.#seedAmbient();
+  }
+
+  #seedAmbient() {
+    const p = this.#palette;
+    const starTints = [p.white, p.primarySoft, p.glow, p.highlight, p.primary];
+    this.#stars = Array.from({ length: AMBIENT_STAR_COUNT }, () => ({
+      x: Math.random() * this.#w,
+      y: Math.random() * this.#h,
+      r: rand(0.65, 1.85),
+      phase: rand(0, TAU),
+      speed: rand(0.8, 2.3),
+      baseAlpha: rand(0.18, 0.62),
+      color: starTints[Math.floor(Math.random() * starTints.length)],
+    }));
+
+    this.#ambientPetals = Array.from({ length: AMBIENT_PETAL_COUNT }, () => ({
+      x: Math.random() * this.#w,
+      y: Math.random() * this.#h,
+      size: rand(5.2, 9.2),
+      vx: rand(-14, -5),
+      vy: rand(12, 24),
+      rot: rand(0, TAU),
+      vRot: rand(-0.9, 0.9),
+      swayPhase: rand(0, TAU),
+      swayFreq: rand(0.8, 1.6),
+      tumblePhase: rand(0, TAU),
+      alpha: rand(0.18, 0.36),
+      color: Math.random() < 0.65 ? p.glow : p.secondary,
+    }));
+  }
+
+  start() {
+    if (this.#rafId) return;
+    this.#lastTs = performance.now();
+    const tick = (now) => {
+      this.#rafId = requestAnimationFrame(tick);
+      if (this.#paused || document.hidden) {
+        this.#lastTs = now;
+        return;
+      }
+      const dt = Math.min(0.05, Math.max(0.001, (now - this.#lastTs) / 1000));
+      this.#lastTs = now;
+      this.#time += dt;
+      this.#stepAndDrawAmbient(dt);
+      this.#stepAndDrawVfx(dt);
+    };
+    this.#rafId = requestAnimationFrame(tick);
+  }
+
+  clearCombatVfx() {
+    this.#petals.length = 0;
+    this.#sparks.length = 0;
+    this.#rings.length = 0;
+    this.#edgeArcs.length = 0;
+    this.#floaters.length = 0;
+    if (this.#vfxCtx && this.#w > 0 && this.#h > 0) {
+      this.#vfxCtx.setTransform(this.#dpr, 0, 0, this.#dpr, 0, 0);
+      this.#vfxCtx.clearRect(0, 0, this.#w, this.#h);
+    }
+    this.#vfxDirty = false;
+  }
+
+  /** 边缘撞击：在撞击边界亮起流动星光冲击弧，并向内迸溅 6~10 颗回弹星屑火花。 */
+  spawnEdgeImpact(direction, boardBox, hitPoints, isBlocked = false) {
+    if (!boardBox || this.#w <= 0) return;
+    const p = this.#palette;
+    const isHorizontal = direction === 'left' || direction === 'right';
+    const edgePos =
+      direction === 'left'
+        ? boardBox.x
+        : direction === 'right'
+          ? boardBox.x + boardBox.w
+          : direction === 'up'
+            ? boardBox.y
+            : boardBox.y + boardBox.h;
+
+    // 计算沿着该边界被撞击的中心与覆盖跨度
+    let spanStart = isHorizontal ? boardBox.y + boardBox.h * 0.14 : boardBox.x + boardBox.w * 0.14;
+    let spanEnd = isHorizontal ? boardBox.y + boardBox.h * 0.86 : boardBox.x + boardBox.w * 0.86;
+    if (hitPoints.length > 0) {
+      let lo = Infinity;
+      let hi = -Infinity;
+      for (const pt of hitPoints) {
+        const coord = isHorizontal ? pt.cy : pt.cx;
+        if (coord < lo) lo = coord;
+        if (coord > hi) hi = coord;
+      }
+      const pad = Math.max(boardBox.cellSize * 0.65, 28);
+      spanStart = clamp(lo - pad, isHorizontal ? boardBox.y : boardBox.x, isHorizontal ? boardBox.y + boardBox.h : boardBox.x + boardBox.w);
+      spanEnd = clamp(hi + pad, isHorizontal ? boardBox.y : boardBox.x, isHorizontal ? boardBox.y + boardBox.h : boardBox.x + boardBox.w);
+    }
+
+    if (this.#edgeArcs.length >= MAX_EDGE_ARCS) this.#edgeArcs.shift();
+    this.#edgeArcs.push({
+      direction,
+      edgePos,
+      spanStart,
+      spanEnd,
+      age: 0,
+      life: isBlocked ? 0.34 : 0.38,
+      color: isBlocked ? p.glow : p.primary,
+      coreColor: isBlocked ? p.highlight : p.white,
+    });
+
+    // 向棋盘内部方向迸溅 6~10 颗回弹星屑火花
+    const inwardAngle =
+      direction === 'left'
+        ? 0
+        : direction === 'right'
+          ? Math.PI
+          : direction === 'up'
+            ? Math.PI * 0.5
+            : -Math.PI * 0.5;
+
+    const totalSparks = clamp(isBlocked ? 8 : 6 + Math.min(4, hitPoints.length * 2), 6, 12);
+    const anchors =
+      hitPoints.length > 0
+        ? hitPoints
+        : [{ cx: boardBox.x + boardBox.w * 0.5, cy: boardBox.y + boardBox.h * 0.5 }];
+
+    for (let i = 0; i < totalSparks; i += 1) {
+      if (this.#sparks.length >= MAX_SPARKS) this.#sparks.shift();
+      const anchor = anchors[i % anchors.length];
+      const sx =
+        direction === 'left'
+          ? boardBox.x + 2
+          : direction === 'right'
+            ? boardBox.x + boardBox.w - 2
+            : anchor.cx + rand(-boardBox.cellSize * 0.28, boardBox.cellSize * 0.28);
+      const sy =
+        direction === 'up'
+          ? boardBox.y + 2
+          : direction === 'down'
+            ? boardBox.y + boardBox.h - 2
+            : anchor.cy + rand(-boardBox.cellSize * 0.28, boardBox.cellSize * 0.28);
+
+      const angle = inwardAngle + rand(-1.05, 1.05);
+      const speed = rand(82, 220);
+      this.#sparks.push({
+        x: sx,
+        y: sy,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        size: rand(2.2, 4.4),
+        age: 0,
+        life: rand(0.3, 0.52),
+        drag: 0.91,
+        gravity: 34,
+        star: i % 2 === 0,
+        color: i % 3 === 0 ? p.glow : i % 3 === 1 ? p.primary : p.white,
+      });
+    }
+    this.#vfxDirty = true;
+  }
+
+  /** 方块合并碰撞爆破：樱花花瓣 + 星光火花 + 发光冲击波环 + 原地分级飘分。 */
+  spawnMergeBurst(cx, cy, value, cellSize, comboStreak = 1) {
+    if (this.#w <= 0) return;
+    const p = this.#palette;
+    const colors = paletteForTileValue(value, p);
+    const tier = Math.max(1, Math.round(Math.log2(Math.max(4, value))) - 1);
+    const isHigh = value >= 256;
+    const isMythic = value >= 2048;
+
+    // 1. 发光能量冲击波环（256+ 双层星辉，2048+ 三层爆发）
+    if (this.#rings.length >= MAX_RINGS) this.#rings.shift();
+    this.#rings.push({
+      x: cx,
+      y: cy,
+      rStart: cellSize * 0.24,
+      rEnd: cellSize * (isMythic ? 1.85 : isHigh ? 1.48 : 1.15),
+      age: 0,
+      life: isHigh ? 0.48 : 0.38,
+      lineWidth: isMythic ? 4.4 : isHigh ? 3.4 : 2.5,
+      color: colors[0],
+      starburst: value >= 128,
+      bloom: isHigh,
+    });
+
+    if (isHigh) {
+      if (this.#rings.length >= MAX_RINGS) this.#rings.shift();
+      this.#rings.push({
+        x: cx,
+        y: cy,
+        rStart: cellSize * 0.14,
+        rEnd: cellSize * (isMythic ? 1.35 : 1.05),
+        age: -0.055,
+        life: 0.42,
+        lineWidth: 2.2,
+        color: p.white,
+        starburst: isMythic,
+        bloom: false,
+      });
+    }
+
+    // 2. 发光樱花花瓣粒子
+    const petalCount = isMythic ? 18 : isHigh ? 12 : value >= 32 ? 8 : 5;
+    for (let i = 0; i < petalCount; i += 1) {
+      if (this.#petals.length >= MAX_PETALS) this.#petals.shift();
+      const angle = (TAU * i) / petalCount + rand(-0.34, 0.34);
+      const speed = rand(64, isHigh ? 255 : 175) * (0.9 + Math.min(0.4, tier * 0.04));
+      this.#petals.push({
+        x: cx + rand(-4, 4),
+        y: cy + rand(-4, 4),
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - rand(14, 42),
+        size: rand(isHigh ? 6.5 : 5, isHigh ? 11.5 : 8.5),
+        rot: rand(0, TAU),
+        vRot: rand(-5.4, 5.4),
+        tumble: rand(0, TAU),
+        vTumble: rand(3.5, 7.5),
+        age: 0,
+        life: rand(0.55, isHigh ? 1.05 : 0.8),
+        drag: 0.935,
+        gravity: 96,
+        color: colors[i % colors.length],
+      });
+    }
+
+    // 3. 星光火花粒子
+    const sparkCount = isMythic ? 22 : isHigh ? 15 : value >= 32 ? 10 : 7;
+    for (let i = 0; i < sparkCount; i += 1) {
+      if (this.#sparks.length >= MAX_SPARKS) this.#sparks.shift();
+      const angle = rand(0, TAU);
+      const speed = rand(85, isHigh ? 310 : 215);
+      this.#sparks.push({
+        x: cx,
+        y: cy,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        size: rand(2.2, isHigh ? 5.2 : 3.8),
+        age: 0,
+        life: rand(0.32, isHigh ? 0.68 : 0.5),
+        drag: 0.915,
+        gravity: 54,
+        star: i % 2 === 0 || isHigh,
+        color: colors[i % colors.length],
+      });
+    }
+
+    // 4. 原地分级飘分
+    if (this.#floaters.length >= MAX_FLOATERS) this.#floaters.shift();
+    const label = isMythic
+      ? `+${formatArcadeNumber(value)}✦`
+      : isHigh
+        ? `+${formatArcadeNumber(value)}!`
+        : `+${formatArcadeNumber(value)}`;
+    const fontSize = clamp(
+      Math.round(cellSize * (isMythic ? 0.34 : isHigh ? 0.3 : 0.26)),
+      isHigh ? 15 : 12,
+      isMythic ? 28 : isHigh ? 24 : 18,
+    );
+    this.#floaters.push({
+      x: cx,
+      y: cy - cellSize * 0.16,
+      vy: isHigh ? -62 : -48,
+      text: label,
+      fontSize: fontSize + Math.min(3, Math.max(0, comboStreak - 2)),
+      age: 0,
+      life: isHigh ? 0.86 : 0.68,
+      color: isHigh ? p.highlight : value >= 32 ? p.glow : p.primarySoft,
+      isHigh,
+    });
+
+    this.#vfxDirty = true;
+  }
+
+  /** 首次突破里程碑：全盘樱花星辉庆贺喷涌。 */
+  spawnMilestoneCelebration(boardBox, value) {
+    if (!boardBox || this.#w <= 0) return;
+    const p = this.#palette;
+    const colors = paletteForTileValue(value, p);
+    const cx = boardBox.x + boardBox.w * 0.5;
+    const cy = boardBox.y + boardBox.h * 0.36;
+
+    for (let i = 0; i < 34; i += 1) {
+      if (this.#petals.length >= MAX_PETALS) this.#petals.shift();
+      const angle = rand(-Math.PI * 0.92, -Math.PI * 0.08);
+      const speed = rand(110, 320);
+      this.#petals.push({
+        x: cx + rand(-boardBox.w * 0.38, boardBox.w * 0.38),
+        y: cy + rand(-boardBox.h * 0.18, boardBox.h * 0.18),
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        size: rand(7.5, 13),
+        rot: rand(0, TAU),
+        vRot: rand(-4.2, 4.2),
+        tumble: rand(0, TAU),
+        vTumble: rand(3.2, 6.2),
+        age: 0,
+        life: rand(1.1, 1.75),
+        drag: 0.955,
+        gravity: 112,
+        color: colors[i % colors.length],
+      });
+    }
+
+    for (let i = 0; i < 24; i += 1) {
+      if (this.#sparks.length >= MAX_SPARKS) this.#sparks.shift();
+      const angle = rand(0, TAU);
+      const speed = rand(90, 290);
+      this.#sparks.push({
+        x: cx + rand(-boardBox.w * 0.3, boardBox.w * 0.3),
+        y: cy + rand(-boardBox.h * 0.25, boardBox.h * 0.25),
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        size: rand(3, 6),
+        age: 0,
+        life: rand(0.55, 1.0),
+        drag: 0.94,
+        gravity: 40,
+        star: true,
+        color: i % 2 === 0 ? p.highlight : colors[i % colors.length],
+      });
+    }
+    this.#vfxDirty = true;
+  }
+
+  #stepAndDrawAmbient(dt) {
+    const ctx = this.#ambientCtx;
+    if (!ctx || this.#w <= 0 || this.#h <= 0) return;
+
+    ctx.setTransform(this.#dpr, 0, 0, this.#dpr, 0, 0);
+    ctx.clearRect(0, 0, this.#w, this.#h);
+
+    // 1. 轻柔闪烁星海
+    for (const s of this.#stars) {
+      const pulse = 0.55 + 0.45 * Math.sin(this.#time * s.speed + s.phase);
+      ctx.fillStyle = rgbaOf(s.color, s.baseAlpha * pulse);
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.r, 0, TAU);
+      ctx.fill();
+    }
+
+    // 2. 偶发掠过夜空的极轻流星（呼应 2048.webp 天际流星）
+    if (!this.#shootingStar && this.#time >= this.#nextShootAt) {
+      this.#shootingStar = {
+        x: rand(this.#w * 0.14, this.#w * 0.72),
+        y: rand(this.#h * 0.05, this.#h * 0.22),
+        vx: rand(260, 380),
+        vy: rand(95, 150),
+        age: 0,
+        life: rand(0.55, 0.82),
+      };
+      this.#nextShootAt = this.#time + rand(5.5, 10.5);
+    }
+    if (this.#shootingStar) {
+      const st = this.#shootingStar;
+      st.age += dt;
+      st.x += st.vx * dt;
+      st.y += st.vy * dt;
+      const t = st.age / st.life;
+      if (t >= 1) {
+        this.#shootingStar = null;
+      } else {
+        const alpha = Math.sin(t * Math.PI) * 0.58;
+        const tailX = st.x - st.vx * 0.16;
+        const tailY = st.y - st.vy * 0.16;
+        const grad = ctx.createLinearGradient(st.x, st.y, tailX, tailY);
+        grad.addColorStop(0, rgbaOf(this.#palette.white, alpha));
+        grad.addColorStop(0.45, rgbaOf(this.#palette.primary, alpha * 0.55));
+        grad.addColorStop(1, rgbaOf(this.#palette.primary, 0));
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = 1.6;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(st.x, st.y);
+        ctx.lineTo(tailX, tailY);
+        ctx.stroke();
+      }
+    }
+
+    // 3. 10 片极轻慢飘透明樱瓣，不干扰数字阅读
+    for (const pt of this.#ambientPetals) {
+      pt.x += (pt.vx + Math.sin(this.#time * pt.swayFreq + pt.swayPhase) * 11) * dt;
+      pt.y += pt.vy * dt;
+      pt.rot += pt.vRot * dt;
+      pt.tumblePhase += dt * 1.4;
+      if (pt.y > this.#h + 18) {
+        pt.y = -16;
+        pt.x = Math.random() * this.#w;
+      }
+      if (pt.x < -18) pt.x = this.#w + 16;
+      if (pt.x > this.#w + 18) pt.x = -16;
+
+      ctx.save();
+      ctx.translate(pt.x, pt.y);
+      ctx.rotate(pt.rot);
+      ctx.scale(1, 0.52 + 0.48 * Math.abs(Math.cos(pt.tumblePhase)));
+      ctx.fillStyle = rgbaOf(pt.color, pt.alpha);
+      drawSakuraPetal(ctx, pt.size);
+      ctx.restore();
+    }
+  }
+
+  #stepAndDrawVfx(dt) {
+    const ctx = this.#vfxCtx;
+    if (!ctx || this.#w <= 0 || this.#h <= 0) return;
+
+    const hasAny =
+      this.#edgeArcs.length > 0 ||
+      this.#rings.length > 0 ||
+      this.#petals.length > 0 ||
+      this.#sparks.length > 0 ||
+      this.#floaters.length > 0;
+
+    if (!hasAny) {
+      if (this.#vfxDirty) {
+        ctx.setTransform(this.#dpr, 0, 0, this.#dpr, 0, 0);
+        ctx.clearRect(0, 0, this.#w, this.#h);
+        this.#vfxDirty = false;
+      }
+      return;
+    }
+
+    ctx.setTransform(this.#dpr, 0, 0, this.#dpr, 0, 0);
+    ctx.clearRect(0, 0, this.#w, this.#h);
+
+    const frameScale = dt * 60;
+
+    // 1. 边缘撞击流动星光冲击弧（additive 发光）
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = this.#edgeArcs.length - 1; i >= 0; i -= 1) {
+      const arc = this.#edgeArcs[i];
+      arc.age += dt;
+      const t = arc.age / arc.life;
+      if (t >= 1) {
+        this.#edgeArcs.splice(i, 1);
+        continue;
+      }
+      const ease = 1 - Math.pow(1 - t, 3);
+      const alpha = (1 - t) * (1 - t * 0.35);
+      const grow = ease * 28;
+      const a = arc.spanStart - grow;
+      const b = arc.spanEnd + grow;
+      const isHoriz = arc.direction === 'left' || arc.direction === 'right';
+      const inwardSign = arc.direction === 'left' || arc.direction === 'up' ? 1 : -1;
+
+      // 向棋盘内扩散的柔和琉璃冲击晕
+      const washDepth = 22 * (1 - t * 0.4);
+      const washGrad = isHoriz
+        ? ctx.createLinearGradient(arc.edgePos, 0, arc.edgePos + inwardSign * washDepth, 0)
+        : ctx.createLinearGradient(0, arc.edgePos, 0, arc.edgePos + inwardSign * washDepth);
+      washGrad.addColorStop(0, rgbaOf(arc.color, alpha * 0.42));
+      washGrad.addColorStop(1, rgbaOf(arc.color, 0));
+      ctx.fillStyle = washGrad;
+      if (isHoriz) {
+        const x0 = inwardSign > 0 ? arc.edgePos : arc.edgePos - washDepth;
+        ctx.fillRect(x0, a, washDepth, b - a);
+      } else {
+        const y0 = inwardSign > 0 ? arc.edgePos : arc.edgePos - washDepth;
+        ctx.fillRect(a, y0, b - a, washDepth);
+      }
+
+      // 两端渐变消散的外层星辉光弧 + 内层高光细丝
+      const beamGrad = isHoriz
+        ? ctx.createLinearGradient(arc.edgePos, a, arc.edgePos, b)
+        : ctx.createLinearGradient(a, arc.edgePos, b, arc.edgePos);
+      beamGrad.addColorStop(0, rgbaOf(arc.color, 0));
+      beamGrad.addColorStop(0.24, rgbaOf(arc.color, alpha * 0.85));
+      beamGrad.addColorStop(0.5, rgbaOf(arc.coreColor, alpha));
+      beamGrad.addColorStop(0.76, rgbaOf(arc.color, alpha * 0.85));
+      beamGrad.addColorStop(1, rgbaOf(arc.color, 0));
+
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = beamGrad;
+      ctx.lineWidth = 10 * (1 - t * 0.65);
+      ctx.beginPath();
+      if (isHoriz) {
+        ctx.moveTo(arc.edgePos, a);
+        ctx.lineTo(arc.edgePos, b);
+      } else {
+        ctx.moveTo(a, arc.edgePos);
+        ctx.lineTo(b, arc.edgePos);
+      }
+      ctx.stroke();
+
+      ctx.strokeStyle = rgbaOf(arc.coreColor, alpha * 0.95);
+      ctx.lineWidth = 2.6 * (1 - t * 0.6);
+      ctx.beginPath();
+      if (isHoriz) {
+        ctx.moveTo(arc.edgePos, a + (b - a) * 0.14);
+        ctx.lineTo(arc.edgePos, b - (b - a) * 0.14);
+      } else {
+        ctx.moveTo(a + (b - a) * 0.14, arc.edgePos);
+        ctx.lineTo(b - (b - a) * 0.14, arc.edgePos);
+      }
+      ctx.stroke();
+    }
+
+    // 2. 合并能量冲击波环与星芒闪光
+    for (let i = this.#rings.length - 1; i >= 0; i -= 1) {
+      const ring = this.#rings[i];
+      ring.age += dt;
+      if (ring.age < 0) continue;
+      const t = ring.age / ring.life;
+      if (t >= 1) {
+        this.#rings.splice(i, 1);
+        continue;
+      }
+      const ease = 1 - Math.pow(1 - t, 3);
+      const radius = ring.rStart + (ring.rEnd - ring.rStart) * ease;
+      const alpha = (1 - t) * (1 - t * 0.25);
+
+      if (ring.bloom && t < 0.55) {
+        const bloomAlpha = (1 - t / 0.55) * 0.36;
+        const grad = ctx.createRadialGradient(ring.x, ring.y, 0, ring.x, ring.y, radius * 0.9);
+        grad.addColorStop(0, rgbaOf(this.#palette.white, bloomAlpha));
+        grad.addColorStop(0.45, rgbaOf(ring.color, bloomAlpha * 0.72));
+        grad.addColorStop(1, rgbaOf(ring.color, 0));
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(ring.x, ring.y, radius * 0.9, 0, TAU);
+        ctx.fill();
+      }
+
+      ctx.strokeStyle = rgbaOf(ring.color, alpha * 0.9);
+      ctx.lineWidth = Math.max(0.8, ring.lineWidth * (1 - t * 0.72));
+      ctx.beginPath();
+      ctx.arc(ring.x, ring.y, radius, 0, TAU);
+      ctx.stroke();
+
+      if (ring.starburst && t < 0.72) {
+        const starAlpha = (1 - t / 0.72) * 0.78;
+        ctx.save();
+        ctx.translate(ring.x, ring.y);
+        ctx.rotate(t * 0.9);
+        ctx.fillStyle = rgbaOf(this.#palette.white, starAlpha);
+        drawStar4(ctx, radius * 0.44);
+        ctx.restore();
+      }
+    }
+
+    // 3. 星光火花（合并星屑 + 边缘回弹火花）
+    for (let i = this.#sparks.length - 1; i >= 0; i -= 1) {
+      const sp = this.#sparks[i];
+      sp.age += dt;
+      const t = sp.age / sp.life;
+      if (t >= 1) {
+        this.#sparks.splice(i, 1);
+        continue;
+      }
+      const dragPow = Math.pow(sp.drag, frameScale);
+      sp.vx *= dragPow;
+      sp.vy = sp.vy * dragPow + sp.gravity * dt;
+      sp.x += sp.vx * dt;
+      sp.y += sp.vy * dt;
+
+      const alpha = (1 - t) * (1 - t * 0.2);
+      const r = sp.size * (1 - t * 0.45);
+      if (sp.star) {
+        ctx.save();
+        ctx.translate(sp.x, sp.y);
+        ctx.rotate(t * 2.6);
+        ctx.fillStyle = rgbaOf(sp.color, alpha);
+        drawStar4(ctx, r * 1.5);
+        ctx.restore();
+      } else {
+        ctx.strokeStyle = rgbaOf(sp.color, alpha);
+        ctx.lineWidth = Math.max(1.2, r * 0.75);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(sp.x, sp.y);
+        ctx.lineTo(sp.x - sp.vx * 0.032, sp.y - sp.vy * 0.032);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+
+    // 4. 发光樱花花瓣粒子（正常混合 + 细腻轮廓高光）
+    for (let i = this.#petals.length - 1; i >= 0; i -= 1) {
+      const pt = this.#petals[i];
+      pt.age += dt;
+      const t = pt.age / pt.life;
+      if (t >= 1) {
+        this.#petals.splice(i, 1);
+        continue;
+      }
+      const dragPow = Math.pow(pt.drag, frameScale);
+      pt.vx *= dragPow;
+      pt.vy = pt.vy * dragPow + pt.gravity * dt;
+      pt.x += pt.vx * dt + Math.sin(pt.age * 7 + pt.tumble) * 18 * dt;
+      pt.y += pt.vy * dt;
+      pt.rot += pt.vRot * dt;
+      pt.tumble += pt.vTumble * dt;
+
+      const alpha = t < 0.14 ? t / 0.14 : Math.pow(1 - (t - 0.14) / 0.86, 1.3);
+      ctx.save();
+      ctx.translate(pt.x, pt.y);
+      ctx.rotate(pt.rot);
+      ctx.scale(1, 0.42 + 0.58 * Math.abs(Math.cos(pt.tumble)));
+      ctx.fillStyle = rgbaOf(pt.color, alpha * 0.94);
+      drawSakuraPetal(ctx, pt.size * (1 - t * 0.24));
+      ctx.restore();
+    }
+
+    // 5. 原地分级飘分
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (let i = this.#floaters.length - 1; i >= 0; i -= 1) {
+      const fl = this.#floaters[i];
+      fl.age += dt;
+      const t = fl.age / fl.life;
+      if (t >= 1) {
+        this.#floaters.splice(i, 1);
+        continue;
+      }
+      fl.y += fl.vy * (1 - t * 0.65) * dt;
+      const pop = t < 0.2 ? 0.72 + (t / 0.2) * 0.46 : t < 0.36 ? 1.18 - ((t - 0.2) / 0.16) * 0.18 : 1;
+      const alpha = t < 0.15 ? t / 0.15 : Math.pow(1 - (t - 0.15) / 0.85, 1.45);
+
+      ctx.save();
+      ctx.translate(fl.x, fl.y);
+      ctx.scale(pop, pop);
+      ctx.font = `800 ${fl.fontSize}px ${this.#palette.fontMono}`;
+      ctx.lineWidth = fl.isHigh ? 4.2 : 3.2;
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = rgbaOf(this.#palette.bgBottom, alpha * 0.92);
+      ctx.strokeText(fl.text, 0, 0);
+      ctx.fillStyle = rgbaOf(fl.color, alpha);
+      ctx.fillText(fl.text, 0, 0);
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  destroy() {
+    if (this.#rafId) {
+      cancelAnimationFrame(this.#rafId);
+      this.#rafId = 0;
+    }
+    this.clearCombatVfx();
+    this.#stars.length = 0;
+    this.#ambientPetals.length = 0;
+  }
+}
+
+/* ==================== 自定义元素：<yukilog-game-2048> ==================== */
+
 export class YukilogGame2048 extends YukilogElement {
   static styles = [sheet];
   static observedAttributes = ['fullscreen', 'paused'];
 
   #shellMounted = false;
+  #controlsBound = false;
   #paused = false;
 
-  #grid = emptyGrid();
+  #variant = '8x8';
+  #boardSize = 8;
+  #nextTileId = 1;
+  #tiles = createEmptyTiles(8);
   #score = 0;
   #moves = 0;
   #maxTile = 0;
+  #comboStreak = 0;
+  #maxCombo = 0;
+  #unlockedMilestones = new Set();
   #gameOver = false;
   #undoSnapshot = null;
   #startedAt = 0;
-  #newIndices = new Set();
-  #mergedIndices = new Set();
 
+  // 持久化 Tile DOM 映射与在途动画收尾队列
+  #tileDomMap = new Map();
+  #retiringDomNodes = new Set();
+  #pendingRevealNodes = new Set();
+  #pendingFlushCallbacks = [];
+  #animTimers = new Set();
+
+  #milestoneTimer = 0;
+  #calloutTimer = 0;
   #swipeStart = null;
-  #deltaTimers = new Set();
+  #resizeObserver = null;
+
+  #audio = new SynthAudio2048();
+  #vfx = null;
 
   get paused() {
     return this.#paused || this.hasAttribute('paused');
@@ -171,6 +1096,7 @@ export class YukilogGame2048 extends YukilogElement {
   set paused(val) {
     this.#paused = Boolean(val);
     this.toggleAttribute('paused', this.#paused);
+    this.#vfx?.setPaused(this.#paused);
   }
 
   onConnect() {
@@ -180,28 +1106,38 @@ export class YukilogGame2048 extends YukilogElement {
 
   onDisconnect() {
     window.removeEventListener('keydown', this.#onKeyDown);
-    for (const timer of this.#deltaTimers) clearTimeout(timer);
-    this.#deltaTimers.clear();
+    this.#clearAnimTimers();
+    clearTimeout(this.#milestoneTimer);
+    clearTimeout(this.#calloutTimer);
+    this.#milestoneTimer = 0;
+    this.#calloutTimer = 0;
     this.#swipeStart = null;
+    this.#resizeObserver?.disconnect();
+    this.#resizeObserver = null;
+    this.#vfx?.destroy();
+    this.#vfx = null;
+    this.#audio.destroy();
   }
 
   attributeChangedCallback(name, _oldVal, nextVal) {
     if (name === 'paused') {
       this.#paused = nextVal !== null;
+      this.#vfx?.setPaused(this.#paused);
       return;
     }
     if (name === 'fullscreen') return;
     super.attributeChangedCallback(name, _oldVal, nextVal);
   }
 
-  /** 公共插件接口：获取当前状态快照。 */
+  /** 公共插件接口：获取当前状态快照（完全对齐后端 4x4 / 8x8 双榜契约）。 */
   getState() {
-    const c = PUBLIC_COPY.arcade.games.sakura2048;
+    const c = ARCADE_2048_COPY;
     return {
       score: this.#score,
       canSubmit: this.#score > 0,
       canUndo: Boolean(this.#undoSnapshot),
-      variant: VARIANT_ID,
+      variant: this.#variant,
+      variantLabel: variantToLabel(this.#variant),
       durationMs: this.#elapsedMs(),
       meta: {
         maxTile: this.#maxTile,
@@ -217,28 +1153,52 @@ export class YukilogGame2048 extends YukilogElement {
 
   /** 公共插件接口：重新开始一局。 */
   restart() {
+    this.#settlePendingAnimations(false);
+    this.#hideTransientBanners();
+    this.#vfx?.clearCombatVfx();
     this.#initBoardState();
-    this.#renderBoard();
+    this.#rebuildTileLayer({ animateSpawn: true });
+    this.#syncTelemetry();
+    this.#syncGameOverOverlay();
     this.#emitState();
   }
 
-  /** 公共插件接口：执行单步撤回。 */
+  /** 公共插件接口：执行单步撤回（持久化 Tile-ID 丝滑倒流回退）。 */
   undo() {
     if (!this.#undoSnapshot) return;
+    this.#settlePendingAnimations(false);
     const snap = this.#undoSnapshot;
     this.#undoSnapshot = null;
-    this.#grid = snap.grid;
+
+    // 若模式意外变化则切回快照规格
+    if (snap.variant !== this.#variant) {
+      this.#variant = snap.variant;
+      this.#boardSize = variantToSize(this.#variant);
+      this.#applyVariantLayout();
+    }
+
+    this.#tiles = snap.tiles;
     this.#score = snap.score;
     this.#moves = snap.moves;
     this.#maxTile = snap.maxTile;
+    this.#comboStreak = snap.comboStreak;
+    this.#maxCombo = snap.maxCombo;
+    this.#unlockedMilestones = new Set(snap.unlockedMilestones);
     this.#gameOver = false;
-    this.#newIndices = new Set();
-    this.#mergedIndices = new Set();
 
-    this.#renderBoard();
+    this.#audio.playUndo();
+    this.#syncTileLayerFromState();
+    this.#syncTelemetry();
+    this.#syncGameOverOverlay();
     this.#emitState();
-    toast.info(PUBLIC_COPY.arcade.games.sakura2048.undoDoneToast);
+    toast.info(ARCADE_2048_COPY.undoDoneToast);
   }
+
+  #allocTileId = () => {
+    const id = this.#nextTileId;
+    this.#nextTileId += 1;
+    return id;
+  };
 
   #elapsedMs() {
     if (!this.#startedAt) return 0;
@@ -246,58 +1206,195 @@ export class YukilogGame2048 extends YukilogElement {
   }
 
   #initBoardState() {
-    const grid = emptyGrid();
-    const first = spawnRandomTile(grid);
-    const second = spawnRandomTile(grid);
-    this.#grid = grid;
+    const tiles = createEmptyTiles(this.#boardSize);
+    spawnRandomTile(tiles, this.#boardSize, this.#allocTileId);
+    spawnRandomTile(tiles, this.#boardSize, this.#allocTileId);
+    const stats = measureBoardStats(tiles);
+    this.#tiles = tiles;
     this.#score = 0;
     this.#moves = 0;
-    this.#maxTile = maxOfGrid(grid);
+    this.#maxTile = stats.maxTile;
+    this.#comboStreak = 0;
+    this.#maxCombo = 0;
+    this.#unlockedMilestones = new Set();
     this.#gameOver = false;
     this.#undoSnapshot = null;
     this.#startedAt = 0;
-    this.#newIndices = new Set([first, second].filter((idx) => idx >= 0));
-    this.#mergedIndices = new Set();
+  }
+
+  #switchVariant(nextVariant) {
+    if (nextVariant !== '4x4' && nextVariant !== '8x8') return;
+    if (nextVariant === this.#variant) return;
+    this.#audio.unlock();
+    this.#audio.playSwitchMode();
+    this.#settlePendingAnimations(false);
+    this.#hideTransientBanners();
+    this.#vfx?.clearCombatVfx();
+
+    this.#variant = nextVariant;
+    this.#boardSize = variantToSize(nextVariant);
+    this.#initBoardState();
+    this.#applyVariantLayout();
+    this.#rebuildTileLayer({ animateSpawn: true });
+    this.#syncTelemetry();
+    this.#syncGameOverOverlay();
+    this.#emitState();
+
+    const seg = this.$('#seg-variant');
+    if (seg) seg.value = this.#variant;
+    toast.info(ARCADE_2048_COPY.variantSwitchedToast(variantToLabel(this.#variant)));
   }
 
   #emitState() {
     this.emit('arcade-state', this.getState());
   }
 
+  /* ==================== 计时器与在途滑行动画收尾（极速连按零吞键） ==================== */
+
+  #scheduleAnim(fn, delayMs) {
+    const timer = setTimeout(() => {
+      this.#animTimers.delete(timer);
+      fn();
+    }, delayMs);
+    this.#animTimers.add(timer);
+    return timer;
+  }
+
+  #clearAnimTimers() {
+    for (const t of this.#animTimers) clearTimeout(t);
+    this.#animTimers.clear();
+  }
+
+  #settlePendingAnimations(fireRemainingVfx = true) {
+    const hadPending =
+      this.#animTimers.size > 0 ||
+      this.#retiringDomNodes.size > 0 ||
+      this.#pendingRevealNodes.size > 0 ||
+      this.#pendingFlushCallbacks.length > 0;
+    if (!hadPending) return;
+
+    this.#clearAnimTimers();
+
+    for (const node of this.#retiringDomNodes) {
+      node.remove();
+    }
+    this.#retiringDomNodes.clear();
+
+    for (const node of this.#pendingRevealNodes) {
+      node.classList.remove('is-pending-merge', 'is-pending-spawn', 'is-instant');
+    }
+    this.#pendingRevealNodes.clear();
+
+    const callbacks = this.#pendingFlushCallbacks.splice(0);
+    if (fireRemainingVfx) {
+      for (const cb of callbacks) cb();
+    }
+
+    // 强制提交一次几何布局，保证紧接的下一帧物理滑行从正确起点出发
+    const layer = this.$('#tile-layer');
+    if (layer) void layer.offsetWidth;
+  }
+
+  /* ==================== 核心移动、碰撞检测与特效调度 ==================== */
+
   #move(direction) {
     if (this.#gameOver || this.paused) return;
-    const { nextGrid, mergedIndices, gained, changed } = computeMove(this.#grid, direction);
-    if (!changed) return;
+    this.#audio.unlock();
+
+    // 优雅收尾上一步未播完的动画，绝不吞键、绝不残留幽灵方块
+    this.#settlePendingAnimations(true);
+
+    const prevSnapshot = {
+      variant: this.#variant,
+      tiles: cloneTiles(this.#tiles),
+      score: this.#score,
+      moves: this.#moves,
+      maxTile: this.#maxTile,
+      comboStreak: this.#comboStreak,
+      maxCombo: this.#maxCombo,
+      unlockedMilestones: [...this.#unlockedMilestones],
+    };
+
+    const result = computeTileMove(this.#tiles, this.#boardSize, direction, this.#allocTileId);
+
+    // 死墙方向无效滑动：触发方向弹性微震 + 边缘冲击光弧 + 回弹星屑 + 轻闷壁音
+    if (!result.changed) {
+      const blockedTiles = collectBlockedEdgeTiles(this.#tiles, this.#boardSize, direction);
+      this.#bumpBoard(direction, 0.92);
+      this.#audio.playEdgeBump(0.85, true);
+      this.#fireEdgeImpactVfx(direction, blockedTiles, true);
+      return;
+    }
 
     if (!this.#startedAt) {
       this.#startedAt = performance.now();
     }
 
-    // 仅在棋盘确实发生变化时保存单步撤回快照（严格最多连续撤回 1 步）
-    this.#undoSnapshot = {
-      grid: [...this.#grid],
-      score: this.#score,
-      moves: this.#moves,
-      maxTile: this.#maxTile,
-    };
+    // 严格单步撤回快照
+    this.#undoSnapshot = prevSnapshot;
 
-    const spawned = spawnRandomTile(nextGrid);
-    this.#grid = nextGrid;
-    this.#score += gained;
+    const spawned = spawnRandomTile(result.nextTiles, this.#boardSize, this.#allocTileId);
+    const stats = measureBoardStats(result.nextTiles);
+    this.#tiles = result.nextTiles;
+    this.#score += result.gained;
     this.#moves += 1;
-    this.#maxTile = maxOfGrid(nextGrid);
-    this.#newIndices = spawned >= 0 ? new Set([spawned]) : new Set();
-    this.#mergedIndices = mergedIndices;
-    this.#gameOver = !hasLegalMoves(nextGrid);
+    this.#maxTile = stats.maxTile;
 
-    this.#renderBoard();
+    const mergeCount = result.merges.length;
+    if (mergeCount > 0) {
+      this.#comboStreak += 1;
+      if (this.#comboStreak > this.#maxCombo) {
+        this.#maxCombo = this.#comboStreak;
+      }
+    } else {
+      this.#comboStreak = 0;
+    }
+
+    // 检查是否首次解锁高阶里程碑（128 / 256 / 512 / 1024 / 2048 / 4096+）
+    let unlockedMilestone = 0;
+    for (const m of result.merges) {
+      if (
+        (MILESTONE_TIERS.includes(m.value) || m.value > 65536) &&
+        !this.#unlockedMilestones.has(m.value)
+      ) {
+        this.#unlockedMilestones.add(m.value);
+        if (m.value > unlockedMilestone) unlockedMilestone = m.value;
+      }
+    }
+
+    this.#gameOver = !hasLegalMoves(this.#tiles, this.#boardSize);
+
+    // 1. 立即播放轻风滑动音；如有合并，短延迟触发五声音阶错峰琶音
+    this.#audio.playSlide(result.movedCount);
+    if (mergeCount > 0) {
+      this.#audio.playMerges(
+        result.merges.map((m) => m.value),
+        this.#comboStreak,
+        0.042,
+      );
+    }
+
+    // 2. 更新持久化 Tile DOM 坐标触发 115ms 物理滑行
+    this.#animateMoveInDom(direction, result, spawned, unlockedMilestone);
+
+    // 3. 同步遥测带与 HUD 状态
+    this.#syncTelemetry();
     this.#emitState();
-    if (gained > 0) this.#spawnScoreDelta(gained);
+
+    if (mergeCount >= 3) {
+      this.#showMultiMergeCallout(mergeCount);
+    }
 
     if (this.#gameOver) {
+      this.#scheduleAnim(() => {
+        if (!this.isConnected || !this.#gameOver) return;
+        this.#audio.playGameOver();
+        this.#syncGameOverOverlay();
+      }, 240);
       this.emit('arcade-gameover', {
         score: this.#score,
-        variant: VARIANT_ID,
+        variant: this.#variant,
+        variantLabel: variantToLabel(this.#variant),
         durationMs: this.#elapsedMs(),
         meta: {
           maxTile: this.#maxTile,
@@ -307,12 +1404,462 @@ export class YukilogGame2048 extends YukilogElement {
     }
   }
 
+  #animateMoveInDom(direction, result, spawned, unlockedMilestone) {
+    const layer = this.$('#tile-layer');
+    if (!layer) return;
+
+    // A. 将所有被合并消耗的旧方块滑向汇合目标格
+    const retiringNodesThisMove = [];
+    for (const r of result.retiring) {
+      const el = this.#tileDomMap.get(r.id);
+      if (!el) continue;
+      this.#tileDomMap.delete(r.id);
+      el.classList.remove('is-instant');
+      el.classList.add('is-retiring');
+      el.style.setProperty('--row', String(r.toRow));
+      el.style.setProperty('--col', String(r.toCol));
+      this.#retiringDomNodes.add(el);
+      retiringNodesThisMove.push(el);
+    }
+
+    const mergedIdSet = new Set(result.merges.map((m) => m.tile.id));
+
+    // B. 更新所有存续移动方块坐标（保持原 DOM 节点实现丝滑滑行）
+    for (const tile of this.#tiles) {
+      if (!tile) continue;
+      if (spawned && tile.id === spawned.id) continue;
+      if (mergedIdSet.has(tile.id)) continue;
+      const existing = this.#tileDomMap.get(tile.id);
+      if (existing) {
+        existing.classList.remove('is-instant');
+        existing.style.setProperty('--row', String(tile.row));
+        existing.style.setProperty('--col', String(tile.col));
+      } else {
+        const el = this.#createTileDom(tile, { instant: true });
+        layer.append(el);
+        this.#tileDomMap.set(tile.id, el);
+        requestAnimationFrame(() => el.classList.remove('is-instant'));
+      }
+    }
+
+    // C. 预挂载新合成块（暂隐，碰撞瞬间果冻弹开 + 樱花粒子爆破）
+    const pendingMerges = [];
+    for (const m of result.merges) {
+      const el = this.#createTileDom(m.tile, { instant: true, pendingClass: 'is-pending-merge' });
+      el.classList.add('is-merged-wrap');
+      layer.append(el);
+      this.#tileDomMap.set(m.tile.id, el);
+      this.#pendingRevealNodes.add(el);
+      pendingMerges.push({ el, merge: m });
+    }
+
+    // D. 预挂载新随机块（2 / 4）
+    let spawnedEl = null;
+    if (spawned) {
+      spawnedEl = this.#createTileDom(spawned, { instant: true, pendingClass: 'is-pending-spawn' });
+      layer.append(spawnedEl);
+      this.#tileDomMap.set(spawned.id, spawnedEl);
+      this.#pendingRevealNodes.add(spawnedEl);
+    }
+
+    // E. 碰撞瞬间特效与果冻弹出（支持快速连按提前 flush，严格闭包绑定 direction 防错向）
+    let impactFired = false;
+    const fireImpact = () => {
+      if (impactFired) return;
+      impactFired = true;
+
+      // 碰撞瞬间移除汇合旧块，杜绝新块果冻缩放起始帧露边
+      for (const node of retiringNodesThisMove) {
+        this.#retiringDomNodes.delete(node);
+        node.remove();
+      }
+
+      const boardBox = this.#measureBoardBox();
+
+      // 合并块果冻绽放 + 樱花爆破 + 冲击波环 + 原地飘分
+      let maxMergedVal = 0;
+      for (const { el, merge } of pendingMerges) {
+        this.#pendingRevealNodes.delete(el);
+        el.classList.remove('is-pending-merge', 'is-instant');
+        const face = el.firstElementChild;
+        if (face) this.#playTransientFaceAnim(face, 'is-merged');
+        if (merge.value > maxMergedVal) maxMergedVal = merge.value;
+
+        if (boardBox && this.#vfx) {
+          const center = this.#cellCenterInBoard(boardBox, merge.row, merge.col);
+          this.#vfx.spawnMergeBurst(center.cx, center.cy, merge.value, boardBox.cellSize, this.#comboStreak);
+        }
+      }
+
+      const isBigMerge = maxMergedVal >= 256 || result.gained >= 256;
+
+      // 边缘撞击波纹 + 回弹星屑 + 弹性微震 + 闷音
+      if (result.edgeHits.length > 0) {
+        const hasDirect = result.edgeHits.some((h) => h.direct);
+        const strength = hasDirect ? Math.min(1.18, 0.72 + result.edgeHits.length * 0.14) : 0.56;
+        if (!isBigMerge) {
+          this.#bumpBoard(direction, strength);
+        }
+        this.#audio.playEdgeBump(strength, false);
+        this.#fireEdgeImpactVfx(direction, result.edgeHits, false);
+      }
+
+      // 大额合并（≥256）细腻阻尼微震屏 + 暖金闪光
+      if (isBigMerge) {
+        this.#shakeBoard(maxMergedVal >= 2048 ? 1.35 : 1);
+        this.#flashBoard();
+      }
+
+      // 首次突破里程碑横幅 + 全盘樱花庆贺粒子 + 和弦
+      if (unlockedMilestone > 0) {
+        this.#audio.playMilestone(unlockedMilestone);
+        this.#showMilestoneBanner(unlockedMilestone);
+        if (boardBox && this.#vfx) {
+          this.#vfx.spawnMilestoneCelebration(boardBox, unlockedMilestone);
+        }
+      }
+    };
+
+    this.#pendingFlushCallbacks.push(fireImpact);
+    this.#scheduleAnim(fireImpact, SLIDE_IMPACT_MS);
+
+    if (spawnedEl) {
+      this.#scheduleAnim(() => {
+        this.#pendingRevealNodes.delete(spawnedEl);
+        spawnedEl.classList.remove('is-pending-spawn', 'is-instant');
+        const face = spawnedEl.firstElementChild;
+        if (face) this.#playTransientFaceAnim(face, 'is-new');
+      }, SPAWN_REVEAL_MS);
+    }
+  }
+
+  /* ==================== 棋盘几何坐标测量与微震动效（严禁 fill: 'both'） ==================== */
+
+  #measureBoardBox() {
+    const stage = this.$('#game-stage');
+    const inner = this.$('#board-inner');
+    const cells = this.$('#board-cells');
+    if (!stage || !inner || !cells) return null;
+
+    const stageRect = stage.getBoundingClientRect();
+    const innerRect = inner.getBoundingClientRect();
+    if (innerRect.width <= 0 || innerRect.height <= 0) return null;
+
+    const gap = parseFloat(getComputedStyle(cells).columnGap) || 8;
+    const cellSize = (innerRect.width - (this.#boardSize - 1) * gap) / this.#boardSize;
+    return {
+      x: innerRect.left - stageRect.left,
+      y: innerRect.top - stageRect.top,
+      w: innerRect.width,
+      h: innerRect.height,
+      gap,
+      cellSize,
+    };
+  }
+
+  #cellCenterInBoard(box, row, col) {
+    return {
+      cx: box.x + col * (box.cellSize + box.gap) + box.cellSize * 0.5,
+      cy: box.y + row * (box.cellSize + box.gap) + box.cellSize * 0.5,
+    };
+  }
+
+  #fireEdgeImpactVfx(direction, hits, isBlocked) {
+    if (!this.#vfx) return;
+    const box = this.#measureBoardBox();
+    if (!box) return;
+    const points = hits.map((h) => this.#cellCenterInBoard(box, h.row, h.col));
+    this.#vfx.spawnEdgeImpact(direction, box, points, isBlocked);
+  }
+
+  #bumpBoard(direction, strength = 1) {
+    const shell = this.$('#board-shell');
+    if (!shell || typeof shell.animate !== 'function') return;
+    const px = 4 * clamp(strength, 0.5, 1.3);
+    const dx = direction === 'right' ? px : direction === 'left' ? -px : 0;
+    const dy = direction === 'down' ? px : direction === 'up' ? -px : 0;
+    shell.animate(
+      [
+        { transform: 'translate3d(0, 0, 0)' },
+        { transform: `translate3d(${dx.toFixed(2)}px, ${dy.toFixed(2)}px, 0)`, offset: 0.32 },
+        { transform: `translate3d(${(-dx * 0.28).toFixed(2)}px, ${(-dy * 0.28).toFixed(2)}px, 0)`, offset: 0.72 },
+        { transform: 'translate3d(0, 0, 0)' },
+      ],
+      { duration: 175, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'none' },
+    );
+  }
+
+  #shakeBoard(intensity = 1) {
+    const shell = this.$('#board-shell');
+    if (!shell || typeof shell.animate !== 'function') return;
+    const a = 2.5 * clamp(intensity, 0.8, 1.5);
+    shell.animate(
+      [
+        { transform: 'translate3d(0, 0, 0)' },
+        { transform: `translate3d(${a}px, ${-a * 0.65}px, 0)` },
+        { transform: `translate3d(${-a * 0.85}px, ${a * 0.7}px, 0)` },
+        { transform: `translate3d(${a * 0.55}px, ${a * 0.35}px, 0)` },
+        { transform: `translate3d(${-a * 0.3}px, ${-a * 0.25}px, 0)` },
+        { transform: 'translate3d(0, 0, 0)' },
+      ],
+      { duration: 220, easing: 'ease-out', fill: 'none' },
+    );
+  }
+
+  #flashBoard() {
+    const flash = this.$('#board-flash');
+    if (!flash || typeof flash.animate !== 'function') return;
+    flash.animate(
+      [{ opacity: 0 }, { opacity: 0.44, offset: 0.22 }, { opacity: 0 }],
+      { duration: 290, easing: 'ease-out', fill: 'none' },
+    );
+  }
+
+  /* ==================== 持久化 DOM 构建与同步（双层架构） ==================== */
+
+  #applyVariantLayout() {
+    const stage = this.$('#game-stage');
+    const shell = this.$('#board-shell');
+    const inner = this.$('#board-inner');
+    const cellsEl = this.$('#board-cells');
+
+    if (stage) stage.dataset.variant = this.#variant;
+    if (shell) shell.dataset.variant = this.#variant;
+    if (inner) {
+      inner.setAttribute('aria-label', ARCADE_2048_COPY.boardAria(variantToLabel(this.#variant)));
+    }
+    if (cellsEl) {
+      const frag = document.createDocumentFragment();
+      const total = this.#boardSize * this.#boardSize;
+      for (let i = 0; i < total; i += 1) {
+        const cell = document.createElement('div');
+        cell.className = 'cell';
+        frag.append(cell);
+      }
+      cellsEl.replaceChildren(frag);
+    }
+  }
+
+  #createTileDom(tile, { instant = false, pendingClass = '' } = {}) {
+    const wrap = document.createElement('div');
+    wrap.className = `tile-wrap${instant ? ' is-instant' : ''}${pendingClass ? ` ${pendingClass}` : ''}`;
+    wrap.style.setProperty('--row', String(tile.row));
+    wrap.style.setProperty('--col', String(tile.col));
+
+    const face = document.createElement('div');
+    face.className = 'tile-face';
+    face.dataset.tile = tileVisualKey(tile.value);
+    face.dataset.digits = tileDigitBucket(tile.value);
+    face.textContent = String(tile.value);
+    wrap.append(face);
+    return wrap;
+  }
+
+  #playTransientFaceAnim(face, className) {
+    face.classList.remove('is-new', 'is-merged');
+    face.classList.add(className);
+    const cleanup = () => face.classList.remove(className);
+    face.addEventListener('animationend', cleanup, { once: true });
+    this.#scheduleAnim(cleanup, 320);
+  }
+
+  #rebuildTileLayer({ animateSpawn = false } = {}) {
+    const layer = this.$('#tile-layer');
+    if (!layer) return;
+    this.#tileDomMap.clear();
+    this.#retiringDomNodes.clear();
+    this.#pendingRevealNodes.clear();
+
+    const frag = document.createDocumentFragment();
+    for (const tile of this.#tiles) {
+      if (!tile) continue;
+      const el = this.#createTileDom(tile, { instant: true });
+      if (animateSpawn && el.firstElementChild) {
+        this.#playTransientFaceAnim(el.firstElementChild, 'is-new');
+      }
+      frag.append(el);
+      this.#tileDomMap.set(tile.id, el);
+    }
+    layer.replaceChildren(frag);
+    requestAnimationFrame(() => {
+      for (const node of this.#tileDomMap.values()) {
+        node.classList.remove('is-instant');
+      }
+    });
+  }
+
+  /** 撤回时按 Tile-ID 复原位置（存续块丝滑滑回原位，拆分块原地重现）。 */
+  #syncTileLayerFromState() {
+    const layer = this.$('#tile-layer');
+    if (!layer) return;
+
+    const liveIds = new Set();
+    for (const tile of this.#tiles) {
+      if (!tile) continue;
+      liveIds.add(tile.id);
+      const existing = this.#tileDomMap.get(tile.id);
+      if (existing) {
+        existing.classList.remove('is-instant', 'is-retiring', 'is-pending-merge', 'is-pending-spawn');
+        existing.style.setProperty('--row', String(tile.row));
+        existing.style.setProperty('--col', String(tile.col));
+      } else {
+        const el = this.#createTileDom(tile, { instant: true });
+        if (el.firstElementChild) {
+          this.#playTransientFaceAnim(el.firstElementChild, 'is-new');
+        }
+        layer.append(el);
+        this.#tileDomMap.set(tile.id, el);
+        requestAnimationFrame(() => el.classList.remove('is-instant'));
+      }
+    }
+
+    for (const [id, node] of this.#tileDomMap.entries()) {
+      if (!liveIds.has(id)) {
+        node.remove();
+        this.#tileDomMap.delete(id);
+      }
+    }
+  }
+
+  /* ==================== 顶部遥测带、里程碑横幅与终局战绩卡 ==================== */
+
+  #syncTelemetry() {
+    const c = ARCADE_2048_COPY;
+    const stats = measureBoardStats(this.#tiles);
+    const totalCells = this.#boardSize * this.#boardSize;
+    const emptyRatio = stats.emptyCount / Math.max(1, totalCells);
+    const isDanger = emptyRatio <= DANGER_EMPTY_RATIO && !this.#gameOver;
+
+    const shell = this.$('#board-shell');
+    if (shell) {
+      shell.dataset.tier = boardAuraTier(this.#maxTile);
+      shell.dataset.danger = isDanger ? 'true' : 'false';
+    }
+    const dangerPill = this.$('#danger-pill');
+    if (dangerPill) {
+      dangerPill.hidden = !isDanger;
+    }
+
+    // 下一阶夜樱目标进度条
+    const curEl = this.$('#goal-cur');
+    const nextEl = this.$('#goal-next');
+    const fillEl = this.$('#goal-fill');
+    const maxVal = Math.max(2, this.#maxTile);
+    const isMaxed = maxVal >= 65536;
+    const nextGoal = maxVal < 4 ? 8 : maxVal * 2;
+    const pct = isMaxed
+      ? 100
+      : maxVal < 4
+        ? clamp((stats.sumAll / 8) * 100, 10, 96)
+        : clamp(((stats.sumAll - maxVal) / maxVal) * 100, 6, 98);
+
+    if (curEl) curEl.textContent = `${tierDisplayName(maxVal)} ${formatArcadeNumber(maxVal)}`;
+    if (nextEl) {
+      nextEl.textContent = isMaxed
+        ? c.goalMaxed
+        : `${tierDisplayName(nextGoal)} ${formatArcadeNumber(nextGoal)}`;
+    }
+    if (fillEl) {
+      fillEl.style.width = `${pct.toFixed(1)}%`;
+    }
+
+    // 连绽热度徽章
+    const comboEl = this.$('#combo-badge');
+    if (comboEl) {
+      const showCombo = this.#comboStreak >= 2;
+      comboEl.hidden = !showCombo;
+      if (showCombo) {
+        comboEl.textContent = c.comboBadge(this.#comboStreak);
+        comboEl.classList.toggle('is-hot', this.#comboStreak >= 4);
+        comboEl.animate?.(
+          [{ transform: 'scale(0.86)' }, { transform: 'scale(1.12)' }, { transform: 'scale(1)' }],
+          { duration: 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'none' },
+        );
+      }
+    }
+  }
+
+  #showMilestoneBanner(value) {
+    const banner = this.$('#milestone-banner');
+    const textEl = this.$('#milestone-text');
+    if (!banner || !textEl) return;
+    clearTimeout(this.#milestoneTimer);
+    textEl.textContent = ARCADE_2048_COPY.milestoneBanner(tierDisplayName(value), formatArcadeNumber(value));
+    banner.classList.add('is-visible');
+    this.#milestoneTimer = setTimeout(() => {
+      banner.classList.remove('is-visible');
+    }, 1850);
+  }
+
+  #showMultiMergeCallout(mergeCount) {
+    const pill = this.$('#callout-pill');
+    if (!pill) return;
+    clearTimeout(this.#calloutTimer);
+    pill.textContent = ARCADE_2048_COPY.multiMergeCallout(mergeCount);
+    pill.classList.add('is-visible');
+    this.#calloutTimer = setTimeout(() => {
+      pill.classList.remove('is-visible');
+    }, 1100);
+  }
+
+  #hideTransientBanners() {
+    clearTimeout(this.#milestoneTimer);
+    clearTimeout(this.#calloutTimer);
+    this.$('#milestone-banner')?.classList.remove('is-visible');
+    this.$('#callout-pill')?.classList.remove('is-visible');
+  }
+
+  #syncGameOverOverlay() {
+    const overlay = this.$('#board-overlay');
+    if (!overlay) return;
+    overlay.hidden = !this.#gameOver;
+    if (!this.#gameOver) return;
+
+    const c = ARCADE_2048_COPY;
+    const descEl = this.$('#overlay-desc');
+    const rankEl = this.$('#overlay-rank-val');
+    const maxTileEl = this.$('#overlay-max-tile');
+    const maxComboEl = this.$('#overlay-max-combo');
+    const movesEl = this.$('#overlay-moves');
+
+    if (descEl) {
+      descEl.textContent = c.gameOverSubtitle(variantToLabel(this.#variant), formatArcadeNumber(this.#score));
+    }
+    if (rankEl) rankEl.textContent = c.rankTitle(this.#maxTile);
+    if (maxTileEl) maxTileEl.textContent = formatArcadeNumber(this.#maxTile);
+    if (maxComboEl) maxComboEl.textContent = c.recapComboValue(this.#maxCombo);
+    if (movesEl) movesEl.textContent = formatArcadeNumber(this.#moves);
+  }
+
+  #toggleMute() {
+    const c = ARCADE_2048_COPY;
+    const nextMuted = this.#audio.toggleMuted();
+    const btn = this.$('#btn-audio');
+    if (btn) {
+      btn.classList.toggle('is-muted', nextMuted);
+      const tip = nextMuted ? c.audioOffTip : c.audioOnTip;
+      btn.setAttribute('data-tip', tip);
+      btn.setAttribute('aria-label', tip);
+      btn.setAttribute('aria-pressed', nextMuted ? 'true' : 'false');
+    }
+  }
+
+  /* ==================== 键盘与指针滑动操控（绝不拦截 Escape） ==================== */
+
   #onKeyDown = (event) => {
     if (this.paused) return;
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     if (isTypingTarget(event)) return;
 
     const key = event.key;
+    if (key === 'm' || key === 'M') {
+      if (!event.repeat) {
+        event.preventDefault();
+        this.#toggleMute();
+      }
+      return;
+    }
+
     if (key === 'z' || key === 'Z') {
       if (!event.repeat && this.#undoSnapshot) {
         event.preventDefault();
@@ -334,83 +1881,115 @@ export class YukilogGame2048 extends YukilogElement {
     this.#move(dir);
   };
 
-  #spawnScoreDelta(delta) {
-    const host = this.$('#score-delta-host');
-    if (!host) return;
-    const el = document.createElement('span');
-    el.className = 'score-delta';
-    el.textContent = `+${formatArcadeNumber(delta)}`;
-    host.append(el);
-    const cleanup = () => {
-      el.remove();
-      clearTimeout(timer);
-      this.#deltaTimers.delete(timer);
-    };
-    const timer = setTimeout(cleanup, 900);
-    this.#deltaTimers.add(timer);
-    el.addEventListener('animationend', cleanup, { once: true });
-  }
-
-  #renderBoard() {
-    const gridEl = this.$('#board-grid');
-    if (!gridEl) return;
-    const c = PUBLIC_COPY.arcade.games.sakura2048;
-
-    renderInto(
-      gridEl,
-      html`
-        ${this.#grid.map((val, idx) => {
-          if (!val) return html`<div class="cell"></div>`;
-          const popCls = this.#newIndices.has(idx)
-            ? ' is-new'
-            : this.#mergedIndices.has(idx)
-              ? ' is-merged'
-              : '';
-          return html`
-            <div class="cell">
-              <div
-                class="tile${popCls}"
-                data-tile="${tileVisualKey(val)}"
-                data-digits="${tileDigitBucket(val)}"
-              >${val}</div>
-            </div>
-          `;
-        })}
-      `,
-    );
-
-    const overlay = this.$('#board-overlay');
-    const overlayDesc = this.$('#overlay-desc');
-    if (overlay) {
-      overlay.hidden = !this.#gameOver;
-    }
-    if (overlayDesc && this.#gameOver) {
-      overlayDesc.textContent = c.gameOverDesc(formatArcadeNumber(this.#score), this.#maxTile);
-    }
-  }
+  /* ==================== 持久化外壳模板与挂载 ==================== */
 
   template() {
     if (this.#shellMounted) return null;
     this.#shellMounted = true;
-    const c = PUBLIC_COPY.arcade.games.sakura2048;
+    const c = ARCADE_2048_COPY;
 
     return html`
-      <div class="game-stage">
-        <div class="board-shell">
-          <span class="score-delta-host" id="score-delta-host" aria-hidden="true"></span>
+      <div class="game-stage" id="game-stage" data-variant="${this.#variant}">
+        <canvas class="stage-ambient-canvas" id="ambient-canvas" aria-hidden="true"></canvas>
+
+        <div class="milestone-banner" id="milestone-banner" role="status" aria-live="polite">
+          <span class="milestone-kicker">${c.milestoneKicker}</span>
+          <span class="milestone-text" id="milestone-text"></span>
+        </div>
+        <div class="callout-pill" id="callout-pill" aria-hidden="true"></div>
+
+        <header class="telemetry-bar">
+          <div class="telemetry-left">
+            <yukilog-segmented
+              id="seg-variant"
+              tone="ink"
+              memory-key="arcade-2048-variant"
+              value="${this.#variant}"
+              aria-label="${c.variantAria}"
+            ></yukilog-segmented>
+          </div>
+
+          <div class="telemetry-center">
+            <div class="goal-pill" role="region" aria-label="${c.goalAria}">
+              <div class="goal-head">
+                <span class="goal-cur" id="goal-cur"></span>
+                <span class="goal-arrow" aria-hidden="true">${c.goalArrow}</span>
+                <span class="goal-next" id="goal-next"></span>
+              </div>
+              <div class="goal-track">
+                <div class="goal-fill" id="goal-fill"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="telemetry-right">
+            <span class="combo-badge" id="combo-badge" hidden></span>
+            <span
+              class="danger-pill"
+              id="danger-pill"
+              hidden
+              data-tip="${c.dangerTip}"
+              data-tip-pos="bottom"
+              aria-label="${c.dangerTip}"
+            >!</span>
+            <button
+              type="button"
+              class="stage-icon-btn"
+              id="btn-audio"
+              data-tip="${c.audioOnTip}"
+              data-tip-pos="bottom"
+              aria-label="${c.audioOnTip}"
+              aria-pressed="false"
+            >
+              <yukilog-icon name="music" size="15"></yukilog-icon>
+              <span class="mute-slash" aria-hidden="true"></span>
+            </button>
+          </div>
+        </header>
+
+        <div class="board-shell" id="board-shell" data-variant="${this.#variant}" data-tier="low">
+          <div class="board-flash" id="board-flash" aria-hidden="true"></div>
+
           <div
-            class="board-grid"
-            id="board-grid"
+            class="board-inner"
+            id="board-inner"
             role="application"
-            aria-label="${c.boardAria}"
-          ></div>
+            aria-label="${c.boardAria(variantToLabel(this.#variant))}"
+          >
+            <div class="board-cells" id="board-cells"></div>
+            <div class="tile-layer" id="tile-layer"></div>
+          </div>
 
           <div class="board-overlay" id="board-overlay" hidden>
             <div class="overlay-card">
-              <h3 class="overlay-title">${c.gameOverTitle}</h3>
-              <p class="overlay-desc" id="overlay-desc"></p>
+              <div class="overlay-head">
+                <h3 class="overlay-title">${c.gameOverTitle}</h3>
+                <p class="overlay-desc" id="overlay-desc"></p>
+              </div>
+
+              <div class="overlay-rank-pill">
+                <span class="overlay-rank-label">${c.recapRankLabel}</span>
+                <span id="overlay-rank-val"></span>
+              </div>
+
+              <div class="overlay-stats">
+                <div class="overlay-stat">
+                  <span class="overlay-stat-k">${c.recapMaxTileLabel}</span>
+                  <span class="overlay-stat-v" id="overlay-max-tile">0</span>
+                </div>
+                <div class="overlay-stat">
+                  <span class="overlay-stat-k">${c.recapMaxComboLabel}</span>
+                  <span class="overlay-stat-v" id="overlay-max-combo">—</span>
+                </div>
+                <div class="overlay-stat">
+                  <span class="overlay-stat-k">${c.recapMovesLabel}</span>
+                  <span class="overlay-stat-v" id="overlay-moves">0</span>
+                </div>
+              </div>
+
               <div class="overlay-actions">
                 <yukilog-button id="btn-overlay-submit" tone="primary" size="md" pill>
+                  <yukilog-icon name="trophy" size="14"></yukilog-icon>
                   <span>${c.gameOverSubmitBtn}</span>
                 </yukilog-button>
                 <yukilog-button id="btn-overlay-restart" tone="secondary" size="md" pill>
@@ -423,33 +2002,92 @@ export class YukilogGame2048 extends YukilogElement {
         </div>
 
         <p class="board-legend">${c.controlsLegend}</p>
+
+        <canvas class="vfx-canvas" id="vfx-canvas" aria-hidden="true"></canvas>
       </div>
     `;
   }
 
   onRendered() {
-    this.#renderBoard();
+    if (this.#controlsBound) return;
+    this.#controlsBound = true;
+    const opts = { signal: this.signal };
+    const c = ARCADE_2048_COPY;
+
+    // 1. 初始化双层网格与首局水晶方块
+    this.#applyVariantLayout();
+    this.#rebuildTileLayer({ animateSpawn: true });
+    this.#syncTelemetry();
+    this.#syncGameOverOverlay();
     this.#emitState();
 
-    this.$('#btn-overlay-restart')?.addEventListener('click', () => this.restart(), {
-      signal: this.signal,
-    });
+    // 2. 初始化 Canvas 2D 远景星海 + 碰撞粒子特效引擎
+    const stageEl = this.$('#game-stage');
+    const ambientCanvas = this.$('#ambient-canvas');
+    const vfxCanvas = this.$('#vfx-canvas');
+    if (stageEl && ambientCanvas && vfxCanvas) {
+      this.#vfx = new Sakura2048Vfx(ambientCanvas, vfxCanvas);
+      const syncSize = () => {
+        const rect = stageEl.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          this.#vfx?.resize(rect.width, rect.height);
+        }
+      };
+      syncSize();
+      if (typeof ResizeObserver === 'function') {
+        this.#resizeObserver = new ResizeObserver(syncSize);
+        this.#resizeObserver.observe(stageEl);
+      }
+      this.#vfx.start();
+    }
+
+    // 3. 绑定 4×4 / 8×8 模式切换胶囊
+    const seg = this.$('#seg-variant');
+    if (seg) {
+      seg.options = c.variantOptions;
+      seg.value = this.#variant;
+      seg.addEventListener(
+        'change',
+        (event) => {
+          event.stopPropagation();
+          const next = event.detail?.value;
+          if (next) this.#switchVariant(next);
+          seg.blur?.();
+        },
+        opts,
+      );
+    }
+
+    // 4. 绑定静音按钮与终局按钮
+    const audioBtn = this.$('#btn-audio');
+    audioBtn?.addEventListener(
+      'click',
+      () => {
+        this.#toggleMute();
+        audioBtn.blur();
+      },
+      opts,
+    );
+
+    this.$('#btn-overlay-restart')?.addEventListener('click', () => this.restart(), opts);
     this.$('#btn-overlay-submit')?.addEventListener(
       'click',
       () => this.emit('arcade-open-leaderboard', { focusInput: true }),
-      { signal: this.signal },
+      opts,
     );
 
-    const boardGrid = this.$('#board-grid');
-    if (boardGrid) {
-      boardGrid.addEventListener(
+    // 5. 绑定触控与指针滑动手势
+    const boardInner = this.$('#board-inner');
+    if (boardInner) {
+      boardInner.addEventListener(
         'pointerdown',
         (event) => {
-          if (this.paused) return;
+          if (this.paused || this.#gameOver) return;
           if (event.pointerType === 'mouse' && event.button !== 0) return;
+          this.#audio.unlock();
           this.#swipeStart = { id: event.pointerId, x: event.clientX, y: event.clientY };
         },
-        { signal: this.signal },
+        opts,
       );
 
       const onPointerEnd = (event) => {
@@ -457,16 +2095,14 @@ export class YukilogGame2048 extends YukilogElement {
         const dx = event.clientX - this.#swipeStart.x;
         const dy = event.clientY - this.#swipeStart.y;
         this.#swipeStart = null;
-        if (this.paused) return;
+        if (this.paused || this.#gameOver) return;
         if (Math.max(Math.abs(dx), Math.abs(dy)) < SWIPE_THRESHOLD_PX) return;
-        if (Math.abs(dx) >= Math.abs(dy)) {
-          this.#move(dx > 0 ? 'right' : 'left');
-        } else {
-          this.#move(dy > 0 ? 'down' : 'up');
-        }
+        const dir =
+          Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up';
+        this.#move(dir);
       };
 
-      window.addEventListener('pointerup', onPointerEnd, { signal: this.signal });
+      window.addEventListener('pointerup', onPointerEnd, opts);
       window.addEventListener(
         'pointercancel',
         (event) => {
@@ -474,7 +2110,7 @@ export class YukilogGame2048 extends YukilogElement {
             this.#swipeStart = null;
           }
         },
-        { signal: this.signal },
+        opts,
       );
     }
   }

@@ -1,235 +1,978 @@
-/* 《夜樱 2048（8×8 扩展版）》纯游戏插件样式（100% 消费 --yk-* 设计 Token，零原始色值） */
+/* 《夜樱 2048》暗夜星光琉璃双模升级版样式（100% 消费 --yk-* Token 与 color-mix()，严禁任何原始色值） */
 
 :host {
+  --yk-color-ink: var(--yk-color-ink-inverse);
+  --yk-color-ink-muted: color-mix(in srgb, var(--yk-color-ink-inverse) 72%, transparent);
+  --yk-color-ink-faint: color-mix(in srgb, var(--yk-color-ink-inverse) 50%, transparent);
+  --yk-color-surface: color-mix(in srgb, var(--yk-color-hero-glass) 90%, var(--yk-color-sidebar-surface));
+  --yk-color-surface-subtle: color-mix(in srgb, var(--yk-color-hero-glass) 78%, var(--yk-color-hero-bg-bottom));
+  --yk-color-surface-muted: color-mix(in srgb, var(--yk-color-ink-inverse) 10%, var(--yk-color-hero-bg-bottom));
+  --yk-color-border: var(--yk-color-hero-glass-border);
+  --yk-color-border-strong: color-mix(in srgb, var(--yk-color-ink-inverse) 26%, transparent);
   display: flex;
-  align-items: center;
-  justify-content: center;
   width: 100%;
   height: 100%;
+  min-height: 0;
+  color: var(--yk-color-ink-inverse);
 }
 
+yukilog-segmented,
+yukilog-button[tone='ink'] {
+  --yk-color-ink: var(--yk-color-primary-strong);
+}
+
+yukilog-badge {
+  --yk-color-primary-strong: var(--yk-color-primary);
+  --yk-color-secondary-strong: var(--yk-color-secondary);
+  --yk-color-warn: var(--yk-color-highlight);
+}
+
+/* ===== 暗夜樱海全幅舞台 ===== */
 .game-stage {
+  --board-w: min(calc(100dvh - 196px), calc(100vw - var(--yk-space-12)), 632px);
+  --tile-slide-dur: 115ms;
+
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: var(--yk-space-3);
-  max-width: 100%;
-  max-height: 100%;
-}
-
-/* ===== 8×8 玻璃棋盘（宽裕全屏视口缩放，零纵向滚动条） ===== */
-.board-shell {
-  position: relative;
-  width: min(74dvh, calc(100vw - var(--yk-space-8)), 700px);
-  padding: var(--yk-space-3);
-  border: 1px solid color-mix(in srgb, var(--yk-color-primary) 28%, var(--yk-color-border));
+  gap: var(--yk-space-2-5);
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: var(--yk-space-3) var(--yk-space-4);
   border-radius: var(--yk-radius-lg);
-  background: linear-gradient(
-    145deg,
-    color-mix(in srgb, var(--yk-color-primary-soft) 56%, var(--yk-color-surface-muted)),
-    color-mix(in srgb, var(--yk-color-secondary-soft) 48%, var(--yk-color-surface-muted))
-  );
+  border: 1px solid color-mix(in srgb, var(--yk-color-primary) 26%, var(--yk-color-hero-glass-border));
+  background:
+    radial-gradient(
+      ellipse 68% 46% at 50% 8%,
+      color-mix(in srgb, var(--yk-color-accent) 20%, transparent) 0%,
+      transparent 72%
+    ),
+    radial-gradient(
+      ellipse 52% 44% at 16% 26%,
+      color-mix(in srgb, var(--yk-color-primary) 22%, transparent) 0%,
+      transparent 74%
+    ),
+    radial-gradient(
+      ellipse 56% 48% at 86% 78%,
+      color-mix(in srgb, var(--yk-color-secondary) 22%, transparent) 0%,
+      transparent 74%
+    ),
+    radial-gradient(
+      circle at 50% 54%,
+      color-mix(in srgb, var(--yk-color-primary-strong) 14%, transparent) 0%,
+      transparent 56%
+    ),
+    linear-gradient(
+      172deg,
+      var(--yk-color-hero-bg-top) 0%,
+      color-mix(in srgb, var(--yk-color-hero-bg-top) 48%, var(--yk-color-hero-bg-bottom)) 48%,
+      var(--yk-color-hero-bg-bottom) 100%
+    );
   box-shadow:
-    inset 0 1px 0 var(--yk-color-white),
-    var(--yk-shadow-md);
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 14%, transparent),
+    var(--yk-shadow-lg);
+  overflow: hidden;
+  isolation: isolate;
 }
 
-.score-delta-host {
+.game-stage[data-variant='4x4'] {
+  --board-w: min(calc(100dvh - 196px), calc(100vw - var(--yk-space-12)), 520px);
+}
+
+/* 舞台远景星海与柔和樱吹雪画布（置于棋盘后方） */
+.stage-ambient-canvas {
   position: absolute;
   inset: 0;
-  z-index: calc(var(--yk-z-base) + 1);
+  z-index: 0;
+  width: 100%;
+  height: 100%;
   pointer-events: none;
-  overflow: visible;
 }
 
-.score-delta {
+/* 棋盘碰撞/合并粒子与冲击波前景画布（置于棋盘前方，允许星屑自由迸溅出框） */
+.vfx-canvas {
   position: absolute;
-  top: var(--yk-space-2);
-  right: var(--yk-space-4);
+  inset: 0;
+  z-index: 6;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+/* ===== 顶部精致暗夜遥测带 ===== */
+.telemetry-bar {
+  position: relative;
+  z-index: 3;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--yk-space-2-5);
+  width: min(max(var(--board-w), 520px), 100%);
+  min-width: 0;
+}
+
+.telemetry-left {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--yk-space-2);
+}
+
+.telemetry-center {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  justify-content: center;
+}
+
+.telemetry-right {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--yk-space-2);
+}
+
+/* 下一阶夜樱目标进度胶囊 */
+.goal-pill {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yk-space-1);
+  width: min(252px, 100%);
+  min-width: 0;
+  padding: var(--yk-space-1-5) var(--yk-space-3);
+  border-radius: var(--yk-radius-md);
+  border: 1px solid var(--yk-color-hero-glass-border);
+  background: color-mix(in srgb, var(--yk-color-hero-glass) 88%, var(--yk-color-sidebar-surface));
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 10%, transparent);
+}
+
+.goal-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--yk-space-2);
+  font-size: var(--yk-text-2xs);
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.goal-cur {
+  color: var(--yk-color-sidebar-muted);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.goal-arrow {
+  color: var(--yk-color-hero-accent-glow);
+  opacity: 0.78;
+}
+
+.goal-next {
+  font-family: var(--yk-font-mono);
+  font-weight: 700;
+  color: var(--yk-color-highlight);
+  font-variant-numeric: tabular-nums;
+}
+
+.goal-track {
+  position: relative;
+  width: 100%;
+  height: 5px;
+  border-radius: var(--yk-radius-pill);
+  background: color-mix(in srgb, var(--yk-color-white) 10%, var(--yk-color-hero-bg-bottom));
+  overflow: hidden;
+}
+
+.goal-fill {
+  height: 100%;
+  width: 8%;
+  border-radius: var(--yk-radius-pill);
+  background: linear-gradient(
+    90deg,
+    var(--yk-color-primary),
+    var(--yk-color-hero-accent-glow),
+    var(--yk-color-highlight)
+  );
+  box-shadow: 0 0 10px color-mix(in srgb, var(--yk-color-hero-accent-glow) 64%, transparent);
+  transition: width var(--yk-dur-normal) var(--yk-ease-out);
+}
+
+/* 连绽热度徽章 */
+.combo-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--yk-space-1);
   padding: var(--yk-space-1) var(--yk-space-2-5);
   border-radius: var(--yk-radius-pill);
-  background: var(--yk-color-surface-glass);
-  border: 1px solid color-mix(in srgb, var(--yk-color-secondary) 44%, var(--yk-color-border));
-  box-shadow: var(--yk-shadow-xs);
+  border: 1px solid color-mix(in srgb, var(--yk-color-hero-accent-glow) 56%, transparent);
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--yk-color-secondary-strong) 44%, var(--yk-color-hero-glass)),
+    color-mix(in srgb, var(--yk-color-warn) 34%, var(--yk-color-hero-glass))
+  );
+  color: var(--yk-color-highlight);
   font-family: var(--yk-font-mono);
+  font-size: var(--yk-text-xs);
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  box-shadow: 0 0 14px color-mix(in srgb, var(--yk-color-secondary) 36%, transparent);
+}
+
+.combo-badge[hidden] {
+  display: none;
+}
+
+.combo-badge.is-hot {
+  border-color: color-mix(in srgb, var(--yk-color-highlight) 72%, transparent);
+  box-shadow: 0 0 18px color-mix(in srgb, var(--yk-color-warn) 52%, transparent);
+}
+
+/* 余格告急紧凑警示灯（悬停显示气泡，不遮挡棋盘） */
+.danger-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--yk-radius-pill);
+  border: 1px solid color-mix(in srgb, var(--yk-color-danger) 68%, transparent);
+  background: color-mix(in srgb, var(--yk-color-danger) 28%, var(--yk-color-hero-glass));
+  color: var(--yk-color-highlight);
+  font-family: var(--yk-font-mono);
+  font-size: var(--yk-text-xs);
+  font-weight: 800;
+  line-height: 1;
+  animation: danger-dot-pulse 1.4s var(--yk-ease-out) infinite;
+}
+
+.danger-pill[hidden] {
+  display: none;
+}
+
+@keyframes danger-dot-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--yk-color-danger) 48%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 14px 2px color-mix(in srgb, var(--yk-color-danger) 62%, transparent);
+  }
+}
+
+/* 暗夜琉璃静音按钮（快捷键 M） */
+.stage-icon-btn {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: var(--yk-radius-pill);
+  border: 1px solid var(--yk-color-hero-glass-border);
+  background: color-mix(in srgb, var(--yk-color-hero-glass) 90%, var(--yk-color-sidebar-surface));
+  color: var(--yk-color-ink-inverse);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  transition:
+    background var(--yk-dur-fast) var(--yk-ease-out),
+    border-color var(--yk-dur-fast) var(--yk-ease-out),
+    color var(--yk-dur-fast) var(--yk-ease-out),
+    opacity var(--yk-dur-fast) var(--yk-ease-out);
+}
+
+.stage-icon-btn:hover {
+  border-color: color-mix(in srgb, var(--yk-color-primary) 58%, var(--yk-color-hero-glass-border));
+  background: color-mix(in srgb, var(--yk-color-primary) 20%, var(--yk-color-hero-glass));
+  color: var(--yk-color-white);
+}
+
+.stage-icon-btn.is-muted {
+  color: var(--yk-color-sidebar-muted);
+  opacity: 0.72;
+}
+
+.stage-icon-btn .mute-slash {
+  position: absolute;
+  width: 18px;
+  height: 2px;
+  border-radius: var(--yk-radius-pill);
+  background: var(--yk-color-secondary-strong);
+  transform: rotate(-42deg) scaleX(0);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    transform var(--yk-dur-fast) var(--yk-ease-out),
+    opacity var(--yk-dur-fast) var(--yk-ease-out);
+}
+
+.stage-icon-btn.is-muted .mute-slash {
+  transform: rotate(-42deg) scaleX(1);
+  opacity: 1;
+}
+
+/* ===== 顶部非阻断里程碑横幅 & 花吹雪多消提示 ===== */
+.milestone-banner {
+  position: absolute;
+  top: var(--yk-space-3);
+  left: 50%;
+  z-index: 7;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--yk-space-2);
+  padding: var(--yk-space-1-5) var(--yk-space-4);
+  border-radius: var(--yk-radius-pill);
+  border: 1px solid color-mix(in srgb, var(--yk-color-highlight) 62%, transparent);
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--yk-color-hero-bg-top) 92%, var(--yk-color-secondary-strong)),
+    color-mix(in srgb, var(--yk-color-hero-bg-bottom) 88%, var(--yk-color-warn))
+  );
+  box-shadow:
+    0 12px 32px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 74%, transparent),
+    0 0 24px color-mix(in srgb, var(--yk-color-highlight) 32%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: var(--yk-color-white);
   font-size: var(--yk-text-sm);
   font-weight: 700;
-  color: var(--yk-color-secondary-strong);
-  animation: score-delta-rise calc(var(--yk-dur-slow) * 1.9) var(--yk-ease-out) forwards;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, -18px) scale(0.94);
+  transition:
+    opacity var(--yk-dur-normal) var(--yk-ease-out),
+    transform var(--yk-dur-normal) var(--yk-ease-spring);
 }
 
-@keyframes score-delta-rise {
-  0% {
-    opacity: 0;
-    transform: translateY(8px) scale(0.9);
+.milestone-banner.is-visible {
+  opacity: 1;
+  transform: translate(-50%, 0) scale(1);
+}
+
+.milestone-kicker {
+  padding: 2px var(--yk-space-2);
+  border-radius: var(--yk-radius-pill);
+  background: color-mix(in srgb, var(--yk-color-highlight) 24%, transparent);
+  color: var(--yk-color-highlight);
+  font-size: var(--yk-text-2xs);
+  letter-spacing: 0.06em;
+}
+
+.milestone-text {
+  font-family: var(--yk-font-serif);
+  color: var(--yk-color-white);
+}
+
+.callout-pill {
+  position: absolute;
+  top: calc(var(--yk-space-12) + var(--yk-space-3));
+  left: 50%;
+  z-index: 7;
+  padding: var(--yk-space-1) var(--yk-space-3-5);
+  border-radius: var(--yk-radius-pill);
+  border: 1px solid color-mix(in srgb, var(--yk-color-hero-accent-glow) 64%, transparent);
+  background: color-mix(in srgb, var(--yk-color-secondary-strong) 42%, var(--yk-color-hero-bg-top));
+  box-shadow: 0 0 22px color-mix(in srgb, var(--yk-color-secondary) 46%, transparent);
+  color: var(--yk-color-highlight);
+  font-family: var(--yk-font-serif);
+  font-size: var(--yk-text-sm);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, 8px) scale(0.88);
+  transition:
+    opacity var(--yk-dur-fast) var(--yk-ease-out),
+    transform var(--yk-dur-normal) var(--yk-ease-spring);
+}
+
+.callout-pill.is-visible {
+  opacity: 1;
+  transform: translate(-50%, 0) scale(1);
+}
+
+/* ===== 暗夜星光琉璃棋盘外壳 ===== */
+.board-shell {
+  --board-n: 8;
+  --board-gap: var(--yk-space-2);
+
+  position: relative;
+  z-index: 2;
+  flex: none;
+  width: var(--board-w);
+  padding: var(--yk-space-3);
+  border-radius: var(--yk-radius-lg);
+  border: 1px solid color-mix(in srgb, var(--yk-color-primary) 26%, var(--yk-color-hero-glass-border));
+  background: linear-gradient(
+    148deg,
+    color-mix(in srgb, var(--yk-color-hero-glass) 88%, var(--yk-color-sidebar-surface)) 0%,
+    color-mix(in srgb, var(--yk-color-hero-glass) 96%, var(--yk-color-hero-bg-bottom)) 100%
+  );
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 18%, transparent),
+    inset 0 -1px 0 color-mix(in srgb, var(--yk-color-hero-bg-bottom) 60%, transparent),
+    0 24px 56px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 74%, transparent),
+    0 0 28px color-mix(in srgb, var(--yk-color-primary) 14%, transparent);
+  transition:
+    border-color var(--yk-dur-slow) var(--yk-ease-out),
+    box-shadow var(--yk-dur-slow) var(--yk-ease-out);
+  will-change: transform;
+}
+
+.board-shell[data-variant='4x4'] {
+  --board-n: 4;
+  --board-gap: var(--yk-space-2-5);
+}
+
+/* 随 maxTile 阶位渐进点亮边缘星辉 */
+.board-shell[data-tier='mid'] {
+  border-color: color-mix(in srgb, var(--yk-color-secondary) 44%, var(--yk-color-hero-glass-border));
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-hero-accent-glow) 28%, transparent),
+    0 24px 56px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 76%, transparent),
+    0 0 34px color-mix(in srgb, var(--yk-color-secondary) 24%, transparent);
+}
+
+.board-shell[data-tier='high'] {
+  border-color: color-mix(in srgb, var(--yk-color-warn) 52%, var(--yk-color-hero-accent-glow));
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-highlight) 32%, transparent),
+    0 24px 58px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 78%, transparent),
+    0 0 42px color-mix(in srgb, var(--yk-color-warn) 26%, transparent);
+}
+
+.board-shell[data-tier='gold'] {
+  border-color: color-mix(in srgb, var(--yk-color-highlight) 64%, var(--yk-color-warn));
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-highlight) 46%, transparent),
+    0 26px 64px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 80%, transparent),
+    0 0 48px color-mix(in srgb, var(--yk-color-highlight) 32%, transparent);
+}
+
+.board-shell[data-tier='astral'] {
+  border-color: color-mix(in srgb, var(--yk-color-accent) 56%, var(--yk-color-hero-accent-glow));
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 38%, transparent),
+    0 26px 68px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 82%, transparent),
+    0 0 54px color-mix(in srgb, var(--yk-color-accent) 36%, transparent);
+}
+
+/* 余格 ≤ 12% 柔和呼吸警示（不改边框宽度，零抖动） */
+.board-shell[data-danger='true'] {
+  border-color: color-mix(in srgb, var(--yk-color-danger) 76%, var(--yk-color-secondary-strong));
+  animation: danger-breath 1.6s var(--yk-ease-out) infinite;
+}
+
+@keyframes danger-breath {
+  0%, 100% {
+    box-shadow:
+      inset 0 0 18px color-mix(in srgb, var(--yk-color-danger) 14%, transparent),
+      0 24px 56px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 78%, transparent),
+      0 0 24px color-mix(in srgb, var(--yk-color-danger) 28%, transparent);
   }
-  20% {
-    opacity: 1;
-    transform: translateY(-4px) scale(1.06);
-  }
-  100% {
-    opacity: 0;
-    transform: translateY(-28px) scale(0.98);
+  50% {
+    box-shadow:
+      inset 0 0 28px color-mix(in srgb, var(--yk-color-danger) 28%, transparent),
+      0 24px 56px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 78%, transparent),
+      0 0 44px color-mix(in srgb, var(--yk-color-danger) 52%, transparent);
   }
 }
 
-.board-grid {
-  display: grid;
-  grid-template-columns: repeat(8, minmax(0, 1fr));
-  grid-template-rows: repeat(8, minmax(0, 1fr));
-  gap: var(--yk-space-2);
+/* 大额合并暖金闪光层 */
+.board-flash {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  border-radius: inherit;
+  background: radial-gradient(
+    circle at 50% 50%,
+    color-mix(in srgb, var(--yk-color-highlight) 42%, transparent) 0%,
+    color-mix(in srgb, var(--yk-color-secondary) 24%, transparent) 52%,
+    transparent 82%
+  );
+  pointer-events: none;
+  opacity: 0;
+}
+
+/* ===== 双层持久化网格容器 ===== */
+.board-inner {
+  --cell-size: calc((100% - (var(--board-n) - 1) * var(--board-gap)) / var(--board-n));
+
+  position: relative;
   width: 100%;
   aspect-ratio: 1 / 1;
   touch-action: none;
   user-select: none;
+  -webkit-user-select: none;
   container-type: inline-size;
 }
 
-.cell {
-  position: relative;
-  min-width: 0;
-  min-height: 0;
-  aspect-ratio: 1 / 1;
-  border-radius: var(--yk-radius-sm);
-  background: color-mix(in srgb, var(--yk-color-surface) 60%, var(--yk-color-surface-muted));
-  border: 1px solid color-mix(in srgb, var(--yk-color-border) 58%, transparent);
+/* 底层静态槽位（仅切换模式时重建） */
+.board-cells {
+  position: absolute;
+  inset: 0;
   display: grid;
-  place-items: center;
-  overflow: hidden;
+  grid-template-columns: repeat(var(--board-n), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--board-n), minmax(0, 1fr));
+  gap: var(--board-gap);
 }
 
-.tile {
+.cell {
+  min-width: 0;
+  min-height: 0;
+  border-radius: var(--yk-radius-sm);
+  border: 1px solid color-mix(in srgb, var(--yk-color-white) 7%, transparent);
+  background: linear-gradient(
+    155deg,
+    color-mix(in srgb, var(--yk-color-hero-bg-bottom) 76%, var(--yk-color-sidebar-surface)) 0%,
+    color-mix(in srgb, var(--yk-color-hero-bg-top) 62%, var(--yk-color-hero-glass)) 100%
+  );
+  box-shadow: inset 0 2px 6px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 64%, transparent);
+}
+
+.board-shell[data-variant='4x4'] .cell,
+.board-shell[data-variant='4x4'] .tile-face {
+  border-radius: var(--yk-radius-md);
+}
+
+/* 上层持久化 Tile-ID 滑行层 */
+.tile-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.tile-wrap {
+  --row: 0;
+  --col: 0;
+
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 2;
+  width: var(--cell-size);
+  height: var(--cell-size);
+  transform: translate3d(
+    calc(var(--col) * 100% + var(--col) * var(--board-gap)),
+    calc(var(--row) * 100% + var(--row) * var(--board-gap)),
+    0
+  );
+  transition: transform var(--tile-slide-dur) var(--yk-ease-spring);
+  will-change: transform;
+}
+
+.tile-wrap.is-instant {
+  transition: none;
+}
+
+.tile-wrap.is-retiring {
+  z-index: 1;
+}
+
+.tile-wrap.is-merged-wrap {
+  z-index: 3;
+}
+
+.tile-wrap.is-pending-merge,
+.tile-wrap.is-pending-spawn {
+  opacity: 0;
+}
+
+/* ===== 透亮发光水晶砖本体（呼应 2048.webp） ===== */
+.tile-face {
+  position: relative;
   width: 100%;
   height: 100%;
   display: grid;
   place-items: center;
   padding: 0 var(--yk-space-1);
   border-radius: var(--yk-radius-sm);
+  border: 1px solid color-mix(in srgb, var(--yk-color-white) 24%, transparent);
   font-family: var(--yk-font-mono);
-  font-weight: 700;
+  font-weight: 800;
   font-variant-numeric: tabular-nums;
   line-height: 1;
   letter-spacing: -0.02em;
   text-align: center;
   white-space: nowrap;
   overflow: hidden;
-  transition:
-    background var(--yk-dur-fast) var(--yk-ease-out),
-    color var(--yk-dur-fast) var(--yk-ease-out);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 38%, transparent),
+    inset 0 -2px 5px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 34%, transparent),
+    0 6px 14px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 42%, transparent);
 }
 
-/* 按数字位数自适应棋盘宽度，确保 8×8 下 4~5 位数清晰可读永不裁切 */
-.tile[data-digits='1'],
-.tile[data-digits='2'] {
-  font-size: clamp(var(--yk-text-xs), 4.1cqi, var(--yk-text-xl));
+/* 水晶顶面高光折射层 */
+.tile-face::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--yk-color-white) 32%, transparent) 0%,
+    color-mix(in srgb, var(--yk-color-white) 8%, transparent) 38%,
+    transparent 62%
+  );
+  pointer-events: none;
 }
 
-.tile[data-digits='3'] {
-  font-size: clamp(var(--yk-text-2xs), 3.3cqi, var(--yk-text-lg));
+/* 8×8 模式按位数自适应字号 */
+.tile-face[data-digits='1'],
+.tile-face[data-digits='2'] {
+  font-size: clamp(var(--yk-text-xs), 4.25cqi, var(--yk-text-xl));
 }
 
-.tile[data-digits='4'] {
-  font-size: clamp(var(--yk-text-2xs), 2.6cqi, var(--yk-text-sm));
+.tile-face[data-digits='3'] {
+  font-size: clamp(var(--yk-text-2xs), 3.35cqi, var(--yk-text-lg));
+}
+
+.tile-face[data-digits='4'] {
+  font-size: clamp(var(--yk-text-2xs), 2.55cqi, var(--yk-text-sm));
   letter-spacing: -0.04em;
 }
 
-.tile[data-digits='5'] {
-  font-size: clamp(var(--yk-text-2xs), 2.15cqi, var(--yk-text-xs));
+.tile-face[data-digits='5'] {
+  font-size: clamp(var(--yk-text-2xs), 2.1cqi, var(--yk-text-xs));
   letter-spacing: -0.06em;
 }
 
-/* 纯 --yk-* Token 夜航樱雪 12 阶方块色盘 */
-.tile[data-tile='2'] {
-  background: var(--yk-color-surface);
-  color: var(--yk-color-ink);
-  box-shadow: var(--yk-shadow-xs);
+.tile-face[data-digits='6'] {
+  font-size: clamp(var(--yk-text-2xs), 1.8cqi, var(--yk-text-2xs));
+  letter-spacing: -0.07em;
 }
 
-.tile[data-tile='4'] {
-  background: var(--yk-color-primary-soft);
+/* 4×4 经典模式专属大气水晶字号 */
+.board-shell[data-variant='4x4'] .tile-face[data-digits='1'],
+.board-shell[data-variant='4x4'] .tile-face[data-digits='2'] {
+  font-size: clamp(var(--yk-text-xl), 9cqi, calc(var(--yk-text-2xl) * 1.48));
+}
+
+.board-shell[data-variant='4x4'] .tile-face[data-digits='3'] {
+  font-size: clamp(var(--yk-text-lg), 7.4cqi, calc(var(--yk-text-2xl) * 1.24));
+}
+
+.board-shell[data-variant='4x4'] .tile-face[data-digits='4'] {
+  font-size: clamp(var(--yk-text-md), 6cqi, var(--yk-text-2xl));
+  letter-spacing: -0.04em;
+}
+
+.board-shell[data-variant='4x4'] .tile-face[data-digits='5'] {
+  font-size: clamp(var(--yk-text-sm), 4.8cqi, var(--yk-text-xl));
+  letter-spacing: -0.05em;
+}
+
+.board-shell[data-variant='4x4'] .tile-face[data-digits='6'] {
+  font-size: clamp(var(--yk-text-xs), 4cqi, var(--yk-text-lg));
+  letter-spacing: -0.06em;
+}
+
+/* ===== 16 阶夜樱琉璃水晶色盘（彻底消灭 4096+ 撞衫！） ===== */
+
+/* 2 / 4：月白冰霜玻璃 */
+.tile-face[data-tile='2'] {
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--yk-color-primary-soft) 24%, var(--yk-color-sidebar-bg)),
+    color-mix(in srgb, var(--yk-color-primary-soft) 14%, var(--yk-color-hero-bg-top))
+  );
+  border-color: color-mix(in srgb, var(--yk-color-primary-soft) 34%, transparent);
+  color: var(--yk-color-ink-inverse);
+  text-shadow: 0 1px 6px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 68%, transparent);
+}
+
+.tile-face[data-tile='4'] {
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--yk-color-primary-soft) 42%, var(--yk-color-hero-bg-top)),
+    color-mix(in srgb, var(--yk-color-primary) 26%, var(--yk-color-hero-bg-top))
+  );
+  border-color: color-mix(in srgb, var(--yk-color-primary-soft) 48%, transparent);
+  color: var(--yk-color-white);
+  text-shadow: 0 1px 6px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 60%, transparent);
+}
+
+/* 8 / 16：雾海冰蓝 */
+.tile-face[data-tile='8'] {
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--yk-color-primary) 64%, var(--yk-color-hero-bg-top)),
+    color-mix(in srgb, var(--yk-color-primary-strong) 58%, var(--yk-color-hero-bg-bottom))
+  );
+  border-color: color-mix(in srgb, var(--yk-color-primary) 72%, var(--yk-color-white));
+  color: var(--yk-color-white);
+  text-shadow: 0 1px 8px color-mix(in srgb, var(--yk-color-on-primary) 64%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 44%, transparent),
+    0 4px 14px color-mix(in srgb, var(--yk-color-primary) 28%, transparent);
+}
+
+.tile-face[data-tile='16'] {
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--yk-color-primary) 82%, var(--yk-color-white)),
+    color-mix(in srgb, var(--yk-color-primary-strong) 88%, var(--yk-color-hero-bg-top))
+  );
+  border-color: color-mix(in srgb, var(--yk-color-primary-soft) 72%, var(--yk-color-primary));
+  color: var(--yk-color-white);
+  text-shadow: 0 1px 8px color-mix(in srgb, var(--yk-color-on-primary) 72%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 48%, transparent),
+    0 6px 18px color-mix(in srgb, var(--yk-color-primary-strong) 40%, transparent);
+}
+
+/* 32 / 64 / 128：绯樱粉霞 */
+.tile-face[data-tile='32'] {
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--yk-color-secondary) 56%, var(--yk-color-hero-bg-top)),
+    color-mix(in srgb, var(--yk-color-secondary-strong) 54%, var(--yk-color-hero-bg-bottom))
+  );
+  border-color: color-mix(in srgb, var(--yk-color-hero-accent-glow) 64%, transparent);
+  color: var(--yk-color-white);
+  text-shadow: 0 1px 8px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 66%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 44%, transparent),
+    0 6px 16px color-mix(in srgb, var(--yk-color-secondary) 32%, transparent);
+}
+
+.tile-face[data-tile='64'] {
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--yk-color-hero-accent-glow) 82%, var(--yk-color-secondary)),
+    color-mix(in srgb, var(--yk-color-secondary-strong) 88%, var(--yk-color-hero-bg-top))
+  );
+  border-color: color-mix(in srgb, var(--yk-color-secondary-soft) 68%, var(--yk-color-secondary));
+  color: var(--yk-color-white);
+  text-shadow: 0 1px 9px color-mix(in srgb, var(--yk-color-on-primary) 64%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 52%, transparent),
+    0 6px 20px color-mix(in srgb, var(--yk-color-secondary-strong) 44%, transparent);
+}
+
+.tile-face[data-tile='128'] {
+  background: linear-gradient(
+    142deg,
+    var(--yk-color-secondary-strong) 0%,
+    color-mix(in srgb, var(--yk-color-secondary-strong) 68%, var(--yk-color-accent-strong)) 100%
+  );
+  border-color: color-mix(in srgb, var(--yk-color-hero-accent-glow) 82%, var(--yk-color-white));
+  color: var(--yk-color-white);
+  text-shadow: 0 1px 10px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 68%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 52%, transparent),
+    0 0 18px color-mix(in srgb, var(--yk-color-secondary-strong) 56%, transparent);
+}
+
+/* 256 / 512 / 1024 / 2048：灼樱流金发光 */
+.tile-face[data-tile='256'] {
+  background: linear-gradient(
+    140deg,
+    color-mix(in srgb, var(--yk-color-highlight) 38%, var(--yk-color-secondary-strong)) 0%,
+    color-mix(in srgb, var(--yk-color-warn) 82%, var(--yk-color-secondary-strong)) 100%
+  );
+  border-color: color-mix(in srgb, var(--yk-color-highlight) 72%, var(--yk-color-warn));
+  color: var(--yk-color-white);
+  text-shadow: 0 1px 10px color-mix(in srgb, var(--yk-color-on-primary) 64%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-highlight) 62%, transparent),
+    0 0 20px color-mix(in srgb, var(--yk-color-warn) 48%, transparent);
+}
+
+.tile-face[data-tile='512'] {
+  background: linear-gradient(
+    138deg,
+    color-mix(in srgb, var(--yk-color-highlight) 58%, var(--yk-color-warn)) 0%,
+    var(--yk-color-warn) 58%,
+    color-mix(in srgb, var(--yk-color-warn) 76%, var(--yk-color-secondary-strong)) 100%
+  );
+  border-color: color-mix(in srgb, var(--yk-color-highlight) 86%, var(--yk-color-white));
+  color: var(--yk-color-white);
+  text-shadow: 0 1px 10px color-mix(in srgb, var(--yk-color-on-primary) 68%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 58%, transparent),
+    0 0 24px color-mix(in srgb, var(--yk-color-warn) 58%, transparent);
+}
+
+.tile-face[data-tile='1024'] {
+  background: linear-gradient(
+    136deg,
+    var(--yk-color-highlight) 0%,
+    color-mix(in srgb, var(--yk-color-highlight) 46%, var(--yk-color-warn)) 62%,
+    var(--yk-color-warn) 100%
+  );
+  border-color: var(--yk-color-highlight);
   color: var(--yk-color-on-primary);
+  text-shadow: 0 1px 0 color-mix(in srgb, var(--yk-color-white) 54%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 76%, transparent),
+    0 0 28px color-mix(in srgb, var(--yk-color-highlight) 56%, transparent);
 }
 
-.tile[data-tile='8'] {
-  background: color-mix(in srgb, var(--yk-color-primary) 42%, var(--yk-color-primary-soft));
+.tile-face[data-tile='2048'] {
+  background: linear-gradient(
+    132deg,
+    var(--yk-color-white) 0%,
+    var(--yk-color-highlight) 36%,
+    color-mix(in srgb, var(--yk-color-warn) 84%, var(--yk-color-secondary-strong)) 100%
+  );
+  border-color: var(--yk-color-white);
   color: var(--yk-color-on-primary);
-}
-
-.tile[data-tile='16'] {
-  background: var(--yk-color-primary-strong);
-  color: var(--yk-color-white);
-}
-
-.tile[data-tile='32'] {
-  background: var(--yk-color-secondary-soft);
-  color: color-mix(in srgb, var(--yk-color-secondary-strong) 72%, var(--yk-color-ink));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--yk-color-secondary) 44%, transparent);
-}
-
-.tile[data-tile='64'] {
-  background: color-mix(in srgb, var(--yk-color-secondary) 54%, var(--yk-color-secondary-soft));
-  color: var(--yk-color-ink);
-}
-
-.tile[data-tile='128'] {
-  background: color-mix(in srgb, var(--yk-color-secondary-strong) 84%, var(--yk-color-ink));
-  color: var(--yk-color-white);
-  box-shadow: var(--yk-shadow-secondary);
-}
-
-.tile[data-tile='256'] {
-  background: var(--yk-color-accent);
-  color: var(--yk-color-white);
-  box-shadow: var(--yk-shadow-primary);
-}
-
-.tile[data-tile='512'] {
-  background: var(--yk-color-accent-strong);
-  color: var(--yk-color-white);
-  box-shadow: var(--yk-shadow-primary);
-}
-
-.tile[data-tile='1024'] {
-  background: var(--yk-color-warn);
-  color: var(--yk-color-white);
+  text-shadow: 0 1px 0 color-mix(in srgb, var(--yk-color-white) 68%, transparent);
   box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--yk-color-highlight) 58%, transparent),
-    var(--yk-shadow-sm);
+    inset 0 1px 0 var(--yk-color-white),
+    0 0 0 1px color-mix(in srgb, var(--yk-color-highlight) 78%, transparent),
+    0 0 32px color-mix(in srgb, var(--yk-color-highlight) 72%, transparent),
+    0 0 18px color-mix(in srgb, var(--yk-color-secondary) 52%, transparent);
+  animation: radiant-pulse 2.6s var(--yk-ease-out) infinite;
 }
 
-.tile[data-tile='2048'] {
-  background: linear-gradient(135deg, var(--yk-color-warn), var(--yk-color-secondary-strong));
+/* 4096：星樱紫 */
+.tile-face[data-tile='4096'] {
+  background: linear-gradient(
+    136deg,
+    color-mix(in srgb, var(--yk-color-secondary) 58%, var(--yk-color-accent)) 0%,
+    color-mix(in srgb, var(--yk-color-accent-strong) 78%, var(--yk-color-secondary-strong)) 100%
+  );
+  border-color: color-mix(in srgb, var(--yk-color-hero-accent-glow) 76%, var(--yk-color-accent-soft));
   color: var(--yk-color-white);
+  text-shadow: 0 1px 10px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 74%, transparent);
   box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--yk-color-highlight) 70%, transparent),
-    var(--yk-shadow-secondary);
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 58%, transparent),
+    0 0 28px color-mix(in srgb, var(--yk-color-accent) 60%, transparent),
+    0 0 14px color-mix(in srgb, var(--yk-color-secondary) 48%, transparent);
 }
 
-.tile[data-tile='super'] {
-  background: linear-gradient(135deg, var(--yk-color-hero-bg-top), var(--yk-color-accent-strong));
-  color: var(--yk-color-hero-accent-glow);
+/* 8192：极光青 */
+.tile-face[data-tile='8192'] {
+  background: linear-gradient(
+    136deg,
+    color-mix(in srgb, var(--yk-color-primary-soft) 40%, var(--yk-color-success)) 0%,
+    color-mix(in srgb, var(--yk-color-success) 68%, var(--yk-color-primary-strong)) 54%,
+    var(--yk-color-primary-strong) 100%
+  );
+  border-color: color-mix(in srgb, var(--yk-color-primary-soft) 78%, var(--yk-color-success));
+  color: var(--yk-color-white);
+  text-shadow: 0 1px 10px color-mix(in srgb, var(--yk-color-on-primary) 72%, transparent);
   box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--yk-color-hero-accent-glow) 60%, transparent),
-    var(--yk-shadow-md);
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 58%, transparent),
+    0 0 28px color-mix(in srgb, var(--yk-color-success) 56%, transparent),
+    0 0 14px color-mix(in srgb, var(--yk-color-primary) 54%, transparent);
 }
 
-.tile.is-new {
-  animation: tile-pop var(--yk-dur-normal) var(--yk-ease-spring);
+/* 16384：月华金 */
+.tile-face[data-tile='16384'] {
+  background: linear-gradient(
+    134deg,
+    var(--yk-color-white) 0%,
+    var(--yk-color-primary-soft) 32%,
+    var(--yk-color-highlight) 68%,
+    color-mix(in srgb, var(--yk-color-warn) 68%, var(--yk-color-primary)) 100%
+  );
+  border-color: var(--yk-color-white);
+  color: var(--yk-color-on-primary);
+  text-shadow: 0 1px 0 color-mix(in srgb, var(--yk-color-white) 72%, transparent);
+  box-shadow:
+    inset 0 1px 0 var(--yk-color-white),
+    0 0 32px color-mix(in srgb, var(--yk-color-primary-soft) 64%, transparent),
+    0 0 20px color-mix(in srgb, var(--yk-color-highlight) 58%, transparent);
 }
 
-.tile.is-merged {
-  animation: tile-merge var(--yk-dur-normal) var(--yk-ease-spring);
+/* 32768：绯日红 */
+.tile-face[data-tile='32768'] {
+  background: linear-gradient(
+    136deg,
+    color-mix(in srgb, var(--yk-color-highlight) 32%, var(--yk-color-danger)) 0%,
+    var(--yk-color-danger) 52%,
+    color-mix(in srgb, var(--yk-color-danger) 74%, var(--yk-color-hero-bg-top)) 100%
+  );
+  border-color: color-mix(in srgb, var(--yk-color-highlight) 68%, var(--yk-color-danger));
+  color: var(--yk-color-white);
+  text-shadow: 0 1px 10px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 76%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-highlight) 56%, transparent),
+    0 0 32px color-mix(in srgb, var(--yk-color-danger) 68%, transparent),
+    0 0 16px color-mix(in srgb, var(--yk-color-warn) 48%, transparent);
 }
 
-@keyframes tile-pop {
+/* 65536+：星穹虹辉 */
+.tile-face[data-tile='65536'] {
+  background: linear-gradient(
+    128deg,
+    var(--yk-color-primary) 0%,
+    var(--yk-color-accent) 28%,
+    var(--yk-color-secondary-strong) 56%,
+    var(--yk-color-warn) 80%,
+    var(--yk-color-highlight) 100%
+  );
+  background-size: 180% 180%;
+  border-color: var(--yk-color-white);
+  color: var(--yk-color-white);
+  text-shadow: 0 1px 10px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 82%, transparent);
+  box-shadow:
+    inset 0 1px 0 var(--yk-color-white),
+    0 0 34px color-mix(in srgb, var(--yk-color-hero-accent-glow) 68%, transparent),
+    0 0 18px color-mix(in srgb, var(--yk-color-accent) 56%, transparent);
+  animation: prism-flow 3.6s linear infinite;
+}
+
+@keyframes radiant-pulse {
+  0%, 100% {
+    box-shadow:
+      inset 0 1px 0 var(--yk-color-white),
+      0 0 0 1px color-mix(in srgb, var(--yk-color-highlight) 74%, transparent),
+      0 0 26px color-mix(in srgb, var(--yk-color-highlight) 58%, transparent),
+      0 0 16px color-mix(in srgb, var(--yk-color-secondary) 44%, transparent);
+  }
+  50% {
+    box-shadow:
+      inset 0 1px 0 var(--yk-color-white),
+      0 0 0 1px var(--yk-color-white),
+      0 0 38px color-mix(in srgb, var(--yk-color-highlight) 82%, transparent),
+      0 0 24px color-mix(in srgb, var(--yk-color-warn) 62%, transparent);
+  }
+}
+
+@keyframes prism-flow {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+/* 新块晶化弹出 & 合成弹性果冻缩放 */
+.tile-face.is-new {
+  animation: tile-spawn var(--yk-dur-normal) var(--yk-ease-spring);
+}
+
+.tile-face.is-merged {
+  animation: tile-merge calc(var(--yk-dur-normal) * 1.05) var(--yk-ease-spring);
+}
+
+@keyframes tile-spawn {
   0% {
     opacity: 0;
-    transform: scale(0.35);
+    transform: scale(0.34);
   }
-  70% {
+  68% {
     opacity: 1;
-    transform: scale(1.07);
+    transform: scale(1.08);
   }
   100% {
     opacity: 1;
@@ -239,28 +982,28 @@
 
 @keyframes tile-merge {
   0% {
-    transform: scale(0.84);
+    transform: scale(0.86);
   }
-  55% {
-    transform: scale(1.13);
+  48% {
+    transform: scale(1.16);
   }
   100% {
     transform: scale(1);
   }
 }
 
-/* 棋盘满格结束柔光遮罩 */
+/* ===== 暗夜琉璃终局战绩卡 ===== */
 .board-overlay {
   position: absolute;
   inset: 0;
-  z-index: calc(var(--yk-z-base) + 2);
+  z-index: 8;
   display: grid;
   place-items: center;
   padding: var(--yk-space-5);
-  border-radius: var(--yk-radius-lg);
-  background: color-mix(in srgb, var(--yk-color-surface) 84%, var(--yk-color-primary-soft));
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 74%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   animation: overlay-fade var(--yk-dur-normal) var(--yk-ease-out);
 }
 
@@ -281,14 +1024,27 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--yk-space-3);
-  max-width: 340px;
+  gap: var(--yk-space-3-5);
+  width: min(376px, 100%);
   padding: var(--yk-space-5) var(--yk-space-6);
-  border: 1px solid var(--yk-color-border);
   border-radius: var(--yk-radius-card);
-  background: var(--yk-color-surface-glass);
-  box-shadow: var(--yk-shadow-md);
+  border: 1px solid color-mix(in srgb, var(--yk-color-hero-accent-glow) 36%, var(--yk-color-hero-glass-border));
+  background: linear-gradient(
+    155deg,
+    color-mix(in srgb, var(--yk-color-hero-bg-top) 90%, var(--yk-color-sidebar-surface)),
+    color-mix(in srgb, var(--yk-color-hero-bg-bottom) 94%, var(--yk-color-hero-glass))
+  );
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 18%, transparent),
+    var(--yk-shadow-lg);
   text-align: center;
+}
+
+.overlay-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--yk-space-1);
 }
 
 .overlay-title {
@@ -296,48 +1052,146 @@
   font-family: var(--yk-font-serif);
   font-size: var(--yk-text-xl);
   font-weight: 700;
-  color: var(--yk-color-ink);
+  color: var(--yk-color-white);
+  line-height: var(--yk-leading-tight);
 }
 
 .overlay-desc {
   margin: 0;
-  font-size: var(--yk-text-sm);
-  color: var(--yk-color-ink-muted);
+  font-size: var(--yk-text-xs);
+  color: var(--yk-color-sidebar-muted);
   line-height: var(--yk-leading-normal);
+}
+
+.overlay-rank-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--yk-space-1-5);
+  padding: var(--yk-space-1) var(--yk-space-3-5);
+  border-radius: var(--yk-radius-pill);
+  border: 1px solid color-mix(in srgb, var(--yk-color-highlight) 52%, transparent);
+  background: color-mix(in srgb, var(--yk-color-warn) 22%, var(--yk-color-hero-glass));
+  color: var(--yk-color-highlight);
+  font-family: var(--yk-font-serif);
+  font-size: var(--yk-text-sm);
+  font-weight: 700;
+}
+
+.overlay-rank-label {
+  font-family: var(--yk-font-sans);
+  font-size: var(--yk-text-2xs);
+  color: var(--yk-color-sidebar-muted);
+  font-weight: 600;
+}
+
+.overlay-stats {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--yk-space-2);
+}
+
+.overlay-stat {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yk-space-1);
+  padding: var(--yk-space-2) var(--yk-space-2);
+  border-radius: var(--yk-radius-sm);
+  border: 1px solid var(--yk-color-hero-glass-border);
+  background: color-mix(in srgb, var(--yk-color-sidebar-surface) 74%, var(--yk-color-hero-glass));
+}
+
+.overlay-stat-k {
+  font-size: var(--yk-text-2xs);
+  color: var(--yk-color-sidebar-muted);
+}
+
+.overlay-stat-v {
+  font-family: var(--yk-font-mono);
+  font-size: var(--yk-text-sm);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--yk-color-white);
 }
 
 .overlay-actions {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: var(--yk-space-2);
+  gap: var(--yk-space-2-5);
   flex-wrap: wrap;
 }
 
+/* ===== 底部极简夜航操控提示 ===== */
 .board-legend {
+  position: relative;
+  z-index: 2;
+  flex: none;
   margin: 0;
   text-align: center;
   font-size: var(--yk-text-xs);
-  color: var(--yk-color-ink-muted);
-  line-height: var(--yk-leading-normal);
+  color: var(--yk-color-sidebar-muted);
+  line-height: var(--yk-leading-tight);
+  letter-spacing: 0.02em;
 }
 
+/* ===== 窄屏与移动端优雅适配 ===== */
 @media (max-width: 640px) {
+  .game-stage {
+    --board-w: min(calc(100dvh - 206px), calc(100vw - var(--yk-space-6)), 480px);
+    padding: var(--yk-space-2) var(--yk-space-2-5);
+    gap: var(--yk-space-2);
+  }
+
+  .game-stage[data-variant='4x4'] {
+    --board-w: min(calc(100dvh - 206px), calc(100vw - var(--yk-space-6)), 440px);
+  }
+
+  .telemetry-bar {
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--yk-space-1-5);
+  }
+
+  .telemetry-center {
+    order: 3;
+    flex-basis: 100%;
+  }
+
+  .goal-pill {
+    width: min(320px, 100%);
+    padding: var(--yk-space-1) var(--yk-space-2-5);
+  }
+
   .board-shell {
-    width: min(68dvh, calc(100vw - var(--yk-space-4)), 560px);
+    --board-gap: var(--yk-space-1);
     padding: var(--yk-space-1-5);
   }
 
-  .board-grid {
-    gap: var(--yk-space-1);
+  .board-shell[data-variant='4x4'] {
+    --board-gap: var(--yk-space-1-5);
   }
 
   .cell,
-  .tile {
+  .tile-face {
     border-radius: var(--yk-radius-xs);
   }
 
-  .tile {
+  .board-shell[data-variant='4x4'] .cell,
+  .board-shell[data-variant='4x4'] .tile-face {
+    border-radius: var(--yk-radius-sm);
+  }
+
+  .tile-face {
     padding: 0;
+  }
+
+  .overlay-card {
+    padding: var(--yk-space-4);
+  }
+
+  .board-legend {
+    font-size: var(--yk-text-2xs);
   }
 }
