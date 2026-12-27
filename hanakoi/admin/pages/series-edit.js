@@ -76,6 +76,10 @@ export class YukilogAdminSeriesEdit extends YukilogElement {
       (event) => {
         const kind = event?.detail?.kind;
         if (kind === 'busy' || kind === 'overview' || kind === 'identity' || kind === 'dispatches-changed') return;
+        if (kind === 'sse-sync') {
+          const scopes = event?.detail?.scopes || [];
+          if (!scopes.some((s) => ['series', 'articles', 'media'].includes(s))) return;
+        }
         if (!this.#mounted) return;
         const id = this.getAttribute('series-id') || '';
         // 首次直接深链进入编辑页时，等 adminStore 加载完毕补载系列

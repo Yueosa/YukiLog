@@ -35,7 +35,12 @@ export class YukilogAdminDashboard extends YukilogElement {
     adminStore.addEventListener(
       'change',
       (e) => {
-        if (e?.detail?.kind === 'busy') return;
+        const kind = e?.detail?.kind;
+        if (kind === 'busy') return;
+        if (kind === 'sse-sync') {
+          const scopes = e?.detail?.scopes || [];
+          if (!scopes.includes('overview')) return;
+        }
         this.requestRender();
       },
       { signal: this.signal },

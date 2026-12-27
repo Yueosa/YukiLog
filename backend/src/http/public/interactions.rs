@@ -105,6 +105,7 @@ pub async fn create_article_comment(
     .await?;
     if is_owner {
         state.events.publish(AdminEvent::content_changed("comments"));
+        state.events.publish(AdminEvent::mail_delivery_updated());
     } else {
         state.events.publish(AdminEvent::comment_created(format!(
             "文章《{}》收到来自 {} 的新评论",
@@ -155,6 +156,7 @@ pub async fn create_dynamic_comment(
     .await?;
     if is_owner {
         state.events.publish(AdminEvent::content_changed("comments"));
+        state.events.publish(AdminEvent::mail_delivery_updated());
     } else {
         state
             .events

@@ -389,11 +389,12 @@ pub async fn reschedule_pending_for_account(
 pub async fn quarantine_stale_emails(
     db: &impl ConnectionTrait,
     stale_after_minutes: i16,
-) -> Result<(), sea_orm::DbErr> {
-    db.execute(Statement::from_string(
-        DatabaseBackend::Postgres,
-        format!(
-            r#"
+) -> Result<u64, sea_orm::DbErr> {
+    let res = db
+        .execute(Statement::from_string(
+            DatabaseBackend::Postgres,
+            format!(
+                r#"
 UPDATE admin_notifications
    SET email_status = 'uncertain',
        email_locked_at = NULL,
@@ -401,10 +402,10 @@ UPDATE admin_notifications
  WHERE email_status = 'sending'
    AND email_locked_at < now() - interval '{stale_after_minutes} minutes'
 "#
-        ),
-    ))
-    .await?;
-    Ok(())
+            ),
+        ))
+        .await?;
+    Ok(res.rows_affected())
 }
 
 pub async fn claim_next_email_batch(

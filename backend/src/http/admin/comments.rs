@@ -12,6 +12,7 @@ use crate::{
     AppState,
     error::AppError,
     http::{admin::notify_content, guard},
+    ops::events::AdminEvent,
     service::comments::{
         self, CommentBatchResult, CommentBatchWrite, CommentDto, CommentReplyWrite,
         CommentStatusWrite,
@@ -36,6 +37,9 @@ pub async fn update_comment_status(
     guard::authorize_write(&state, &headers, &jar).await?;
     let updated = comments::update_status(&state.database, id, &input.status).await?;
     notify_content(&state, "comments");
+    if input.status == "visible" {
+        state.events.publish(AdminEvent::mail_delivery_updated());
+    }
     Ok(Json(updated))
 }
 
@@ -61,6 +65,7 @@ pub async fn reply_comment(
     guard::authorize_write(&state, &headers, &jar).await?;
     let created = comments::reply_as_owner(&state.database, id, &input.content).await?;
     notify_content(&state, "comments");
+    state.events.publish(AdminEvent::mail_delivery_updated());
     Ok(Json(created))
 }
 
@@ -71,7 +76,11 @@ pub async fn batch_comments(
     Json(input): Json<CommentBatchWrite>,
 ) -> Result<Json<CommentBatchResult>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
+    let action = input.action.clone();
     let result = comments::batch_action(&state.database, &state.media, input).await?;
     notify_content(&state, "comments");
+    if action == "approve" {
+        state.events.publish(AdminEvent::mail_delivery_updated());
+    }
     Ok(Json(result))
 }

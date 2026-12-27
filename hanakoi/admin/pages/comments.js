@@ -141,7 +141,11 @@ export class YukilogAdminComments extends YukilogElement {
       'change',
       (event) => {
         const kind = event?.detail?.kind;
-        if (kind === 'busy' || kind === 'overview') return;
+        if (kind === 'busy' || kind === 'overview' || kind === 'dispatches-changed') return;
+        if (kind === 'sse-sync') {
+          const scopes = event?.detail?.scopes || [];
+          if (!scopes.some((s) => ['comments', 'articles', 'dynamics'].includes(s))) return;
+        }
         this.#pruneSelectedIds();
         if (kind === 'identity') {
           if (this.#mounted) this.#renderList(0, false);

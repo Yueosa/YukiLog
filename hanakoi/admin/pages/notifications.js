@@ -218,8 +218,12 @@ export class YukilogAdminNotifications extends YukilogElement {
       'change',
       (event) => {
         const kind = event?.detail?.kind;
-        if (kind === 'busy' || kind === 'overview' || kind === 'identity') return;
-        if (!this.#settingsDraft && adminStore.notificationSettings) {
+        if (kind === 'busy' || kind === 'overview' || kind === 'identity' || kind === 'dispatches-changed') return;
+        if (kind === 'sse-sync') {
+          const scopes = event?.detail?.scopes || [];
+          if (!scopes.includes('notifications')) return;
+        }
+        if (adminStore.notificationSettings && (!this.#settingsDraft || !this.hasUnsavedChanges())) {
           this.#settingsDraft = structuredClone(adminStore.notificationSettings);
           this.#savedSettingsSnapshot = snapshotSettings(this.#settingsDraft);
           if (this.#mounted) this.#syncSettingsForm();

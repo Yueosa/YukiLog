@@ -216,7 +216,21 @@ export class YukilogAdminMedia extends YukilogElement {
       'change',
       (event) => {
         const kind = event?.detail?.kind;
-        if (kind === 'busy' || kind === 'overview' || kind === 'identity') return;
+        if (kind === 'busy' || kind === 'overview' || kind === 'identity' || kind === 'dispatches-changed') return;
+        if (kind === 'sse-sync') {
+          const scopes = event?.detail?.scopes || [];
+          const libHit = scopes.some((s) =>
+            ['media', 'articles', 'dynamics', 'series', 'friends', 'settings'].includes(s),
+          );
+          const extHit = scopes.some((s) => ['articles', 'dynamics'].includes(s));
+          if (!libHit && !extHit) return;
+          if (this.#mounted) {
+            if (libHit) this.#syncTabs();
+            if (this.#tab === 'library' && libHit) this.#renderLibrary(0, false);
+            else if (this.#tab === 'external' && extHit) void this.#loadExternalRefs(true);
+          }
+          return;
+        }
         if (this.#mounted) {
           this.#syncTabs();
           if (this.#tab === 'library') this.#renderLibrary(0, false);

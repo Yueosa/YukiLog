@@ -10,6 +10,7 @@ pub mod comments;
 pub mod deliveries;
 pub mod dispatches;
 pub mod dynamics;
+pub mod events;
 pub mod friend_links;
 pub mod media;
 pub mod notifications;

@@ -12,6 +12,7 @@ use crate::{
     AppState,
     error::AppError,
     http::{admin::notify_content, guard},
+    ops::events::AdminEvent,
     service::{
         friend_health,
         friend_links::{
@@ -73,7 +74,7 @@ pub async fn check_friend_link(
 ) -> Result<Json<FriendLinkDto>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
     let checked = friend_health::probe_one(&state.database, id).await?;
-    notify_content(&state, "friends");
+    state.events.publish(AdminEvent::friend_health());
     Ok(Json(checked))
 }
 

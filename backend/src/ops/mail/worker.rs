@@ -60,9 +60,12 @@ impl MailWorker {
     }
 
     pub async fn run_batch(&self) -> Result<usize, WorkerError> {
-        repo::deliveries::quarantine_stale(&self.database, STALE_AFTER_MINUTES).await?;
-        repo::notifications::quarantine_stale_emails(&self.database, STALE_AFTER_MINUTES).await?;
-        crate::service::dispatch::expand_due_events(&self.database).await?;
+        let stale_deliveries =
+            repo::deliveries::quarantine_stale(&self.database, STALE_AFTER_MINUTES).await?;
+        let stale_notifications =
+            repo::notifications::quarantine_stale_emails(&self.database, STALE_AFTER_MINUTES)
+                .await?;
+        let expanded = crate::service::dispatch::expand_due_events(&self.database).await?;
 
         let deliveries =
             repo::deliveries::claim_next_batch(&self.database, MAX_ATTEMPTS, BATCH_SIZE).await?;
@@ -76,7 +79,17 @@ impl MailWorker {
                 );
             }
         }
+        if stale_deliveries > 0 || expanded > 0 || count > 0 {
+            emit_pg_event(&self.database, &ops::events::AdminEvent::mail_delivery_updated()).await;
+        }
         let admin_count = self.run_admin_notification().await?;
+        if stale_notifications > 0 || admin_count > 0 {
+            emit_pg_event(
+                &self.database,
+                &ops::events::AdminEvent::mail_notification_updated(),
+            )
+            .await;
+        }
         Ok(count + admin_count)
     }
 
@@ -983,6 +996,15 @@ fn required_env(name: &'static str) -> Result<String, WorkerError> {
         return Err(format!("{name} is empty").into());
     }
     Ok(value)
+}
+
+async fn emit_pg_event(db: &DatabaseConnection, event: &ops::events::AdminEvent) {
+    let Ok(payload) = serde_json::to_string(event) else {
+        return;
+    };
+    if let Err(error) = repo::events::pg_notify(db, ops::events::PG_EVENTS_CHANNEL, &payload).await {
+        tracing::warn!(%error, topic = event.topic, "failed to emit PostgreSQL NOTIFY event");
+    }
 }
 
 #[cfg(test)]

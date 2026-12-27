@@ -58,12 +58,31 @@ export class YukilogAdminSettings extends YukilogElement {
       'change',
       (event) => {
         const kind = event?.detail?.kind;
-        if (kind === 'busy' || kind === 'overview') return;
-        if (!this.#draft && adminStore.settings) {
+        if (kind === 'busy' || kind === 'overview' || kind === 'identity' || kind === 'dispatches-changed') return;
+        const scopes = kind === 'sse-sync' ? (event?.detail?.scopes || []) : [];
+        const settingsTouched =
+          kind === 'full' ||
+          kind === 'session' ||
+          kind === 'settings' ||
+          (kind === 'sse-sync' && scopes.includes('settings'));
+        const mediaTouched =
+          kind === 'media-patch' ||
+          kind === 'media-remove' ||
+          kind === 'media-sync' ||
+          (kind === 'sse-sync' && scopes.includes('media'));
+
+        if (settingsTouched && adminStore.settings && (!this.#draft || !this.hasUnsavedChanges())) {
           this.#draft = structuredClone(adminStore.settings);
           this.#avatarMode = this.#inferAvatarMode(this.#draft);
           this.#markClean();
           if (this.#mounted) this.#syncAllViews();
+          return;
+        }
+        if (mediaTouched && this.#mounted && this.#draft) {
+          this.#renderAvatarBox();
+          this.#renderMastheadBox();
+          this.#renderHeroGrid();
+          this.#renderHeroLivePreview();
         }
       },
       { signal: this.signal },

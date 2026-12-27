@@ -99,7 +99,7 @@ pub async fn put_settings(
     Json(input): Json<NotificationSettingsWrite>,
 ) -> Result<Json<NotificationSettingsDto>, AppError> {
     let account_id = guard::authorize_write(&state, &headers, &jar).await?;
-    Ok(Json(
-        notifications::update_settings(&state.database, account_id, input).await?,
-    ))
+    let updated = notifications::update_settings(&state.database, account_id, input).await?;
+    notify_content(&state, "notifications");
+    Ok(Json(updated))
 }

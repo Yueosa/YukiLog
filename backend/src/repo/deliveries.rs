@@ -206,11 +206,12 @@ ON CONFLICT (comment_id) WHERE kind = 'comment_reply' DO NOTHING
 pub async fn quarantine_stale(
     db: &impl ConnectionTrait,
     stale_after_minutes: i16,
-) -> Result<(), sea_orm::DbErr> {
-    db.execute(Statement::from_string(
-        DatabaseBackend::Postgres,
-        format!(
-            r#"
+) -> Result<u64, sea_orm::DbErr> {
+    let res = db
+        .execute(Statement::from_string(
+            DatabaseBackend::Postgres,
+            format!(
+                r#"
 UPDATE email_deliveries
    SET status = 'uncertain',
        locked_at = NULL,
@@ -218,10 +219,10 @@ UPDATE email_deliveries
  WHERE status = 'sending'
    AND locked_at < now() - interval '{stale_after_minutes} minutes'
 "#
-        ),
-    ))
-    .await?;
-    Ok(())
+            ),
+        ))
+        .await?;
+    Ok(res.rows_affected())
 }
 
 pub async fn claim_next_batch(

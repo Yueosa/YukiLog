@@ -119,7 +119,11 @@ export class YukilogAdminTags extends YukilogElement {
       'change',
       (event) => {
         const kind = event?.detail?.kind;
-        if (kind === 'busy' || kind === 'overview' || kind === 'identity') return;
+        if (kind === 'busy' || kind === 'overview' || kind === 'identity' || kind === 'dispatches-changed') return;
+        if (kind === 'sse-sync') {
+          const scopes = event?.detail?.scopes || [];
+          if (!scopes.some((s) => ['tags', 'articles'].includes(s))) return;
+        }
         if (this.#mounted) {
           this.#ensureSelected();
           this.#syncControls();

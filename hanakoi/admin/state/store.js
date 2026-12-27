@@ -34,6 +34,7 @@ class AdminStore extends EventTarget {
   articlesVersion = 0;
 
   #eventSource = null;
+  #hasReceivedReady = false;
   #pendingScopes = new Set();
   #flushTimer = 0;
   #localMutationAt = new Map();
@@ -51,6 +52,10 @@ class AdminStore extends EventTarget {
 
   #markLocal(scope) {
     this.#localMutationAt.set(scope, Date.now());
+  }
+
+  markLocal(scope) {
+    if (scope) this.#markLocal(scope);
   }
 
   /**
@@ -356,6 +361,16 @@ class AdminStore extends EventTarget {
 
     const es = new EventSource('/api/admin/events');
     this.#eventSource = es;
+    this.#hasReceivedReady = false;
+
+    es.addEventListener('ready', () => {
+      // 首次握手已在 login / restoreSession 完成全量拉取；后续重连（断网或 Nginx 1h 超时）立即补同步防漏事件
+      if (this.#hasReceivedReady) {
+        this.#queueScopes(['all']);
+        return;
+      }
+      this.#hasReceivedReady = true;
+    });
 
     es.addEventListener('admin_event', (event) => {
       let payload;
@@ -374,6 +389,7 @@ class AdminStore extends EventTarget {
       this.#flushTimer = 0;
     }
     this.#pendingScopes.clear();
+    this.#hasReceivedReady = false;
     if (this.#eventSource) {
       this.#eventSource.close();
       this.#eventSource = null;
@@ -410,7 +426,7 @@ class AdminStore extends EventTarget {
 
     if (topic === 'comment_created') {
       if (payload.summary) toast.info(payload.summary);
-      this.#queueScopes(['comments', 'notifications', 'overview']);
+      this.#queueScopes(['comments', 'notifications', 'overview', 'system']);
       return;
     }
     if (topic === 'friend_applied') {
@@ -431,8 +447,19 @@ class AdminStore extends EventTarget {
       this.#queueScopes(['notifications', 'overview']);
       return;
     }
+    if (topic === 'mail_delivery_updated') {
+      // 后台邮件 Worker 投递/展开状态变更：静默实时刷新订阅投递页、仪表盘与系统队列指标
+      this.#queueScopes(['subscriptions', 'deliveries', 'overview', 'system']);
+      return;
+    }
+    if (topic === 'mail_notification_updated') {
+      // 后台站内通知邮件发完/失败：静默实时刷新消息页邮件徽标与系统队列指标
+      this.#queueScopes(['notifications', 'overview', 'system']);
+      return;
+    }
     if (topic === 'subscriber_changed') {
-      this.#queueScopes(['subscriptions', 'overview']);
+      if (this.#isRecentLocal('subscriptions')) return;
+      this.#queueScopes(['subscriptions', 'deliveries', 'overview', 'system']);
       return;
     }
     if (topic === 'sync') {
@@ -442,11 +469,13 @@ class AdminStore extends EventTarget {
     if (topic === 'content_changed' && scope) {
       // 本标签页自己刚刚提交的写操作已完成原地更新，跳过自激回声
       if (this.#isRecentLocal(scope)) return;
-      if (scope === 'articles') this.#queueScopes(['articles', 'series', 'overview']);
-      else if (scope === 'series') this.#queueScopes(['series', 'articles']);
+      if (scope === 'articles') this.#queueScopes(['articles', 'series', 'deliveries', 'overview']);
+      else if (scope === 'series') this.#queueScopes(['series', 'articles', 'deliveries']);
       else if (scope === 'dynamics') this.#queueScopes(['dynamics', 'overview']);
-      else if (scope === 'media') this.#queueScopes(['media', 'overview']);
+      else if (scope === 'comments') this.#queueScopes(['comments', 'overview', 'system']);
+      else if (scope === 'media') this.#queueScopes(['media', 'overview', 'system']);
       else if (scope === 'notifications') this.#queueScopes(['notifications', 'overview']);
+      else if (scope === 'system') this.#queueScopes(['system']);
       else this.#queueScopes([scope, 'overview']);
     }
   }
@@ -491,20 +520,21 @@ class AdminStore extends EventTarget {
     if (need('comments')) tasks.push(adminApi.listComments().then((v) => { this.comments = v; }));
     if (need('media')) tasks.push(adminApi.listMedia().then((v) => { this.media = v; }));
     if (need('friends')) tasks.push(adminApi.listFriends().then((v) => { this.friends = v; }));
-    if (need('notifications')) tasks.push(adminApi.listNotifications().then((v) => { this.notifications = v; }));
+    if (need('notifications')) {
+      tasks.push(adminApi.listNotifications().then((v) => { this.notifications = v; }));
+      tasks.push(adminApi.getNotificationSettings().then((v) => { this.notificationSettings = v; }));
+    }
     if (need('subscriptions')) {
       tasks.push(adminApi.listSubscribers().then((v) => { this.subscribers = v; }));
-      tasks.push(adminApi.listDeliveries().then((v) => { this.deliveries = v; }));
-    } else if (need('deliveries')) {
-      tasks.push(adminApi.listDeliveries().then((v) => { this.deliveries = v; }));
     }
     if (need('settings')) {
       tasks.push(adminApi.getSettings().then((v) => { this.settings = v; }));
       tasks.push(this.loadPublicIdentity());
     }
 
-    if (!tasks.length) return;
-    await Promise.allSettled(tasks);
+    const hasSignalScope = need('deliveries') || need('system');
+    if (!tasks.length && !hasSignalScope) return;
+    if (tasks.length) await Promise.allSettled(tasks);
     this.notify({ kind: 'sse-sync', scopes: [...scopes] });
   }
 
@@ -599,7 +629,6 @@ class AdminStore extends EventTarget {
       ['notifications', () => adminApi.listNotifications()],
       ['notificationSettings', () => adminApi.getNotificationSettings()],
       ['subscribers', () => adminApi.listSubscribers()],
-      ['deliveries', () => adminApi.listDeliveries()],
       ['settings', () => adminApi.getSettings()],
     ];
 
