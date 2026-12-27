@@ -11,7 +11,7 @@
   min-height: 100dvh;
 }
 
-/* 桌面端锁定一屏 100dvh 杂志展柜（展柜卡片样式由 shared article-showcase.css 提供） */
+/* 桌面端锁定一屏 100dvh 杂志展柜（展柜网格与底部分页由 <yukilog-article-shelf> 承载） */
 @media (min-width: 1024px) and (min-height: 740px) {
   .inner-page {
     height: 100dvh;
@@ -92,6 +92,44 @@
   gap: var(--yk-space-2);
 }
 
+.view-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--yk-space-1);
+  padding: var(--yk-space-1);
+  border-radius: var(--yk-radius-pill);
+  border: 1px solid var(--yk-color-border);
+  background: var(--yk-color-surface);
+}
+
+.view-switch button {
+  position: relative;
+  z-index: var(--yk-z-base);
+  display: grid;
+  width: 30px;
+  height: 28px;
+  place-items: center;
+  border: 0;
+  border-radius: var(--yk-radius-pill);
+  background: transparent;
+  color: var(--yk-color-ink-muted);
+  cursor: pointer;
+  transition: color var(--yk-dur-fast) var(--yk-ease-out), transform var(--yk-dur-fast) ease;
+}
+
+.view-switch button:active {
+  transform: scale(0.93);
+}
+
+.view-switch button:hover {
+  color: var(--yk-color-ink);
+}
+
+.view-switch button[aria-pressed='true'] {
+  color: var(--yk-color-white);
+}
+
 .sort-tabs {
   position: relative;
   display: inline-flex;
@@ -162,7 +200,6 @@
 }
 
 .inner-page.is-staging .toolbar-row,
-.inner-page.is-staging .shelf-wrap,
-.inner-page.is-staging .pager-host {
+.inner-page.is-staging yukilog-article-shelf {
   opacity: 0;
 }

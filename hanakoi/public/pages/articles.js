@@ -1,44 +1,35 @@
 /**
  * 公开站文章页：<yukilog-page-articles>
- * - 桌面端 100dvh 杂志展柜（pageSize = 6），持久化外壳 + 局部更新，切换排序/分类/翻页/布局零刊头重播；
+ * - 桌面端 100dvh 杂志展柜（pageSize = 6），持久化外壳 + 共享 <yukilog-article-shelf> 局部更新，切换排序/分类/翻页/布局零刊头重播；
  * - 樱雪斜切后分幕编排：刊头揭幕 → 工具带左右对流落位 → 6 张画报卡斜角波浪铺陈 → 底部分页浮现；
  * - 支持 3×2 画报竖卡与 2×3 紧凑横卡一键 FLIP 变形切换与方向性翻页错落滑入。
  */
 
 import '../components/page-head.js';
+import '../components/article-shelf.js';
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html, renderInto } from '../../shared/core/html.js';
 import {
   animateEntrance,
   animateExit,
-  animateStagger,
-  armCoverTransition,
-  captureRects,
   isPageEntranceSuppressed,
   isReducedMotion,
-  measureCoverOrigin,
   notifyBootPageReady,
   onPageReveal,
-  playFlip,
   syncPillThumb,
 } from '../../shared/core/motion.js';
-import { formatMonthDay } from '../../shared/core/format.js';
 import { navigatePath, parseQuery } from '../../shared/core/router.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
-import { paletteFor } from '../../shared/components/cover.js';
 import { toast } from '../../shared/components/toast.js';
 import { openSubscribeModal } from '../components/subscribe-loader.js';
 import { publicApi } from '../api/client.js';
 
 const PAGE_SIZE = 6;
-const [showcaseSheet, sheet] = await Promise.all([
-  loadStyleSheet(new URL('../components/article-showcase.css', import.meta.url)),
-  loadStyleSheet(new URL('./articles.css', import.meta.url)),
-]);
+const sheet = await loadStyleSheet(new URL('./articles.css', import.meta.url));
 
 export class YukilogPageArticles extends YukilogElement {
-  static styles = [showcaseSheet, sheet];
+  static styles = [sheet];
 
   #site = null;
   #items = [];
@@ -50,7 +41,7 @@ export class YukilogPageArticles extends YukilogElement {
   #sort = 'recent';
   #category = '';
   #tag = '';
-  #layout = 'grid-3';
+  #layout = 'grid3';
   #loading = true;
   #listReadyResolvers = [];
   #shellMounted = false;
@@ -58,7 +49,6 @@ export class YukilogPageArticles extends YukilogElement {
   #catsEntered = isPageEntranceSuppressed();
   #cardsEntered = isPageEntranceSuppressed();
   #pendingDir = 0;
-  #pendingFlip = null;
 
   set site(val) {
     if (val === this.#site) return;
@@ -96,6 +86,10 @@ export class YukilogPageArticles extends YukilogElement {
     }
   };
 
+  #shelf() {
+    return this.$('#articles-shelf');
+  }
+
   #syncHead() {
     const pageEl = this.$('.inner-page');
     const head = this.$('yukilog-page-head');
@@ -124,12 +118,7 @@ export class YukilogPageArticles extends YukilogElement {
     const nextTag = q.get('tag') || '';
     const nextPage = Math.max(1, Number(q.get('page')) || 1);
 
-    if (nextPage !== this.#page) {
-      this.#pendingDir = nextPage > this.#page ? 1 : -1;
-    } else {
-      this.#pendingDir = 0;
-    }
-
+    this.#pendingDir = nextPage !== this.#page ? (nextPage > this.#page ? 1 : -1) : 0;
     this.#sort = nextSort;
     this.#category = nextCategory;
     this.#tag = nextTag;
@@ -160,8 +149,7 @@ export class YukilogPageArticles extends YukilogElement {
       this.#loading = false;
       this.#syncHead();
       this.#renderCategories();
-      this.#renderPager();
-      this.#renderShelf();
+      this.#renderShelf({ animate: true });
       this.#resolveListReady();
       notifyBootPageReady();
       requestAnimationFrame(() => this.#syncAllThumbs());
@@ -170,7 +158,10 @@ export class YukilogPageArticles extends YukilogElement {
 
   /** 等待当前页文章卡片渲染完成（供反向 Cover FLIP 缩回原卡片定位使用）。 */
   whenListReady(timeoutMs = 550) {
-    if (!this.#loading && this.$('.shelf .card')) return Promise.resolve(true);
+    const shelf = this.#shelf();
+    if (!this.#loading && shelf?.shadowRoot?.querySelector('.shelf .card')) {
+      return Promise.resolve(true);
+    }
     return new Promise((resolve) => {
       let settled = false;
       const done = () => {
@@ -190,80 +181,31 @@ export class YukilogPageArticles extends YukilogElement {
     for (const fn of list) fn();
   }
 
-  /** 返回指定文章 slug 卡片封面的视口几何（不在视口内则返回 null）。 */
   findArticleCoverTarget(slug) {
-    if (!slug) return null;
-    const card = this.$(`.shelf .card[data-flip-id="${CSS.escape(slug)}"]`);
-    const coverEl = card?.querySelector('.card-cover');
-    if (!coverEl) return null;
-    const r = coverEl.getBoundingClientRect();
-    if (r.width < 20 || r.height < 20 || r.bottom < 48 || r.top > window.innerHeight - 24) return null;
-    return {
-      el: coverEl,
-      rect: { left: r.left, top: r.top, width: r.width, height: r.height },
-      radius: getComputedStyle(coverEl).borderRadius || '12px',
-    };
+    return this.#shelf()?.findArticleCoverTarget?.(slug) ?? null;
   }
 
-  /** 正向 Cover FLIP 起飞前：刊头与工具带向上轻退，兄弟卡片四周微沉退让，突出升起的封面。 */
   playCoverExit(activeSlug) {
     if (isReducedMotion()) return false;
     animateExit([this.$('yukilog-page-head')], { dy: -18, scale: 0.985, duration: 180 });
     animateExit([this.$('.toolbar-row')], { dy: -12, scale: 0.99, duration: 170 });
-    animateExit([this.$('.pager-wrap')], { dy: 16, scale: 0.98, duration: 165 });
-    const siblings = [];
-    for (const card of this.$$('.shelf .card')) {
-      if (card.dataset.flipId === activeSlug) {
-        const cov = card.querySelector('.card-cover');
-        if (cov) cov.style.visibility = 'hidden';
-        animateExit([card.querySelector('.card-body')], { dy: 10, scale: 0.98, duration: 150 });
-        animateExit([card], { scale: 1, duration: 165 });
-      } else {
-        siblings.push(card);
-      }
-    }
-    animateExit(siblings, { dy: 16, scale: 0.955, duration: 185, stagger: 16, maxStagger: 64 });
-    return true;
+    return this.#shelf()?.playCoverExit?.(activeSlug) ?? true;
   }
 
-  /** 反向 Cover FLIP 返回展柜：目标卡保持 0px 静止承接封面缩回，刊头/工具带/兄弟卡片空间同步归位！ */
   playCoverReturnEnter(returnSlug) {
     if (isReducedMotion()) return;
     const head = this.$('yukilog-page-head');
     const catBar = this.$('.cat-bar');
     const toolbarRight = this.$('.toolbar-right');
-    const pager = this.$('.pager-wrap');
     if (head) animateEntrance([head], { dx: 0, dy: -18, duration: 420, delayBase: 0, scale: 0.99 });
     if (catBar) animateEntrance([catBar], { dx: -20, dy: 0, duration: 400, delayBase: 35, scale: 0.99 });
     if (toolbarRight) animateEntrance([toolbarRight], { dx: 22, dy: 0, duration: 400, delayBase: 45, scale: 0.99 });
-    if (pager) animateEntrance([pager], { dx: 0, dy: 16, duration: 380, delayBase: 140, scale: 0.985 });
-
-    const siblings = [];
-    for (const card of this.$$('.shelf .card')) {
-      if (returnSlug && card.dataset.flipId === returnSlug) {
-        const body = card.querySelector('.card-body');
-        if (body) animateEntrance([body], { dx: 0, dy: 12, duration: 380, delayBase: 90, scale: 0.99 });
-      } else {
-        siblings.push(card);
-      }
-    }
-    if (siblings.length) {
-      animateEntrance(siblings, { dx: 0, dy: 24, stagger: 38, duration: 460, delayBase: 30, scale: 0.955 });
-    }
+    this.#shelf()?.playCoverReturnEnter?.(returnSlug);
     requestAnimationFrame(() => this.#syncAllThumbs());
   }
 
   playCoverReturnLanded(returnSlug) {
-    if (!returnSlug || isReducedMotion()) return;
-    const card = this.$(`.shelf .card[data-flip-id="${CSS.escape(returnSlug)}"]`);
-    if (!card || typeof card.animate !== 'function') return;
-    card.animate(
-      [
-        { boxShadow: '0 16px 34px -16px color-mix(in srgb, var(--yk-color-primary) 42%, transparent)' },
-        { boxShadow: '0 2px 10px rgb(28 39 51 / 4%)' },
-      ],
-      { duration: 420, easing: 'ease-out' },
-    );
+    this.#shelf()?.playCoverReturnLanded?.(returnSlug);
   }
 
   #go(patch) {
@@ -286,7 +228,6 @@ export class YukilogPageArticles extends YukilogElement {
     syncPillThumb(this.$('.cat-bar'), this.$('.cat-bar .cat-chip[active]'), 'articles:cat');
   }
 
-  /** 首进斜切揭示后的杂志展柜分幕入场：刊头 → 工具带左右对流 → 卡片斜角波浪 → 底部分页。 */
   #playEntrance() {
     if (this.#revealed) return;
     this.#revealed = true;
@@ -305,8 +246,8 @@ export class YukilogPageArticles extends YukilogElement {
     }
 
     if (!this.#loading && this.#items.length) {
-      this.#playCardsEntrance(true);
-      this.#playPagerEntrance(285);
+      this.#cardsEntered = true;
+      this.#shelf()?.playShelfEntrance?.({ delayBase: 135, footDelayBase: 285 });
     }
   }
 
@@ -326,33 +267,6 @@ export class YukilogPageArticles extends YukilogElement {
     const catThumb = this.$('.cat-bar > .yk-pill-thumb');
     if (catThumb) {
       animateEntrance([catThumb], { dx: -10, dy: 0, duration: 420, delayBase: delayBase + 15, scale: 0.94 });
-    }
-  }
-
-  #playCardsEntrance(isInitial = false) {
-    const cards = this.$$('.shelf .card');
-    if (!cards.length) return;
-    if (isInitial) {
-      this.#cardsEntered = true;
-      const cols = this.#layout === 'grid-2' ? 2 : 3;
-      animateEntrance(cards, {
-        dx: -14,
-        dy: 24,
-        duration: 540,
-        delayBase: 135,
-        scale: 0.955,
-        delayForIndex: (i) => Math.min((Math.floor(i / cols) + (i % cols)) * 56, 280),
-      });
-      return;
-    }
-    animateStagger(cards, { direction: this.#pendingDir, stagger: 32, distance: 26 });
-    this.#pendingDir = 0;
-  }
-
-  #playPagerEntrance(delayBase = 160) {
-    const pager = this.$('.pager-wrap');
-    if (pager) {
-      animateEntrance([pager], { dx: 0, dy: 14, duration: 440, delayBase, scale: 0.985 });
     }
   }
 
@@ -395,12 +309,20 @@ export class YukilogPageArticles extends YukilogElement {
     );
 
     for (const btn of bar.querySelectorAll('[data-cat]')) {
-      btn.addEventListener('click', () => {
-        const nextCat = btn.dataset.cat;
-        this.#go({ category: nextCat === this.#category ? '' : nextCat, page: 1 });
-      }, { signal: this.signal });
+      btn.addEventListener(
+        'click',
+        () => {
+          const nextCat = btn.dataset.cat;
+          this.#go({ category: nextCat === this.#category ? '' : nextCat, page: 1 });
+        },
+        { signal: this.signal },
+      );
     }
-    bar.querySelector('[data-act="clear-tag"]')?.addEventListener('click', () => this.#go({ tag: '', page: 1 }), { signal: this.signal });
+    bar.querySelector('[data-act="clear-tag"]')?.addEventListener(
+      'click',
+      () => this.#go({ tag: '', page: 1 }),
+      { signal: this.signal },
+    );
 
     if (this.#revealed && !this.#catsEntered && this.#categories.length) {
       requestAnimationFrame(() => {
@@ -410,109 +332,28 @@ export class YukilogPageArticles extends YukilogElement {
     }
   }
 
-  #renderShelf() {
-    const wrap = this.$('.shelf-wrap');
-    if (!wrap) return;
-    const c = PUBLIC_COPY.articles;
-
-    renderInto(
-      wrap,
-      this.#loading
-        ? html`<yukilog-skeleton lines="6" height="28"></yukilog-skeleton>`
-        : this.#items.length
-          ? html`
-              <div class="shelf layout-${this.#layout}">
-                ${this.#items.map((art) => {
-                  const tagText = (art.tags || []).slice(0, 3).map((t) => `#${t.name}`).join(' ');
-                  return html`
-                    <a class="card" href="/articles/${art.slug}" data-flip-id="${art.slug}" data-spa>
-                      <div class="card-cover">
-                        ${art.coverUrl
-                          ? html`<img class="cover-img" src="${art.coverUrl}" alt="${art.title}" loading="lazy">`
-                          : html`<yukilog-cover class="cover-fallback" fill seed="${art.slug}"></yukilog-cover>`}
-                        ${art.category ? html`<span class="cover-cat">${art.category.name}</span>` : ''}
-                        <span class="cover-date">${formatMonthDay(art.publishedAt)}</span>
-                      </div>
-                      <div class="card-body">
-                        <h2 class="card-title"><span>${art.title}</span></h2>
-                        ${art.summary ? html`<p class="card-summary">${art.summary}</p>` : ''}
-                        <div class="card-foot">
-                          <span class="card-tags">${tagText}</span>
-                          <span class="card-stats">
-                            <span class="stat-item"><yukilog-icon name="eye" size="12"></yukilog-icon>${art.views}</span>
-                            <span class="stat-item"><yukilog-icon name="heart" size="12"></yukilog-icon>${art.likes}</span>
-                          </span>
-                        </div>
-                      </div>
-                    </a>
-                  `;
-                })}
-              </div>
-            `
-          : html`<yukilog-empty text="${c.empty}"></yukilog-empty>`,
-    );
-
-    for (const a of wrap.querySelectorAll('a[data-spa]')) {
-      const slug = a.dataset.flipId || '';
-      if (slug) {
-        let hoverTimer = 0;
-        a.addEventListener('pointerenter', () => {
-          clearTimeout(hoverTimer);
-          hoverTimer = setTimeout(() => void publicApi.prefetchArticle(slug), 75);
-        }, { passive: true, signal: this.signal });
-        a.addEventListener('pointerleave', () => clearTimeout(hoverTimer), { passive: true, signal: this.signal });
-        a.addEventListener('pointerdown', () => {
-          clearTimeout(hoverTimer);
-          void publicApi.prefetchArticle(slug);
-        }, { passive: true, signal: this.signal });
+  #renderShelf({ animate = false } = {}) {
+    const shelf = this.#shelf();
+    if (!shelf) return;
+    shelf.data = {
+      layout: this.#layout,
+      loading: this.#loading,
+      items: this.#items,
+      emptyText: PUBLIC_COPY.articles.empty,
+      summary: '',
+      page: this.#page,
+      totalPages: this.#totalPages,
+      scope: 'articles',
+    };
+    if (animate && !this.#loading && this.#items.length && this.#revealed && !isPageEntranceSuppressed()) {
+      if (!this.#cardsEntered) {
+        this.#cardsEntered = true;
+        shelf.playShelfEntrance({ delayBase: 135, footDelayBase: 210 });
+      } else {
+        shelf.playShelfStagger(this.#pendingDir);
+        this.#pendingDir = 0;
       }
-      a.addEventListener('click', (e) => {
-        if (e.metaKey || e.ctrlKey || e.shiftKey) return;
-        e.preventDefault();
-        const slug = a.dataset.flipId || '';
-        const coverEl = a.querySelector('.card-cover');
-        if (slug && coverEl) {
-          const item = this.#items.find((it) => it.slug === slug);
-          armCoverTransition(
-            measureCoverOrigin(coverEl, {
-              kind: 'article',
-              slug,
-              src: item?.coverUrl || '',
-              bgStyle: item?.coverUrl ? '' : paletteFor(slug),
-            }),
-          );
-        }
-        navigatePath(a.getAttribute('href'));
-      }, { signal: this.signal });
     }
-
-    if (this.#pendingFlip) {
-      const rects = this.#pendingFlip;
-      this.#pendingFlip = null;
-      playFlip(this.root, rects);
-    } else if (!this.#loading && this.#items.length && this.#revealed && !isPageEntranceSuppressed()) {
-      const isInitial = !this.#cardsEntered;
-      this.#playCardsEntrance(isInitial);
-      if (isInitial) this.#playPagerEntrance(210);
-    }
-  }
-
-  #renderPager() {
-    const host = this.$('#articles-pager-host');
-    if (!host) return;
-    renderInto(
-      host,
-      this.#totalPages > 1
-        ? html`
-            <div class="pager-wrap">
-              <yukilog-pager scope="articles" page="${this.#page}" total-pages="${this.#totalPages}"></yukilog-pager>
-            </div>
-          `
-        : '',
-    );
-    host.querySelector('yukilog-pager')?.addEventListener('page-change', (e) => {
-      this.#go({ page: e.detail.page });
-    }, { signal: this.signal });
   }
 
   template() {
@@ -547,17 +388,17 @@ export class YukilogPageArticles extends YukilogElement {
               <span class="yk-pill-thumb" aria-hidden="true"></span>
               <button
                 type="button"
-                data-layout="grid-3"
+                data-layout="grid3"
                 data-tip="${c.viewGrid3Tip}"
                 aria-label="${c.viewGrid3Tip}"
-                aria-pressed="${this.#layout === 'grid-3' ? 'true' : 'false'}"
+                aria-pressed="${this.#layout === 'grid3' ? 'true' : 'false'}"
               ><yukilog-icon name="grid-3" size="15"></yukilog-icon></button>
               <button
                 type="button"
-                data-layout="grid-2"
+                data-layout="grid2"
                 data-tip="${c.viewGrid2Tip}"
                 aria-label="${c.viewGrid2Tip}"
-                aria-pressed="${this.#layout === 'grid-2' ? 'true' : 'false'}"
+                aria-pressed="${this.#layout === 'grid2' ? 'true' : 'false'}"
               ><yukilog-icon name="grid-2" size="15"></yukilog-icon></button>
             </div>
             <div class="sort-tabs" role="group" aria-label="${c.sortAria}">
@@ -575,8 +416,7 @@ export class YukilogPageArticles extends YukilogElement {
           </div>
         </div>
 
-        <div class="shelf-wrap"></div>
-        <div class="pager-host" id="articles-pager-host"></div>
+        <yukilog-article-shelf id="articles-shelf" layout="${this.#layout}" scope="articles" loading></yukilog-article-shelf>
       </main>
     `;
   }
@@ -586,18 +426,29 @@ export class YukilogPageArticles extends YukilogElement {
     this.#syncControlPressed();
     this.#renderCategories();
     this.#renderShelf();
-    this.#renderPager();
     requestAnimationFrame(() => this.#syncAllThumbs());
 
+    this.#shelf()?.addEventListener(
+      'page-change',
+      (e) => {
+        if (e.detail?.page) this.#go({ page: e.detail.page });
+      },
+      { signal: this.signal },
+    );
+
     for (const btn of this.$$('[data-layout]')) {
-      btn.addEventListener('click', () => {
-        if (this.#layout === btn.dataset.layout) return;
-        this.#pendingFlip = captureRects(this.root);
-        this.#layout = btn.dataset.layout;
-        this.#syncControlPressed();
-        this.#renderShelf();
-        requestAnimationFrame(() => this.#syncAllThumbs());
-      }, { signal: this.signal });
+      btn.addEventListener(
+        'click',
+        () => {
+          if (this.#layout === btn.dataset.layout) return;
+          this.#shelf()?.captureFlip?.();
+          this.#layout = btn.dataset.layout;
+          this.#syncControlPressed();
+          this.#renderShelf();
+          requestAnimationFrame(() => this.#syncAllThumbs());
+        },
+        { signal: this.signal },
+      );
     }
     for (const btn of this.$$('[data-sort]')) {
       btn.addEventListener('click', () => this.#go({ sort: btn.dataset.sort, page: 1 }), { signal: this.signal });
