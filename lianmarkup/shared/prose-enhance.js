@@ -288,7 +288,36 @@ function copyButton(text, className) {
   return button;
 }
 
+function takeTrailingNoterefs(media) {
+  const refs = [];
+  const spaces = [];
+  let cursor = media.nextSibling;
+  while (cursor) {
+    if (cursor.nodeType === Node.TEXT_NODE && !cursor.textContent.trim()) {
+      spaces.push(cursor);
+      cursor = cursor.nextSibling;
+      continue;
+    }
+    if (cursor instanceof Element && cursor.matches('sup.lm-noteref')) {
+      refs.push(cursor);
+      cursor = cursor.nextSibling;
+      continue;
+    }
+    break;
+  }
+  if (!refs.length) return refs;
+  const lastRef = refs[refs.length - 1];
+  for (const ws of spaces) {
+    if (ws.compareDocumentPosition(lastRef) & Node.DOCUMENT_POSITION_FOLLOWING) {
+      ws.remove();
+    }
+  }
+  for (const ref of refs) ref.remove();
+  return refs;
+}
+
 function frameMedia(media) {
+  const notes = takeTrailingNoterefs(media);
   const frame = document.createElement('span');
   frame.className = 'lm-media-frame';
   media.before(frame);
@@ -298,11 +327,12 @@ function frameMedia(media) {
     frame.classList.add('has-media-width');
     frame.style.width = width;
   }
-  const description = media.getAttribute(media.tagName === 'IMG' ? 'alt' : 'aria-label');
-  if (description?.trim()) {
+  const description = (media.getAttribute(media.tagName === 'IMG' ? 'alt' : 'aria-label') ?? '').trim();
+  if (description || notes.length) {
     const caption = document.createElement('span');
     caption.className = 'lm-media-caption';
-    caption.textContent = description;
+    if (description) caption.append(description);
+    if (notes.length) caption.append(...notes);
     frame.append(caption);
   }
   return frame;
@@ -361,22 +391,43 @@ export function buildImageStrips(prose) {
     anchorBlock.after(displayed);
 
     const shells = new Set();
+    const imageNotes = new Map();
+    let hasStripNotes = false;
     for (const img of images) {
       const shell = img.closest('p');
+      const notes = takeTrailingNoterefs(img);
+      if (notes.length) {
+        imageNotes.set(img, notes);
+        hasStripNotes = true;
+      }
       track.append(img);
       if (shell && shell !== strip && shell.textContent?.trim() === '' && !shell.querySelector('img, input, a')) {
         shells.add(shell);
       }
     }
     shells.forEach((shell) => shell.remove());
-    layouts.push(initStrip(strip, images, prev, next, counter, caption));
+    layouts.push(initStrip(strip, images, prev, next, counter, caption, hasStripNotes ? imageNotes : null));
   }
   return layouts;
 }
 
-function initStrip(strip, images, prev, next, counter, caption) {
+function initStrip(strip, images, prev, next, counter, caption, imageNotes = null) {
   const count = images.length;
   let active = 0;
+  let captionItems = null;
+  if (imageNotes) {
+    caption.classList.add('has-noterefs');
+    captionItems = images.map((img) => {
+      const item = document.createElement('span');
+      item.className = 'imgstrip-caption-item';
+      const text = img.alt.trim();
+      const notes = imageNotes.get(img) ?? [];
+      if (text) item.append(text);
+      if (notes.length) item.append(...notes);
+      caption.append(item);
+      return { el: item, hasContent: Boolean(text || notes.length) };
+    });
+  }
   const scaleOf = (ad) => (ad === 0 ? 1.16 : ad === 1 ? 0.88 : ad === 2 ? 0.74 : 0.6);
   const stateOf = (ad) => {
     if (ad === 0) return { s: 1.16, o: 1, z: 3, sat: 1 };
@@ -441,8 +492,17 @@ function initStrip(strip, images, prev, next, counter, caption) {
       };
     });
     counter.textContent = `${active + 1} / ${count}`;
-    caption.textContent = images[active].alt;
-    caption.hidden = !images[active].alt.trim();
+    if (captionItems) {
+      captionItems.forEach((item, index) => {
+        const isCurrent = index === active;
+        item.el.hidden = !isCurrent;
+        item.el.inert = !isCurrent;
+      });
+      caption.classList.toggle('is-empty', !captionItems[active].hasContent);
+    } else {
+      caption.textContent = images[active].alt;
+      caption.hidden = !images[active].alt.trim();
+    }
   };
   prev.addEventListener('click', (event) => {
     event.stopPropagation();

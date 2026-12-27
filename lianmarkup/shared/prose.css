@@ -1023,6 +1023,35 @@
   display: none;
 }
 
+:where(.lm-prose, .prose) .lm-media-caption .lm-noteref {
+  margin-left: 0.15em;
+}
+
+:where(.lm-prose, .prose) .lm-media-caption .lm-noteref a {
+  font-size: 0.86em;
+}
+
+:where(.lm-prose, .prose) .imgstrip-caption.has-noterefs {
+  display: grid;
+  justify-items: center;
+}
+
+:where(.lm-prose, .prose) .imgstrip-caption.has-noterefs.is-empty {
+  height: 0;
+  margin-top: 0;
+  overflow: hidden;
+}
+
+:where(.lm-prose, .prose) .imgstrip-caption-item {
+  grid-area: 1 / 1;
+}
+
+:where(.lm-prose, .prose) .imgstrip-caption-item[hidden] {
+  display: block;
+  visibility: hidden;
+  pointer-events: none;
+}
+
 :where(.lm-prose, .prose) .imgstrip {
   position: relative;
   height: 330px;
