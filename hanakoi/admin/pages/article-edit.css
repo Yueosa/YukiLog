@@ -125,10 +125,19 @@
 }
 
 .editor-col {
+  position: relative;
   min-width: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
+}
+
+/* 桌面端以 visibility + inert 叠放非活跃面板，彻底避免 display:none 冲掉 CodeMirror 滚动位置与后台预排版几何 */
+.editor-col > .pane-inactive {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .editor-pane {
@@ -592,6 +601,9 @@
   }
   .preview-box {
     min-height: 360px;
+  }
+  .editor-col > .pane-inactive {
+    display: none !important;
   }
   .meta-panel {
     overflow: visible;

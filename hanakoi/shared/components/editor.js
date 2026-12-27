@@ -178,7 +178,62 @@ export class YukilogEditor extends YukilogElement {
     scroller.scrollTop = Math.max(0, Math.round(top));
   }
 
-  /** 读取当前编辑区纵向滚动比例（0–1），用于写作 → 预览滚动定位。 */
+  /**
+   * 基于当前编辑视口（而非光标位置）采样源码行锚点，供写作 → 预览精准定位：
+   * - 顶部 / 底部近端平滑落入首尾边界（edge: 'top' | 'bottom'）；
+   * - 中间区域默认对齐视口正中（focusFrac: 0.5），并在首尾半屏内平滑过渡（0 → 0.5 / 0.5 → 1）。
+   */
+  getViewportAnchor() {
+    const view = this.#instance?.view;
+    const scroller = view?.scrollDOM;
+    if (!view || !scroller) return null;
+
+    const scrollTop = scroller.scrollTop;
+    const clientHeight = scroller.clientHeight;
+    const scrollHeight = scroller.scrollHeight;
+    const maxScroll = Math.max(0, scrollHeight - clientHeight);
+    const ratio = maxScroll > 0 ? Math.max(0, Math.min(1, scrollTop / maxScroll)) : 0;
+
+    if (maxScroll <= 1 || scrollTop <= 8) {
+      return { edge: 'top', line: 1, focusFrac: 0, ratio: 0 };
+    }
+    if (scrollTop >= maxScroll - 8) {
+      return { edge: 'bottom', line: view.state.doc.lines, focusFrac: 1, ratio: 1 };
+    }
+
+    const edgeSpan = Math.min(clientHeight * 0.5, maxScroll * 0.5);
+    let focusFrac = 0.5;
+    if (edgeSpan > 0) {
+      if (scrollTop < edgeSpan) {
+        focusFrac = 0.5 * (scrollTop / edgeSpan);
+      } else if (scrollTop > maxScroll - edgeSpan) {
+        focusFrac = 1 - 0.5 * ((maxScroll - scrollTop) / edgeSpan);
+      }
+    }
+
+    const contentTopOffset = Math.max(
+      0,
+      view.contentDOM.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scrollTop,
+    );
+    const targetHeight = Math.max(0, scrollTop + clientHeight * focusFrac - contentTopOffset);
+    const block = view.lineBlockAtHeight(targetHeight);
+    const startLine = view.state.doc.lineAt(block.from);
+    const endLine = view.state.doc.lineAt(block.to);
+    const lineFraction = Math.max(0, Math.min(1, (targetHeight - block.top) / Math.max(1, block.height)));
+    const exactLine =
+      endLine.number > startLine.number
+        ? startLine.number + (endLine.number - startLine.number) * lineFraction
+        : startLine.number + lineFraction;
+
+    return {
+      edge: 'middle',
+      line: exactLine,
+      focusFrac,
+      ratio,
+    };
+  }
+
+  /** 读取当前编辑区纵向滚动比例（0–1），用于写作 → 预览滚动定位回退。 */
   getScrollRatio() {
     const scroller = this.#instance?.view?.scrollDOM;
     if (!scroller) return 0;

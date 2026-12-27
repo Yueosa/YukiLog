@@ -174,7 +174,7 @@ export class ArticlePreviewStageController {
 
   syncLayoutNow() {
     const pane = this.#getPane();
-    if (!pane || pane.classList.contains('is-hidden')) return;
+    if (!pane || pane.clientWidth <= 0) return;
     this.#lastPaneWidth = pane.clientWidth || 0;
     this.#syncGridMode();
     this.#getProse()?.relayout?.();
@@ -543,7 +543,14 @@ export class ArticlePreviewStageController {
   #updateScrollState() {
     const root = this.#getRoot();
     const pane = this.#getPane();
-    if (!root || !pane || pane.classList.contains('is-hidden')) return;
+    if (
+      !root ||
+      !pane ||
+      pane.classList.contains('is-hidden') ||
+      pane.classList.contains('pane-inactive')
+    ) {
+      return;
+    }
 
     const stack = root.querySelector('#preview-note-pop-stack');
     if (stack && stack.childElementCount > 0) {

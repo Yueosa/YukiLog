@@ -24,26 +24,32 @@ static CODE_THEME: LazyLock<Theme> =
     LazyLock::new(|| ThemeSet::load_defaults().themes["base16-ocean.dark"].clone());
 
 /// 正文渲染入口：LianMarkup(.ly) 解析 → 代码块服务端高亮 → 消毒。
-/// 调用方统一通过本接口获取正文、目录与旁注。
+/// 公开站 API、SSR、RSS 与邮件统一调用本接口，不附带源码行号属性。
 pub fn render(source: &str) -> Rendered {
-    render_document(source, false)
+    render_document(source, false, true)
+}
+
+/// 管理端实时预览专用：在完整代码高亮与消毒的基础上保留块级 `data-lm-source-start` / `data-lm-source-end`
+/// 源码行映射，供写作 ↔ 预览按视口中心精确锚定位置，不影响公开站输出。
+pub fn render_preview(source: &str) -> Rendered {
+    render_document(source, true, true)
 }
 
 /// 管理端检查使用真实解析器的块级行号，跳过无需展示的代码高亮。
 pub fn inspect(source: &str) -> Rendered {
-    render_document(source, true)
+    render_document(source, true, false)
 }
 
-fn render_document(source: &str, inspection: bool) -> Rendered {
-    let document = if inspection {
+fn render_document(source: &str, source_map: bool, highlight_code: bool) -> Rendered {
+    let document = if source_map {
         lianmarkup::parse_with_source_map(source)
     } else {
         lianmarkup::parse(source)
     };
-    let html = if inspection {
-        sanitize_with_source_map(&document.html, true)
+    let html = if highlight_code {
+        sanitize_with_source_map(&highlight_code_blocks(&document.html), source_map)
     } else {
-        sanitize(&highlight_code_blocks(&document.html))
+        sanitize_with_source_map(&document.html, source_map)
     };
     Rendered {
         html,
@@ -52,7 +58,7 @@ fn render_document(source: &str, inspection: bool) -> Rendered {
             .notes
             .into_iter()
             .map(|note| lianmarkup::Note {
-                html: sanitize_with_source_map(&note.html, inspection),
+                html: sanitize_with_source_map(&note.html, source_map),
                 ..note
             })
             .collect(),
@@ -75,16 +81,33 @@ fn flatten_toc(items: &[lianmarkup::TocItem]) -> Vec<Heading> {
     headings
 }
 
-/// LianMarkup 对代码块输出 `<pre><code class="language-X">…</code></pre>`
+/// LianMarkup 对代码块输出 `<pre [attrs]><code class="language-X">…</code></pre>`
 /// （mermaid/原样块/数学块是别的类名，不受影响）。逐个替换为 syntect
-/// 服务端高亮（内联样式，RSS 里也能看）。
+/// 服务端高亮（内联样式，RSS 里也能看），同时保留 `<pre>` 上附带的 `data-lm-source-*` 行号属性。
 fn highlight_code_blocks(html: &str) -> String {
-    const OPEN: &str = "<pre><code class=\"language-";
+    const PRE_OPEN: &str = "<pre";
+    const CODE_LANG_OPEN: &str = "<code class=\"language-";
     let mut out = String::with_capacity(html.len());
     let mut rest = html;
-    while let Some(start) = rest.find(OPEN) {
+    while let Some(start) = rest.find(PRE_OPEN) {
         out.push_str(&rest[..start]);
-        let after_open = &rest[start + OPEN.len()..];
+        let after_pre = &rest[start + PRE_OPEN.len()..];
+        let Some(pre_tag_end) = after_pre.find('>') else {
+            out.push_str(&rest[start..]);
+            return out;
+        };
+        let pre_attrs = &after_pre[..pre_tag_end];
+        let after_pre_tag = &after_pre[pre_tag_end + 1..];
+        if !after_pre_tag.starts_with(CODE_LANG_OPEN)
+            || (!pre_attrs.is_empty() && !pre_attrs.starts_with(' '))
+        {
+            out.push_str(PRE_OPEN);
+            out.push_str(pre_attrs);
+            out.push('>');
+            rest = after_pre_tag;
+            continue;
+        }
+        let after_open = &after_pre_tag[CODE_LANG_OPEN.len()..];
         let Some(lang_end) = after_open.find('"') else {
             out.push_str(&rest[start..]);
             return out;
@@ -102,15 +125,21 @@ fn highlight_code_blocks(html: &str) -> String {
         let code = unescape_html(&body[..code_end]);
         if language == "diff" {
             // diff 走集成层增删视图（契约 0x0A），不做 syntect 高亮
-            out.push_str(&render_diff_block(&code));
+            out.push_str(&render_diff_block(&code, pre_attrs));
         } else {
             match highlight_code_block(&code, language) {
                 Some(highlighted) => {
-                    // syntect 输出 <pre style="...">，注入 data-lang 供前端代码卡显示语言
-                    out.push_str(&highlighted.replacen("<pre ", &format!("<pre data-lang=\"{language}\" "), 1));
+                    // syntect 输出 <pre style="...">，注入 data-lang 与原有属性供前端代码卡与视口定位使用
+                    out.push_str(&highlighted.replacen(
+                        "<pre ",
+                        &format!("<pre data-lang=\"{language}\"{pre_attrs} "),
+                        1,
+                    ));
                 }
                 None => {
-                    out.push_str(&format!("<pre data-lang=\"{language}\"><code class=\"language-{language}\">"));
+                    out.push_str(&format!(
+                        "<pre data-lang=\"{language}\"{pre_attrs}><code class=\"language-{language}\">"
+                    ));
                     out.push_str(&body[..code_end]);
                     out.push_str("</code></pre>");
                 }
@@ -123,8 +152,8 @@ fn highlight_code_blocks(html: &str) -> String {
 }
 
 /// `+` 新增(绿) / `-` 删除(红) / `@@` 块头 / 其余上下文，逐行包 span
-fn render_diff_block(code: &str) -> String {
-    let mut out = String::from("<pre class=\"lm-diff\" data-lang=\"diff\">");
+fn render_diff_block(code: &str, pre_attrs: &str) -> String {
+    let mut out = format!("<pre class=\"lm-diff\" data-lang=\"diff\"{pre_attrs}>");
     for line in code.split('\n') {
         let class = if line.starts_with("@@") {
             "dl-h"
@@ -183,10 +212,6 @@ fn unescape_html(text: &str) -> String {
 
 /// 纵深防御：LianMarkup 禁止内嵌 HTML（源文本一律转义），但高亮与模板
 /// 都在服务端拼 HTML，白名单照跑。lm-* 构造的标签/属性在这里登记。
-fn sanitize(html: &str) -> String {
-    sanitize_with_source_map(html, false)
-}
-
 fn sanitize_with_source_map(html: &str, source_map: bool) -> String {
     let mut builder = Builder::default();
     if source_map {
@@ -230,6 +255,21 @@ fn sanitize_with_source_map(html: &str, source_map: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preview_preserves_source_map_alongside_syntax_highlighting() {
+        let source = "---\ntitle: Demo\n---\n\n## Intro {#intro}\n\n```rust\nfn main() {}\n```\n\n```diff\n+added\n```\n";
+        let preview = render_preview(source);
+        assert!(preview.html.contains("data-lm-source-start=\"5\""));
+        assert!(preview.html.contains("data-lang=\"rust\""));
+        assert!(preview.html.contains("data-lm-source-start=\"7\""));
+        assert!(preview.html.contains("data-lm-source-end=\"9\""));
+        assert!(preview.html.contains("data-lang=\"diff\""));
+        assert!(preview.html.contains("data-lm-source-start=\"11\""));
+        let public = render(source);
+        assert!(!public.html.contains("data-lm-source"));
+        assert!(public.html.contains("data-lang=\"rust\""));
+    }
 
     #[test]
     fn inspection_maps_real_headings_and_code_without_changing_public_rendering() {
