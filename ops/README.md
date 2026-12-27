@@ -21,11 +21,15 @@ YukiLog 全程**零 Node.js、零前端构建工具**：构建只编译 4 个 Ru
 在云端服务器克隆本仓库后，无论是全新机器还是已运行生产站，都只需跑同一个脚本：
 
 ```bash
-# 本地开发完 git push 后，在云端仓库目录执行：
-git pull && sudo ./ops/deploy-from-git.sh
+# 本地开发完 git push 后，在云端任意目录一行完成拉取 + 平滑更新：
+# （首次安装或更新完成后会自动注册全局命令 /usr/local/sbin/yukilog-update）
+sudo yukilog-update
 
-# 也可一行完成拉取 + 部署（脚本会自动以原仓库属主执行 git pull --ff-only）：
-sudo ./ops/deploy-from-git.sh --pull
+# 或直接运行仓库内脚本（默认自动以原仓库属主执行 git pull --ff-only，脚本更新后自动热重载自身）：
+sudo ~/YukiLog/ops/deploy-from-git.sh
+
+# 如需跳过自动拉取、直接部署当前工作区提交：
+sudo yukilog-update --no-pull
 ```
 
 脚本自动通过 `/etc/yukilog/yukilog.env` 是否存在判断运行模式：

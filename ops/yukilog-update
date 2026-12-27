@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# 全局快捷更新入口（由 deploy-from-git.sh 安装至 /usr/local/sbin/yukilog-update）
+# 在服务器任意目录执行 `sudo yukilog-update` 即可自动拉取最新代码并平滑部署。
+
+set -Eeuo pipefail
+
+readonly REPO_PATH_FILE="/etc/yukilog/repo-path"
+
+if [[ ! -r "$REPO_PATH_FILE" ]]; then
+    echo "[x] 未找到 $REPO_PATH_FILE，请先在仓库目录运行一次 sudo ./ops/deploy-from-git.sh" >&2
+    exit 1
+fi
+
+REPO_ROOT="$(head -n1 "$REPO_PATH_FILE" | tr -d '\r\n')"
+if [[ -z "$REPO_ROOT" || ! -x "$REPO_ROOT/ops/deploy-from-git.sh" ]]; then
+    echo "[x] 未找到有效的部署脚本：${REPO_ROOT:-<empty>}/ops/deploy-from-git.sh" >&2
+    exit 1
+fi
+
+exec "$REPO_ROOT/ops/deploy-from-git.sh" "$@"

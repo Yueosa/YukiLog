@@ -2,9 +2,11 @@
 # YukiLog 云端一键安装 / 平滑更新脚本（Git Pull 模式）
 #
 # 典型工作流：
-#   本地 git push → 云端进入仓库目录执行：
-#     git pull && sudo ./ops/deploy-from-git.sh
-#   （或直接 sudo ./ops/deploy-from-git.sh --pull 由脚本代为以原仓库属主 ff-only 拉取）
+#   本地 git push → 云端直接执行（任意目录均可，默认自动以原仓库属主 git pull --ff-only）：
+#     sudo ~/YukiLog/ops/deploy-from-git.sh
+#   首次跑完后已自动注册全局命令 /usr/local/sbin/yukilog-update，以后只需：
+#     sudo yukilog-update
+#   （如需跳过拉取直接部署本地提交，可传 --no-pull）
 #
 # 自动模式判定：
 #   - /etc/yukilog/yukilog.env 不存在 → 【首次安装模式 (install)】
@@ -43,7 +45,8 @@ usage() {
 用法：sudo $0 [选项]
 
 选项：
-  --pull              部署前先以仓库属主执行 git pull --ff-only
+  --no-pull           跳过自动 git pull --ff-only，直接部署当前工作区提交
+  --pull              显式开启部署前自动拉取（现已为默认行为，保留兼容）
   --no-nginx-sync     更新模式下跳过 Nginx 模板同步（若手工改过 nginx 配置可用）
   --jobs <N>          指定 Cargo 编译并发数（默认按 CPU 核数自动限制为 1~2 防小内存 OOM）
   --version <VER>     手动指定发布版本号（默认自动生成 YYYYMMDDTHHMMSSZ-<gitsha>）
@@ -54,7 +57,8 @@ usage() {
 EOF
 }
 
-DO_PULL=false
+ORIG_ARGS=("$@")
+DO_PULL=true
 SYNC_NGINX=true
 BUILD_JOBS="${CARGO_BUILD_JOBS:-}"
 CUSTOM_VERSION=""
@@ -62,6 +66,7 @@ CUSTOM_VERSION=""
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --pull) DO_PULL=true ;;
+        --no-pull) DO_PULL=false ;;
         --no-nginx-sync) SYNC_NGINX=false ;;
         --jobs)
             shift
@@ -133,16 +138,35 @@ detect_cargo_in_path() {
     fi
 }
 
+git_in_repo() {
+    if [[ "$REPO_OWNER" != "root" ]]; then
+        runuser -u "$REPO_OWNER" -- git -C "$ROOT" "$@"
+    else
+        git -C "$ROOT" "$@"
+    fi
+}
+
 git_pull_if_requested() {
     if [[ "$DO_PULL" != true ]]; then
         return 0
     fi
     step "拉取最新代码（git pull --ff-only）"
-    if [[ "$REPO_OWNER" != "root" ]]; then
-        runuser -u "$REPO_OWNER" -- git -C "$ROOT" pull --ff-only
-    else
-        git -C "$ROOT" pull --ff-only
+    local before_sha after_sha
+    before_sha="$(git_in_repo rev-parse HEAD 2>/dev/null || true)"
+    git_in_repo pull --ff-only
+    after_sha="$(git_in_repo rev-parse HEAD 2>/dev/null || true)"
+    # 若拉取产生了新提交（含本脚本自身可能已更新），立即以最新脚本从头重入并跳过二次拉取
+    if [[ -n "$before_sha" && -n "$after_sha" && "$before_sha" != "$after_sha" ]]; then
+        info "已更新代码（${before_sha:0:8} → ${after_sha:0:8}），自动切换至新版部署脚本执行…"
+        exec "$OPS_DIR/deploy-from-git.sh" ${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"} --no-pull
     fi
+}
+
+install_update_shortcut() {
+    install -d -m 755 /etc/yukilog
+    printf '%s\n' "$ROOT" > /etc/yukilog/repo-path
+    chmod 644 /etc/yukilog/repo-path
+    install -m 755 "$OPS_DIR/yukilog-update" /usr/local/sbin/yukilog-update
 }
 
 resolve_domain() {
@@ -164,6 +188,7 @@ resolve_domain() {
 
 sync_ops_and_services() {
     step "同步最新运维脚本与 systemd 服务定义"
+    install_update_shortcut
     install -m 755 "$OPS_DIR/yukilog-deploy" /usr/local/sbin/yukilog-deploy
     install -m 755 "$OPS_DIR/yukilog-backup" /usr/local/sbin/yukilog-backup
     install -m 755 "$OPS_DIR/yukilog-restore" /usr/local/sbin/yukilog-restore
@@ -239,7 +264,7 @@ build_and_deploy() {
     detect_cargo_in_path
 
     local sha version jobs
-    sha="$(git -C "$ROOT" rev-parse --short=12 HEAD)"
+    sha="$(git_in_repo rev-parse --short=12 HEAD)"
     version="${CUSTOM_VERSION:-$(date -u +%Y%m%dT%H%M%SZ)-${sha}}"
     if [[ -n "$BUILD_JOBS" ]]; then
         jobs="$BUILD_JOBS"
@@ -265,14 +290,15 @@ main() {
     git_pull_if_requested
 
     local branch commit_msg
-    branch="$(git -C "$ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null || echo detached)"
-    commit_msg="$(git -C "$ROOT" log -1 --oneline 2>/dev/null || echo unknown)"
+    branch="$(git_in_repo rev-parse --abbrev-ref HEAD 2>/dev/null || echo detached)"
+    commit_msg="$(git_in_repo log -1 --oneline 2>/dev/null || echo unknown)"
     info "仓库目录：$ROOT"
     info "当前版本：$branch @ $commit_msg"
 
     if [[ ! -f "$ENV_FILE" ]]; then
         step "检测到未初始化环境（缺少 $ENV_FILE）→ 进入【首次安装模式】"
         "$OPS_DIR/bootstrap-host.sh"
+        install_update_shortcut
         build_and_deploy
         cat <<EOF
 
@@ -283,7 +309,7 @@ ${C_GREEN}${C_BOLD}YukiLog 首次安装与上线已完成！${C_NC}
        exec /var/www/yukilog/current/bin/yukilog-admin create-admin <username> <display-name>'
   2. 签发并启用 HTTPS（若尚未配置证书）：
      sudo yukilog-enable-https
-以后日常更新只需：git pull && sudo ./ops/deploy-from-git.sh
+以后日常更新在服务器任意目录只需一行：sudo yukilog-update
 EOF
     else
         step "检测到已有生产环境（$ENV_FILE）→ 进入【平滑更新模式】"
