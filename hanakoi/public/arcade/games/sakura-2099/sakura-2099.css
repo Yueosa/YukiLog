@@ -1,15 +1,40 @@
-/* 《夜樱 2099》68:32 左右分栏舞台样式（v3：100% 消费 --yk-* 设计 Token，零原始色值） */
+/* 《夜樱 2099》68:32 暗夜星光机台样式（100% 消费 --yk-* 设计 Token，零原始色值，彻底脱离白底博客感） */
 
 :host {
+  --yk-color-ink: var(--yk-color-ink-inverse);
+  --yk-color-ink-muted: color-mix(in srgb, var(--yk-color-ink-inverse) 72%, transparent);
+  --yk-color-ink-faint: color-mix(in srgb, var(--yk-color-ink-inverse) 50%, transparent);
+  --yk-color-surface: color-mix(in srgb, var(--yk-color-hero-bg-top) 82%, var(--yk-color-sidebar-surface));
+  --yk-color-surface-subtle: color-mix(in srgb, var(--yk-color-hero-glass) 88%, var(--yk-color-hero-bg-bottom));
+  --yk-color-surface-muted: color-mix(in srgb, var(--yk-color-ink-inverse) 10%, var(--yk-color-hero-bg-bottom));
+  --yk-color-border: var(--yk-color-hero-glass-border);
+  --yk-color-border-strong: color-mix(in srgb, var(--yk-color-ink-inverse) 26%, transparent);
+  --yk-color-primary-soft: color-mix(in srgb, var(--yk-color-primary) 22%, transparent);
+  --yk-color-secondary-soft: color-mix(in srgb, var(--yk-color-secondary) 22%, transparent);
+  --yk-color-accent-soft: color-mix(in srgb, var(--yk-color-accent) 24%, transparent);
+  --yk-color-warn-soft: color-mix(in srgb, var(--yk-color-warn) 24%, transparent);
   display: flex;
   width: 100%;
   height: 100%;
   min-height: 0;
+  color: var(--yk-color-ink-inverse);
+}
+
+/* 暗夜星光机台内组件高对比度适配（防止 tone="ink" 出现白底白字） */
+yukilog-segmented,
+yukilog-button[tone='ink'] {
+  --yk-color-ink: var(--yk-color-primary-strong);
+}
+
+yukilog-badge {
+  --yk-color-primary-strong: var(--yk-color-primary);
+  --yk-color-secondary-strong: var(--yk-color-secondary);
+  --yk-color-warn: var(--yk-color-highlight);
 }
 
 .stage-split {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(310px, 31vw, 396px);
+  grid-template-columns: minmax(0, 1fr) clamp(310px, 30vw, 392px);
   gap: var(--yk-space-4);
   width: min(var(--yk-container-wide), 100%);
   height: 100%;
@@ -30,9 +55,11 @@
   min-width: 0;
   min-height: 0;
   border-radius: var(--yk-radius-lg);
-  border: 1px solid color-mix(in srgb, var(--yk-color-primary) 34%, var(--yk-color-border));
+  border: 1px solid color-mix(in srgb, var(--yk-color-primary) 36%, var(--yk-color-hero-glass-border));
   background: var(--yk-color-hero-bg-bottom);
-  box-shadow: var(--yk-shadow-md);
+  box-shadow:
+    0 20px 52px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 74%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 10%, transparent);
   overflow: hidden;
 }
 
@@ -57,10 +84,10 @@
   font-size: var(--yk-text-2xs);
   white-space: nowrap;
   pointer-events: none;
-  opacity: 0.72;
+  opacity: 0.78;
 }
 
-/* ===== 浮层（flex + margin: auto 杜绝 768p 矮屏顶部裁切） ===== */
+/* ===== 暗夜琉璃星轨浮层（flex + margin: auto 杜绝 768p 矮屏顶部裁切） ===== */
 .weapon-select-overlay,
 .draft-overlay,
 .gameover-overlay {
@@ -70,9 +97,20 @@
   display: flex;
   flex-direction: column;
   padding: var(--yk-space-4);
-  background: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 82%, transparent);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background:
+    radial-gradient(
+      ellipse 64% 52% at 50% 18%,
+      color-mix(in srgb, var(--yk-color-primary) 18%, transparent) 0%,
+      transparent 72%
+    ),
+    radial-gradient(
+      ellipse 56% 52% at 80% 88%,
+      color-mix(in srgb, var(--yk-color-secondary) 18%, transparent) 0%,
+      transparent 72%
+    ),
+    color-mix(in srgb, var(--yk-color-hero-bg-bottom) 84%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
   overflow-y: auto;
 }
 
@@ -85,19 +123,29 @@
 .select-panel,
 .draft-panel {
   margin: auto;
-  width: min(840px, 100%);
+  width: min(880px, 100%);
   display: flex;
   flex-direction: column;
   gap: var(--yk-space-4);
   padding: var(--yk-space-5);
   border-radius: var(--yk-radius-lg);
-  border: 1px solid var(--yk-color-border);
-  background: var(--yk-color-surface-glass);
-  box-shadow: var(--yk-shadow-lg);
+  border: 1px solid color-mix(in srgb, var(--yk-color-primary) 34%, var(--yk-color-hero-glass-border));
+  background:
+    linear-gradient(
+      160deg,
+      color-mix(in srgb, var(--yk-color-hero-bg-top) 92%, transparent) 0%,
+      color-mix(in srgb, var(--yk-color-hero-bg-bottom) 94%, transparent) 100%
+    );
+  box-shadow:
+    0 24px 64px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 82%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 12%, transparent);
 }
 
 .draft-panel.is-boss {
-  border-color: color-mix(in srgb, var(--yk-color-warn) 54%, var(--yk-color-border));
+  border-color: color-mix(in srgb, var(--yk-color-highlight) 58%, var(--yk-color-warn));
+  box-shadow:
+    0 24px 64px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 84%, transparent),
+    0 0 36px color-mix(in srgb, var(--yk-color-warn) 24%, transparent);
 }
 
 .select-head,
@@ -116,7 +164,8 @@
   font-family: var(--yk-font-serif);
   font-size: var(--yk-text-xl);
   font-weight: 700;
-  color: var(--yk-color-ink);
+  letter-spacing: 0.03em;
+  color: var(--yk-color-ink-inverse);
   line-height: var(--yk-leading-tight);
 }
 
@@ -125,7 +174,7 @@
 .gameover-desc {
   margin: 0;
   font-size: var(--yk-text-sm);
-  color: var(--yk-color-ink-muted);
+  color: color-mix(in srgb, var(--yk-color-ink-inverse) 74%, transparent);
   line-height: var(--yk-leading-normal);
   max-width: 58ch;
 }
@@ -137,31 +186,60 @@
 }
 
 .weapon-card {
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: var(--yk-space-2);
+  gap: var(--yk-space-2-5);
   padding: var(--yk-space-3-5);
-  border: 1px solid var(--yk-color-border);
+  border: 1px solid var(--yk-color-hero-glass-border);
   border-radius: var(--yk-radius-card);
-  background: var(--yk-color-surface);
-  color: var(--yk-color-ink);
+  background: linear-gradient(
+    165deg,
+    color-mix(in srgb, var(--yk-color-sidebar-surface) 78%, var(--yk-color-hero-bg-top)) 0%,
+    color-mix(in srgb, var(--yk-color-hero-bg-bottom) 88%, transparent) 100%
+  );
+  color: var(--yk-color-ink-inverse);
   text-align: left;
   cursor: pointer;
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 8%, transparent);
   transition:
     transform var(--yk-dur-fast) var(--yk-ease-out),
     border-color var(--yk-dur-fast) var(--yk-ease-out),
+    background var(--yk-dur-fast) var(--yk-ease-out),
     box-shadow var(--yk-dur-normal) var(--yk-ease-out);
 }
 
 .weapon-card:hover {
-  transform: translateY(-3px);
-  box-shadow: var(--yk-shadow-sm);
+  transform: translateY(-4px);
 }
 
-.weapon-card.tone-primary:hover { border-color: var(--yk-color-primary-strong); }
-.weapon-card.tone-secondary:hover { border-color: var(--yk-color-secondary-strong); }
-.weapon-card.tone-accent:hover { border-color: var(--yk-color-accent); }
-.weapon-card.tone-warn:hover { border-color: var(--yk-color-warn); }
+.weapon-card.tone-primary:hover {
+  border-color: var(--yk-color-primary);
+  box-shadow:
+    0 12px 30px color-mix(in srgb, var(--yk-color-primary) 26%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-primary) 36%, transparent);
+}
+
+.weapon-card.tone-secondary:hover {
+  border-color: var(--yk-color-secondary);
+  box-shadow:
+    0 12px 30px color-mix(in srgb, var(--yk-color-secondary) 28%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-secondary) 36%, transparent);
+}
+
+.weapon-card.tone-accent:hover {
+  border-color: var(--yk-color-accent);
+  box-shadow:
+    0 12px 30px color-mix(in srgb, var(--yk-color-accent) 30%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-accent) 36%, transparent);
+}
+
+.weapon-card.tone-warn:hover {
+  border-color: var(--yk-color-highlight);
+  box-shadow:
+    0 12px 30px color-mix(in srgb, var(--yk-color-warn) 32%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-highlight) 32%, transparent);
+}
 
 .weapon-card-head {
   display: flex;
@@ -173,28 +251,32 @@
   flex: none;
   display: inline-grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
-  border-radius: var(--yk-radius-sm);
+  width: 38px;
+  height: 38px;
+  border-radius: var(--yk-radius-md);
+  border: 1px solid color-mix(in srgb, var(--yk-color-primary) 38%, transparent);
   font-size: var(--yk-text-lg);
   font-weight: 700;
-  background: var(--yk-color-primary-soft);
-  color: var(--yk-color-primary-strong);
+  background: color-mix(in srgb, var(--yk-color-primary) 20%, transparent);
+  color: var(--yk-color-primary);
 }
 
 .weapon-card.tone-secondary .weapon-glyph {
-  background: var(--yk-color-secondary-soft);
-  color: var(--yk-color-secondary-strong);
+  border-color: color-mix(in srgb, var(--yk-color-secondary) 42%, transparent);
+  background: color-mix(in srgb, var(--yk-color-secondary) 20%, transparent);
+  color: var(--yk-color-secondary);
 }
 
 .weapon-card.tone-accent .weapon-glyph {
-  background: var(--yk-color-accent-soft);
-  color: var(--yk-color-accent);
+  border-color: color-mix(in srgb, var(--yk-color-accent) 44%, transparent);
+  background: color-mix(in srgb, var(--yk-color-accent) 22%, transparent);
+  color: var(--yk-color-primary);
 }
 
 .weapon-card.tone-warn .weapon-glyph {
-  background: var(--yk-color-warn-soft);
-  color: var(--yk-color-warn);
+  border-color: color-mix(in srgb, var(--yk-color-highlight) 38%, transparent);
+  background: color-mix(in srgb, var(--yk-color-warn) 24%, transparent);
+  color: var(--yk-color-highlight);
 }
 
 .weapon-name-col {
@@ -209,58 +291,74 @@
   font-family: var(--yk-font-serif);
   font-size: var(--yk-text-base);
   font-weight: 700;
-  color: var(--yk-color-ink);
+  color: var(--yk-color-ink-inverse);
 }
 
 .weapon-desc {
   margin: 0;
   font-size: var(--yk-text-xs);
   line-height: var(--yk-leading-normal);
-  color: var(--yk-color-ink-muted);
+  color: color-mix(in srgb, var(--yk-color-ink-inverse) 74%, transparent);
 }
 
-/* 三维能力指示点（单体 / 群清 / 控场） */
+/* 三维能力指示点（单体 / 群清 / 控场 —— 严格单行不折行！） */
 .weapon-ratings {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--yk-space-2);
-  padding: var(--yk-space-1-5) var(--yk-space-2);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--yk-space-1-5);
+  padding: var(--yk-space-2) var(--yk-space-2);
   border-radius: var(--yk-radius-sm);
-  background: var(--yk-color-surface-subtle);
+  border: 1px solid color-mix(in srgb, var(--yk-color-ink-inverse) 10%, transparent);
+  background: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 66%, transparent);
 }
 
 .rating-row {
-  display: inline-flex;
+  display: flex;
+  flex-direction: column;
   align-items: center;
   gap: var(--yk-space-1);
+  min-width: 0;
 }
 
 .rating-row em {
   font-style: normal;
   font-size: var(--yk-text-2xs);
-  color: var(--yk-color-ink-muted);
+  line-height: 1;
+  white-space: nowrap;
+  color: color-mix(in srgb, var(--yk-color-ink-inverse) 64%, transparent);
 }
 
 .rating-dots {
   display: inline-flex;
-  gap: 2px;
+  gap: 3px;
 }
 
 .rating-dot {
-  width: 5px;
-  height: 5px;
+  width: 6px;
+  height: 6px;
   border-radius: var(--yk-radius-pill);
-  background: var(--yk-color-border-strong);
+  background: color-mix(in srgb, var(--yk-color-ink-inverse) 18%, transparent);
 }
 
 .rating-dot.is-on {
-  background: var(--yk-color-primary-strong);
+  background: var(--yk-color-primary);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--yk-color-primary) 70%, transparent);
 }
 
-.weapon-card.tone-secondary .rating-dot.is-on { background: var(--yk-color-secondary-strong); }
-.weapon-card.tone-accent .rating-dot.is-on { background: var(--yk-color-accent); }
-.weapon-card.tone-warn .rating-dot.is-on { background: var(--yk-color-warn); }
+.weapon-card.tone-secondary .rating-dot.is-on {
+  background: var(--yk-color-secondary);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--yk-color-secondary) 70%, transparent);
+}
+
+.weapon-card.tone-accent .rating-dot.is-on {
+  background: var(--yk-color-accent);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--yk-color-accent) 75%, transparent);
+}
+
+.weapon-card.tone-warn .rating-dot.is-on {
+  background: var(--yk-color-highlight);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--yk-color-warn) 80%, transparent);
+}
 
 .weapon-meta {
   margin-top: auto;
@@ -268,10 +366,10 @@
   flex-direction: column;
   gap: var(--yk-space-1);
   padding-top: var(--yk-space-2);
-  border-top: 1px dashed var(--yk-color-border);
+  border-top: 1px dashed color-mix(in srgb, var(--yk-color-ink-inverse) 14%, transparent);
   font-size: var(--yk-text-2xs);
-  color: var(--yk-color-ink-faint);
-  line-height: var(--yk-leading-tight);
+  color: color-mix(in srgb, var(--yk-color-ink-inverse) 58%, transparent);
+  line-height: var(--yk-leading-normal);
 }
 
 /* ===== 波次三选一 & Boss 金色遗物 ===== */
@@ -286,10 +384,14 @@
   flex-direction: column;
   gap: var(--yk-space-2-5);
   padding: var(--yk-space-4);
-  border: 1px solid var(--yk-color-border);
+  border: 1px solid var(--yk-color-hero-glass-border);
   border-radius: var(--yk-radius-card);
-  background: var(--yk-color-surface);
-  color: var(--yk-color-ink);
+  background: linear-gradient(
+    165deg,
+    color-mix(in srgb, var(--yk-color-sidebar-surface) 82%, var(--yk-color-hero-bg-top)) 0%,
+    color-mix(in srgb, var(--yk-color-hero-bg-bottom) 90%, transparent) 100%
+  );
+  color: var(--yk-color-ink-inverse);
   text-align: left;
   cursor: pointer;
   transition:
@@ -300,21 +402,37 @@
 
 .draft-card:hover {
   transform: translateY(-4px);
-  box-shadow: var(--yk-shadow-md);
+  box-shadow: 0 14px 36px color-mix(in srgb, var(--yk-color-primary) 26%, transparent);
 }
 
 .draft-card.is-rare {
-  border-color: color-mix(in srgb, var(--yk-color-primary) 52%, var(--yk-color-border));
+  border-color: color-mix(in srgb, var(--yk-color-primary) 54%, var(--yk-color-hero-glass-border));
 }
 
 .draft-card.is-epic {
-  border-color: color-mix(in srgb, var(--yk-color-secondary-strong) 56%, var(--yk-color-border));
-  background: linear-gradient(160deg, color-mix(in srgb, var(--yk-color-secondary-soft) 55%, var(--yk-color-surface)), var(--yk-color-surface));
+  border-color: color-mix(in srgb, var(--yk-color-secondary) 60%, var(--yk-color-hero-glass-border));
+  background: linear-gradient(
+    160deg,
+    color-mix(in srgb, var(--yk-color-secondary) 18%, var(--yk-color-hero-bg-top)) 0%,
+    color-mix(in srgb, var(--yk-color-hero-bg-bottom) 92%, transparent) 100%
+  );
+}
+
+.draft-card.is-epic:hover {
+  box-shadow: 0 14px 36px color-mix(in srgb, var(--yk-color-secondary) 32%, transparent);
 }
 
 .draft-card.is-mythic {
-  border-color: color-mix(in srgb, var(--yk-color-warn) 62%, var(--yk-color-border));
-  background: linear-gradient(160deg, color-mix(in srgb, var(--yk-color-warn-soft) 72%, var(--yk-color-surface)), var(--yk-color-surface));
+  border-color: color-mix(in srgb, var(--yk-color-highlight) 58%, var(--yk-color-warn));
+  background: linear-gradient(
+    160deg,
+    color-mix(in srgb, var(--yk-color-warn) 24%, var(--yk-color-hero-bg-top)) 0%,
+    color-mix(in srgb, var(--yk-color-hero-bg-bottom) 92%, transparent) 100%
+  );
+}
+
+.draft-card.is-mythic:hover {
+  box-shadow: 0 14px 38px color-mix(in srgb, var(--yk-color-warn) 38%, transparent);
 }
 
 .draft-card-top {
@@ -327,21 +445,24 @@
 .draft-card-icon {
   display: inline-grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
   border-radius: var(--yk-radius-sm);
-  background: var(--yk-color-surface-subtle);
-  color: var(--yk-color-primary-strong);
+  border: 1px solid color-mix(in srgb, var(--yk-color-primary) 34%, transparent);
+  background: color-mix(in srgb, var(--yk-color-primary) 18%, transparent);
+  color: var(--yk-color-primary);
 }
 
 .draft-card.is-epic .draft-card-icon {
-  background: var(--yk-color-secondary-soft);
-  color: var(--yk-color-secondary-strong);
+  border-color: color-mix(in srgb, var(--yk-color-secondary) 42%, transparent);
+  background: color-mix(in srgb, var(--yk-color-secondary) 22%, transparent);
+  color: var(--yk-color-secondary);
 }
 
 .draft-card.is-mythic .draft-card-icon {
-  background: var(--yk-color-warn-soft);
-  color: var(--yk-color-warn);
+  border-color: color-mix(in srgb, var(--yk-color-highlight) 42%, transparent);
+  background: color-mix(in srgb, var(--yk-color-warn) 26%, transparent);
+  color: var(--yk-color-highlight);
 }
 
 .draft-card-tags {
@@ -354,14 +475,14 @@
   font-family: var(--yk-font-serif);
   font-size: var(--yk-text-md);
   font-weight: 700;
-  color: var(--yk-color-ink);
+  color: var(--yk-color-ink-inverse);
 }
 
 .draft-card-desc {
   margin: 0;
   font-size: var(--yk-text-xs);
   line-height: var(--yk-leading-normal);
-  color: var(--yk-color-ink-muted);
+  color: color-mix(in srgb, var(--yk-color-ink-inverse) 76%, transparent);
 }
 
 .draft-card-foot {
@@ -375,21 +496,25 @@
   font-family: var(--yk-font-mono);
   font-size: var(--yk-text-2xs);
   font-weight: 700;
-  color: var(--yk-color-primary-strong);
+  color: var(--yk-color-primary);
+}
+
+.draft-card.is-mythic .draft-card-lv {
+  color: var(--yk-color-highlight);
 }
 
 .draft-key-hint {
   display: inline-grid;
   place-items: center;
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
   border-radius: var(--yk-radius-xs);
-  border: 1px solid var(--yk-color-border-strong);
-  background: var(--yk-color-surface-subtle);
+  border: 1px solid color-mix(in srgb, var(--yk-color-ink-inverse) 24%, transparent);
+  background: color-mix(in srgb, var(--yk-color-ink-inverse) 10%, transparent);
   font-family: var(--yk-font-mono);
   font-size: var(--yk-text-2xs);
   font-weight: 700;
-  color: var(--yk-color-ink-muted);
+  color: color-mix(in srgb, var(--yk-color-ink-inverse) 80%, transparent);
 }
 
 .draft-foot {
@@ -408,9 +533,15 @@
   gap: var(--yk-space-4);
   padding: var(--yk-space-6);
   border-radius: var(--yk-radius-lg);
-  border: 1px solid var(--yk-color-border);
-  background: var(--yk-color-surface);
-  box-shadow: var(--yk-shadow-lg);
+  border: 1px solid color-mix(in srgb, var(--yk-color-secondary) 44%, var(--yk-color-hero-glass-border));
+  background: linear-gradient(
+    160deg,
+    color-mix(in srgb, var(--yk-color-hero-bg-top) 94%, transparent) 0%,
+    color-mix(in srgb, var(--yk-color-hero-bg-bottom) 96%, transparent) 100%
+  );
+  box-shadow:
+    0 24px 64px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 84%, transparent),
+    0 0 36px color-mix(in srgb, var(--yk-color-secondary) 18%, transparent);
 }
 
 .recap-grid {
@@ -426,20 +557,20 @@
   gap: var(--yk-space-1);
   padding: var(--yk-space-2-5);
   border-radius: var(--yk-radius-md);
-  border: 1px solid var(--yk-color-border);
-  background: var(--yk-color-surface-subtle);
+  border: 1px solid var(--yk-color-hero-glass-border);
+  background: color-mix(in srgb, var(--yk-color-hero-glass) 84%, transparent);
 }
 
 .recap-k {
   font-size: var(--yk-text-2xs);
-  color: var(--yk-color-ink-muted);
+  color: color-mix(in srgb, var(--yk-color-ink-inverse) 64%, transparent);
 }
 
 .recap-v {
   font-family: var(--yk-font-mono);
   font-size: var(--yk-text-sm);
   font-weight: 700;
-  color: var(--yk-color-ink);
+  color: var(--yk-color-ink-inverse);
 }
 
 .recap-split {
@@ -455,13 +586,13 @@
   height: 8px;
   border-radius: var(--yk-radius-pill);
   overflow: hidden;
-  background: var(--yk-color-surface-muted);
+  background: color-mix(in srgb, var(--yk-color-ink-inverse) 12%, transparent);
 }
 
-.recap-seg.is-main { background: var(--yk-color-primary-strong); }
+.recap-seg.is-main { background: var(--yk-color-primary); }
 .recap-seg.is-dot { background: var(--yk-color-warn); }
 .recap-seg.is-relic { background: var(--yk-color-accent); }
-.recap-seg.is-patrol { background: var(--yk-color-secondary-strong); }
+.recap-seg.is-patrol { background: var(--yk-color-secondary); }
 
 .recap-legend {
   display: flex;
@@ -469,7 +600,7 @@
   gap: var(--yk-space-3);
   font-family: var(--yk-font-mono);
   font-size: var(--yk-text-2xs);
-  color: var(--yk-color-ink-muted);
+  color: color-mix(in srgb, var(--yk-color-ink-inverse) 70%, transparent);
 }
 
 .gameover-actions {
@@ -480,7 +611,7 @@
   gap: var(--yk-space-2);
 }
 
-/* ===== 右栏：极简武装属性 & 构筑面板 ===== */
+/* ===== 右栏：暗夜星光武装属性 & 构筑面板 ===== */
 .build-rail {
   min-width: 0;
   min-height: 0;
@@ -489,9 +620,15 @@
   gap: var(--yk-space-3-5);
   padding: var(--yk-space-4);
   border-radius: var(--yk-radius-lg);
-  border: 1px solid var(--yk-color-border);
-  background: var(--yk-color-surface);
-  box-shadow: var(--yk-shadow-xs);
+  border: 1px solid color-mix(in srgb, var(--yk-color-primary) 26%, var(--yk-color-hero-glass-border));
+  background: linear-gradient(
+    170deg,
+    color-mix(in srgb, var(--yk-color-hero-bg-top) 84%, var(--yk-color-sidebar-surface)) 0%,
+    color-mix(in srgb, var(--yk-color-hero-bg-bottom) 92%, transparent) 100%
+  );
+  box-shadow:
+    0 18px 46px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 66%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 10%, transparent);
   overflow: hidden;
 }
 
@@ -520,8 +657,8 @@
   gap: var(--yk-space-2-5);
   padding: var(--yk-space-3);
   border-radius: var(--yk-radius-md);
-  background: var(--yk-color-surface-subtle);
-  border: 1px solid var(--yk-color-border);
+  background: color-mix(in srgb, var(--yk-color-hero-glass) 88%, var(--yk-color-hero-bg-bottom));
+  border: 1px solid var(--yk-color-hero-glass-border);
 }
 
 .meter-block {
@@ -539,20 +676,20 @@
 
 .meter-label {
   font-weight: 600;
-  color: var(--yk-color-ink-muted);
+  color: color-mix(in srgb, var(--yk-color-ink-inverse) 72%, transparent);
 }
 
 .meter-val {
   font-family: var(--yk-font-mono);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  color: var(--yk-color-ink);
+  color: var(--yk-color-ink-inverse);
 }
 
 .meter-track {
   height: 7px;
   border-radius: var(--yk-radius-pill);
-  background: var(--yk-color-surface-muted);
+  background: color-mix(in srgb, var(--yk-color-ink-inverse) 12%, transparent);
   overflow: hidden;
 }
 
@@ -566,18 +703,22 @@
 .meter-fill.is-shield {
   width: 100%;
   background: linear-gradient(90deg, var(--yk-color-primary-strong), var(--yk-color-primary));
+  box-shadow: 0 0 10px color-mix(in srgb, var(--yk-color-primary) 55%, transparent);
 }
 
 .meter-fill.is-shield.is-low {
   background: var(--yk-color-danger);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--yk-color-danger) 65%, transparent);
 }
 
 .meter-fill.is-overdrive {
   background: linear-gradient(90deg, var(--yk-color-secondary), var(--yk-color-secondary-strong));
+  box-shadow: 0 0 10px color-mix(in srgb, var(--yk-color-secondary) 55%, transparent);
 }
 
 .meter-fill.is-overdrive.is-active {
-  background: linear-gradient(90deg, var(--yk-color-warn), var(--yk-color-secondary-strong));
+  background: linear-gradient(90deg, var(--yk-color-highlight), var(--yk-color-secondary-strong));
+  box-shadow: 0 0 14px color-mix(in srgb, var(--yk-color-highlight) 70%, transparent);
 }
 
 .rail-section {
@@ -603,7 +744,7 @@
   font-family: var(--yk-font-serif);
   font-size: var(--yk-text-md);
   font-weight: 700;
-  color: var(--yk-color-ink);
+  color: var(--yk-color-ink-inverse);
 }
 
 .stats-grid {
@@ -618,13 +759,13 @@
   gap: calc(var(--yk-space-1) / 2);
   padding: var(--yk-space-2) var(--yk-space-2-5);
   border-radius: var(--yk-radius-sm);
-  border: 1px solid var(--yk-color-border);
-  background: var(--yk-color-surface-subtle);
+  border: 1px solid var(--yk-color-hero-glass-border);
+  background: color-mix(in srgb, var(--yk-color-hero-glass) 82%, transparent);
 }
 
 .stat-label {
   font-size: var(--yk-text-2xs);
-  color: var(--yk-color-ink-muted);
+  color: color-mix(in srgb, var(--yk-color-ink-inverse) 64%, transparent);
 }
 
 .stat-value-row {
@@ -639,18 +780,18 @@
   font-size: var(--yk-text-sm);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  color: var(--yk-color-ink);
+  color: var(--yk-color-ink-inverse);
 }
 
 .stat-preview {
   font-family: var(--yk-font-mono);
   font-size: var(--yk-text-2xs);
   font-weight: 700;
-  color: var(--yk-color-success);
+  color: var(--yk-color-highlight);
 }
 
 .stat-preview.is-down {
-  color: var(--yk-color-warn);
+  color: var(--yk-color-secondary);
 }
 
 .stat-preview[hidden] {
@@ -667,13 +808,13 @@
   gap: var(--yk-space-1-5);
   padding-right: var(--yk-space-1);
   scrollbar-width: thin;
-  scrollbar-color: var(--yk-color-border) transparent;
+  scrollbar-color: var(--yk-color-hero-glass-border) transparent;
 }
 
 .build-empty {
   margin: var(--yk-space-3) 0;
   font-size: var(--yk-text-xs);
-  color: var(--yk-color-ink-faint);
+  color: color-mix(in srgb, var(--yk-color-ink-inverse) 50%, transparent);
   text-align: center;
 }
 
@@ -683,49 +824,49 @@
   gap: var(--yk-space-2);
   padding: var(--yk-space-2) var(--yk-space-2-5);
   border-radius: var(--yk-radius-sm);
-  border: 1px solid var(--yk-color-border);
-  background: var(--yk-color-surface-subtle);
+  border: 1px solid var(--yk-color-hero-glass-border);
+  background: color-mix(in srgb, var(--yk-color-hero-glass) 82%, transparent);
   font-size: var(--yk-text-xs);
 }
 
 .build-item.is-rare {
-  border-left: 3px solid var(--yk-color-primary-strong);
+  border-left: 3px solid var(--yk-color-primary);
 }
 
 .build-item.is-epic {
-  border-left: 3px solid var(--yk-color-secondary-strong);
+  border-left: 3px solid var(--yk-color-secondary);
 }
 
 .build-item.is-mythic {
-  border-color: color-mix(in srgb, var(--yk-color-warn) 44%, var(--yk-color-border));
-  border-left: 3px solid var(--yk-color-warn);
-  background: color-mix(in srgb, var(--yk-color-warn-soft) 56%, var(--yk-color-surface));
+  border-color: color-mix(in srgb, var(--yk-color-highlight) 42%, var(--yk-color-hero-glass-border));
+  border-left: 3px solid var(--yk-color-highlight);
+  background: color-mix(in srgb, var(--yk-color-warn) 22%, var(--yk-color-hero-bg-top));
 }
 
 .build-item.is-synergy {
-  border-color: color-mix(in srgb, var(--yk-color-secondary-strong) 54%, var(--yk-color-border));
-  border-left: 3px solid var(--yk-color-secondary-strong);
+  border-color: color-mix(in srgb, var(--yk-color-secondary) 54%, var(--yk-color-hero-glass-border));
+  border-left: 3px solid var(--yk-color-secondary);
   background: linear-gradient(
     135deg,
-    color-mix(in srgb, var(--yk-color-secondary-soft) 72%, var(--yk-color-surface)),
-    color-mix(in srgb, var(--yk-color-primary-soft) 52%, var(--yk-color-surface))
+    color-mix(in srgb, var(--yk-color-secondary) 24%, var(--yk-color-hero-bg-top)),
+    color-mix(in srgb, var(--yk-color-primary) 20%, var(--yk-color-hero-bg-top))
   );
 }
 
 .build-icon {
   flex: none;
   display: inline-flex;
-  color: var(--yk-color-ink-muted);
+  color: color-mix(in srgb, var(--yk-color-ink-inverse) 72%, transparent);
 }
 
-.build-item.is-mythic .build-icon { color: var(--yk-color-warn); }
-.build-item.is-synergy .build-icon { color: var(--yk-color-secondary-strong); }
+.build-item.is-mythic .build-icon { color: var(--yk-color-highlight); }
+.build-item.is-synergy .build-icon { color: var(--yk-color-secondary); }
 
 .build-name {
   flex: 1 1 auto;
   min-width: 0;
   font-weight: 600;
-  color: var(--yk-color-ink);
+  color: var(--yk-color-ink-inverse);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;

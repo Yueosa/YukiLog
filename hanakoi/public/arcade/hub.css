@@ -602,7 +602,7 @@
   flex-wrap: wrap;
 }
 
-/* ===== Mode 2：真·全屏沉浸舞台（100vw × 100dvh，层级严格在导航之上、抽屉之下） ===== */
+/* ===== Mode 2：真·全屏沉浸暗夜星光舞台（100vw × 100dvh，彻底脱离白底博客框束缚） ===== */
 .cinema-stage {
   position: fixed;
   inset: 0;
@@ -613,16 +613,22 @@
   height: 100dvh;
   background:
     radial-gradient(
-      ellipse 52% 46% at 24% 20%,
-      color-mix(in srgb, var(--yk-color-primary-soft) 85%, transparent) 0%,
-      transparent 70%
+      ellipse 56% 48% at 20% 16%,
+      color-mix(in srgb, var(--yk-color-primary) 22%, transparent) 0%,
+      transparent 72%
     ),
     radial-gradient(
-      ellipse 48% 46% at 78% 82%,
-      color-mix(in srgb, var(--yk-color-secondary-soft) 88%, transparent) 0%,
-      transparent 70%
+      ellipse 52% 48% at 82% 84%,
+      color-mix(in srgb, var(--yk-color-secondary) 22%, transparent) 0%,
+      transparent 72%
     ),
-    var(--yk-color-page);
+    linear-gradient(
+      160deg,
+      var(--yk-color-hero-bg-top) 0%,
+      var(--yk-color-sidebar-bg) 52%,
+      var(--yk-color-hero-bg-bottom) 100%
+    );
+  color: var(--yk-color-ink-inverse);
   overflow: hidden;
 }
 
@@ -631,18 +637,34 @@
 }
 
 .cinema-bar {
+  --yk-color-ink: var(--yk-color-ink-inverse);
+  --yk-color-ink-muted: color-mix(in srgb, var(--yk-color-ink-inverse) 72%, transparent);
+  --yk-color-ink-faint: color-mix(in srgb, var(--yk-color-ink-inverse) 54%, transparent);
+  --yk-color-surface: color-mix(in srgb, var(--yk-color-hero-glass) 92%, var(--yk-color-sidebar-surface));
+  --yk-color-surface-subtle: color-mix(in srgb, var(--yk-color-hero-glass) 78%, transparent);
+  --yk-color-surface-muted: color-mix(in srgb, var(--yk-color-hero-glass) 96%, transparent);
+  --yk-color-border: var(--yk-color-hero-glass-border);
+  --yk-color-border-strong: color-mix(in srgb, var(--yk-color-ink-inverse) 28%, transparent);
+  --yk-color-primary-soft: color-mix(in srgb, var(--yk-color-primary) 24%, transparent);
+  --yk-color-secondary-soft: color-mix(in srgb, var(--yk-color-secondary) 24%, transparent);
   flex: none;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   gap: var(--yk-space-3);
-  min-height: 58px;
+  min-height: 56px;
   padding: var(--yk-space-2) var(--yk-space-5);
-  border-bottom: 1px solid var(--yk-color-border);
-  background: var(--yk-color-surface-glass);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  box-shadow: var(--yk-shadow-xs);
+  border-bottom: 1px solid var(--yk-color-hero-glass-border);
+  background: color-mix(in srgb, var(--yk-color-hero-bg-top) 76%, transparent);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: 0 8px 28px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 46%, transparent);
+}
+
+.cinema-bar yukilog-badge {
+  --yk-color-primary-strong: var(--yk-color-primary);
+  --yk-color-secondary-strong: var(--yk-color-secondary);
+  --yk-color-warn: var(--yk-color-highlight);
 }
 
 .cinema-left {
@@ -656,7 +678,7 @@
 .cinema-divider {
   width: 1px;
   height: 18px;
-  background: var(--yk-color-border);
+  background: var(--yk-color-hero-glass-border);
   flex: none;
 }
 
@@ -666,7 +688,7 @@
   font-size: var(--yk-text-md);
   font-weight: 700;
   line-height: var(--yk-leading-tight);
-  color: var(--yk-color-ink);
+  color: var(--yk-color-ink-inverse);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -685,26 +707,26 @@
   align-items: baseline;
   gap: var(--yk-space-1-5);
   padding: var(--yk-space-1-5) var(--yk-space-3);
-  border: 1px solid var(--yk-color-border);
+  border: 1px solid var(--yk-color-hero-glass-border);
   border-radius: var(--yk-radius-pill);
-  background: var(--yk-color-surface);
-  box-shadow: var(--yk-shadow-xs);
+  background: color-mix(in srgb, var(--yk-color-hero-glass) 88%, var(--yk-color-sidebar-surface));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 10%, transparent);
 }
 
 .hud-metric.tone-primary {
-  border-color: color-mix(in srgb, var(--yk-color-primary) 38%, var(--yk-color-border));
-  background: color-mix(in srgb, var(--yk-color-primary-soft) 56%, var(--yk-color-surface));
+  border-color: color-mix(in srgb, var(--yk-color-primary) 50%, transparent);
+  background: color-mix(in srgb, var(--yk-color-primary) 18%, var(--yk-color-hero-bg-top));
 }
 
 .hud-metric.tone-secondary {
-  border-color: color-mix(in srgb, var(--yk-color-secondary) 42%, var(--yk-color-border));
-  background: color-mix(in srgb, var(--yk-color-secondary-soft) 60%, var(--yk-color-surface));
+  border-color: color-mix(in srgb, var(--yk-color-secondary) 52%, transparent);
+  background: color-mix(in srgb, var(--yk-color-secondary) 18%, var(--yk-color-hero-bg-top));
 }
 
 .hud-metric-label {
   font-size: var(--yk-text-xs);
   font-weight: 600;
-  color: var(--yk-color-ink-muted);
+  color: color-mix(in srgb, var(--yk-color-ink-inverse) 72%, transparent);
 }
 
 .hud-metric-value {
@@ -712,16 +734,16 @@
   font-size: var(--yk-text-md);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  color: var(--yk-color-ink);
+  color: var(--yk-color-ink-inverse);
   line-height: 1;
 }
 
 .hud-metric.tone-primary .hud-metric-value {
-  color: var(--yk-color-primary-strong);
+  color: var(--yk-color-primary);
 }
 
 .hud-metric.tone-secondary .hud-metric-value {
-  color: var(--yk-color-secondary-strong);
+  color: var(--yk-color-secondary);
 }
 
 .cinema-right {
@@ -742,9 +764,9 @@
   height: 18px;
   padding: 0 var(--yk-space-1);
   border-radius: var(--yk-radius-xs);
-  border: 1px solid var(--yk-color-border-strong);
-  background: var(--yk-color-surface-subtle);
-  color: var(--yk-color-ink);
+  border: 1px solid color-mix(in srgb, var(--yk-color-ink-inverse) 28%, transparent);
+  background: color-mix(in srgb, var(--yk-color-ink-inverse) 12%, transparent);
+  color: var(--yk-color-ink-inverse);
   font-family: var(--yk-font-mono);
   font-size: var(--yk-text-2xs);
   font-weight: 700;
