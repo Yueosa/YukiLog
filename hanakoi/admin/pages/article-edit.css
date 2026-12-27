@@ -116,6 +116,14 @@
   gap: var(--yk-space-3-5);
 }
 
+.workspace.is-preview-wide {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.workspace.is-preview-wide .meta-col {
+  display: none;
+}
+
 .editor-col {
   min-width: 0;
   min-height: 0;
@@ -548,6 +556,10 @@
 
 .meta-foot {
   flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--yk-space-2-5) var(--yk-space-5);
   padding-top: var(--yk-space-2-5);
   border-top: 1px dashed var(--yk-color-border);
 }
@@ -556,8 +568,14 @@
   :host {
     height: auto;
   }
+  #preview-wide-btn {
+    display: none !important;
+  }
   .workspace {
     grid-template-columns: 1fr;
+  }
+  .workspace.is-preview-wide .meta-col {
+    display: flex;
   }
   /* 移动端将封面与元数据置于上方，正文编辑器放到底部，避免手指划动被编辑器内部滚轴吞掉 */
   .meta-col {
@@ -577,6 +595,9 @@
 }
 
 @media (max-width: 680px) {
+  .preview-box {
+    padding: var(--yk-space-4);
+  }
   .topbar-left {
     width: 100%;
     justify-content: space-between;
