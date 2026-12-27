@@ -254,7 +254,6 @@ export class YukilogDispatchModal extends YukilogElement {
     const pending = preview.pending_dispatch;
     const actionText = preview.action === 'created' ? c.actionCreated : c.actionUpdated;
     const mmss = pending ? formatCountdown(pending.scheduled_at, Date.now() + this.#clockOffsetMs) : '';
-    const mins = Math.max(1, Math.round((preview.window_seconds || 600) / 60));
 
     renderInto(
       host,
@@ -314,11 +313,7 @@ export class YukilogDispatchModal extends YukilogElement {
                 </div>
               </div>
             `
-          : html`
-              <div class="dispatch-banner is-info">
-                ${c.reservoirFreshHint(mins)}
-              </div>
-            `}
+          : ''}
 
         <yukilog-textarea
           id="dispatch-note-input"

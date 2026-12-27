@@ -1081,8 +1081,6 @@ export const ADMIN_COPY = Object.freeze({
     reservoirCountdown: (mmss) => `距离自动展开投递还剩 ${mmss}`,
     reservoirDueNow: '已到预定时间，即将展开投递',
     reservoirReuseHint: '下方已回显既有附言；重新提交将直接覆盖附言并复用同一待发批次，绝不重复发信。',
-    reservoirFreshHint: (mins) =>
-      `提交后将进入 ${mins} 分钟静默合并窗口，窗口内可随时修改附言、立即发出或取消；多条更新会自动合为同一封邮件。`,
     noteLabel: '更新附言（可选，将在邮件正文顶部高亮展示）',
     notePlaceholder: '例如：补全了完整实验数据与细节修正，欢迎回头查阅…',
     noteHint: '最多 500 字，留空则仅展示标题与摘要。',

@@ -107,12 +107,6 @@
   color: var(--yk-color-ink);
 }
 
-.dispatch-banner.is-info {
-  border: 1px solid var(--yk-color-border);
-  background: var(--yk-color-surface-subtle);
-  color: var(--yk-color-ink-muted);
-}
-
 .reservoir-top {
   display: flex;
   flex-wrap: wrap;
