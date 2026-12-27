@@ -25,6 +25,7 @@ import { toast } from '../../shared/components/toast.js';
 import { publicApi } from '../api/client.js';
 import { ARCADE_GAMES, findArcadeGame, formatArcadeNumber } from './registry.js';
 
+const arcadeDarkSheet = await loadStyleSheet(new URL('./arcade-dark.css', import.meta.url));
 const sheet = await loadStyleSheet(new URL('./hub.css', import.meta.url));
 const PAGE_SIZE = 4;
 
@@ -48,7 +49,7 @@ function previewTileClass(val) {
 }
 
 export class YukilogArcadeHub extends YukilogElement {
-  static styles = [sheet];
+  static styles = [arcadeDarkSheet, sheet];
 
   #shellMounted = false;
   #site = null;
@@ -955,7 +956,7 @@ export class YukilogArcadeHub extends YukilogElement {
       </main>
 
       <section class="cinema-stage" id="cinema-stage" hidden aria-label="${c.title}">
-        <header class="cinema-bar">
+        <header class="cinema-bar arcade-dark-scope">
           <div class="cinema-left">
             <yukilog-button size="sm" tone="ghost" pill id="btn-exit-cinema">
               <yukilog-icon name="chevron-left" size="14"></yukilog-icon>

@@ -1,38 +1,11 @@
 /* 《夜樱 2048》暗夜星光琉璃双模升级版样式（100% 消费 --yk-* Token 与 color-mix()，严禁任何原始色值） */
 
 :host {
-  --yk-color-ink: var(--yk-color-ink-inverse);
-  --yk-color-ink-muted: color-mix(in srgb, var(--yk-color-ink-inverse) 74%, transparent);
-  --yk-color-ink-faint: color-mix(in srgb, var(--yk-color-ink-inverse) 52%, transparent);
-  --yk-color-surface: color-mix(in srgb, var(--yk-color-primary) 11%, var(--yk-color-hero-bg-top));
-  --yk-color-surface-subtle: color-mix(in srgb, var(--yk-color-white) 7%, var(--yk-color-hero-bg-top));
-  --yk-color-surface-muted: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 84%, var(--yk-color-hero-bg-top));
-  --yk-color-surface-glass: color-mix(in srgb, var(--yk-color-primary) 15%, var(--yk-color-hero-bg-top));
-  --yk-color-border: color-mix(in srgb, var(--yk-color-white) 13%, transparent);
-  --yk-color-border-strong: color-mix(in srgb, var(--yk-color-white) 24%, transparent);
-  --yk-dk-primary-ink: color-mix(in srgb, var(--yk-color-primary) 72%, var(--yk-color-white));
-  --yk-dk-primary-bg: color-mix(in srgb, var(--yk-color-primary) 24%, var(--yk-color-hero-bg-top));
-  --yk-dk-secondary-bg: color-mix(in srgb, var(--yk-color-secondary) 24%, var(--yk-color-hero-bg-top));
-  --yk-dk-warn-bg: color-mix(in srgb, var(--yk-color-warn) 26%, var(--yk-color-hero-bg-top));
   display: flex;
   width: 100%;
   height: 100%;
   min-height: 0;
   color: var(--yk-color-ink-inverse);
-}
-
-yukilog-segmented,
-yukilog-button[tone='ink'] {
-  --yk-color-ink: var(--yk-color-primary-strong);
-}
-
-yukilog-badge {
-  --yk-color-primary-strong: var(--yk-dk-primary-ink);
-  --yk-color-primary-soft: var(--yk-dk-primary-bg);
-  --yk-color-secondary-strong: var(--yk-color-hero-accent-glow);
-  --yk-color-secondary-soft: var(--yk-dk-secondary-bg);
-  --yk-color-warn: var(--yk-color-highlight);
-  --yk-color-warn-soft: var(--yk-dk-warn-bg);
 }
 
 /* ===== 暗夜樱海全幅舞台 ===== */
@@ -105,7 +78,7 @@ yukilog-badge {
 .vfx-canvas {
   position: absolute;
   inset: 0;
-  z-index: 6;
+  z-index: calc(var(--yk-z-base) + 5);
   width: 100%;
   height: 100%;
   pointer-events: none;
@@ -279,7 +252,7 @@ yukilog-badge {
   position: absolute;
   top: var(--yk-space-3);
   left: 50%;
-  z-index: 7;
+  z-index: calc(var(--yk-z-base) + 6);
   display: inline-flex;
   align-items: center;
   gap: var(--yk-space-2);
@@ -329,7 +302,7 @@ yukilog-badge {
   position: absolute;
   top: calc(var(--yk-space-12) + var(--yk-space-3));
   left: 50%;
-  z-index: 7;
+  z-index: calc(var(--yk-z-base) + 6);
   padding: var(--yk-space-1) var(--yk-space-3-5);
   border-radius: var(--yk-radius-pill);
   border: 1px solid color-mix(in srgb, var(--yk-color-hero-accent-glow) 64%, transparent);
@@ -433,7 +406,7 @@ yukilog-badge {
 .board-flash {
   position: absolute;
   inset: 0;
-  z-index: 4;
+  z-index: calc(var(--yk-z-base) + 3);
   border-radius: inherit;
   background: radial-gradient(
     circle at 50% 50%,
@@ -922,7 +895,7 @@ yukilog-badge {
 .board-overlay {
   position: absolute;
   inset: 0;
-  z-index: 8;
+  z-index: calc(var(--yk-z-base) + 7);
   display: grid;
   place-items: center;
   padding: var(--yk-space-5);

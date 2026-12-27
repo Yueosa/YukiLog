@@ -1,48 +1,11 @@
 /* 《夜樱 2099》68:32 暗夜星光机台样式（100% 消费 --yk-* 设计 Token，零原始色值，彻底脱离白底博客感） */
 
 :host {
-  --yk-color-ink: var(--yk-color-ink-inverse);
-  --yk-color-ink-muted: color-mix(in srgb, var(--yk-color-ink-inverse) 74%, transparent);
-  --yk-color-ink-faint: color-mix(in srgb, var(--yk-color-ink-inverse) 52%, transparent);
-  --yk-color-surface: color-mix(in srgb, var(--yk-color-primary) 11%, var(--yk-color-hero-bg-top));
-  --yk-color-surface-subtle: color-mix(in srgb, var(--yk-color-white) 7%, var(--yk-color-hero-bg-top));
-  --yk-color-surface-muted: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 84%, var(--yk-color-hero-bg-top));
-  --yk-color-surface-glass: color-mix(in srgb, var(--yk-color-primary) 15%, var(--yk-color-hero-bg-top));
-  --yk-color-border: color-mix(in srgb, var(--yk-color-white) 13%, transparent);
-  --yk-color-border-strong: color-mix(in srgb, var(--yk-color-white) 24%, transparent);
-  --yk-dk-primary-ink: color-mix(in srgb, var(--yk-color-primary) 72%, var(--yk-color-white));
-  --yk-dk-danger-ink: color-mix(in srgb, var(--yk-color-danger) 48%, var(--yk-color-white));
-  --yk-dk-success-ink: color-mix(in srgb, var(--yk-color-success) 52%, var(--yk-color-white));
-  --yk-dk-warn-ink: color-mix(in srgb, var(--yk-color-warn) 46%, var(--yk-color-highlight));
-  --yk-dk-primary-bg: color-mix(in srgb, var(--yk-color-primary) 24%, var(--yk-color-hero-bg-top));
-  --yk-dk-secondary-bg: color-mix(in srgb, var(--yk-color-secondary) 24%, var(--yk-color-hero-bg-top));
-  --yk-dk-warn-bg: color-mix(in srgb, var(--yk-color-warn) 26%, var(--yk-color-hero-bg-top));
-  --yk-dk-danger-bg: color-mix(in srgb, var(--yk-color-danger) 28%, var(--yk-color-hero-bg-top));
-  --yk-dk-success-bg: color-mix(in srgb, var(--yk-color-success) 26%, var(--yk-color-hero-bg-top));
   display: flex;
   width: 100%;
   height: 100%;
   min-height: 0;
   color: var(--yk-color-ink-inverse);
-}
-
-/* 暗夜星光机台内组件高对比度适配（防止 tone="ink" 出现白底白字） */
-yukilog-segmented,
-yukilog-button[tone='ink'] {
-  --yk-color-ink: var(--yk-color-primary-strong);
-}
-
-yukilog-badge {
-  --yk-color-primary-strong: var(--yk-dk-primary-ink);
-  --yk-color-primary-soft: var(--yk-dk-primary-bg);
-  --yk-color-secondary-strong: var(--yk-color-hero-accent-glow);
-  --yk-color-secondary-soft: var(--yk-dk-secondary-bg);
-  --yk-color-warn: var(--yk-color-highlight);
-  --yk-color-warn-soft: var(--yk-dk-warn-bg);
-  --yk-color-danger: var(--yk-dk-danger-ink);
-  --yk-color-danger-soft: var(--yk-dk-danger-bg);
-  --yk-color-success: var(--yk-dk-success-ink);
-  --yk-color-success-soft: var(--yk-dk-success-bg);
 }
 
 .stage-split {
@@ -223,7 +186,8 @@ yukilog-badge {
   font-size: var(--yk-text-md);
   color: var(--yk-color-ink-muted);
   line-height: var(--yk-leading-normal);
-  max-width: 58ch;
+  max-width: 64ch;
+  text-wrap: pretty;
 }
 
 .weapon-grid {
@@ -373,7 +337,7 @@ yukilog-badge {
 
 .rating-dots {
   display: inline-flex;
-  gap: 3px;
+  gap: var(--yk-space-1);
 }
 
 .rating-dot {
@@ -940,6 +904,18 @@ yukilog-badge {
 }
 
 @media (max-width: 640px) {
+  .weapon-select-overlay,
+  .draft-overlay {
+    padding: var(--yk-space-3) var(--yk-space-3) var(--yk-space-6);
+    scroll-padding-bottom: var(--yk-space-6);
+  }
+
+  .select-panel,
+  .draft-panel {
+    margin: 0 auto;
+    padding: var(--yk-space-4);
+  }
+
   .weapon-grid,
   .draft-cards {
     grid-template-columns: 1fr;

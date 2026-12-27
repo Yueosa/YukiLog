@@ -13,6 +13,7 @@ import { ARCADE_1999_COPY } from '../../../../shared/copy/arcade-1999.js';
 import { SynthAudio1999 } from './audio.js';
 import { renderAstrolabeBadgeSvg, renderShieldHeartSvg, renderSpiritSvg } from './sprites.js';
 
+const arcadeDarkSheet = await loadStyleSheet(new URL('../../arcade-dark.css', import.meta.url));
 const sheet = await loadStyleSheet(new URL('./sakura-1999.css', import.meta.url));
 
 const MAX_HP = 5;
@@ -62,7 +63,7 @@ function totalSpiritsOf(cfg) {
 }
 
 export class YukilogGame1999 extends YukilogElement {
-  static styles = [sheet];
+  static styles = [arcadeDarkSheet, sheet];
   static observedAttributes = ['fullscreen', 'paused'];
 
   #shellMounted = false;
@@ -1402,7 +1403,7 @@ export class YukilogGame1999 extends YukilogElement {
     const c = ARCADE_1999_COPY;
 
     return html`
-      <div class="stage-split">
+      <div class="stage-split arcade-dark-scope">
         <section class="board-pane" aria-label="${c.boardAria}">
           <div class="board-stage">
             <div class="stage-astrolabe-bg" aria-hidden="true">
@@ -1424,6 +1425,7 @@ export class YukilogGame1999 extends YukilogElement {
             </div>
 
             <p class="stage-foot-hint" id="stage-foot-hint">${c.firstClickHint}</p>
+            <p class="mobile-viewport-hint">${c.mobileViewportHint}</p>
 
             <div class="inspect-reopen" id="inspect-reopen" hidden>
               <yukilog-button id="btn-inspect-reopen" tone="primary" size="sm" pill>
