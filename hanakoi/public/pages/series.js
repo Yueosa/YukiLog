@@ -485,7 +485,7 @@ export class YukilogPageSeries extends YukilogElement {
       }
       lastX = e.clientX;
       lastMoveTime = now;
-    }, { signal: this.signal });
+    }, { passive: true, signal: this.signal });
 
     const stopDrag = () => {
       if (!dragging) return;
@@ -538,7 +538,7 @@ export class YukilogPageSeries extends YukilogElement {
 
     return html`
       <main class="inner-page is-reel-mode ${bg ? '' : 'no-head-bg'} ${this.#revealed ? '' : 'is-staging'}">
-        <yukilog-page-head kicker="YukiLog — Series" title="${c.title}" lead="${c.lead}" bg="${bg}" compact ${this.#revealed ? '' : 'staged'}>
+        <yukilog-page-head kicker="${c.kicker}" title="${c.title}" lead="${c.lead}" bg="${bg}" compact ${this.#revealed ? '' : 'staged'}>
           <span slot="top-right" class="head-stat" id="series-total-stat">${c.totalStat(this.#items.length)}</span>
           <button slot="bottom-right" type="button" class="head-sub-btn" data-act="open-subscribe">
             <yukilog-icon name="rss" size="14"></yukilog-icon>
@@ -593,7 +593,7 @@ export class YukilogPageSeries extends YukilogElement {
       track.addEventListener('pointermove', (e) => {
         if (!scrubbing) return;
         this.#scrubToClientX(e.clientX);
-      }, { signal: this.signal });
+      }, { passive: true, signal: this.signal });
 
       const stopScrub = (e) => {
         if (!scrubbing) return;
