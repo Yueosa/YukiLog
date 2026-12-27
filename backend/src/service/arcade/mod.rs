@@ -3,8 +3,8 @@
 pub mod sakura_2048;
 pub mod sakura_2099;
 
-use chrono::{DateTime, FixedOffset};
-use sea_orm::{DatabaseConnection, prelude::Uuid};
+use chrono::{DateTime, FixedOffset, Utc};
+use sea_orm::{DatabaseConnection, TransactionTrait, prelude::Uuid};
 use serde::{Deserialize, Serialize};
 
 use crate::{entities::arcade_scores, error::AppError, repo};
@@ -178,11 +178,26 @@ pub struct SubmitArcadeScoreInput {
     pub board_size: Option<i16>,
 }
 
+/// 单次成绩提交与该玩家历史最佳成绩的比对结果。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScoreRecordStatus {
+    /// 该昵称在此游戏/模式下首次上榜
+    Created,
+    /// 超过该昵称历史最高分，已覆盖更新原纪录
+    Improved,
+    /// 未超过该昵称历史最高分，保留原最高纪录
+    KeptBest,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SubmitArcadeScoreResponse {
     pub entry: ArcadeScoreEntry,
     pub leaderboard: Vec<ArcadeScoreEntry>,
+    pub total_entries: u64,
+    pub record_status: ScoreRecordStatus,
+    pub previous_best_score: Option<i32>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -371,7 +386,8 @@ pub async fn leaderboard(
     })
 }
 
-/// 校验并提交一条游戏成绩，返回新记录排名与最新 Top 榜单。
+/// 校验并提交一条游戏成绩（按 `game + variant + lower(nickname)` 择优保留最高分防刷榜），
+/// 返回生效的最佳记录、当前排名与最新 Top 榜单。
 pub async fn submit_score(
     db: &DatabaseConnection,
     game: &str,
@@ -379,33 +395,70 @@ pub async fn submit_score(
     ip_hash: String,
 ) -> Result<SubmitArcadeScoreResponse, AppError> {
     let validated = validate_submission(game, &input)?;
-    let inserted = repo::arcade::insert_score(
-        db,
-        repo::arcade::CreateArcadeScore {
-            game: validated.game.to_owned(),
-            variant: validated.variant.to_owned(),
-            nickname: validated.nickname,
-            score: validated.score,
-            duration_ms: validated.duration_ms,
-            meta: validated.meta,
-            max_tile: validated.legacy_max_tile,
-            moves: validated.legacy_moves,
-            board_size: validated.legacy_board_size,
-            ip_hash,
-        },
+    let tx = db.begin().await?;
+
+    let mut existing = repo::arcade::find_player_scores(
+        &tx,
+        validated.game,
+        validated.variant,
+        &validated.nickname,
     )
     .await?;
 
+    // 清理可能残余的同昵称历史低分重复行，确保单玩家仅占 1 席
+    if existing.len() > 1 {
+        let stale_ids = existing.split_off(1).into_iter().map(|row| row.id).collect();
+        repo::arcade::delete_scores_by_ids(&tx, stale_ids).await?;
+    }
+
+    let create_payload = repo::arcade::CreateArcadeScore {
+        game: validated.game.to_owned(),
+        variant: validated.variant.to_owned(),
+        nickname: validated.nickname,
+        score: validated.score,
+        duration_ms: validated.duration_ms,
+        meta: validated.meta,
+        max_tile: validated.legacy_max_tile,
+        moves: validated.legacy_moves,
+        board_size: validated.legacy_board_size,
+        ip_hash,
+    };
+
+    let (active_row, record_status, previous_best_score) = match existing.into_iter().next() {
+        None => {
+            let inserted = repo::arcade::insert_score(&tx, create_payload).await?;
+            (inserted, ScoreRecordStatus::Created, None)
+        }
+        Some(best) if validated.score > best.score => {
+            let prev = best.score;
+            let updated = repo::arcade::update_score(
+                &tx,
+                best.id,
+                create_payload,
+                Utc::now().fixed_offset(),
+            )
+            .await?;
+            (updated, ScoreRecordStatus::Improved, Some(prev))
+        }
+        Some(best) => {
+            let prev = best.score;
+            (best, ScoreRecordStatus::KeptBest, Some(prev))
+        }
+    };
+
     let rank = repo::arcade::rank_of_score(
-        db,
+        &tx,
         validated.game,
         validated.variant,
-        inserted.score,
-        inserted.created_at,
+        active_row.score,
+        active_row.created_at,
     )
     .await?;
+    let total_entries = repo::arcade::count_scores(&tx, validated.game, validated.variant).await?;
     let top_rows =
-        repo::arcade::list_top_scores(db, validated.game, validated.variant, TOP_LIMIT).await?;
+        repo::arcade::list_top_scores(&tx, validated.game, validated.variant, TOP_LIMIT).await?;
+    tx.commit().await?;
+
     let leaderboard = top_rows
         .into_iter()
         .enumerate()
@@ -413,8 +466,11 @@ pub async fn submit_score(
         .collect();
 
     Ok(SubmitArcadeScoreResponse {
-        entry: ArcadeScoreEntry::from_model(inserted, rank),
+        entry: ArcadeScoreEntry::from_model(active_row, rank),
         leaderboard,
+        total_entries,
+        record_status,
+        previous_best_score,
     })
 }
 
@@ -772,5 +828,38 @@ mod tests {
         assert_eq!(format_score_thousands(1000), "1,000");
         assert_eq!(format_score_thousands(12480), "12,480");
         assert_eq!(format_score_thousands(1234567), "1,234,567");
+    }
+
+    #[test]
+    fn serializes_submit_response_with_record_status_and_previous_best() {
+        let entry = ArcadeScoreEntry {
+            id: Uuid::nil(),
+            game: "2099".to_owned(),
+            variant: "endless".to_owned(),
+            nickname: "999".to_owned(),
+            score: 85_159,
+            duration_ms: Some(420_000),
+            meta: serde_json::json!({ "wave": 20, "kills": 744, "weapon": "arc" }),
+            max_tile: None,
+            moves: None,
+            board_size: None,
+            created_at: Utc::now().fixed_offset(),
+            rank: 1,
+        };
+        let improved = SubmitArcadeScoreResponse {
+            entry: entry.clone(),
+            leaderboard: vec![entry],
+            total_entries: 1,
+            record_status: ScoreRecordStatus::Improved,
+            previous_best_score: Some(84_037),
+        };
+        let json = serde_json::to_value(&improved).unwrap();
+        assert_eq!(json["recordStatus"], "improved");
+        assert_eq!(json["previousBestScore"], 84_037);
+        assert_eq!(json["totalEntries"], 1);
+        assert_eq!(
+            serde_json::to_value(ScoreRecordStatus::KeptBest).unwrap(),
+            "kept_best"
+        );
     }
 }

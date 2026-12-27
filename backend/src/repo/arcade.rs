@@ -1,6 +1,8 @@
 use sea_orm::{
     ActiveModelTrait, ActiveValue::NotSet, ColumnTrait, Condition, ConnectionTrait, EntityTrait,
-    PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, Set, prelude::DateTimeWithTimeZone,
+    PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, Set,
+    prelude::{DateTimeWithTimeZone, Expr, Uuid},
+    sea_query::Func,
 };
 
 use crate::{entities::arcade_scores, error::AppError};
@@ -79,6 +81,31 @@ pub async fn find_top_score(
     Ok(build_top_scores_query(game, variant, 1).one(db).await?)
 }
 
+fn build_player_scores_query(
+    game: &str,
+    variant: &str,
+    nickname_lower: &str,
+) -> sea_orm::Select<arcade_scores::Entity> {
+    arcade_scores::Entity::find()
+        .filter(arcade_scores::Column::Game.eq(game))
+        .filter(arcade_scores::Column::Variant.eq(variant))
+        .filter(Expr::expr(Func::lower(Expr::col(arcade_scores::Column::Nickname))).eq(nickname_lower))
+        .order_by_desc(arcade_scores::Column::Score)
+        .order_by_asc(arcade_scores::Column::CreatedAt)
+}
+
+pub async fn find_player_scores(
+    db: &impl ConnectionTrait,
+    game: &str,
+    variant: &str,
+    nickname: &str,
+) -> Result<Vec<arcade_scores::Model>, AppError> {
+    let lower = nickname.to_lowercase();
+    Ok(build_player_scores_query(game, variant, &lower)
+        .all(db)
+        .await?)
+}
+
 pub async fn insert_score(
     db: &impl ConnectionTrait,
     input: CreateArcadeScore,
@@ -99,6 +126,44 @@ pub async fn insert_score(
     }
     .insert(db)
     .await?)
+}
+
+pub async fn update_score(
+    db: &impl ConnectionTrait,
+    existing_id: Uuid,
+    input: CreateArcadeScore,
+    created_at: DateTimeWithTimeZone,
+) -> Result<arcade_scores::Model, AppError> {
+    Ok(arcade_scores::ActiveModel {
+        id: Set(existing_id),
+        game: Set(input.game),
+        variant: Set(input.variant),
+        nickname: Set(input.nickname),
+        score: Set(input.score),
+        duration_ms: Set(input.duration_ms),
+        meta: Set(input.meta),
+        max_tile: Set(input.max_tile),
+        moves: Set(input.moves),
+        board_size: Set(input.board_size),
+        ip_hash: Set(input.ip_hash),
+        created_at: Set(created_at),
+    }
+    .update(db)
+    .await?)
+}
+
+pub async fn delete_scores_by_ids(
+    db: &impl ConnectionTrait,
+    ids: Vec<Uuid>,
+) -> Result<(), AppError> {
+    if ids.is_empty() {
+        return Ok(());
+    }
+    arcade_scores::Entity::delete_many()
+        .filter(arcade_scores::Column::Id.is_in(ids))
+        .exec(db)
+        .await?;
+    Ok(())
 }
 
 pub async fn rank_of_score(
@@ -159,5 +224,21 @@ mod tests {
         assert!(sql.contains(r#""arcade_scores"."score" > 12000"#), "{sql}");
         assert!(sql.contains(r#""arcade_scores"."score" = 12000"#), "{sql}");
         assert!(sql.contains(r#""arcade_scores"."created_at" <"#), "{sql}");
+    }
+
+    #[test]
+    fn player_scores_query_matches_case_insensitive_nickname_best_index() {
+        let sql = build_player_scores_query("2099", "endless", "sakurine")
+            .build(DatabaseBackend::Postgres)
+            .to_string();
+        assert!(sql.contains(r#""arcade_scores"."game" = '2099'"#), "{sql}");
+        assert!(sql.contains(r#""arcade_scores"."variant" = 'endless'"#), "{sql}");
+        assert!(sql.contains(r#"LOWER("nickname") = 'sakurine'"#), "{sql}");
+        assert!(
+            sql.contains(
+                r#"ORDER BY "arcade_scores"."score" DESC, "arcade_scores"."created_at" ASC"#
+            ),
+            "{sql}"
+        );
     }
 }

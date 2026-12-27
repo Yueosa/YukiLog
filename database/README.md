@@ -18,6 +18,13 @@ database/
     008_comment_media.sql          # 评论区独立图片附件表 comment_media 与纯图评论约束放宽
     009_system_alert_notifications.sql # 系统运行状态预警通知类型与管理员预警邮件开关
     010_system_alert_thresholds.sql    # 系统预警阈值单行配置表 system_alert_thresholds
+    011_media_visual_pairs.sql         # 媒体库三级视觉复核缓存与人工同图/非重复裁决表
+    012_friend_bond_config.sql         # 友链特别同行者单选标记
+    013_dispatch_manager.sql           # 统一推送批次管理器与订阅偏好二次确认
+    014_arcade_scores.sql              # 夜航电玩厅排行榜基础表
+    015_comment_reply_to.sql           # 楼中楼评论精准回复目标关联列
+    016_arcade_game_manager.sql        # 可插拔多游戏变体与 JSONB 扩展成绩结构
+    017_arcade_best_score_per_player.sql # 单玩家同游戏同模式最高分去重唯一约束
   scripts/
     migrate.sh                     # 纯 psql 按序执行脚本（无需 Rust 也可直接运行）
   src/
