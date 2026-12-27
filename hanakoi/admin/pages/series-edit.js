@@ -1,8 +1,8 @@
 /**
  * 管理端独立系列编辑 & 可视化分章大纲工作台：<yukilog-admin-series-edit>
- * - 顶栏：全站共享 <yukilog-back-pill> 来源感知返回 + 形态徽标 + 公开页直达 + 一键保存（支持 Ctrl+S）；
- * - 左栏（34%）：紧凑封面横条卡（接入用途分类 <yukilog-media-picker>）+ 系列元数据（名称 / Slug / 简介 / 精选）；
- * - 右栏（66%）：可视化分章大纲编排舞台（新建/排序/改名/解散分章、批量收录文章弹窗、跨章转移、原位编辑 series_title、无章纯篇/双层章卷双形态自适应）。
+ * - 顶栏：全站共享 <yukilog-back-pill> 来源感知返回 + 形态徽标 + 公开页直达 + 推送更新 + 一键保存（支持 Ctrl+S）；
+ * - 左栏（31%）：封面画幅卡（接入用途分类 <yukilog-media-picker>）+ 系列元数据（名称 / Slug / 简介 / 精选）；
+ * - 右栏（69%）：可视化分章大纲编排舞台（抽离至 ./series-edit/outline.js）与批量收录文章弹窗（抽离至 ./series-edit/article-picker.js）。
  */
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
@@ -10,36 +10,30 @@ import { html, renderInto } from '../../shared/core/html.js';
 import { slugify } from '../../shared/core/format.js';
 import { navigateHash } from '../../shared/core/router.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
-import { COMMON_COPY } from '../../shared/copy/common.js';
 import { toast } from '../../shared/components/toast.js';
 import { adminApi } from '../api/client.js';
 import { openDispatchModal } from '../components/dispatch-modal.js';
 import { adminStore } from '../state/store.js';
 import { classifyMediaList } from '../state/media-usage.js';
+import {
+  collectOrderedMemberIds,
+  createChapterGroup,
+  dissolveChapterGroup,
+  moveArticleByDelta,
+  moveChapterByDelta,
+  removeArticleFromOutline,
+  renderOutlineTree,
+  repositionArticle,
+  repositionChapter,
+  transferArticleGroup,
+} from './series-edit/outline.js';
+import {
+  appendPickedArticles,
+  createArticlePicker,
+  renderArticlePickerModal,
+} from './series-edit/article-picker.js';
 
 const sheet = await loadStyleSheet(new URL('./series-edit.css', import.meta.url));
-const DND_INTERACTIVE_SEL = 'input, textarea, button, a, yukilog-select, yukilog-input, yukilog-button';
-
-function renderGrip(tip) {
-  return html`
-    <span class="drag-handle" data-tip="${tip}" aria-label="${tip}">
-      <i aria-hidden="true"></i><i aria-hidden="true"></i>
-      <i aria-hidden="true"></i><i aria-hidden="true"></i>
-      <i aria-hidden="true"></i><i aria-hidden="true"></i>
-    </span>
-  `;
-}
-
-function generateUuid() {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID();
-  }
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (ch) => {
-    const r = Math.floor(Math.random() * 16);
-    const v = ch === 'x' ? r : (r & 0x3) | 0x8;
-    return v.toString(16);
-  });
-}
 
 export class YukilogAdminSeriesEdit extends YukilogElement {
   static styles = [sheet];
@@ -50,7 +44,7 @@ export class YukilogAdminSeriesEdit extends YukilogElement {
   #loadingOutline = false;
   #saving = false;
   #savedSnapshot = '';
-  #dragState = null; // { kind: 'chapter', groupId } | { kind: 'article', articleId, fromGroupId }
+  #dragStateRef = { current: null };
 
   #draft = this.#blankDraft();
   #groups = []; // [{ id: uuid, title: string, articleIds: uuid[] }]
@@ -58,10 +52,12 @@ export class YukilogAdminSeriesEdit extends YukilogElement {
   #seriesTitles = new Map(); // articleId -> string
   #initialMemberIds = new Set(); // uuid
 
-  // 文章多选收录弹窗状态
-  #pickerTargetGroupId = null; // null = 未分章, string = 指定章 id
-  #pickerQuery = '';
-  #pickerSelected = new Set();
+  #picker = createArticlePicker({
+    getDraftId: () => this.#draft.id,
+    getMemberIds: () => this.#allMemberIds(),
+    getStore: () => adminStore,
+    onConfirm: (picked, targetGroupId) => this.#applyPickedArticles(picked, targetGroupId),
+  });
 
   #blankDraft() {
     return {
@@ -110,7 +106,7 @@ export class YukilogAdminSeriesEdit extends YukilogElement {
   }
 
   onDisconnect() {
-    this.#dragState = null;
+    this.#dragStateRef.current = null;
   }
 
   #snapshotState() {
@@ -160,23 +156,7 @@ export class YukilogAdminSeriesEdit extends YukilogElement {
   }
 
   #allMemberIds() {
-    const ordered = [];
-    const seen = new Set();
-    for (const g of this.#groups) {
-      for (const aid of g.articleIds) {
-        if (!seen.has(aid)) {
-          seen.add(aid);
-          ordered.push(aid);
-        }
-      }
-    }
-    for (const aid of this.#unassignedIds) {
-      if (!seen.has(aid)) {
-        seen.add(aid);
-        ordered.push(aid);
-      }
-    }
-    return ordered;
+    return collectOrderedMemberIds(this.#groups, this.#unassignedIds);
   }
 
   async #syncSeries() {
@@ -184,7 +164,7 @@ export class YukilogAdminSeriesEdit extends YukilogElement {
     if (id === this.#loadedId) return;
     this.#loadedId = id;
     this.#savedSnapshot = '';
-    this.#dragState = null;
+    this.#dragStateRef.current = null;
     this.$('#series-back-pill')?.refresh?.();
 
     if (!id) {
@@ -380,16 +360,8 @@ export class YukilogAdminSeriesEdit extends YukilogElement {
   // ===== 大纲编排操作 =====
 
   #addChapter() {
-    const c = ADMIN_COPY.series;
-    const newId = generateUuid();
-    this.#groups = [
-      ...this.#groups,
-      {
-        id: newId,
-        title: c.newChapterDefaultTitle(this.#groups.length + 1),
-        articleIds: [],
-      },
-    ];
+    const { groups, newId } = createChapterGroup(this.#groups);
+    this.#groups = groups;
     this.#syncHeaderState();
     this.#renderOutline();
     this.#notifyDirty();
@@ -401,25 +373,18 @@ export class YukilogAdminSeriesEdit extends YukilogElement {
   }
 
   #moveChapter(index, delta) {
-    const next = index + delta;
-    if (next < 0 || next >= this.#groups.length) return;
-    const list = [...this.#groups];
-    [list[index], list[next]] = [list[next], list[index]];
-    this.#groups = list;
+    const next = moveChapterByDelta(this.#groups, index, delta);
+    if (!next) return;
+    this.#groups = next;
     this.#renderOutline();
     this.#notifyDirty();
   }
 
   #moveChapterToPosition(sourceGroupId, targetGroupId, position = 'after') {
-    if (!sourceGroupId || !targetGroupId || sourceGroupId === targetGroupId) return false;
     const beforeSnap = this.#snapshotState();
-    const source = this.#groups.find((g) => g.id === sourceGroupId);
-    if (!source) return false;
-    const rest = this.#groups.filter((g) => g.id !== sourceGroupId);
-    const idx = rest.findIndex((g) => g.id === targetGroupId);
-    if (idx < 0) return false;
-    rest.splice(position === 'before' ? idx : idx + 1, 0, source);
-    this.#groups = rest;
+    const next = repositionChapter(this.#groups, sourceGroupId, targetGroupId, position);
+    if (!next) return false;
+    this.#groups = next;
     if (this.#snapshotState() === beforeSnap) return false;
     this.#renderOutline();
     this.#notifyDirty();
@@ -427,16 +392,10 @@ export class YukilogAdminSeriesEdit extends YukilogElement {
   }
 
   #dissolveChapter(groupId) {
-    const target = this.#groups.find((g) => g.id === groupId);
-    if (!target) return;
-    if (target.articleIds.length) {
-      const merged = [...this.#unassignedIds];
-      for (const aid of target.articleIds) {
-        if (!merged.includes(aid)) merged.push(aid);
-      }
-      this.#unassignedIds = merged;
-    }
-    this.#groups = this.#groups.filter((g) => g.id !== groupId);
+    const res = dissolveChapterGroup(this.#groups, this.#unassignedIds, groupId);
+    if (!res) return;
+    this.#groups = res.groups;
+    this.#unassignedIds = res.unassignedIds;
     this.#syncHeaderState();
     this.#syncCoverStrip();
     this.#renderOutline();
@@ -444,52 +403,20 @@ export class YukilogAdminSeriesEdit extends YukilogElement {
   }
 
   #moveArticleInList(groupId, index, delta) {
-    if (groupId) {
-      const g = this.#groups.find((item) => item.id === groupId);
-      if (!g) return;
-      const next = index + delta;
-      if (next < 0 || next >= g.articleIds.length) return;
-      const arr = [...g.articleIds];
-      [arr[index], arr[next]] = [arr[next], arr[index]];
-      g.articleIds = arr;
-    } else {
-      const next = index + delta;
-      if (next < 0 || next >= this.#unassignedIds.length) return;
-      const arr = [...this.#unassignedIds];
-      [arr[index], arr[next]] = [arr[next], arr[index]];
-      this.#unassignedIds = arr;
-    }
+    const res = moveArticleByDelta(this.#groups, this.#unassignedIds, groupId, index, delta);
+    if (!res) return;
+    this.#groups = res.groups;
+    this.#unassignedIds = res.unassignedIds;
     this.#renderOutline();
     this.#notifyDirty();
   }
 
   #moveArticleToPosition(articleId, targetGroupId, targetArticleId = null, position = 'after') {
-    if (!articleId) return false;
-    if (targetArticleId && targetArticleId === articleId) return false;
     const beforeSnap = this.#snapshotState();
-
-    for (const g of this.#groups) {
-      g.articleIds = g.articleIds.filter((id) => id !== articleId);
-    }
-    this.#unassignedIds = this.#unassignedIds.filter((id) => id !== articleId);
-
-    const targetGroup = targetGroupId ? this.#groups.find((g) => g.id === targetGroupId) : null;
-    const list = targetGroup ? [...targetGroup.articleIds] : [...this.#unassignedIds];
-
-    if (targetArticleId) {
-      const idx = list.indexOf(targetArticleId);
-      if (idx >= 0) {
-        list.splice(position === 'before' ? idx : idx + 1, 0, articleId);
-      } else {
-        list.push(articleId);
-      }
-    } else {
-      list.push(articleId);
-    }
-
-    if (targetGroup) targetGroup.articleIds = list;
-    else this.#unassignedIds = list;
-
+    const res = repositionArticle(this.#groups, this.#unassignedIds, articleId, targetGroupId, targetArticleId, position);
+    if (!res) return false;
+    this.#groups = res.groups;
+    this.#unassignedIds = res.unassignedIds;
     if (this.#snapshotState() === beforeSnap) return false;
     this.#syncHeaderState();
     this.#renderOutline();
@@ -498,627 +425,70 @@ export class YukilogAdminSeriesEdit extends YukilogElement {
   }
 
   #transferArticle(articleId, targetGroupId) {
-    // 先从原位置移除
-    for (const g of this.#groups) {
-      g.articleIds = g.articleIds.filter((id) => id !== articleId);
-    }
-    this.#unassignedIds = this.#unassignedIds.filter((id) => id !== articleId);
-
-    // 放入目标章或未分章
-    if (targetGroupId) {
-      const target = this.#groups.find((g) => g.id === targetGroupId);
-      if (target) target.articleIds = [...target.articleIds, articleId];
-      else this.#unassignedIds = [...this.#unassignedIds, articleId];
-    } else {
-      this.#unassignedIds = [...this.#unassignedIds, articleId];
-    }
+    const res = transferArticleGroup(this.#groups, this.#unassignedIds, articleId, targetGroupId);
+    this.#groups = res.groups;
+    this.#unassignedIds = res.unassignedIds;
     this.#renderOutline();
     this.#notifyDirty();
   }
 
   #removeArticleFromSeries(articleId) {
-    for (const g of this.#groups) {
-      g.articleIds = g.articleIds.filter((id) => id !== articleId);
-    }
-    this.#unassignedIds = this.#unassignedIds.filter((id) => id !== articleId);
+    const res = removeArticleFromOutline(this.#groups, this.#unassignedIds, articleId);
+    this.#groups = res.groups;
+    this.#unassignedIds = res.unassignedIds;
     this.#syncHeaderState();
     this.#syncCoverStrip();
     this.#renderOutline();
     this.#notifyDirty();
   }
 
-  // ===== 批量收录文章弹窗 =====
-
-  #openArticlePicker(targetGroupId = null) {
-    this.#pickerTargetGroupId = targetGroupId;
-    this.#pickerQuery = '';
-    this.#pickerSelected = new Set();
-    const search = this.$('#art-picker-search');
-    if (search) search.value = '';
-    this.#renderArticlePickerList();
-    const modal = this.$('#art-picker-modal');
-    if (modal) modal.open = true;
-  }
-
-  #renderArticlePickerList() {
-    const host = this.$('#art-picker-list');
-    const confirmBtn = this.$('#art-picker-confirm');
-    if (!host) return;
-
-    const c = ADMIN_COPY.series;
-    const existingSet = new Set(this.#allMemberIds());
-    const seriesNameMap = new Map(adminStore.series.map((s) => [s.id, s.name]));
-    const catMap = new Map(adminStore.categories.map((cat) => [cat.id, cat.name]));
-    const q = this.#pickerQuery.trim().toLowerCase();
-
-    const candidates = adminStore.articles.filter((art) => {
-      if (existingSet.has(art.id)) return false;
-      if (q && !`${art.title} ${art.slug}`.toLowerCase().includes(q)) return false;
-      return true;
+  #applyPickedArticles(picked, targetGroupId) {
+    const res = appendPickedArticles({
+      groups: this.#groups,
+      unassignedIds: this.#unassignedIds,
+      seriesTitles: this.#seriesTitles,
+      articles: adminStore.articles,
+      picked,
+      targetGroupId,
     });
-
-    if (confirmBtn) {
-      confirmBtn.textContent = c.pickerConfirm(this.#pickerSelected.size);
-      if (this.#pickerSelected.size) confirmBtn.removeAttribute('disabled');
-      else confirmBtn.setAttribute('disabled', '');
-    }
-
-    if (!candidates.length) {
-      renderInto(host, html`<yukilog-empty text="${c.pickerEmpty}"></yukilog-empty>`);
-      return;
-    }
-
-    renderInto(
-      host,
-      html`
-        <div class="picker-list">
-          ${candidates.map((art) => {
-            const checked = this.#pickerSelected.has(art.id);
-            const otherSeries = art.series_id && art.series_id !== this.#draft.id
-              ? seriesNameMap.get(art.series_id) || ''
-              : '';
-            return html`
-              <button class="picker-row ${checked ? 'is-checked' : ''}" type="button" data-pick-id="${art.id}">
-                <span class="pick-check ${checked ? 'is-checked' : ''}" aria-hidden="true">
-                  ${checked ? html`<yukilog-icon name="check" size="12"></yukilog-icon>` : ''}
-                </span>
-                <div class="pick-main">
-                  <div class="pick-title">${art.title}</div>
-                  <div class="pick-meta">
-                    <span>${catMap.get(art.category_id) || ADMIN_COPY.articles.uncategorized}</span>
-                    <span>/${art.slug}</span>
-                    ${otherSeries ? html`<span class="pick-warn">${c.pickerInOtherSeries(otherSeries)}</span>` : ''}
-                  </div>
-                </div>
-                <yukilog-badge tone="${art.status === 'published' ? 'success' : 'warn'}">
-                  ${COMMON_COPY.status[art.status] || art.status}
-                </yukilog-badge>
-              </button>
-            `;
-          })}
-        </div>
-      `,
-    );
-
-    for (const row of host.querySelectorAll('[data-pick-id]')) {
-      row.addEventListener('click', () => {
-        const aid = row.dataset.pickId;
-        if (!aid) return;
-        if (this.#pickerSelected.has(aid)) this.#pickerSelected.delete(aid);
-        else this.#pickerSelected.add(aid);
-        this.#renderArticlePickerList();
-      });
-    }
-  }
-
-  #confirmArticlePicker() {
-    const picked = [...this.#pickerSelected];
-    const modal = this.$('#art-picker-modal');
-    if (modal) modal.open = false;
-    if (!picked.length) return;
-
-    const artMap = new Map(adminStore.articles.map((a) => [a.id, a]));
-    for (const aid of picked) {
-      if (!this.#seriesTitles.has(aid)) {
-        this.#seriesTitles.set(aid, artMap.get(aid)?.series_title || '');
-      }
-    }
-
-    if (this.#pickerTargetGroupId) {
-      const target = this.#groups.find((g) => g.id === this.#pickerTargetGroupId);
-      if (target) {
-        target.articleIds = [...target.articleIds, ...picked.filter((id) => !target.articleIds.includes(id))];
-      }
-    } else {
-      this.#unassignedIds = [...this.#unassignedIds, ...picked.filter((id) => !this.#unassignedIds.includes(id))];
-    }
-
-    this.#pickerSelected.clear();
+    this.#groups = res.groups;
+    this.#unassignedIds = res.unassignedIds;
     this.#syncHeaderState();
     this.#syncCoverStrip();
     this.#renderOutline();
     this.#notifyDirty();
-  }
-
-  // ===== 渲染大纲树 =====
-
-  #renderArticleRow(articleId, index, total, groupId, artMap) {
-    const c = ADMIN_COPY.series;
-    const art = artMap.get(articleId);
-    const title = art?.title || articleId;
-    const isPublished = art?.status === 'published';
-    const shortTitle = this.#seriesTitles.get(articleId) ?? (art?.series_title || '');
-    const badgeText = groupId ? c.sectionBadge(index + 1) : `#${String(index + 1).padStart(2, '0')}`;
-
-    return html`
-      <div class="sec-row" draggable="true" data-article-id="${articleId}" data-group-id="${groupId || ''}">
-        ${renderGrip(c.dragArticleTip)}
-        <span class="sec-badge ${groupId ? 'is-section' : 'is-flat'}">${badgeText}</span>
-
-        <div class="sec-main">
-          <div class="sec-top">
-            <span class="sec-dot ${isPublished ? 'is-pub' : 'is-draft'}" aria-hidden="true"></span>
-            <a class="sec-title" draggable="false" href="#/articles/${articleId}">${title}</a>
-            <a
-              class="sec-edit-link"
-              draggable="false"
-              href="#/articles/${articleId}"
-              data-tip="${c.editArticleTip}"
-              aria-label="${c.editArticleTip}"
-            ><yukilog-icon name="arrow-up-right" size="13"></yukilog-icon></a>
-          </div>
-          <input
-            class="sec-short-input"
-            type="text"
-            maxlength="120"
-            placeholder="${c.seriesTitlePlaceholder}"
-            value="${shortTitle}"
-            data-short-for="${articleId}"
-          >
-        </div>
-
-        <div class="sec-ops">
-          ${this.#groups.length
-            ? html`<yukilog-select
-                class="sec-move-select"
-                align="right"
-                data-transfer-article="${articleId}"
-                value="${groupId || ''}"
-              ></yukilog-select>`
-            : ''}
-          <button
-            class="mini-btn"
-            type="button"
-            data-sec-move="${articleId}"
-            data-group-id="${groupId || ''}"
-            data-idx="${index}"
-            data-dir="-1"
-            ${index === 0 ? 'disabled' : ''}
-            aria-label="${COMMON_COPY.order.moveUp}"
-          >↑</button>
-          <button
-            class="mini-btn"
-            type="button"
-            data-sec-move="${articleId}"
-            data-group-id="${groupId || ''}"
-            data-idx="${index}"
-            data-dir="1"
-            ${index === total - 1 ? 'disabled' : ''}
-            aria-label="${COMMON_COPY.order.moveDown}"
-          >↓</button>
-          <button
-            class="mini-btn is-danger"
-            type="button"
-            data-sec-remove="${articleId}"
-            data-tip="${c.removeFromSeries}"
-            aria-label="${c.removeFromSeries}"
-          >
-            <yukilog-icon name="close" size="13"></yukilog-icon>
-          </button>
-        </div>
-      </div>
-    `;
   }
 
   #renderOutline() {
-    const host = this.$('#outline-body');
-    if (!host) return;
-    const c = ADMIN_COPY.series;
-
-    if (this.#loadingOutline) {
-      renderInto(host, html`<div class="outline-empty"><yukilog-skeleton lines="5" height="28"></yukilog-skeleton></div>`);
-      return;
-    }
-
-    const totalArticles = this.#allMemberIds().length;
-    if (!this.#groups.length && !totalArticles) {
-      renderInto(
-        host,
-        html`
-          <div class="outline-empty">
-            <yukilog-empty text="${c.emptyOutline}"></yukilog-empty>
-            <div class="empty-actions">
-              <yukilog-button size="sm" tone="secondary" pill data-empty-add-chapter>
-                <yukilog-icon name="plus" size="14"></yukilog-icon>
-                ${c.addChapterGroup}
-              </yukilog-button>
-              <yukilog-button size="sm" tone="ink" pill data-empty-add-article>
-                <yukilog-icon name="plus" size="14"></yukilog-icon>
-                ${c.addArticle}
-              </yukilog-button>
-            </div>
-          </div>
-        `,
-      );
-      host.querySelector('[data-empty-add-chapter]')?.addEventListener('click', () => this.#addChapter());
-      host.querySelector('[data-empty-add-article]')?.addEventListener('click', () => this.#openArticlePicker(null));
-      return;
-    }
-
-    const artMap = new Map(adminStore.articles.map((a) => [a.id, a]));
-    const hasChapters = this.#groups.length > 0;
-
-    renderInto(
-      host,
-      html`
-        <div class="outline-stack">
-          ${this.#groups.map(
-            (group, gIdx) => html`
-              <section class="chapter-card" data-chapter-card="${group.id}">
-                <header class="chapter-head" draggable="true" data-chapter-drag="${group.id}">
-                  ${renderGrip(c.dragChapterTip)}
-                  <span class="chapter-no">${String(gIdx + 1).padStart(2, '0')}</span>
-                  <input
-                    class="chapter-title-input"
-                    type="text"
-                    maxlength="120"
-                    placeholder="${c.chapterTitlePlaceholder}"
-                    value="${group.title}"
-                    data-group-id="${group.id}"
-                  >
-                  <span class="chapter-count">${c.chapterCount(group.articleIds.length)}</span>
-                  <div class="chapter-ops">
-                    <button
-                      class="mini-btn"
-                      type="button"
-                      data-add-to-group="${group.id}"
-                      data-tip="${c.addToChapter}"
-                      aria-label="${c.addToChapter}"
-                    >
-                      <yukilog-icon name="plus" size="13"></yukilog-icon>
-                    </button>
-                    <button
-                      class="mini-btn"
-                      type="button"
-                      data-ch-move="${gIdx}"
-                      data-dir="-1"
-                      ${gIdx === 0 ? 'disabled' : ''}
-                      aria-label="${c.chapterMoveUp}"
-                    >↑</button>
-                    <button
-                      class="mini-btn"
-                      type="button"
-                      data-ch-move="${gIdx}"
-                      data-dir="1"
-                      ${gIdx === this.#groups.length - 1 ? 'disabled' : ''}
-                      aria-label="${c.chapterMoveDown}"
-                    >↓</button>
-                    <button
-                      class="mini-btn is-danger"
-                      type="button"
-                      data-ch-dissolve="${group.id}"
-                      data-tip="${c.dissolveChapterTip}"
-                      aria-label="${c.dissolveChapter}"
-                    >
-                      <yukilog-icon name="trash" size="13"></yukilog-icon>
-                    </button>
-                  </div>
-                </header>
-
-                <div class="section-list">
-                  ${group.articleIds.length
-                    ? group.articleIds.map((aid, sIdx) =>
-                        this.#renderArticleRow(aid, sIdx, group.articleIds.length, group.id, artMap),
-                      )
-                    : html`<div class="chapter-empty">${c.emptyChapter}</div>`}
-                </div>
-              </section>
-            `,
-          )}
-
-          ${!hasChapters || this.#unassignedIds.length
-            ? html`
-                <section class="unassigned-card" data-unassigned-card>
-                  <header class="unassigned-head">
-                    <div class="unassigned-titles">
-                      <h3>${c.unassignedArticles}</h3>
-                      <span class="chapter-count">${c.chapterCount(this.#unassignedIds.length)}</span>
-                    </div>
-                    <p class="unassigned-hint">${hasChapters ? c.unassignedMixedHint : c.unassignedFlatHint}</p>
-                  </header>
-                  <div class="section-list">
-                    ${this.#unassignedIds.map((aid, idx) =>
-                      this.#renderArticleRow(aid, idx, this.#unassignedIds.length, '', artMap),
-                    )}
-                  </div>
-                </section>
-              `
-            : html`
-                <section class="unassigned-card is-empty-drop" data-unassigned-card>
-                  <header class="unassigned-head">
-                    <div class="unassigned-titles">
-                      <h3>${c.unassignedArticles}</h3>
-                      <span class="chapter-count">${c.chapterCount(0)}</span>
-                    </div>
-                  </header>
-                </section>
-              `}
-        </div>
-      `,
-    );
-
-    // 绑定章标题原位编辑（不触发重渲染，0 丢焦；失焦时同步转移下拉里的章名）
-    for (const input of host.querySelectorAll('input.chapter-title-input')) {
-      input.addEventListener('input', () => {
-        const g = this.#groups.find((item) => item.id === input.dataset.groupId);
+    renderOutlineTree(this.$('#outline-body'), {
+      loadingOutline: this.#loadingOutline,
+      groups: this.#groups,
+      unassignedIds: this.#unassignedIds,
+      seriesTitles: this.#seriesTitles,
+      articles: adminStore.articles,
+      dragStateRef: this.#dragStateRef,
+      onAddChapter: () => this.#addChapter(),
+      onOpenPicker: (groupId) => this.#picker.open(groupId),
+      onChapterTitleInput: (groupId, value) => {
+        const g = this.#groups.find((item) => item.id === groupId);
         if (g) {
-          g.title = input.value;
+          g.title = value;
           this.#notifyDirty();
         }
-      });
-      input.addEventListener('blur', () => {
-        const nextOpts = [
-          { value: '', label: c.moveToUnassigned },
-          ...this.#groups.map((g, i) => ({
-            value: g.id,
-            label: g.title.trim() || c.newChapterDefaultTitle(i + 1),
-          })),
-        ];
-        for (const sel of host.querySelectorAll('yukilog-select[data-transfer-article]')) {
-          sel.options = nextOpts;
-        }
-      });
-    }
-
-    // 绑定系列短标题原位编辑
-    for (const input of host.querySelectorAll('input.sec-short-input')) {
-      input.addEventListener('input', () => {
-        this.#seriesTitles.set(input.dataset.shortFor, input.value);
+      },
+      onShortTitleInput: (articleId, value) => {
+        this.#seriesTitles.set(articleId, value);
         this.#notifyDirty();
-      });
-    }
-
-    // 绑定转移归属下拉选项
-    const transferOptions = [
-      { value: '', label: c.moveToUnassigned },
-      ...this.#groups.map((g, i) => ({
-        value: g.id,
-        label: g.title.trim() || c.newChapterDefaultTitle(i + 1),
-      })),
-    ];
-    for (const sel of host.querySelectorAll('yukilog-select[data-transfer-article]')) {
-      sel.options = transferOptions;
-      sel.value = sel.getAttribute('value') || '';
-      sel.addEventListener('change', (e) => {
-        this.#transferArticle(sel.dataset.transferArticle, e.detail?.value || '');
-      });
-    }
-
-    // 绑定章操作
-    for (const btn of host.querySelectorAll('[data-add-to-group]')) {
-      btn.addEventListener('click', () => this.#openArticlePicker(btn.dataset.addToGroup));
-    }
-    for (const btn of host.querySelectorAll('[data-ch-move]')) {
-      btn.addEventListener('click', () => {
-        this.#moveChapter(Number(btn.dataset.chMove), Number(btn.dataset.dir));
-      });
-    }
-    for (const btn of host.querySelectorAll('[data-ch-dissolve]')) {
-      btn.addEventListener('click', () => this.#dissolveChapter(btn.dataset.chDissolve));
-    }
-
-    // 绑定文章排序与移出
-    for (const btn of host.querySelectorAll('[data-sec-move]')) {
-      btn.addEventListener('click', () => {
-        this.#moveArticleInList(
-          btn.dataset.groupId || '',
-          Number(btn.dataset.idx),
-          Number(btn.dataset.dir),
-        );
-      });
-    }
-    for (const btn of host.querySelectorAll('[data-sec-remove]')) {
-      btn.addEventListener('click', () => this.#removeArticleFromSeries(btn.dataset.secRemove));
-    }
-
-    this.#bindOutlineDnd(host);
-  }
-
-  #clearDropIndicators(host) {
-    if (!host) return;
-    for (const el of host.querySelectorAll('.is-drag-over, .is-drop-before, .is-drop-after')) {
-      el.classList.remove('is-drag-over', 'is-drop-before', 'is-drop-after');
-    }
-  }
-
-  #clearDragState(host) {
-    this.#dragState = null;
-    if (!host) return;
-    host.querySelector('.outline-stack')?.classList.remove('is-dragging-article');
-    for (const el of host.querySelectorAll('.is-dragging')) {
-      el.classList.remove('is-dragging');
-    }
-    this.#clearDropIndicators(host);
-  }
-
-  #bindOutlineDnd(host) {
-    const stack = host.querySelector('.outline-stack');
-    const bindInteractiveGuard = (el) => {
-      el.addEventListener('pointerdown', (e) => {
-        if (e.target?.closest?.(DND_INTERACTIVE_SEL)) {
-          el.setAttribute('draggable', 'false');
-          const restore = () => el.setAttribute('draggable', 'true');
-          window.addEventListener('pointerup', restore, { once: true });
-          window.addEventListener('pointercancel', restore, { once: true });
-        } else {
-          el.setAttribute('draggable', 'true');
-        }
-      });
-    };
-
-    stack?.addEventListener('dragleave', (e) => {
-      if (!stack.contains(e.relatedTarget)) {
-        this.#clearDropIndicators(host);
-      }
+      },
+      onMoveChapter: (index, delta) => this.#moveChapter(index, delta),
+      onMoveChapterTo: (srcId, dstId, pos) => this.#moveChapterToPosition(srcId, dstId, pos),
+      onDissolveChapter: (groupId) => this.#dissolveChapter(groupId),
+      onMoveArticle: (groupId, index, delta) => this.#moveArticleInList(groupId, index, delta),
+      onMoveArticleTo: (artId, dstGroupId, dstArtId, pos) =>
+        this.#moveArticleToPosition(artId, dstGroupId, dstArtId, pos),
+      onTransferArticle: (artId, dstGroupId) => this.#transferArticle(artId, dstGroupId),
+      onRemoveArticle: (artId) => this.#removeArticleFromSeries(artId),
     });
-
-    // 分章头部拖动手柄 + 卡片落点
-    for (const head of host.querySelectorAll('[data-chapter-drag]')) {
-      bindInteractiveGuard(head);
-      head.addEventListener('dragstart', (e) => {
-        if (head.getAttribute('draggable') === 'false' || e.target?.closest?.(DND_INTERACTIVE_SEL)) {
-          e.preventDefault();
-          return;
-        }
-        const groupId = head.dataset.chapterDrag || '';
-        const card = head.closest('[data-chapter-card]');
-        if (!groupId || !card) return;
-        this.#dragState = { kind: 'chapter', groupId };
-        e.dataTransfer.effectAllowed = 'move';
-        e.dataTransfer.setData('text/plain', `chapter:${groupId}`);
-        if (typeof e.dataTransfer.setDragImage === 'function') {
-          e.dataTransfer.setDragImage(card, 28, 24);
-        }
-        requestAnimationFrame(() => card.classList.add('is-dragging'));
-      });
-      head.addEventListener('dragend', () => this.#clearDragState(host));
-    }
-
-    for (const card of host.querySelectorAll('[data-chapter-card]')) {
-      card.addEventListener('dragover', (e) => {
-        const state = this.#dragState;
-        if (!state) return;
-        const targetGroupId = card.dataset.chapterCard || '';
-        if (state.kind === 'chapter') {
-          if (!targetGroupId || targetGroupId === state.groupId) return;
-          e.preventDefault();
-          e.dataTransfer.dropEffect = 'move';
-          const rect = card.getBoundingClientRect();
-          const pos = e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
-          this.#clearDropIndicators(host);
-          card.classList.add('is-drag-over', pos === 'before' ? 'is-drop-before' : 'is-drop-after');
-          return;
-        }
-        if (state.kind === 'article') {
-          e.preventDefault();
-          e.dataTransfer.dropEffect = 'move';
-          this.#clearDropIndicators(host);
-          card.classList.add('is-drag-over');
-        }
-      });
-
-      card.addEventListener('drop', (e) => {
-        const state = this.#dragState;
-        if (!state) return;
-        const targetGroupId = card.dataset.chapterCard || '';
-        if (state.kind === 'chapter') {
-          e.preventDefault();
-          const rect = card.getBoundingClientRect();
-          const pos = e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
-          this.#clearDragState(host);
-          if (targetGroupId && targetGroupId !== state.groupId) {
-            this.#moveChapterToPosition(state.groupId, targetGroupId, pos);
-          }
-          return;
-        }
-        if (state.kind === 'article') {
-          e.preventDefault();
-          this.#clearDragState(host);
-          if (targetGroupId && (state.fromGroupId !== targetGroupId || !e.target?.closest?.('.chapter-head'))) {
-            this.#moveArticleToPosition(state.articleId, targetGroupId, null, 'after');
-          }
-        }
-      });
-    }
-
-    // 文章行拖动与精确落点（章内重排、跨章移动、进出未分章）
-    for (const row of host.querySelectorAll('.sec-row[data-article-id]')) {
-      bindInteractiveGuard(row);
-      row.addEventListener('dragstart', (e) => {
-        e.stopPropagation();
-        if (row.getAttribute('draggable') === 'false' || e.target?.closest?.(DND_INTERACTIVE_SEL)) {
-          e.preventDefault();
-          return;
-        }
-        const articleId = row.dataset.articleId || '';
-        const fromGroupId = row.dataset.groupId || '';
-        if (!articleId) return;
-        this.#dragState = { kind: 'article', articleId, fromGroupId };
-        e.dataTransfer.effectAllowed = 'move';
-        e.dataTransfer.setData('text/plain', `article:${articleId}`);
-        requestAnimationFrame(() => {
-          row.classList.add('is-dragging');
-          if (fromGroupId) stack?.classList.add('is-dragging-article');
-        });
-      });
-
-      row.addEventListener('dragend', () => this.#clearDragState(host));
-
-      row.addEventListener('dragover', (e) => {
-        const state = this.#dragState;
-        if (state?.kind !== 'article') return;
-        e.preventDefault();
-        e.stopPropagation();
-        e.dataTransfer.dropEffect = 'move';
-        const targetArticleId = row.dataset.articleId || '';
-        if (!targetArticleId || targetArticleId === state.articleId) {
-          this.#clearDropIndicators(host);
-          return;
-        }
-        const rect = row.getBoundingClientRect();
-        const pos = e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
-        this.#clearDropIndicators(host);
-        row.classList.add('is-drag-over', pos === 'before' ? 'is-drop-before' : 'is-drop-after');
-      });
-
-      row.addEventListener('drop', (e) => {
-        const state = this.#dragState;
-        if (state?.kind !== 'article') return;
-        e.preventDefault();
-        e.stopPropagation();
-        const targetArticleId = row.dataset.articleId || '';
-        const targetGroupId = row.dataset.groupId || '';
-        const rect = row.getBoundingClientRect();
-        const pos = e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
-        this.#clearDragState(host);
-        if (targetArticleId && targetArticleId !== state.articleId) {
-          this.#moveArticleToPosition(state.articleId, targetGroupId, targetArticleId, pos);
-        }
-      });
-    }
-
-    // 未分章区域落点（拖入未分章或未分章末尾）
-    const unassignedCard = host.querySelector('[data-unassigned-card]');
-    if (unassignedCard) {
-      unassignedCard.addEventListener('dragover', (e) => {
-        const state = this.#dragState;
-        if (state?.kind !== 'article') return;
-        e.preventDefault();
-        e.dataTransfer.dropEffect = 'move';
-        this.#clearDropIndicators(host);
-        unassignedCard.classList.add('is-drag-over');
-      });
-
-      unassignedCard.addEventListener('drop', (e) => {
-        const state = this.#dragState;
-        if (state?.kind !== 'article') return;
-        e.preventDefault();
-        this.#clearDragState(host);
-        if (state.fromGroupId !== '' || !e.target?.closest?.('.unassigned-head')) {
-          this.#moveArticleToPosition(state.articleId, '', null, 'after');
-        }
-      });
-    }
   }
 
   // ===== 一键保存（基础信息 + 完整章/节大纲） =====
@@ -1313,21 +683,9 @@ export class YukilogAdminSeriesEdit extends YukilogElement {
         </section>
       </div>
 
-      <yukilog-media-picker images-only title="${c.pickCover}"></yukilog-media-picker>
+      <yukilog-media-picker images-only heading="${c.pickCover}"></yukilog-media-picker>
 
-      <yukilog-modal id="art-picker-modal" size="lg" title="${c.pickerTitle}">
-        <div class="art-picker-bar">
-          <yukilog-input
-            id="art-picker-search"
-            placeholder="${c.pickerSearchPlaceholder}"
-          ></yukilog-input>
-        </div>
-        <div id="art-picker-list"></div>
-        <div slot="footer" class="modal-ops">
-          <yukilog-button tone="ghost" pill data-act="close-art-picker">${COMMON_COPY.actions.cancel}</yukilog-button>
-          <yukilog-button id="art-picker-confirm" tone="ink" pill disabled>${c.pickerConfirm(0)}</yukilog-button>
-        </div>
-      </yukilog-modal>
+      ${renderArticlePickerModal()}
     `;
   }
 
@@ -1396,26 +754,9 @@ export class YukilogAdminSeriesEdit extends YukilogElement {
     );
     this.$('#btn-save-all')?.addEventListener('click', () => void this.#saveAll(), { signal: this.signal });
     this.$('[data-act="add-chapter"]')?.addEventListener('click', () => this.#addChapter(), { signal: this.signal });
-    this.$('[data-act="add-article"]')?.addEventListener('click', () => this.#openArticlePicker(null), { signal: this.signal });
+    this.$('[data-act="add-article"]')?.addEventListener('click', () => this.#picker.open(null), { signal: this.signal });
 
-    // 收录文章多选弹窗事件
-    const artModal = this.$('#art-picker-modal');
-    this.$('#art-picker-search')?.addEventListener(
-      'input',
-      (e) => {
-        this.#pickerQuery = e.detail?.value ?? '';
-        this.#renderArticlePickerList();
-      },
-      { signal: this.signal },
-    );
-    this.$('[data-act="close-art-picker"]')?.addEventListener(
-      'click',
-      () => {
-        if (artModal) artModal.open = false;
-      },
-      { signal: this.signal },
-    );
-    this.$('#art-picker-confirm')?.addEventListener('click', () => this.#confirmArticlePicker(), { signal: this.signal });
+    this.#picker.bind(this, this.signal);
 
     this.#syncAllViews();
   }
