@@ -1253,7 +1253,7 @@ export class YukilogPageDynamics extends YukilogElement {
 
     return html`
       <main class="inner-page ${bg ? '' : 'no-head-bg'} ${this.#revealed ? '' : 'is-staging'}">
-        <yukilog-page-head kicker="YukiLog — Dynamics" title="${c.title}" lead="${c.lead}" bg="${bg}" compact ${this.#revealed ? '' : 'staged'}>
+        <yukilog-page-head kicker="${c.kicker}" title="${c.title}" lead="${c.lead}" bg="${bg}" compact ${this.#revealed ? '' : 'staged'}>
           <span slot="top-right" class="head-stat" id="dyn-total-stat">${c.totalStat(this.#total)}</span>
           <button slot="bottom-right" type="button" class="head-sub-btn" data-act="open-subscribe">
             <yukilog-icon name="bell" size="14"></yukilog-icon>

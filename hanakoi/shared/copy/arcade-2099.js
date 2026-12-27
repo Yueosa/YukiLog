@@ -65,6 +65,12 @@ export const ARCADE_2099_COPY = Object.freeze({
   synergyTag: '联动',
   stackBadge: (n) => `×${n}`,
 
+  floaterShield: (n) => `+${n} 护盾`,
+  floaterOverdriveTime: '+2.0s 过载',
+  floaterOverdrivePct: '+35% 过载',
+  bossRageTag: ' [狂暴]',
+  bossHudLabel: (name, rage) => `BOSS · ${name}${rage}`,
+
   draftWaveTitle: (wave) => `第 ${wave} 波已清空`,
   draftWaveLead: '选 1 张强化卡（快捷键 1 / 2 / 3，悬停可预览右侧数值变化）',
   draftBossTitle: (bossName) => `Boss「${bossName}」已击败`,

@@ -35,8 +35,9 @@ export const MEDIA_GROUP_ORDER = Object.freeze([
 export function describeMediaRefs(item) {
   const refs = Array.isArray(item?._refs) ? item._refs : [];
   if (!refs.length) return '';
-  if (refs.length <= 2) return refs.join('、');
-  return `${refs.slice(0, 2).join('、')} 等 ${refs.length} 处`;
+  const c = ADMIN_COPY.media;
+  if (refs.length <= 2) return refs.join(c.refsJoiner);
+  return c.refsMore(refs.slice(0, 2).join(c.refsJoiner), refs.length);
 }
 
 export function matchesMediaCategory(item, category) {

@@ -47,10 +47,11 @@ function formatDuration(totalSecs) {
   const days = Math.floor(s / 86400);
   const hours = Math.floor((s % 86400) / 3600);
   const mins = Math.floor((s % 3600) / 60);
-  if (days > 0) return `${days} 天 ${hours} 小时`;
-  if (hours > 0) return `${hours} 小时 ${mins} 分钟`;
-  if (mins > 0) return `${mins} 分钟`;
-  return `${s} 秒`;
+  const c = ADMIN_COPY.status;
+  if (days > 0) return c.durationDaysHours(days, hours);
+  if (hours > 0) return c.durationHoursMins(hours, mins);
+  if (mins > 0) return c.durationMins(mins);
+  return c.durationSecs(s);
 }
 
 function healthBadgeTone(health) {

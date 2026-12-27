@@ -99,6 +99,7 @@ export const PUBLIC_COPY = Object.freeze({
     wheelReturnHint: '再次向上滚动返回首屏',
   }),
   articles: Object.freeze({
+    kicker: 'YukiLog — Archive',
     title: '文章',
     lead: '长文、手记与思考。',
     sortFeatured: '精选',
@@ -196,6 +197,7 @@ export const PUBLIC_COPY = Object.freeze({
     backToList: '返回系列',
   }),
   dynamics: Object.freeze({
+    kicker: 'YukiLog — Dynamics',
     title: '动态',
     lead: '日常切片、灵感与瞬间。',
     empty: '暂时还没有公开动态。',
@@ -222,6 +224,7 @@ export const PUBLIC_COPY = Object.freeze({
     composerHint: '评论审核后公开展示 · 昵称、网站与邮箱会公开显示 · Ctrl+Enter 发送',
   }),
   friends: Object.freeze({
+    kicker: 'YukiLog — Friends',
     title: '友链',
     lead: '同行者与彼此照亮的小站。',
     empty: '还没有展示中的友链。',

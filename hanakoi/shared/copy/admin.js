@@ -591,6 +591,8 @@ export const ADMIN_COPY = Object.freeze({
     imageAlt: '评论附图',
   }),
   media: Object.freeze({
+    refsJoiner: '、',
+    refsMore: (head, n) => `${head} 等 ${n} 处`,
     tabLibrary: '媒体库',
     tabExternal: '正文外链扫描',
     searchPlaceholder: '按文件名或来源搜索…',
@@ -904,6 +906,10 @@ export const ADMIN_COPY = Object.freeze({
   }),
   status: Object.freeze({
     title: '系统运行状态',
+    durationDaysHours: (d, h) => `${d} 天 ${h} 小时`,
+    durationHoursMins: (h, m) => `${h} 小时 ${m} 分钟`,
+    durationMins: (m) => `${m} 分钟`,
+    durationSecs: (s) => `${s} 秒`,
     sentinelPanelTitle: '预警哨兵与阈值',
     sentinelPanelSub: '15 分钟自动巡检 · 填 0 关闭单项',
     mailSettingsShort: '邮件设置',
