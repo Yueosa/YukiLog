@@ -333,21 +333,7 @@ input[type='file'] {
 }
 
 .pop-close {
-  display: grid;
-  width: 28px;
-  height: 28px;
-  place-items: center;
-  border: 0;
-  border-radius: 50%;
-  background: var(--yk-color-surface-subtle);
-  color: var(--yk-color-ink-muted);
   flex: none;
-  transition: background var(--yk-dur-fast) var(--yk-ease-out), color var(--yk-dur-fast) var(--yk-ease-out);
-}
-
-.pop-close:hover {
-  background: var(--yk-color-surface-muted);
-  color: var(--yk-color-ink);
 }
 
 /* ===== 控制工具行（用途分类 + 格式分段 + 排序 + 适配模式 / 外链筛选 + 重新扫描） ===== */
@@ -736,23 +722,10 @@ input[type='file'] {
 }
 
 .group-pill {
-  padding: 2px var(--yk-space-2);
-  border: 0;
-  border-radius: var(--yk-radius-pill);
-  background: color-mix(in srgb, var(--yk-color-accent-strong) 92%, var(--yk-color-ink));
-  color: var(--yk-color-white);
-  font-family: var(--yk-font-mono);
-  font-size: var(--yk-text-2xs);
-  font-weight: 700;
   pointer-events: auto;
-  cursor: pointer;
+  font-family: var(--yk-font-mono);
+  border-radius: var(--yk-radius-pill);
   box-shadow: var(--yk-shadow-xs);
-  transition: transform var(--yk-dur-fast) var(--yk-ease-out), filter var(--yk-dur-fast) var(--yk-ease-out);
-}
-
-.group-pill:hover {
-  transform: scale(1.05);
-  filter: brightness(1.08);
 }
 
 .video-play-chip {
@@ -858,23 +831,10 @@ input[type='file'] {
 }
 
 .similar-pill {
-  padding: 2px var(--yk-space-2);
-  border: 0;
-  border-radius: var(--yk-radius-pill);
-  background: color-mix(in srgb, var(--yk-color-warn) 92%, var(--yk-color-ink));
-  color: var(--yk-color-white);
-  font-family: var(--yk-font-mono);
-  font-size: var(--yk-text-2xs);
-  font-weight: 700;
   pointer-events: auto;
-  cursor: pointer;
+  font-family: var(--yk-font-mono);
+  border-radius: var(--yk-radius-pill);
   box-shadow: var(--yk-shadow-xs);
-  transition: transform var(--yk-dur-fast) var(--yk-ease-out), filter var(--yk-dur-fast) var(--yk-ease-out);
-}
-
-.similar-pill:hover {
-  transform: scale(1.05);
-  filter: brightness(1.06);
 }
 
 .card-meta {
@@ -945,67 +905,18 @@ input[type='file'] {
   display: flex;
   align-items: center;
   gap: var(--yk-space-1);
-  margin-top: 2px;
   min-width: 0;
 }
 
-.card-op-btn {
+.card-ops > .card-op-btn {
   flex: 1 1 0;
   min-width: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--yk-space-1);
-  height: 26px;
-  padding: 0 var(--yk-space-1-5);
-  border: 1px solid var(--yk-color-border);
-  border-radius: var(--yk-radius-sm);
-  background: var(--yk-color-surface);
-  color: var(--yk-color-ink);
+  width: auto;
   font-family: var(--yk-font-mono);
-  font-size: var(--yk-text-xs);
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-  transition:
-    background var(--yk-dur-fast) var(--yk-ease-out),
-    border-color var(--yk-dur-fast) var(--yk-ease-out),
-    color var(--yk-dur-fast) var(--yk-ease-out);
 }
 
-.card-op-btn.is-ghost {
-  border-color: transparent;
-  background: var(--yk-color-surface-subtle);
-  color: var(--yk-color-ink-muted);
-}
-
-.card-op-btn:hover {
-  border-color: var(--yk-color-primary);
-  background: var(--yk-color-primary-soft);
-  color: var(--yk-color-primary-strong);
-}
-
-.icon-del-btn {
+.card-ops > .icon-del-btn {
   flex: none;
-  display: grid;
-  width: 26px;
-  height: 26px;
-  place-items: center;
-  border: 1px solid transparent;
-  border-radius: var(--yk-radius-sm);
-  background: transparent;
-  color: var(--yk-color-ink-faint);
-  cursor: pointer;
-  transition:
-    background var(--yk-dur-fast) var(--yk-ease-out),
-    color var(--yk-dur-fast) var(--yk-ease-out),
-    border-color var(--yk-dur-fast) var(--yk-ease-out);
-}
-
-.icon-del-btn:hover {
-  background: var(--yk-color-danger-soft);
-  border-color: color-mix(in srgb, var(--yk-color-danger) 30%, transparent);
-  color: var(--yk-color-danger);
 }
 
 /* ===== 外链扫描 2 列卡片网格（零破图退避 + 去重直达 + 一键拉取替换） ===== */
@@ -1402,10 +1313,6 @@ input[type='file'] {
   }
   .card-meta {
     padding: var(--yk-space-2);
-    gap: var(--yk-space-1);
-  }
-  .card-ops {
-    flex-wrap: wrap;
     gap: var(--yk-space-1);
   }
   .media-foot,
