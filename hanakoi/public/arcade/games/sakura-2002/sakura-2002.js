@@ -13,6 +13,7 @@ import { SynthAudio2002 } from './audio.js';
 import { Sakura2002Engine } from './engine.js';
 import { normalizeVariant2002 } from './words.js';
 
+const arcadeDarkSheet = await loadStyleSheet(new URL('../../arcade-dark.css', import.meta.url));
 const sheet = await loadStyleSheet(new URL('./sakura-2002.css', import.meta.url));
 
 function enemyBadgeTone(kind) {
@@ -24,7 +25,7 @@ function enemyBadgeTone(kind) {
 }
 
 export class YukilogGame2002 extends YukilogElement {
-  static styles = [sheet];
+  static styles = [arcadeDarkSheet, sheet];
   static observedAttributes = ['fullscreen', 'paused'];
 
   #shellMounted = false;
@@ -542,7 +543,7 @@ export class YukilogGame2002 extends YukilogElement {
     const dictList = [c.variants.geek, c.variants.starlight];
 
     return html`
-      <div class="stage-split">
+      <div class="stage-split arcade-dark-scope">
         <section class="arena-pane">
           <div class="arena-canvas-wrap" id="arena-canvas-wrap">
             <canvas class="arena-canvas" id="arena-canvas"></canvas>

@@ -1,47 +1,11 @@
 /* 《夜樱 1999》星图魔物扫雷 70:30 左右沉浸舞台样式（100% 消费 --yk-* Token，零原始色值） */
 
 :host {
-  --yk-color-ink: var(--yk-color-ink-inverse);
-  --yk-color-ink-muted: color-mix(in srgb, var(--yk-color-ink-inverse) 74%, transparent);
-  --yk-color-ink-faint: color-mix(in srgb, var(--yk-color-ink-inverse) 52%, transparent);
-  --yk-color-surface: color-mix(in srgb, var(--yk-color-primary) 11%, var(--yk-color-hero-bg-top));
-  --yk-color-surface-subtle: color-mix(in srgb, var(--yk-color-white) 7%, var(--yk-color-hero-bg-top));
-  --yk-color-surface-muted: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 84%, var(--yk-color-hero-bg-top));
-  --yk-color-surface-glass: color-mix(in srgb, var(--yk-color-primary) 15%, var(--yk-color-hero-bg-top));
-  --yk-color-border: color-mix(in srgb, var(--yk-color-white) 13%, transparent);
-  --yk-color-border-strong: color-mix(in srgb, var(--yk-color-white) 24%, transparent);
-  --yk-dk-primary-ink: color-mix(in srgb, var(--yk-color-primary) 72%, var(--yk-color-white));
-  --yk-dk-danger-ink: color-mix(in srgb, var(--yk-color-danger) 48%, var(--yk-color-white));
-  --yk-dk-success-ink: color-mix(in srgb, var(--yk-color-success) 52%, var(--yk-color-white));
-  --yk-dk-warn-ink: color-mix(in srgb, var(--yk-color-warn) 46%, var(--yk-color-highlight));
-  --yk-dk-primary-bg: color-mix(in srgb, var(--yk-color-primary) 24%, var(--yk-color-hero-bg-top));
-  --yk-dk-secondary-bg: color-mix(in srgb, var(--yk-color-secondary) 24%, var(--yk-color-hero-bg-top));
-  --yk-dk-warn-bg: color-mix(in srgb, var(--yk-color-warn) 26%, var(--yk-color-hero-bg-top));
-  --yk-dk-danger-bg: color-mix(in srgb, var(--yk-color-danger) 28%, var(--yk-color-hero-bg-top));
-  --yk-dk-success-bg: color-mix(in srgb, var(--yk-color-success) 26%, var(--yk-color-hero-bg-top));
   display: flex;
   width: 100%;
   height: 100%;
   min-height: 0;
   color: var(--yk-color-ink-inverse);
-}
-
-yukilog-segmented,
-yukilog-button[tone='ink'] {
-  --yk-color-ink: var(--yk-color-primary-strong);
-}
-
-yukilog-badge {
-  --yk-color-primary-strong: var(--yk-dk-primary-ink);
-  --yk-color-primary-soft: var(--yk-dk-primary-bg);
-  --yk-color-secondary-strong: var(--yk-color-hero-accent-glow);
-  --yk-color-secondary-soft: var(--yk-dk-secondary-bg);
-  --yk-color-warn: var(--yk-color-highlight);
-  --yk-color-warn-soft: var(--yk-dk-warn-bg);
-  --yk-color-danger: var(--yk-dk-danger-ink);
-  --yk-color-danger-soft: var(--yk-dk-danger-bg);
-  --yk-color-success: var(--yk-dk-success-ink);
-  --yk-color-success-soft: var(--yk-dk-success-bg);
 }
 
 .stage-split {
@@ -177,7 +141,7 @@ yukilog-badge {
 }
 
 .board-frame.is-shake {
-  animation: yk1999-board-shake 360ms var(--yk-ease-out);
+  animation: yk1999-board-shake var(--yk-dur-slow) var(--yk-ease-out);
 }
 
 .board-frame.is-hurt-flash {
@@ -420,7 +384,7 @@ yukilog-badge {
 }
 
 .cell-num.is-num-shift {
-  animation: yk1999-num-shift 340ms var(--yk-ease-spring);
+  animation: yk1999-num-shift var(--yk-dur-slow) var(--yk-ease-spring);
 }
 
 /* ===== 星印标记格（未翻开 + 玩家标注 Lv.1–5） ===== */
@@ -542,7 +506,7 @@ yukilog-badge {
 }
 
 .cell.is-mark-wiggle {
-  animation: yk1999-wiggle 260ms var(--yk-ease-out);
+  animation: yk1999-wiggle var(--yk-dur-normal) var(--yk-ease-out);
 }
 
 /* ===== 已现形星灵格（误触高阶星灵后永久驻留棋盘） ===== */
@@ -601,7 +565,7 @@ yukilog-badge {
   position: absolute;
   right: 1px;
   bottom: 1px;
-  padding: 1px 3px;
+  padding: 1px var(--yk-space-1);
   border-radius: var(--yk-radius-xs);
   font-family: var(--yk-font-mono);
   font-size: max(var(--yk-text-2xs), calc(var(--cell-size) * 0.25));
@@ -638,7 +602,7 @@ yukilog-badge {
     0 0 24px color-mix(in srgb, var(--yk-color-highlight) 75%, transparent),
     inset 0 0 18px color-mix(in srgb, var(--yk-color-secondary) 55%, transparent);
   transform: translate(-50%, -50%) scale(0.4);
-  animation: yk1999-level-ring 780ms var(--yk-ease-wave) forwards;
+  animation: yk1999-level-ring calc(var(--yk-dur-slow) * 1.86) var(--yk-ease-wave) forwards;
 }
 
 .fx-float-score {
@@ -652,7 +616,7 @@ yukilog-badge {
   color: var(--yk-color-highlight);
   text-shadow: 0 2px 8px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 88%, transparent);
   white-space: nowrap;
-  animation: yk1999-float-up 680ms var(--yk-ease-out) forwards;
+  animation: yk1999-float-up var(--yk-dur-enter) var(--yk-ease-out) forwards;
 }
 
 .fx-spark {
@@ -664,7 +628,7 @@ yukilog-badge {
   border-radius: var(--yk-radius-pill);
   background: var(--yk-color-highlight);
   box-shadow: 0 0 8px var(--yk-color-primary-soft);
-  animation: yk1999-spark-burst 560ms var(--yk-ease-out) forwards;
+  animation: yk1999-spark-burst var(--yk-dur-slow) var(--yk-ease-out) forwards;
 }
 
 .fx-spark.tone-1 { background: var(--yk-color-primary-soft); }
@@ -692,7 +656,7 @@ yukilog-badge {
   box-shadow: var(--yk-shadow-md);
   color: var(--yk-color-white);
   pointer-events: none;
-  animation: yk1999-banner-in 240ms var(--yk-ease-spring);
+  animation: yk1999-banner-in var(--yk-dur-normal) var(--yk-ease-spring);
 }
 
 .stage-banner[hidden] {
@@ -779,6 +743,10 @@ yukilog-badge {
 }
 
 .stage-foot-hint[hidden] {
+  display: none;
+}
+
+.mobile-viewport-hint {
   display: none;
 }
 
@@ -1084,7 +1052,7 @@ yukilog-badge {
   display: grid;
   grid-template-columns: minmax(52px, 1.35fr) repeat(5, minmax(0, 1fr));
   gap: var(--yk-space-1);
-  padding: 3px;
+  padding: var(--yk-space-1);
   border-radius: var(--yk-radius-md);
   border: 1px solid var(--yk-color-border);
   background: var(--yk-color-surface-muted);
@@ -1289,11 +1257,11 @@ yukilog-badge {
 .codex-marked {
   display: inline-flex;
   align-items: center;
-  padding: 0 5px;
+  padding: 0 var(--yk-space-1-5);
   border-radius: var(--yk-radius-pill);
   border: 1px solid color-mix(in srgb, var(--yk-color-primary) 38%, transparent);
-  background: var(--yk-dk-primary-bg);
-  color: var(--yk-dk-primary-ink);
+  background: color-mix(in srgb, var(--yk-color-primary) 24%, var(--yk-color-hero-bg-top));
+  color: color-mix(in srgb, var(--yk-color-primary) 72%, var(--yk-color-white));
   font-family: var(--yk-font-mono);
   font-size: var(--yk-text-xs);
   font-weight: 700;
@@ -1306,8 +1274,8 @@ yukilog-badge {
 
 .codex-marked.is-over {
   border-color: color-mix(in srgb, var(--yk-color-danger) 62%, transparent);
-  background: var(--yk-dk-danger-bg);
-  color: var(--yk-dk-danger-ink);
+  background: color-mix(in srgb, var(--yk-color-danger) 28%, var(--yk-color-hero-bg-top));
+  color: color-mix(in srgb, var(--yk-color-danger) 48%, var(--yk-color-white));
 }
 
 .codex-right {
@@ -1315,7 +1283,7 @@ yukilog-badge {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 3px;
+  gap: var(--yk-space-1);
 }
 
 .codex-count {
@@ -1332,7 +1300,7 @@ yukilog-badge {
   flex: none;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: var(--yk-space-1);
   padding: var(--yk-space-2) var(--yk-space-2-5);
   border-radius: var(--yk-radius-sm);
   border: 1px dashed var(--yk-color-border-strong);
@@ -1426,15 +1394,29 @@ yukilog-badge {
     display: none;
   }
 
+  .mobile-viewport-hint {
+    position: absolute;
+    left: 50%;
+    bottom: var(--yk-space-1-5);
+    transform: translateX(-50%);
+    z-index: calc(var(--yk-z-base) + 2);
+    display: inline-flex;
+    align-items: center;
+    max-width: calc(100% - var(--yk-space-4));
+    margin: 0;
+    padding: 2px var(--yk-space-3);
+    border-radius: var(--yk-radius-pill);
+    background: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 84%, transparent);
+    border: 1px solid var(--yk-color-border);
+    color: var(--yk-color-ink-muted);
+    font-size: var(--yk-text-2xs);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    pointer-events: none;
+  }
+
   .recap-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .cell.is-revealed.is-safe-insight,
-  .cell-zero-dot,
-  .cell.is-exposed.is-capturable {
-    animation: none;
   }
 }

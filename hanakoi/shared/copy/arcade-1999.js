@@ -27,6 +27,7 @@ export const ARCADE_1999_COPY = Object.freeze({
       ? `通关 · ${score} 分 · Lv.${level} · 清空 ${defeated} 只`
       : `${score} 分 · Lv.${level} · 已击败 ${defeated} 只`,
   runSummaryIdle: '点击棋盘开局，击败怪物得分后即可提交成绩',
+  mobileViewportHint: '小屏格子较密，建议横屏或使用电脑游玩',
 
   modes: Object.freeze([
     Object.freeze({

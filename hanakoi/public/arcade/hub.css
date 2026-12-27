@@ -63,8 +63,8 @@
   display: none;
 }
 
-/* 桌面端锁定精确 100dvh 一屏展示（全幅海报叠压排版，4 卡 2×2 + 未来分页器宽松吃满一屏零纵滚） */
-@media (min-width: 961px) and (min-height: 680px) {
+/* 宽屏与竖屏平板（2×2 双列态）统一锁定 100dvh 一屏展示，与 <=820px 单列断点无缝衔接 */
+@media (min-width: 821px) and (min-height: 680px) {
   .lobby-shell {
     height: 100dvh;
     max-height: 100dvh;
@@ -768,18 +768,11 @@
 }
 
 .cinema-bar {
-  --yk-color-ink: var(--yk-color-ink-inverse);
-  --yk-color-ink-muted: color-mix(in srgb, var(--yk-color-ink-inverse) 74%, transparent);
-  --yk-color-ink-faint: color-mix(in srgb, var(--yk-color-ink-inverse) 52%, transparent);
   --yk-color-surface: color-mix(in srgb, var(--yk-color-white) 9%, var(--yk-color-hero-bg-top));
   --yk-color-surface-subtle: color-mix(in srgb, var(--yk-color-white) 12%, var(--yk-color-hero-bg-top));
   --yk-color-surface-muted: color-mix(in srgb, var(--yk-color-white) 13%, var(--yk-color-hero-bg-top));
   --yk-color-border: color-mix(in srgb, var(--yk-color-white) 14%, transparent);
   --yk-color-border-strong: color-mix(in srgb, var(--yk-color-white) 26%, transparent);
-  --yk-dk-primary-ink: color-mix(in srgb, var(--yk-color-primary) 72%, var(--yk-color-white));
-  --yk-dk-primary-bg: color-mix(in srgb, var(--yk-color-primary) 24%, var(--yk-color-hero-bg-top));
-  --yk-dk-secondary-bg: color-mix(in srgb, var(--yk-color-secondary) 24%, var(--yk-color-hero-bg-top));
-  --yk-dk-warn-bg: color-mix(in srgb, var(--yk-color-warn) 26%, var(--yk-color-hero-bg-top));
   flex: none;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
@@ -790,15 +783,6 @@
   border-bottom: 1px solid color-mix(in srgb, var(--yk-color-white) 13%, transparent);
   background: color-mix(in srgb, var(--yk-color-hero-bg-top) 94%, var(--yk-color-hero-bg-bottom));
   box-shadow: 0 8px 28px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 46%, transparent);
-}
-
-.cinema-bar yukilog-badge {
-  --yk-color-primary-strong: var(--yk-dk-primary-ink);
-  --yk-color-primary-soft: var(--yk-dk-primary-bg);
-  --yk-color-secondary-strong: var(--yk-color-hero-accent-glow);
-  --yk-color-secondary-soft: var(--yk-dk-secondary-bg);
-  --yk-color-warn: var(--yk-color-highlight);
-  --yk-color-warn-soft: var(--yk-dk-warn-bg);
 }
 
 .cinema-left {

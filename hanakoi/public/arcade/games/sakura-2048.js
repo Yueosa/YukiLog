@@ -15,6 +15,7 @@ import { toast } from '../../../shared/components/toast.js';
 import { formatArcadeNumber } from '../registry.js';
 import { SynthAudio2048 } from './sakura-2048-audio.js';
 
+const arcadeDarkSheet = await loadStyleSheet(new URL('../arcade-dark.css', import.meta.url));
 const sheet = await loadStyleSheet(new URL('./sakura-2048.css', import.meta.url));
 
 const TAU = Math.PI * 2;
@@ -1111,7 +1112,7 @@ class Sakura2048Vfx {
 /* ==================== 自定义元素：<yukilog-game-2048> ==================== */
 
 export class YukilogGame2048 extends YukilogElement {
-  static styles = [sheet];
+  static styles = [arcadeDarkSheet, sheet];
   static observedAttributes = ['fullscreen', 'paused'];
 
   #shellMounted = false;
@@ -1946,7 +1947,7 @@ export class YukilogGame2048 extends YukilogElement {
     const c = ARCADE_2048_COPY;
 
     return html`
-      <div class="game-stage" id="game-stage" data-variant="${this.#variant}">
+      <div class="game-stage arcade-dark-scope" id="game-stage" data-variant="${this.#variant}">
         <canvas class="stage-ambient-canvas" id="ambient-canvas" aria-hidden="true"></canvas>
 
         <div class="milestone-banner" id="milestone-banner" role="status" aria-live="polite">

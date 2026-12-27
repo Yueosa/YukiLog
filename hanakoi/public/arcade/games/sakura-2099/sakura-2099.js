@@ -15,6 +15,7 @@ import { computeBuildStats, findCard2099, findRelic2099 } from './cards.js';
 import { Sakura2099Engine } from './engine.js';
 import { WEAPONS_2099, findWeapon2099 } from './weapons.js';
 
+const arcadeDarkSheet = await loadStyleSheet(new URL('../../arcade-dark.css', import.meta.url));
 const sheet = await loadStyleSheet(new URL('./sakura-2099.css', import.meta.url));
 
 function formatStatValue(key, stats) {
@@ -60,7 +61,7 @@ function renderRatingDots(score) {
 }
 
 export class YukilogGame2099 extends YukilogElement {
-  static styles = [sheet];
+  static styles = [arcadeDarkSheet, sheet];
 
   #shellMounted = false;
   #paused = false;
@@ -622,7 +623,7 @@ export class YukilogGame2099 extends YukilogElement {
     const c = ARCADE_2099_COPY;
 
     return html`
-      <div class="stage-split">
+      <div class="stage-split arcade-dark-scope">
         <section class="arena-pane">
           <div class="arena-canvas-wrap" id="arena-canvas-wrap">
             <canvas class="arena-canvas" id="arena-canvas"></canvas>

@@ -1,0 +1,32 @@
+/* 夜航电玩厅共享暗夜星光机台语义作用域（大厅全屏顶栏 .cinema-bar 与 4 款游戏插件共用，零 --yk-dk-* 伪全局私有变量） */
+
+:host(:not(yukilog-arcade-hub)),
+.arcade-dark-scope {
+  --yk-color-ink: var(--yk-color-ink-inverse);
+  --yk-color-ink-muted: color-mix(in srgb, var(--yk-color-ink-inverse) 74%, transparent);
+  --yk-color-ink-faint: color-mix(in srgb, var(--yk-color-ink-inverse) 52%, transparent);
+  --yk-color-surface: color-mix(in srgb, var(--yk-color-primary) 11%, var(--yk-color-hero-bg-top));
+  --yk-color-surface-subtle: color-mix(in srgb, var(--yk-color-white) 7%, var(--yk-color-hero-bg-top));
+  --yk-color-surface-muted: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 84%, var(--yk-color-hero-bg-top));
+  --yk-color-surface-glass: color-mix(in srgb, var(--yk-color-primary) 15%, var(--yk-color-hero-bg-top));
+  --yk-color-border: color-mix(in srgb, var(--yk-color-white) 13%, transparent);
+  --yk-color-border-strong: color-mix(in srgb, var(--yk-color-white) 24%, transparent);
+}
+
+.arcade-dark-scope yukilog-segmented,
+.arcade-dark-scope yukilog-button[tone='ink'] {
+  --yk-color-ink: var(--yk-color-primary-strong);
+}
+
+.arcade-dark-scope yukilog-badge {
+  --yk-color-primary-strong: color-mix(in srgb, var(--yk-color-primary) 72%, var(--yk-color-white));
+  --yk-color-primary-soft: color-mix(in srgb, var(--yk-color-primary) 24%, var(--yk-color-hero-bg-top));
+  --yk-color-secondary-strong: var(--yk-color-hero-accent-glow);
+  --yk-color-secondary-soft: color-mix(in srgb, var(--yk-color-secondary) 24%, var(--yk-color-hero-bg-top));
+  --yk-color-warn: var(--yk-color-highlight);
+  --yk-color-warn-soft: color-mix(in srgb, var(--yk-color-warn) 26%, var(--yk-color-hero-bg-top));
+  --yk-color-danger: color-mix(in srgb, var(--yk-color-danger) 48%, var(--yk-color-white));
+  --yk-color-danger-soft: color-mix(in srgb, var(--yk-color-danger) 28%, var(--yk-color-hero-bg-top));
+  --yk-color-success: color-mix(in srgb, var(--yk-color-success) 52%, var(--yk-color-white));
+  --yk-color-success-soft: color-mix(in srgb, var(--yk-color-success) 26%, var(--yk-color-hero-bg-top));
+}
