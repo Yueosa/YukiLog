@@ -14,7 +14,7 @@
 
 .list-toolbar {
   position: relative;
-  z-index: 6;
+  z-index: calc(var(--yk-z-base) + 5);
   flex: none;
   min-width: 0;
 }

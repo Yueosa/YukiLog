@@ -34,7 +34,7 @@
 /* ===== 双联入库工作舱（左右绝对等高，URL 预览为悬浮毛玻璃弹层零挤压） ===== */
 .ingest-grid {
   position: relative;
-  z-index: 25;
+  z-index: var(--yk-z-sticky);
   flex: none;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -353,7 +353,7 @@ input[type='file'] {
 /* ===== 控制工具行（用途分类 + 格式分段 + 排序 + 适配模式 / 外链筛选 + 重新扫描） ===== */
 .library-controls {
   position: relative;
-  z-index: 15;
+  z-index: calc(var(--yk-z-base) + 14);
   flex: none;
   display: flex;
   flex-direction: column;
@@ -374,7 +374,7 @@ input[type='file'] {
 
 .ext-controls {
   position: relative;
-  z-index: 15;
+  z-index: calc(var(--yk-z-base) + 14);
   flex: none;
   display: flex;
   flex-wrap: wrap;
@@ -422,7 +422,7 @@ input[type='file'] {
   display: inline-flex;
   align-items: center;
   gap: var(--yk-space-1-5);
-  padding: 5px var(--yk-space-3);
+  padding: var(--yk-space-1-5) var(--yk-space-3);
   border: 1px solid var(--yk-color-border);
   border-radius: var(--yk-radius-pill);
   background: var(--yk-color-surface-glass);
@@ -546,7 +546,7 @@ input[type='file'] {
 
 .media-card:hover,
 .media-card:focus-within {
-  z-index: 2;
+  z-index: calc(var(--yk-z-base) + 1);
   border-color: color-mix(in srgb, var(--yk-color-primary) 55%, var(--yk-color-border));
   box-shadow: var(--yk-shadow-md);
   transform: translateY(-2px);
@@ -658,11 +658,11 @@ input[type='file'] {
   position: absolute;
   top: var(--yk-space-2);
   left: var(--yk-space-2);
-  z-index: 3;
+  z-index: calc(var(--yk-z-base) + 2);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 3px;
+  padding: var(--yk-space-1);
   border: 1px solid color-mix(in srgb, var(--yk-color-border) 80%, transparent);
   border-radius: var(--yk-radius-sm);
   background: var(--yk-color-surface-glass);
@@ -1233,7 +1233,7 @@ input[type='file'] {
 .ext-foot {
   position: sticky;
   bottom: 0;
-  z-index: 8;
+  z-index: calc(var(--yk-z-base) + 7);
   margin-top: auto;
   flex: none;
   display: grid;

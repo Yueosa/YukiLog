@@ -47,7 +47,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--yk-space-1-5);
-  padding: 3px var(--yk-space-2-5);
+  padding: var(--yk-space-1) var(--yk-space-2-5);
   border-radius: var(--yk-radius-pill);
   font-size: var(--yk-text-xs);
   font-weight: 600;

@@ -1,7 +1,7 @@
 :host {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--yk-space-3);
   height: calc(100dvh - 94px);
   min-height: 540px;
 }
@@ -13,19 +13,19 @@
 /* ===== 顶栏 ===== */
 .topbar {
   position: relative;
-  z-index: 15;
+  z-index: var(--yk-z-sticky);
   flex: none;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px 12px;
+  gap: var(--yk-space-2) var(--yk-space-3);
 }
 
 .topbar-left {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--yk-space-2-5);
   min-width: 0;
 }
 
@@ -75,7 +75,7 @@
   min-height: 0;
   display: grid;
   grid-template-columns: minmax(0, 56fr) minmax(360px, 44fr);
-  gap: 14px;
+  gap: var(--yk-space-3-5);
 }
 
 .editor-col {
@@ -101,10 +101,10 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 22px 24px;
+  padding: var(--yk-space-6) var(--yk-space-6);
   border: 1px solid var(--yk-color-border);
   border-radius: var(--yk-radius-card);
-  background: rgb(255 255 255 / 94%);
+  background: color-mix(in srgb, var(--yk-color-white) 94%, transparent);
   scrollbar-width: none;
 }
 
@@ -115,12 +115,12 @@
 .preview-card {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--yk-space-3-5);
 }
 
 .preview-mood {
   align-self: flex-start;
-  padding: 4px 12px;
+  padding: var(--yk-space-1) var(--yk-space-3);
   border-radius: var(--yk-radius-pill);
   background: var(--yk-color-secondary-soft);
   color: var(--yk-color-secondary-strong);
@@ -130,7 +130,7 @@
 
 .preview-media-grid {
   display: grid;
-  gap: 8px;
+  gap: var(--yk-space-2);
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
@@ -164,17 +164,17 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--yk-space-3);
 }
 
 .side-panel {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 14px 16px;
+  gap: var(--yk-space-2-5);
+  padding: var(--yk-space-3-5) var(--yk-space-4);
   border: 1px solid var(--yk-color-border);
   border-radius: var(--yk-radius-card);
-  background: rgb(255 255 255 / 92%);
+  background: color-mix(in srgb, var(--yk-color-white) 92%, transparent);
   box-shadow: var(--yk-shadow-xs);
 }
 
@@ -188,19 +188,19 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: var(--yk-space-2-5);
 }
 
 .panel-title-group {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: var(--yk-space-2);
 }
 
 .panel-head h2 {
   margin: 0;
   font-family: var(--yk-font-serif);
-  font-size: 14.5px;
+  font-size: var(--yk-text-md);
   font-weight: 700;
   color: var(--yk-color-ink);
 }
@@ -217,9 +217,9 @@
   color: var(--yk-color-ink-muted);
   font-size: var(--yk-text-xs);
   font-weight: 600;
-  padding: 2px 6px;
+  padding: 2px var(--yk-space-1-5);
   border-radius: var(--yk-radius-xs);
-  transition: color 140ms ease, background 140ms ease;
+  transition: color var(--yk-dur-fast) ease, background var(--yk-dur-fast) ease;
 }
 
 .clear-link:hover {
@@ -231,7 +231,7 @@
 .mood-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--yk-space-1-5);
   max-height: 92px;
   overflow-y: auto;
   scrollbar-width: none;
@@ -242,14 +242,14 @@
 }
 
 .mood-chip {
-  padding: 4px 10px;
+  padding: var(--yk-space-1) var(--yk-space-2-5);
   border: 1px solid var(--yk-color-border);
   border-radius: var(--yk-radius-pill);
   background: var(--yk-color-surface-subtle);
   color: var(--yk-color-ink-muted);
   font-size: var(--yk-text-xs);
   font-weight: 600;
-  transition: background 150ms ease, border-color 150ms ease, color 150ms ease, transform 130ms ease;
+  transition: background var(--yk-dur-fast) ease, border-color var(--yk-dur-fast) ease, color var(--yk-dur-fast) ease, transform var(--yk-dur-fast) ease;
 }
 
 .mood-chip:hover {
@@ -261,7 +261,7 @@
 .mood-chip.is-active {
   border-color: var(--yk-color-secondary-strong);
   background: var(--yk-color-secondary-strong);
-  color: #ffffff;
+  color: var(--yk-color-white);
 }
 
 /* 拖拽 & 点击上传舱 */
@@ -269,17 +269,17 @@
   flex: none;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 11px 14px;
+  gap: var(--yk-space-3);
+  padding: var(--yk-space-3) var(--yk-space-3-5);
   border: 1.5px dashed var(--yk-color-border-strong);
   border-radius: var(--yk-radius-md);
   background: var(--yk-color-surface-subtle);
   cursor: pointer;
   user-select: none;
   transition:
-    border-color 180ms var(--yk-ease-out),
-    background 180ms var(--yk-ease-out),
-    transform 180ms var(--yk-ease-out);
+    border-color var(--yk-dur-fast) var(--yk-ease-out),
+    background var(--yk-dur-fast) var(--yk-ease-out),
+    transform var(--yk-dur-fast) var(--yk-ease-out);
 }
 
 .upload-zone:hover {
@@ -340,7 +340,7 @@
   width: 36px;
   height: 36px;
   place-items: center;
-  border-radius: 10px;
+  border-radius: var(--yk-radius-sm);
   background: var(--yk-color-primary-soft);
   color: var(--yk-color-primary-strong);
   flex: none;
@@ -350,14 +350,14 @@
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--yk-space-1);
   min-width: 0;
 }
 
 .upload-head-row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--yk-space-1-5);
   min-width: 0;
 }
 
@@ -409,7 +409,7 @@
 }
 
 .upload-hint {
-  font-size: 11px;
+  font-size: var(--yk-text-xs);
   color: var(--yk-color-ink-muted);
   white-space: nowrap;
   overflow: hidden;
@@ -438,7 +438,7 @@ input[type='file'] {
   display: grid;
   place-items: center;
   text-align: center;
-  padding: 16px;
+  padding: var(--yk-space-4);
   font-size: var(--yk-text-xs);
   color: var(--yk-color-ink-faint);
 }
@@ -446,7 +446,7 @@ input[type='file'] {
 .gallery-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
+  gap: var(--yk-space-2);
 }
 
 .gallery-item {
@@ -473,7 +473,7 @@ input[type='file'] {
   height: 100%;
   object-fit: cover;
   display: block;
-  transition: transform 240ms var(--yk-ease-out);
+  transition: transform var(--yk-dur-normal) var(--yk-ease-out);
 }
 
 .gallery-item:hover .gallery-thumb-btn img {
@@ -482,16 +482,16 @@ input[type='file'] {
 
 .gallery-idx {
   position: absolute;
-  top: 5px;
-  left: 5px;
+  top: var(--yk-space-1-5);
+  left: var(--yk-space-1-5);
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  background: rgb(16 24 34 / 62%);
+  background: color-mix(in srgb, var(--yk-color-ink) 62%, transparent);
   backdrop-filter: blur(6px);
-  color: #ffffff;
+  color: var(--yk-color-white);
   font-family: var(--yk-font-mono);
-  font-size: 10.5px;
+  font-size: var(--yk-text-2xs);
   font-weight: 700;
   display: grid;
   place-items: center;
@@ -500,18 +500,18 @@ input[type='file'] {
 
 .gallery-rm {
   position: absolute;
-  top: 5px;
-  right: 5px;
+  top: var(--yk-space-1-5);
+  right: var(--yk-space-1-5);
   width: 22px;
   height: 22px;
   padding: 0;
   border: 0;
   border-radius: 50%;
-  background: rgb(16 24 34 / 68%);
-  color: #ffffff;
+  background: color-mix(in srgb, var(--yk-color-ink) 68%, transparent);
+  color: var(--yk-color-white);
   display: grid;
   place-items: center;
-  transition: background 140ms ease;
+  transition: background var(--yk-dur-fast) ease;
 }
 
 .gallery-rm:hover {
@@ -520,13 +520,13 @@ input[type='file'] {
 
 .gallery-order {
   position: absolute;
-  left: 5px;
-  right: 5px;
-  bottom: 5px;
+  left: var(--yk-space-1-5);
+  right: var(--yk-space-1-5);
+  bottom: var(--yk-space-1-5);
   display: flex;
   justify-content: space-between;
   opacity: 0;
-  transition: opacity 150ms ease;
+  transition: opacity var(--yk-dur-fast) ease;
   pointer-events: none;
 }
 
@@ -547,9 +547,9 @@ input[type='file'] {
   padding: 0;
   border: 0;
   border-radius: 50%;
-  background: rgb(16 24 34 / 68%);
-  color: #ffffff;
-  font-size: 14px;
+  background: color-mix(in srgb, var(--yk-color-ink) 68%, transparent);
+  color: var(--yk-color-white);
+  font-size: var(--yk-text-md);
   line-height: 1;
   display: grid;
   place-items: center;
@@ -565,21 +565,21 @@ input[type='file'] {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding-top: 10px;
+  gap: var(--yk-space-2-5);
+  padding-top: var(--yk-space-2-5);
   border-top: 1px dashed var(--yk-color-border);
 }
 
 .status-meta {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--yk-space-2);
   min-width: 0;
 }
 
 .foot-time {
   font-family: var(--yk-font-mono);
-  font-size: 11px;
+  font-size: var(--yk-text-xs);
   color: var(--yk-color-ink-faint);
   overflow: hidden;
   text-overflow: ellipsis;

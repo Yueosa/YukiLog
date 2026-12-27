@@ -313,7 +313,7 @@
 .showcase-foot {
   position: sticky;
   bottom: 0;
-  z-index: 8;
+  z-index: calc(var(--yk-z-base) + 7);
   margin-top: auto;
   flex: none;
   display: grid;

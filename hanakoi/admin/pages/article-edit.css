@@ -251,7 +251,7 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 3px;
+  gap: var(--yk-space-1);
   color: var(--yk-color-ink-inverse);
   font-size: var(--yk-text-xs);
   font-weight: 600;
@@ -277,7 +277,7 @@
 .public-pill-link {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: var(--yk-space-1);
   padding: 2px var(--yk-space-2);
   border-radius: var(--yk-radius-pill);
   background: var(--yk-color-surface-subtle);

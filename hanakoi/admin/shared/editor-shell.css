@@ -16,7 +16,7 @@
 /* ===== 顶部操作栏 ===== */
 .editor-topbar {
   position: relative;
-  z-index: 15;
+  z-index: var(--yk-z-sticky);
   flex: none;
   display: flex;
   flex-wrap: wrap;
@@ -181,11 +181,5 @@
   .editor-actions {
     width: 100%;
     justify-content: space-between;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .dirty-dot {
-    animation: none;
   }
 }
