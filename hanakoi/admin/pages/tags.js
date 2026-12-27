@@ -10,6 +10,7 @@ import { formatDate, slugify } from '../../shared/core/format.js';
 import { animateStagger } from '../../shared/core/motion.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
+import { confirmModal } from '../../shared/components/confirm-modal.js';
 import { toast } from '../../shared/components/toast.js';
 import { adminApi } from '../api/client.js';
 import { readHashParams, writeHashParams } from '../state/hash-query.js';
@@ -61,7 +62,6 @@ export class YukilogAdminTags extends YukilogElement {
   #mergeTargetId = '';
   #mergeQuery = '';
   #merging = false;
-  #pendingDelete = null;
   #cleaningUnused = false;
 
   #readParams(params) {
@@ -137,8 +137,8 @@ export class YukilogAdminTags extends YukilogElement {
         if (
           this.$('#tag-edit-modal')?.open ||
           this.$('#tag-merge-modal')?.open ||
-          this.$('#tag-delete-modal')?.open ||
-          this.$('#tag-clean-modal')?.open
+          this.$('#tag-clean-modal')?.open ||
+          document.querySelector('yukilog-confirm-modal[open]')
         ) {
           return;
         }
@@ -454,18 +454,24 @@ export class YukilogAdminTags extends YukilogElement {
     }
   }
 
-  #openDeleteModal(tag, count) {
+  async #confirmDeleteTag(tag, count) {
     const c = ADMIN_COPY.tags;
-    this.#pendingDelete = { tag, count };
-    const msg = this.$('#tag-delete-msg');
-    if (msg) msg.textContent = c.deleteConfirm(tag.name, count);
-    const confirmBtn = this.$('[data-act="confirm-delete"]');
-    if (confirmBtn) {
-      if (count > 0) confirmBtn.setAttribute('disabled', '');
-      else confirmBtn.removeAttribute('disabled');
-    }
-    const modal = this.$('#tag-delete-modal');
-    if (modal) modal.open = true;
+    const ok = await confirmModal({
+      title: c.deleteTitle,
+      message: c.deleteConfirm(tag.name, count),
+      confirmText: COMMON_COPY.actions.delete,
+      tone: 'danger',
+      confirmDisabled: count > 0,
+    });
+    if (!ok || count > 0) return;
+    void adminStore.runQuiet(async () => {
+      await adminApi.deleteTag(tag.id);
+      adminStore.removeTags([tag.id]);
+      if (!adminStore.tags.length && this.#selectedId) {
+        this.#selectedId = '';
+        this.#syncHash();
+      }
+    }, COMMON_COPY.status.deleted);
   }
 
   // ===== 渲染左栏：3 列标签矩阵 + 分页 =====
@@ -625,7 +631,7 @@ export class YukilogAdminTags extends YukilogElement {
 
     headHost.querySelector('[data-act="merge-tag"]')?.addEventListener('click', () => this.#openMergeModal(tag));
     headHost.querySelector('[data-act="edit-tag"]')?.addEventListener('click', () => this.#openEditModal(tag));
-    headHost.querySelector('[data-act="del-tag"]')?.addEventListener('click', () => this.#openDeleteModal(tag, articles.length));
+    headHost.querySelector('[data-act="del-tag"]')?.addEventListener('click', () => void this.#confirmDeleteTag(tag, articles.length));
 
     if (!articles.length) {
       renderInto(bodyHost, html`<div class="right-empty"><yukilog-empty text="${c.emptyArticles}"></yukilog-empty></div>`);
@@ -752,13 +758,6 @@ export class YukilogAdminTags extends YukilogElement {
         <yukilog-button slot="footer" id="btn-confirm-merge" tone="ink" pill>${c.mergeConfirm}</yukilog-button>
       </yukilog-modal>
 
-      <!-- 删除单个标签弹窗 -->
-      <yukilog-modal id="tag-delete-modal" size="sm" title="${c.deleteTitle}">
-        <p class="modal-desc" id="tag-delete-msg"></p>
-        <yukilog-button slot="footer" tone="ghost" data-act="cancel-delete">${COMMON_COPY.actions.cancel}</yukilog-button>
-        <yukilog-button slot="footer" tone="danger" data-act="confirm-delete">${COMMON_COPY.actions.delete}</yukilog-button>
-      </yukilog-modal>
-
       <!-- 批量清理闲置标签弹窗 -->
       <yukilog-modal id="tag-clean-modal" size="sm" title="${c.cleanUnusedTitle}">
         <p class="modal-desc" id="tag-clean-msg"></p>
@@ -865,36 +864,6 @@ export class YukilogAdminTags extends YukilogElement {
     );
     this.$('[data-act="close-merge"]')?.addEventListener('click', () => { if (mergeModal) mergeModal.open = false; }, { signal: this.signal });
     this.$('#btn-confirm-merge')?.addEventListener('click', () => void this.#confirmMerge(), { signal: this.signal });
-
-    // 删除弹窗
-    const delModal = this.$('#tag-delete-modal');
-    delModal?.addEventListener('close', () => { this.#pendingDelete = null; }, { signal: this.signal });
-    this.$('[data-act="cancel-delete"]')?.addEventListener(
-      'click',
-      () => {
-        this.#pendingDelete = null;
-        if (delModal) delModal.open = false;
-      },
-      { signal: this.signal },
-    );
-    this.$('[data-act="confirm-delete"]')?.addEventListener(
-      'click',
-      () => {
-        const target = this.#pendingDelete;
-        this.#pendingDelete = null;
-        if (delModal) delModal.open = false;
-        if (!target || target.count > 0) return;
-        void adminStore.runQuiet(async () => {
-          await adminApi.deleteTag(target.tag.id);
-          adminStore.removeTags([target.tag.id]);
-          if (!adminStore.tags.length && this.#selectedId) {
-            this.#selectedId = '';
-            this.#syncHash();
-          }
-        }, COMMON_COPY.status.deleted);
-      },
-      { signal: this.signal },
-    );
 
     // 批量清理闲置弹窗
     const cleanModal = this.$('#tag-clean-modal');

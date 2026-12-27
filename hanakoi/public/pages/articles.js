@@ -100,10 +100,12 @@ export class YukilogPageArticles extends YukilogElement {
     const pageEl = this.$('.inner-page');
     const head = this.$('yukilog-page-head');
     const stat = this.$('#articles-total-stat');
+    const subBtn = this.$('[data-act="open-subscribe"]');
     const bg = this.#site?.mastheadUrl || '';
     if (pageEl) pageEl.classList.toggle('no-head-bg', !bg);
     if (head) head.setAttribute('bg', bg);
     if (stat) stat.textContent = PUBLIC_COPY.articles.totalStat(this.#total);
+    if (subBtn) subBtn.setAttribute('tone', bg ? 'secondary' : 'ink');
   }
 
   #syncControlPressed() {
@@ -281,7 +283,7 @@ export class YukilogPageArticles extends YukilogElement {
   #syncAllThumbs() {
     syncPillThumb(this.$('.view-switch'), this.$('.view-switch button[aria-pressed="true"]'), 'articles:view');
     syncPillThumb(this.$('.sort-tabs'), this.$('.sort-tabs button[aria-pressed="true"]'), 'articles:sort');
-    syncPillThumb(this.$('.cat-bar'), this.$('.cat-bar .cat-chip.is-active'), 'articles:cat');
+    syncPillThumb(this.$('.cat-bar'), this.$('.cat-bar .cat-chip[active]'), 'articles:cat');
   }
 
   /** 首进斜切揭示后的杂志展柜分幕入场：刊头 → 工具带左右对流 → 卡片斜角波浪 → 底部分页。 */
@@ -364,20 +366,30 @@ export class YukilogPageArticles extends YukilogElement {
         <span class="yk-pill-thumb" aria-hidden="true"></span>
         ${this.#categories.length
           ? html`
-              <button type="button" class="cat-chip ${!this.#category ? 'is-active' : ''}" data-cat="">
-                <span>${c.categoryAll}</span><span class="cnt">${this.#totalAll}</span>
-              </button>
+              <yukilog-chip
+                class="cat-chip"
+                tone="ink"
+                size="md"
+                count="${this.#totalAll}"
+                data-cat=""
+                ${!this.#category ? 'active' : ''}
+              >${c.categoryAll}</yukilog-chip>
               ${this.#categories.map(
                 (cat) => html`
-                  <button type="button" class="cat-chip ${this.#category === cat.slug ? 'is-active' : ''}" data-cat="${cat.slug}">
-                    <span>${cat.name}</span><span class="cnt">${cat.count}</span>
-                  </button>
+                  <yukilog-chip
+                    class="cat-chip"
+                    tone="ink"
+                    size="md"
+                    count="${cat.count}"
+                    data-cat="${cat.slug}"
+                    ${this.#category === cat.slug ? 'active' : ''}
+                  >${cat.name}</yukilog-chip>
                 `,
               )}
             `
           : ''}
         ${this.#tag
-          ? html`<button type="button" class="tag-chip" data-act="clear-tag">#${this.#tag} ×</button>`
+          ? html`<yukilog-chip class="tag-chip" tone="secondary" size="sm" removable data-act="clear-tag">#${this.#tag}</yukilog-chip>`
           : ''}
       `,
     );
@@ -417,7 +429,7 @@ export class YukilogPageArticles extends YukilogElement {
                       <div class="card-cover">
                         ${art.coverUrl
                           ? html`<img class="cover-img" src="${art.coverUrl}" alt="${art.title}" loading="lazy">`
-                          : html`<div class="cover-fallback" style="background:${paletteFor(art.slug)}"></div>`}
+                          : html`<yukilog-cover class="cover-fallback" fill seed="${art.slug}"></yukilog-cover>`}
                         ${art.category ? html`<span class="cover-cat">${art.category.name}</span>` : ''}
                         <span class="cover-date">${formatMonthDay(art.publishedAt)}</span>
                       </div>
@@ -513,10 +525,16 @@ export class YukilogPageArticles extends YukilogElement {
       <main class="inner-page ${bg ? '' : 'no-head-bg'} ${this.#revealed ? '' : 'is-staging'}">
         <yukilog-page-head kicker="${c.kicker}" title="${c.title}" lead="${c.lead}" bg="${bg}" compact ${this.#revealed ? '' : 'staged'}>
           <span slot="top-right" class="head-stat" id="articles-total-stat">${c.totalStat(this.#total)}</span>
-          <button slot="bottom-right" type="button" class="head-sub-btn" data-act="open-subscribe">
+          <yukilog-button
+            slot="bottom-right"
+            class="head-sub-btn"
+            tone="${bg ? 'secondary' : 'ink'}"
+            pill
+            data-act="open-subscribe"
+          >
             <yukilog-icon name="bell" size="14"></yukilog-icon>
             <span>${c.subscribeButton}</span>
-          </button>
+          </yukilog-button>
         </yukilog-page-head>
 
         <div class="toolbar-row">

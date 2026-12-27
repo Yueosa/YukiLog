@@ -9,6 +9,7 @@ import { html, renderInto } from '../../shared/core/html.js';
 import { formatDate, slugify } from '../../shared/core/format.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
+import { confirmModal } from '../../shared/components/confirm-modal.js';
 import { toast } from '../../shared/components/toast.js';
 import { adminApi } from '../api/client.js';
 import { readHashParams, writeHashParams } from '../state/hash-query.js';
@@ -47,7 +48,6 @@ export class YukilogAdminCategories extends YukilogElement {
 
   #editing = null;
   #savingEdit = false;
-  #pendingDelete = null;
   #batchTargetId = '';
   #batchMoving = false;
 
@@ -318,17 +318,28 @@ export class YukilogAdminCategories extends YukilogElement {
     }
   }
 
-  #openDeleteModal(cat, count) {
+  async #confirmDeleteCategory(cat, count) {
     const c = ADMIN_COPY.categories;
     if (count > 0) {
       toast.error(c.cannotDeleteHint);
       return;
     }
-    this.#pendingDelete = cat;
-    const msg = this.$('#cat-delete-msg');
-    if (msg) msg.textContent = c.deleteConfirm(cat.name);
-    const modal = this.$('#cat-delete-modal');
-    if (modal) modal.open = true;
+    const ok = await confirmModal({
+      title: c.deleteTitle,
+      message: c.deleteConfirm(cat.name),
+      confirmText: COMMON_COPY.actions.delete,
+      tone: 'danger',
+    });
+    if (!ok) return;
+    void adminStore.runQuiet(async () => {
+      await adminApi.deleteCategory(cat.id);
+      adminStore.removeCategory(cat.id);
+      if (!adminStore.categories.length) {
+        this.#selectedId = '';
+        this.#artPage = 1;
+        this.#syncHash();
+      }
+    }, COMMON_COPY.status.deleted);
   }
 
   #renderLeft() {
@@ -435,7 +446,7 @@ export class YukilogAdminCategories extends YukilogElement {
     for (const btn of host.querySelectorAll('[data-del-cat]')) {
       btn.addEventListener('click', () => {
         const cat = adminStore.categories.find((x) => x.id === btn.dataset.delCat);
-        if (cat) this.#openDeleteModal(cat, Number(btn.dataset.count) || 0);
+        if (cat) void this.#confirmDeleteCategory(cat, Number(btn.dataset.count) || 0);
       });
     }
   }
@@ -635,13 +646,6 @@ export class YukilogAdminCategories extends YukilogElement {
         <yukilog-button slot="footer" tone="ghost" pill data-act="close-batch">${COMMON_COPY.actions.cancel}</yukilog-button>
         <yukilog-button slot="footer" id="btn-confirm-batch" tone="ink" pill>${c.batchMoveConfirm}</yukilog-button>
       </yukilog-modal>
-
-      <!-- 删除分类确认弹窗 -->
-      <yukilog-modal id="cat-delete-modal" size="sm" title="${c.deleteTitle}">
-        <p class="modal-desc" id="cat-delete-msg"></p>
-        <yukilog-button slot="footer" tone="ghost" data-act="cancel-delete">${COMMON_COPY.actions.cancel}</yukilog-button>
-        <yukilog-button slot="footer" tone="danger" data-act="confirm-delete">${COMMON_COPY.actions.delete}</yukilog-button>
-      </yukilog-modal>
     `;
   }
 
@@ -710,37 +714,6 @@ export class YukilogAdminCategories extends YukilogElement {
     const batchModal = this.$('#cat-batch-modal');
     this.$('[data-act="close-batch"]')?.addEventListener('click', () => { if (batchModal) batchModal.open = false; }, { signal: this.signal });
     this.$('#btn-confirm-batch')?.addEventListener('click', () => void this.#confirmBatchMove(), { signal: this.signal });
-
-    // 删除弹窗
-    const delModal = this.$('#cat-delete-modal');
-    delModal?.addEventListener('close', () => { this.#pendingDelete = null; }, { signal: this.signal });
-    this.$('[data-act="cancel-delete"]')?.addEventListener(
-      'click',
-      () => {
-        this.#pendingDelete = null;
-        if (delModal) delModal.open = false;
-      },
-      { signal: this.signal },
-    );
-    this.$('[data-act="confirm-delete"]')?.addEventListener(
-      'click',
-      () => {
-        const target = this.#pendingDelete;
-        this.#pendingDelete = null;
-        if (delModal) delModal.open = false;
-        if (!target) return;
-        void adminStore.runQuiet(async () => {
-          await adminApi.deleteCategory(target.id);
-          adminStore.removeCategory(target.id);
-          if (!adminStore.categories.length) {
-            this.#selectedId = '';
-            this.#artPage = 1;
-            this.#syncHash();
-          }
-        }, COMMON_COPY.status.deleted);
-      },
-      { signal: this.signal },
-    );
   }
 }
 

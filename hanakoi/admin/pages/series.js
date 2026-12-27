@@ -11,6 +11,7 @@ import { animateStagger } from '../../shared/core/motion.js';
 import { navigateHash } from '../../shared/core/router.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
+import { confirmModal } from '../../shared/components/confirm-modal.js';
 import { adminApi } from '../api/client.js';
 import { observePageFit } from '../components/page-fit.js';
 import { readHashParams, writeHashParams } from '../state/hash-query.js';
@@ -45,7 +46,6 @@ export class YukilogAdminSeries extends YukilogElement {
   #fitReady = false;
   #pinnedPage = 0;
   #totalPages = 1;
-  #pendingDelete = null;
 
   #applyParams(params, { pinPage = false } = {}) {
     const rawFilter = params.get('filter') || '';
@@ -115,7 +115,7 @@ export class YukilogAdminSeries extends YukilogElement {
       'keydown',
       (e) => {
         if (e.metaKey || e.ctrlKey || e.altKey) return;
-        if (this.$('#series-delete-modal')?.open) return;
+        if (document.querySelector('yukilog-confirm-modal[open]')) return;
         const target = e.composedPath?.()[0];
         const tag = target?.tagName || '';
         if (tag === 'INPUT' || tag === 'TEXTAREA' || target?.isContentEditable) return;
@@ -261,12 +261,20 @@ export class YukilogAdminSeries extends YukilogElement {
     if (resetBtn) resetBtn.classList.toggle('is-hidden', !this.#hasActiveFilters());
   }
 
-  #openDeleteModal(id, name) {
-    this.#pendingDelete = { id, name };
-    const modal = this.$('#series-delete-modal');
-    const msg = this.$('#series-delete-msg');
-    if (msg) msg.textContent = ADMIN_COPY.series.deleteConfirm(name);
-    if (modal) modal.open = true;
+  async #confirmDeleteSeries(id, name) {
+    if (!id) return;
+    const c = ADMIN_COPY.series;
+    const ok = await confirmModal({
+      title: c.deleteTitle,
+      message: c.deleteConfirm(name),
+      confirmText: COMMON_COPY.actions.delete,
+      tone: 'danger',
+    });
+    if (!ok) return;
+    void adminStore.runQuiet(async () => {
+      await adminApi.deleteSeries(id);
+      adminStore.removeSeries(id);
+    }, COMMON_COPY.status.deleted);
   }
 
   #bindOpsEvents(scope) {
@@ -299,7 +307,7 @@ export class YukilogAdminSeries extends YukilogElement {
 
     for (const el of scope.querySelectorAll('[data-del]')) {
       el.addEventListener('click', () => {
-        this.#openDeleteModal(el.dataset.del, el.dataset.name || '');
+        void this.#confirmDeleteSeries(el.dataset.del, el.dataset.name || '');
       });
     }
   }
@@ -477,16 +485,19 @@ export class YukilogAdminSeries extends YukilogElement {
         ></yukilog-select>
 
         <div class="ctrl-right">
-          <button
-            class="reset-icon-btn is-hidden"
+          <yukilog-button
+            class="is-hidden"
             id="series-reset"
-            type="button"
+            icon
+            size="sm"
+            tone="ghost"
+            pill
             data-tip="${c.resetFilters}"
             data-tip-pos="bottom"
             aria-label="${c.resetFilters}"
           >
             <yukilog-icon name="close" size="14"></yukilog-icon>
-          </button>
+          </yukilog-button>
           <yukilog-button tone="ink" pill data-act="new">
             <yukilog-icon name="plus" size="14"></yukilog-icon>
             ${c.newSeries}
@@ -496,12 +507,6 @@ export class YukilogAdminSeries extends YukilogElement {
 
       <div class="stage-host" id="series-grid-host"></div>
       <footer class="showcase-foot" id="series-foot-host"></footer>
-
-      <yukilog-modal id="series-delete-modal" size="sm" title="${c.deleteTitle}">
-        <p class="delete-msg" id="series-delete-msg"></p>
-        <yukilog-button slot="footer" tone="ghost" data-act="cancel-delete">${COMMON_COPY.actions.cancel}</yukilog-button>
-        <yukilog-button slot="footer" tone="danger" data-act="confirm-delete">${COMMON_COPY.actions.delete}</yukilog-button>
-      </yukilog-modal>
     `;
   }
 
@@ -589,30 +594,6 @@ export class YukilogAdminSeries extends YukilogElement {
 
     this.$('#series-reset')?.addEventListener('click', () => this.#resetFilters(), { signal: this.signal });
     this.$('[data-act="new"]')?.addEventListener('click', () => navigateHash('#/series/new'), { signal: this.signal });
-
-    const modal = this.$('#series-delete-modal');
-    this.$('[data-act="cancel-delete"]')?.addEventListener(
-      'click',
-      () => {
-        this.#pendingDelete = null;
-        if (modal) modal.open = false;
-      },
-      { signal: this.signal },
-    );
-    this.$('[data-act="confirm-delete"]')?.addEventListener(
-      'click',
-      () => {
-        const target = this.#pendingDelete;
-        this.#pendingDelete = null;
-        if (modal) modal.open = false;
-        if (!target) return;
-        void adminStore.runQuiet(async () => {
-          await adminApi.deleteSeries(target.id);
-          adminStore.removeSeries(target.id);
-        }, COMMON_COPY.status.deleted);
-      },
-      { signal: this.signal },
-    );
   }
 }
 

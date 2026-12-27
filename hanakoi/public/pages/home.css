@@ -310,34 +310,19 @@
 }
 
 .pulse-avatar {
-  position: relative;
-  width: 32px;
-  height: 32px;
   flex: none;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  color: var(--yk-color-white);
-  font-family: var(--yk-font-serif);
-  font-size: var(--yk-text-sm);
-  font-weight: 700;
-  overflow: hidden;
   margin-top: 2px;
 }
 
 .pulse-avatar.is-arcade {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
   background: linear-gradient(135deg, var(--yk-color-warn-soft), var(--yk-color-secondary-soft));
   color: var(--yk-color-warn);
   border: 1px solid color-mix(in srgb, var(--yk-color-warn) 30%, var(--yk-color-border));
-}
-
-.pulse-avatar img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  background: var(--yk-color-surface);
 }
 
 .pulse-body {
@@ -417,21 +402,6 @@
   gap: var(--yk-space-2-5);
 }
 
-.sub-form input[type='email'] {
-  width: 100%;
-  padding: var(--yk-space-2-5) var(--yk-space-3-5);
-  border: 1px solid var(--yk-color-border);
-  border-radius: var(--yk-radius-md);
-  background: var(--yk-color-surface-subtle);
-  font-size: var(--yk-text-sm);
-}
-
-.sub-form input[type='email']:focus {
-  outline: none;
-  border-color: var(--yk-color-primary);
-  background: var(--yk-color-surface);
-}
-
 .sub-row {
   display: flex;
   flex-wrap: wrap;
@@ -452,18 +422,6 @@
 .sub-submit {
   flex: none;
   margin-left: auto;
-  padding: var(--yk-space-2) var(--yk-space-5);
-  border: 0;
-  border-radius: var(--yk-radius-pill);
-  background: var(--yk-color-ink);
-  color: var(--yk-color-white);
-  font-size: var(--yk-text-xs);
-  letter-spacing: 0.08em;
-  white-space: nowrap;
-}
-
-.sub-submit:hover {
-  background: var(--yk-color-primary-strong);
 }
 
 @media (max-width: 1080px) {

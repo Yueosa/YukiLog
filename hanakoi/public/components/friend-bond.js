@@ -9,7 +9,6 @@ import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core
 import { html, renderInto } from '../../shared/core/html.js';
 import { isReducedMotion } from '../../shared/core/motion.js';
 import { navigatePath } from '../../shared/core/router.js';
-import { paletteFor } from '../../shared/components/cover.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
 
@@ -223,10 +222,7 @@ export class YukilogFriendBond extends YukilogElement {
       leftHost,
       html`
         <a class="bond-card is-mine" href="/" data-mine-home>
-          <span class="bond-avatar" style="background:${paletteFor(myTitle)}">
-            ${myTitle.slice(0, 1)}
-            ${myAvatar ? html`<img src="${myAvatar}" alt="${myTitle}" data-fallback-img>` : ''}
-          </span>
+          <yukilog-avatar class="bond-avatar" name="${myTitle}" src="${myAvatar}" size="60"></yukilog-avatar>
           <div class="bond-copy">
             <div class="bond-head">
               <h3 class="bond-name"><span>${myTitle}</span></h3>
@@ -252,10 +248,7 @@ export class YukilogFriendBond extends YukilogElement {
         rightHost,
         html`
           <a class="bond-card is-partner" href="${f.url}" target="_blank" rel="noopener noreferrer">
-            <span class="bond-avatar" style="background:${paletteFor(f.name)}">
-              ${f.name.slice(0, 1)}
-              ${f.avatarUrl ? html`<img src="${f.avatarUrl}" alt="${f.name}" loading="lazy" data-fallback-img>` : ''}
-            </span>
+            <yukilog-avatar class="bond-avatar" name="${f.name}" src="${f.avatarUrl || ''}" size="60"></yukilog-avatar>
             <div class="bond-copy">
               <div class="bond-head">
                 <h3 class="bond-name"><span>${f.name}</span></h3>
@@ -267,10 +260,6 @@ export class YukilogFriendBond extends YukilogElement {
           </a>
         `,
       );
-    }
-
-    for (const img of this.$$('img[data-fallback-img]')) {
-      img.addEventListener('error', () => img.remove(), { once: true });
     }
   }
 

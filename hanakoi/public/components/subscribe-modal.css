@@ -71,23 +71,6 @@
   font-weight: 600;
 }
 
-.close-btn {
-  display: grid;
-  width: 34px;
-  height: 34px;
-  place-items: center;
-  border: 0;
-  border-radius: 50%;
-  background: var(--yk-color-surface-subtle);
-  color: var(--yk-color-ink-muted);
-  transition: background var(--yk-dur-fast) ease, color var(--yk-dur-fast) ease;
-}
-
-.close-btn:hover {
-  background: var(--yk-color-surface-muted);
-  color: var(--yk-color-ink);
-}
-
 .body {
   flex: 1;
   min-height: 0;
@@ -142,18 +125,7 @@
 }
 
 .series-filter {
-  width: 150px;
-  padding: var(--yk-space-1) var(--yk-space-2-5);
-  border: 1px solid var(--yk-color-border);
-  border-radius: var(--yk-radius-pill);
-  background: var(--yk-color-surface);
-  font-size: var(--yk-text-xs);
-  color: var(--yk-color-ink);
-}
-
-.series-filter:focus {
-  outline: none;
-  border-color: var(--yk-color-primary);
+  width: 168px;
 }
 
 .rss-series-scroll {
@@ -266,52 +238,10 @@
   gap: var(--yk-space-3-5);
 }
 
-.mail-form input[type='email'] {
-  width: 100%;
-  padding: var(--yk-space-3) var(--yk-space-3-5);
-  border: 1px solid var(--yk-color-border);
-  border-radius: var(--yk-radius-md);
-  background: var(--yk-color-surface);
-  font-size: var(--yk-text-sm);
-  color: var(--yk-color-ink);
-}
-
-.mail-form input[type='email']:focus {
-  outline: none;
-  border-color: var(--yk-color-primary);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--yk-color-primary) 18%, transparent);
-}
-
 .mail-checks {
   display: flex;
   flex-direction: column;
   gap: var(--yk-space-2-5);
-}
-
-.submit-btn {
-  width: 100%;
-  padding: var(--yk-space-3) var(--yk-space-5);
-  border: 0;
-  border-radius: var(--yk-radius-pill);
-  background: var(--yk-color-ink);
-  color: var(--yk-color-white);
-  font-size: var(--yk-text-sm);
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  transition: background var(--yk-dur-normal) ease, transform var(--yk-dur-fast) ease;
-}
-
-.submit-btn:hover:not(:disabled) {
-  background: var(--yk-color-primary-strong);
-}
-
-.submit-btn:active:not(:disabled) {
-  transform: scale(0.97);
-}
-
-.submit-btn:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
 }
 
 .mail-perks {

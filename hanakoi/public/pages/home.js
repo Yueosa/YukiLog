@@ -21,16 +21,11 @@ import {
   syncPillThumb,
 } from '../../shared/core/motion.js';
 import { formatMonthDay, relTime, textFromHtml, truncate } from '../../shared/core/format.js';
-import {
-  bindAvatarFallbacks,
-  buildCommentAvatarChain,
-  renderAvatarImg,
-} from '../../shared/core/avatar.js';
+import { buildCommentAvatarChain } from '../../shared/core/avatar.js';
 import { dynamicSharePath } from '../../shared/core/yukilog-share.js';
 import { navigatePath, parseQuery } from '../../shared/core/router.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
-import { paletteFor } from '../../shared/components/cover.js';
 import { toast } from '../../shared/components/toast.js';
 import { publicApi } from '../api/client.js';
 
@@ -652,12 +647,7 @@ export class YukilogPageHome extends YukilogElement {
                 >
                   ${isArcade
                     ? html`<span class="pulse-avatar is-arcade" aria-hidden="true"><yukilog-icon name="trophy" size="15"></yukilog-icon></span>`
-                    : html`
-                        <span class="pulse-avatar" style="background:${paletteFor(item.author)}">
-                          ${item.author.slice(0, 1)}
-                          ${renderAvatarImg(chain)}
-                        </span>
-                      `}
+                    : html`<yukilog-avatar class="pulse-avatar" name="${item.author}" urls="${JSON.stringify(chain)}" size="32"></yukilog-avatar>`}
                   <div class="pulse-body">
                     <div class="pulse-meta">
                       <span class="pulse-tag is-${item.kind}">${tagLabel}</span>
@@ -676,7 +666,6 @@ export class YukilogPageHome extends YukilogElement {
             })}`
           : html`<yukilog-empty text="${idCopy.pulseEmpty}"></yukilog-empty>`,
       );
-      bindAvatarFallbacks(pulseHost, { signal: this.signal });
       this.#bindSpaLinks(pulseHost);
     }
   }
@@ -692,15 +681,21 @@ export class YukilogPageHome extends YukilogElement {
       host,
       html`
         <section class="rail-sub">
-          <form class="sub-form" id="sub-form">
-            <input type="email" placeholder="${PUBLIC_COPY.subscribe.emailPlaceholder}" value="${this.#subEmail}" required>
+          <form class="sub-form" id="sub-form" novalidate>
+            <yukilog-input
+              type="email"
+              id="home-sub-email"
+              placeholder="${PUBLIC_COPY.subscribe.emailPlaceholder}"
+              value="${this.#subEmail}"
+              required
+            ></yukilog-input>
             <div class="sub-row">
               <div class="sub-checks">
                 <yukilog-checkbox label="${PUBLIC_COPY.subscribe.articles}" data-sc="articles" ${this.#subArticles ? 'checked' : ''}></yukilog-checkbox>
                 <yukilog-checkbox label="${PUBLIC_COPY.subscribe.series}" data-sc="series" ${this.#subSeries ? 'checked' : ''}></yukilog-checkbox>
                 <yukilog-checkbox label="${PUBLIC_COPY.subscribe.dynamics}" data-sc="dynamics" ${this.#subDynamics ? 'checked' : ''}></yukilog-checkbox>
               </div>
-              <button class="sub-submit" type="submit">${PUBLIC_COPY.subscribe.submit}</button>
+              <yukilog-button class="sub-submit" type="submit" tone="ink" size="sm" pill>${PUBLIC_COPY.subscribe.submit}</yukilog-button>
             </div>
           </form>
         </section>
@@ -708,13 +703,14 @@ export class YukilogPageHome extends YukilogElement {
     );
     const subForm = host.querySelector('#sub-form');
     if (subForm) {
-      subForm.querySelector('input[type="email"]')?.addEventListener('input', (e) => { this.#subEmail = e.target.value; }, { signal: this.signal });
+      subForm.querySelector('#home-sub-email')?.addEventListener('input', (e) => { this.#subEmail = e.detail?.value ?? ''; }, { signal: this.signal });
       subForm.querySelector('[data-sc="articles"]')?.addEventListener('change', (e) => { this.#subArticles = e.detail.checked; }, { signal: this.signal });
       subForm.querySelector('[data-sc="series"]')?.addEventListener('change', (e) => { this.#subSeries = e.detail.checked; }, { signal: this.signal });
       subForm.querySelector('[data-sc="dynamics"]')?.addEventListener('change', (e) => { this.#subDynamics = e.detail.checked; }, { signal: this.signal });
       subForm.addEventListener('submit', async (event) => {
         event.preventDefault();
         if (!this.#subArticles && !this.#subSeries && !this.#subDynamics) return toast.error(PUBLIC_COPY.subscribe.selectOne);
+        if (!this.#subEmail.trim()) return toast.error(PUBLIC_COPY.subscribe.enterEmail);
         try {
           await publicApi.subscribe({
             email: this.#subEmail.trim(),

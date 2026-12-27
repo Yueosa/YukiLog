@@ -12,9 +12,8 @@ import { formatDate } from '../../shared/core/format.js';
 import { animateStagger } from '../../shared/core/motion.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
+import { confirmModal } from '../../shared/components/confirm-modal.js';
 import { toast } from '../../shared/components/toast.js';
-import { openImageViewer } from '../../shared/components/image-viewer.js';
-import { paletteFor } from '../../shared/components/cover.js';
 import { adminApi } from '../api/client.js';
 import { observePageFit } from '../components/page-fit.js';
 import { readHashParams, writeHashParams } from '../state/hash-query.js';
@@ -69,7 +68,6 @@ export class YukilogAdminFriends extends YukilogElement {
   #rejectReason = '';
   #rejectSendEmail = true;
   #rejecting = false;
-  #pendingDelete = null;
 
   #readParams(params) {
     const rawStatus = params?.get('status') || 'all';
@@ -131,7 +129,7 @@ export class YukilogAdminFriends extends YukilogElement {
         if (
           this.$('#friend-edit-modal')?.open ||
           this.$('#friend-reject-modal')?.open ||
-          this.$('#friend-delete-modal')?.open
+          document.querySelector('yukilog-confirm-modal[open]')
         ) {
           return;
         }
@@ -353,7 +351,6 @@ export class YukilogAdminFriends extends YukilogElement {
       const avatarUrl = resolveAvatarUrl(item, mediaMap);
       const fullUrl = resolveFullAvatarUrl(item, mediaMap);
       renderInto(avatarHost, this.#renderAvatar(item, avatarUrl, fullUrl));
-      this.#bindAvatarFallback(avatarHost);
     }
 
     const nameEl = card.querySelector('.friend-name');
@@ -397,51 +394,17 @@ export class YukilogAdminFriends extends YukilogElement {
   }
 
   #renderAvatar(item, avatarUrl, fullUrl) {
-    const initial = String(item.name || '?').trim().slice(0, 1).toUpperCase();
-    const bg = paletteFor(item.url || item.name);
-    if (!avatarUrl) {
-      return html`<span class="friend-avatar is-fallback" style="background:${bg}">${initial}</span>`;
-    }
     return html`
-      <button
-        class="friend-avatar-btn"
-        type="button"
-        data-avatar-zoom="${fullUrl || avatarUrl}"
-        data-avatar-alt="${item.name}"
-        aria-label="${ADMIN_COPY.friends.avatarZoomAria}"
-      >
-        <img
-          class="friend-avatar"
-          src="${avatarUrl}"
-          alt="${item.name}"
-          referrerpolicy="no-referrer"
-          loading="lazy"
-          data-fallback-initial="${initial}"
-          data-fallback-bg="${bg}"
-        >
-      </button>
+      <yukilog-avatar
+        class="friend-avatar"
+        name="${item.name || '?'}"
+        src="${avatarUrl}"
+        size="54"
+        ${avatarUrl ? 'zoomable' : ''}
+        zoom-src="${fullUrl || avatarUrl}"
+        alt="${item.name || ''}"
+      ></yukilog-avatar>
     `;
-  }
-
-  #bindAvatarFallback(scope) {
-    for (const img of scope.querySelectorAll('img.friend-avatar')) {
-      img.addEventListener('error', () => {
-        const btn = img.closest('.friend-avatar-btn');
-        const initial = img.dataset.fallbackInitial || '?';
-        const bg = img.dataset.fallbackBg || paletteFor(initial);
-        const span = document.createElement('span');
-        span.className = 'friend-avatar is-fallback';
-        span.style.background = bg;
-        span.textContent = initial;
-        if (btn) btn.replaceWith(span);
-        else img.replaceWith(span);
-      });
-    }
-    for (const btn of scope.querySelectorAll('[data-avatar-zoom]')) {
-      btn.addEventListener('click', () => {
-        openImageViewer([{ src: btn.dataset.avatarZoom, alt: btn.dataset.avatarAlt || '' }], 0);
-      });
-    }
   }
 
   #syncCheckAllButton() {
@@ -606,7 +569,7 @@ export class YukilogAdminFriends extends YukilogElement {
     }
     for (const btn of scope.querySelectorAll('[data-del]')) {
       btn.addEventListener('click', () => {
-        this.#openDeleteModal(btn.dataset.del, btn.dataset.name || '');
+        void this.#confirmDeleteFriend(btn.dataset.del, btn.dataset.name || '');
       });
     }
   }
@@ -714,7 +677,6 @@ export class YukilogAdminFriends extends YukilogElement {
       `,
     );
 
-    this.#bindAvatarFallback(gridHost);
     for (const ops of gridHost.querySelectorAll('.friend-ops')) {
       this.#bindOpsEvents(ops);
     }
@@ -806,16 +768,17 @@ export class YukilogAdminFriends extends YukilogElement {
     const c = ADMIN_COPY.friends;
     const mediaMap = new Map(adminStore.media.map((m) => [m.id, m]));
     const avatarUrl = resolveAvatarUrl(this.#editing, mediaMap);
-    const initial = String(this.#editing.name || '?').trim().slice(0, 1).toUpperCase();
-    const bg = paletteFor(this.#editing.url || this.#editing.name || 'friend');
 
     renderInto(
       host,
       html`
         <div class="edit-avatar-box">
-          ${avatarUrl
-            ? html`<img class="edit-avatar-img" src="${avatarUrl}" alt="" referrerpolicy="no-referrer">`
-            : html`<span class="edit-avatar-img is-fallback" style="background:${bg}">${initial}</span>`}
+          <yukilog-avatar
+            class="edit-avatar-img"
+            name="${this.#editing.name || '?'}"
+            src="${avatarUrl}"
+            size="54"
+          ></yukilog-avatar>
         </div>
         <div class="edit-avatar-ops">
           <div class="edit-avatar-hint">${c.fieldAvatarMedia}</div>
@@ -830,15 +793,6 @@ export class YukilogAdminFriends extends YukilogElement {
         </div>
       `,
     );
-
-    const img = host.querySelector('img.edit-avatar-img');
-    img?.addEventListener('error', () => {
-      const span = document.createElement('span');
-      span.className = 'edit-avatar-img is-fallback';
-      span.style.background = bg;
-      span.textContent = initial;
-      img.replaceWith(span);
-    });
 
     const picker = this.$('yukilog-media-picker');
     host.querySelector('[data-act="pick-avatar"]')?.addEventListener('click', () => {
@@ -966,12 +920,20 @@ export class YukilogAdminFriends extends YukilogElement {
     }
   }
 
-  #openDeleteModal(id, name) {
-    this.#pendingDelete = { id, name };
-    const modal = this.$('#friend-delete-modal');
-    const msg = this.$('#friend-delete-msg');
-    if (msg) msg.textContent = ADMIN_COPY.friends.deleteConfirm(name);
-    if (modal) modal.open = true;
+  async #confirmDeleteFriend(id, name) {
+    if (!id) return;
+    const c = ADMIN_COPY.friends;
+    const ok = await confirmModal({
+      title: c.deleteTitle,
+      message: c.deleteConfirm(name),
+      confirmText: COMMON_COPY.actions.delete,
+      tone: 'danger',
+    });
+    if (!ok) return;
+    void adminStore.runQuiet(async () => {
+      await adminApi.deleteFriend(id);
+      adminStore.removeFriend(id);
+    }, COMMON_COPY.status.deleted);
   }
 
   template() {
@@ -996,16 +958,19 @@ export class YukilogAdminFriends extends YukilogElement {
         ></yukilog-segmented>
 
         <div class="ctrl-right">
-          <button
-            class="reset-icon-btn is-hidden"
+          <yukilog-button
+            class="is-hidden"
             id="friend-reset"
-            type="button"
+            icon
+            size="sm"
+            tone="ghost"
+            pill
             data-tip="${c.resetFilters}"
             data-tip-pos="bottom"
             aria-label="${c.resetFilters}"
           >
             <yukilog-icon name="close" size="14"></yukilog-icon>
-          </button>
+          </yukilog-button>
           <a
             class="toolbar-public-link"
             href="/friends"
@@ -1065,12 +1030,6 @@ export class YukilogAdminFriends extends YukilogElement {
         </div>
         <yukilog-button slot="footer" tone="ghost" pill data-act="cancel-reject">${COMMON_COPY.actions.cancel}</yukilog-button>
         <yukilog-button slot="footer" id="btn-confirm-reject" tone="danger" pill>${c.rejectConfirm}</yukilog-button>
-      </yukilog-modal>
-
-      <yukilog-modal id="friend-delete-modal" size="sm" title="${c.deleteTitle}">
-        <p class="delete-msg" id="friend-delete-msg"></p>
-        <yukilog-button slot="footer" tone="ghost" data-act="cancel-delete">${COMMON_COPY.actions.cancel}</yukilog-button>
-        <yukilog-button slot="footer" tone="danger" data-act="confirm-delete">${COMMON_COPY.actions.delete}</yukilog-button>
       </yukilog-modal>
 
       <yukilog-media-picker images-only title="${c.pickAvatar}"></yukilog-media-picker>
@@ -1236,32 +1195,6 @@ export class YukilogAdminFriends extends YukilogElement {
         if (!this.#editing) return;
         this.#editing.avatar_media_id = e.detail?.media?.id || null;
         this.#syncEditAvatarPreview();
-      },
-      { signal: this.signal },
-    );
-
-    // 删除弹窗事件
-    const delModal = this.$('#friend-delete-modal');
-    delModal?.addEventListener('close', () => { this.#pendingDelete = null; }, { signal: this.signal });
-    this.$('[data-act="cancel-delete"]')?.addEventListener(
-      'click',
-      () => {
-        this.#pendingDelete = null;
-        if (delModal) delModal.open = false;
-      },
-      { signal: this.signal },
-    );
-    this.$('[data-act="confirm-delete"]')?.addEventListener(
-      'click',
-      () => {
-        const target = this.#pendingDelete;
-        this.#pendingDelete = null;
-        if (delModal) delModal.open = false;
-        if (!target) return;
-        void adminStore.runQuiet(async () => {
-          await adminApi.deleteFriend(target.id);
-          adminStore.removeFriend(target.id);
-        }, COMMON_COPY.status.deleted);
       },
       { signal: this.signal },
     );

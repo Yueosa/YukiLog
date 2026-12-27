@@ -16,6 +16,7 @@ import { animateStagger } from '../../shared/core/motion.js';
 import { navigateHash } from '../../shared/core/router.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
+import { confirmModal } from '../../shared/components/confirm-modal.js';
 import { toast } from '../../shared/components/toast.js';
 import { adminApi } from '../api/client.js';
 import { openDispatchModal } from '../components/dispatch-modal.js';
@@ -99,7 +100,6 @@ export class YukilogAdminArticles extends YukilogElement {
   #fitReady = false;
   #pinnedPage = 0;
   #totalPages = 1;
-  #pendingDelete = null;
   #lastVersion = -1;
 
   #applyParams(params, { pinPage = false } = {}) {
@@ -185,8 +185,7 @@ export class YukilogAdminArticles extends YukilogElement {
       'keydown',
       (e) => {
         if (e.metaKey || e.ctrlKey || e.altKey) return;
-        const modal = this.$('#art-delete-modal');
-        if (modal?.open) return;
+        if (document.querySelector('yukilog-confirm-modal[open]')) return;
         const target = e.composedPath?.()[0];
         const tag = target?.tagName || '';
         if (tag === 'INPUT' || tag === 'TEXTAREA' || target?.isContentEditable) return;
@@ -517,12 +516,20 @@ export class YukilogAdminArticles extends YukilogElement {
     };
   }
 
-  #openDeleteModal(id, title) {
-    this.#pendingDelete = { id, title };
-    const modal = this.$('#art-delete-modal');
-    const msg = this.$('#art-delete-msg');
-    if (msg) msg.textContent = ADMIN_COPY.articles.deleteConfirm(title);
-    if (modal) modal.open = true;
+  async #confirmDeleteArticle(id, title) {
+    if (!id) return;
+    const c = ADMIN_COPY.articles;
+    const ok = await confirmModal({
+      title: c.deleteTitle,
+      message: c.deleteConfirm(title),
+      confirmText: COMMON_COPY.actions.delete,
+      tone: 'danger',
+    });
+    if (!ok) return;
+    void adminStore.runQuiet(async () => {
+      await adminApi.deleteArticle(id);
+      adminStore.removeArticle(id);
+    }, COMMON_COPY.status.deleted);
   }
 
   #renderContent(direction = 0, animate = true) {
@@ -717,7 +724,7 @@ export class YukilogAdminArticles extends YukilogElement {
 
     for (const el of scope.querySelectorAll('[data-del]')) {
       el.addEventListener('click', () => {
-        this.#openDeleteModal(el.dataset.del, el.dataset.title || '');
+        void this.#confirmDeleteArticle(el.dataset.del, el.dataset.title || '');
       });
     }
 
@@ -825,16 +832,19 @@ export class YukilogAdminArticles extends YukilogElement {
         </div>
 
         <div class="ctrl-right">
-          <button
-            class="reset-icon-btn is-hidden"
+          <yukilog-button
+            class="is-hidden"
             id="art-reset"
-            type="button"
+            icon
+            size="sm"
+            tone="ghost"
+            pill
             data-tip="${c.resetFilters}"
             data-tip-pos="bottom"
             aria-label="${c.resetFilters}"
           >
             <yukilog-icon name="close" size="14"></yukilog-icon>
-          </button>
+          </yukilog-button>
           <yukilog-button tone="ink" pill data-act="new">
             <yukilog-icon name="plus" size="14"></yukilog-icon>
             ${c.newArticle}
@@ -844,12 +854,6 @@ export class YukilogAdminArticles extends YukilogElement {
 
       <div class="stage-host" id="art-grid-host"></div>
       <footer class="showcase-foot" id="art-foot-host"></footer>
-
-      <yukilog-modal id="art-delete-modal" size="sm" title="${c.deleteTitle}">
-        <p class="delete-msg" id="art-delete-msg"></p>
-        <yukilog-button slot="footer" tone="ghost" data-act="cancel-delete">${COMMON_COPY.actions.cancel}</yukilog-button>
-        <yukilog-button slot="footer" tone="danger" data-act="confirm-delete">${COMMON_COPY.actions.delete}</yukilog-button>
-      </yukilog-modal>
     `;
   }
 
@@ -961,30 +965,6 @@ export class YukilogAdminArticles extends YukilogElement {
 
     this.$('#art-reset')?.addEventListener('click', () => this.#resetFilters(), { signal: this.signal });
     this.$('[data-act="new"]')?.addEventListener('click', () => navigateHash('#/articles/new'), { signal: this.signal });
-
-    const modal = this.$('#art-delete-modal');
-    this.$('[data-act="cancel-delete"]')?.addEventListener(
-      'click',
-      () => {
-        this.#pendingDelete = null;
-        if (modal) modal.open = false;
-      },
-      { signal: this.signal },
-    );
-    this.$('[data-act="confirm-delete"]')?.addEventListener(
-      'click',
-      () => {
-        const target = this.#pendingDelete;
-        this.#pendingDelete = null;
-        if (modal) modal.open = false;
-        if (!target) return;
-        void adminStore.runQuiet(async () => {
-          await adminApi.deleteArticle(target.id);
-          adminStore.removeArticle(target.id);
-        }, COMMON_COPY.status.deleted);
-      },
-      { signal: this.signal },
-    );
   }
 }
 

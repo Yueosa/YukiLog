@@ -55,23 +55,6 @@
   flex: none;
 }
 
-.reset-icon-btn {
-  display: grid;
-  width: 34px;
-  height: 34px;
-  place-items: center;
-  border: 1px solid color-mix(in srgb, var(--yk-color-secondary) 46%, var(--yk-color-border));
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--yk-color-secondary-soft) 72%, var(--yk-color-white));
-  color: var(--yk-color-secondary-strong);
-  transition: background var(--yk-dur-fast) ease, transform var(--yk-dur-fast) ease;
-}
-
-.reset-icon-btn:hover {
-  background: var(--yk-color-secondary-soft);
-  transform: scale(1.05);
-}
-
 /* ===== 响应式自然高度卡片展柜（3 / 2 / 1 列） ===== */
 .stage-host {
   flex: 1 1 auto;
@@ -392,13 +375,6 @@
 
 .foot-spacer {
   justify-self: end;
-}
-
-.delete-msg {
-  margin: 0;
-  font-size: var(--yk-text-sm);
-  line-height: 1.65;
-  color: var(--yk-color-ink-muted);
 }
 
 /* ===== 响应式自适应（3 / 2 / 1 列） ===== */

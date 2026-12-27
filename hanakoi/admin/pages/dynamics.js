@@ -17,6 +17,7 @@ import { animateStagger } from '../../shared/core/motion.js';
 import { navigateHash } from '../../shared/core/router.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
+import { confirmModal } from '../../shared/components/confirm-modal.js';
 import { openImageViewer } from '../../shared/components/image-viewer.js';
 import { toast } from '../../shared/components/toast.js';
 import { adminApi } from '../api/client.js';
@@ -72,7 +73,6 @@ export class YukilogAdminDynamics extends YukilogElement {
   #fitReady = false;
   #pinnedPage = 0;
   #totalPages = 1;
-  #pendingDelete = null;
 
   #applyParams(params, { pinPage = false } = {}) {
     const rawStatus = params.get('status') || '';
@@ -146,7 +146,7 @@ export class YukilogAdminDynamics extends YukilogElement {
       'keydown',
       (e) => {
         if (e.metaKey || e.ctrlKey || e.altKey) return;
-        if (this.$('#dyn-delete-modal')?.open) return;
+        if (document.querySelector('yukilog-confirm-modal[open]')) return;
         const target = e.composedPath?.()[0];
         const tag = target?.tagName || '';
         if (tag === 'INPUT' || tag === 'TEXTAREA' || target?.isContentEditable) return;
@@ -387,10 +387,20 @@ export class YukilogAdminDynamics extends YukilogElement {
     if (resetBtn) resetBtn.classList.toggle('is-hidden', !this.#hasActiveFilters());
   }
 
-  #openDeleteModal(id) {
-    this.#pendingDelete = id;
-    const modal = this.$('#dyn-delete-modal');
-    if (modal) modal.open = true;
+  async #confirmDeleteDynamic(id) {
+    if (!id) return;
+    const c = ADMIN_COPY.dynamics;
+    const ok = await confirmModal({
+      title: c.deleteTitle,
+      message: c.deleteConfirm,
+      confirmText: COMMON_COPY.actions.delete,
+      tone: 'danger',
+    });
+    if (!ok) return;
+    void adminStore.runQuiet(async () => {
+      await adminApi.deleteDynamic(id);
+      adminStore.removeDynamic(id);
+    }, COMMON_COPY.status.deleted);
   }
 
   #bindOpsEvents(scope) {
@@ -434,7 +444,7 @@ export class YukilogAdminDynamics extends YukilogElement {
     }
 
     for (const el of scope.querySelectorAll('[data-del]')) {
-      el.addEventListener('click', () => this.#openDeleteModal(el.dataset.del));
+      el.addEventListener('click', () => void this.#confirmDeleteDynamic(el.dataset.del));
     }
 
     for (const menu of scope.querySelectorAll('yukilog-action-menu[data-share]')) {
@@ -666,16 +676,19 @@ export class YukilogAdminDynamics extends YukilogElement {
         </div>
 
         <div class="ctrl-right">
-          <button
-            class="reset-icon-btn is-hidden"
+          <yukilog-button
+            class="is-hidden"
             id="dyn-reset"
-            type="button"
+            icon
+            size="sm"
+            tone="ghost"
+            pill
             data-tip="${c.resetFilters}"
             data-tip-pos="bottom"
             aria-label="${c.resetFilters}"
           >
             <yukilog-icon name="close" size="14"></yukilog-icon>
-          </button>
+          </yukilog-button>
           <yukilog-button tone="ink" pill data-act="new">
             <yukilog-icon name="plus" size="14"></yukilog-icon>
             ${c.newDynamic}
@@ -685,12 +698,6 @@ export class YukilogAdminDynamics extends YukilogElement {
 
       <div class="stage-host" id="dyn-grid-host"></div>
       <footer class="showcase-foot" id="dyn-foot-host"></footer>
-
-      <yukilog-modal id="dyn-delete-modal" size="sm" title="${c.deleteTitle}">
-        <p class="delete-msg">${c.deleteConfirm}</p>
-        <yukilog-button slot="footer" tone="ghost" data-act="cancel-delete">${COMMON_COPY.actions.cancel}</yukilog-button>
-        <yukilog-button slot="footer" tone="danger" data-act="confirm-delete">${COMMON_COPY.actions.delete}</yukilog-button>
-      </yukilog-modal>
     `;
   }
 
@@ -790,30 +797,6 @@ export class YukilogAdminDynamics extends YukilogElement {
 
     this.$('#dyn-reset')?.addEventListener('click', () => this.#resetFilters(), { signal: this.signal });
     this.$('[data-act="new"]')?.addEventListener('click', () => navigateHash('#/dynamics/new'), { signal: this.signal });
-
-    const modal = this.$('#dyn-delete-modal');
-    this.$('[data-act="cancel-delete"]')?.addEventListener(
-      'click',
-      () => {
-        this.#pendingDelete = null;
-        if (modal) modal.open = false;
-      },
-      { signal: this.signal },
-    );
-    this.$('[data-act="confirm-delete"]')?.addEventListener(
-      'click',
-      () => {
-        const id = this.#pendingDelete;
-        this.#pendingDelete = null;
-        if (modal) modal.open = false;
-        if (!id) return;
-        void adminStore.runQuiet(async () => {
-          await adminApi.deleteDynamic(id);
-          adminStore.removeDynamic(id);
-        }, COMMON_COPY.status.deleted);
-      },
-      { signal: this.signal },
-    );
   }
 }
 

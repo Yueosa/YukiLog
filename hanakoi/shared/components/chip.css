@@ -1,0 +1,191 @@
+:host {
+  display: inline-flex;
+  flex: none;
+  vertical-align: middle;
+}
+
+:host([disabled]) {
+  pointer-events: none;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--yk-space-1-5);
+  margin: 0;
+  padding: var(--yk-space-1-5) var(--yk-space-3-5);
+  border: 1px solid var(--yk-color-border);
+  border-radius: var(--yk-radius-pill);
+  background: var(--yk-color-surface);
+  color: var(--yk-color-ink-muted);
+  font: inherit;
+  font-size: var(--yk-text-sm);
+  font-weight: 500;
+  line-height: var(--yk-leading-tight);
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition:
+    background var(--yk-dur-fast) var(--yk-ease-out),
+    border-color var(--yk-dur-fast) var(--yk-ease-out),
+    color var(--yk-dur-fast) var(--yk-ease-out),
+    box-shadow var(--yk-dur-fast) var(--yk-ease-out),
+    transform var(--yk-dur-fast) var(--yk-ease-out);
+}
+
+.chip.size-sm {
+  gap: var(--yk-space-1-5);
+  padding: var(--yk-space-1) var(--yk-space-2-5);
+  font-size: var(--yk-text-xs);
+}
+
+.chip.size-xs {
+  gap: var(--yk-space-1);
+  padding: 2px var(--yk-space-2);
+  font-size: var(--yk-text-2xs);
+}
+
+.chip:hover:not(:disabled):not(.is-active) {
+  transform: translateY(-1px);
+  box-shadow: var(--yk-shadow-xs);
+}
+
+.chip.is-removable:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: var(--yk-shadow-xs);
+}
+
+.chip:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.chip:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* 默认柔和夜航胶囊 */
+.tone-default {
+  border-color: var(--yk-color-border);
+  background: var(--yk-color-surface-subtle);
+  color: var(--yk-color-ink-muted);
+}
+
+.tone-default:hover:not(:disabled):not(.is-active) {
+  border-color: var(--yk-color-primary);
+  background: var(--yk-color-primary-soft);
+  color: var(--yk-color-primary-strong);
+}
+
+.tone-default.is-active {
+  border-color: var(--chip-active-border, var(--yk-color-ink));
+  background: var(--chip-active-bg, var(--yk-color-ink));
+  color: var(--yk-color-white);
+  font-weight: 600;
+}
+
+/* 深墨胶囊（适配带弹簧滑块或高对比筛选条） */
+.tone-ink {
+  border-color: var(--yk-color-border);
+  background: color-mix(in srgb, var(--yk-color-white) 88%, transparent);
+  color: var(--yk-color-ink-muted);
+}
+
+.tone-ink:hover:not(:disabled):not(.is-active) {
+  border-color: var(--yk-color-primary);
+  color: var(--yk-color-primary-strong);
+}
+
+.tone-ink.is-active {
+  border-color: var(--chip-active-border, var(--yk-color-ink));
+  background: var(--chip-active-bg, var(--yk-color-ink));
+  color: var(--yk-color-white);
+  font-weight: 600;
+}
+
+/* 冰蓝主色胶囊 */
+.tone-primary {
+  border-color: color-mix(in srgb, var(--yk-color-primary) 42%, var(--yk-color-border));
+  background: var(--yk-color-primary-soft);
+  color: var(--yk-color-primary-strong);
+  font-weight: 600;
+}
+
+.tone-primary:hover:not(:disabled):not(.is-active) {
+  border-color: var(--yk-color-primary-strong);
+  background: color-mix(in srgb, var(--yk-color-primary) 20%, var(--yk-color-primary-soft));
+}
+
+.tone-primary.is-active {
+  border-color: var(--chip-active-border, var(--yk-color-primary-strong));
+  background: var(--chip-active-bg, var(--yk-color-primary-strong));
+  color: var(--yk-color-white);
+  font-weight: 600;
+}
+
+/* 樱粉次色胶囊 */
+.tone-secondary {
+  border-color: color-mix(in srgb, var(--yk-color-secondary) 55%, var(--yk-color-border));
+  background: var(--yk-color-secondary-soft);
+  color: var(--yk-color-secondary-strong);
+  font-weight: 600;
+}
+
+.tone-secondary:hover:not(:disabled):not(.is-active) {
+  border-color: var(--yk-color-secondary-strong);
+  background: color-mix(in srgb, var(--yk-color-secondary) 20%, var(--yk-color-secondary-soft));
+}
+
+.tone-secondary.is-active {
+  border-color: var(--chip-active-border, var(--yk-color-secondary-strong));
+  background: var(--chip-active-bg, var(--yk-color-secondary-strong));
+  color: var(--yk-color-white);
+  font-weight: 600;
+}
+
+.label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--yk-space-1);
+  min-width: 0;
+}
+
+.count {
+  font-family: var(--yk-font-mono);
+  font-size: var(--yk-text-xs);
+  font-weight: 600;
+  opacity: 0.72;
+}
+
+.size-sm .count,
+.size-xs .count {
+  font-size: var(--yk-text-2xs);
+}
+
+.is-active .count {
+  opacity: 0.86;
+}
+
+.remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: 1px;
+  font-size: var(--yk-text-sm);
+  font-weight: 600;
+  line-height: 1;
+  opacity: 0.68;
+  transition:
+    opacity var(--yk-dur-fast) var(--yk-ease-out),
+    transform var(--yk-dur-fast) var(--yk-ease-out);
+}
+
+.size-xs .remove {
+  font-size: var(--yk-text-xs);
+}
+
+.chip:hover:not(:disabled) .remove {
+  opacity: 1;
+  transform: scale(1.08);
+}

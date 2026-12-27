@@ -19,7 +19,6 @@ import {
 import { parseQuery } from '../../shared/core/router.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
-import { paletteFor } from '../../shared/components/cover.js';
 import { toast } from '../../shared/components/toast.js';
 import { publicApi } from '../api/client.js';
 
@@ -108,6 +107,9 @@ export class YukilogPageFriends extends YukilogElement {
     if (pageEl) pageEl.classList.toggle('no-head-bg', !bg);
     if (head) head.setAttribute('bg', bg);
     if (stat) stat.textContent = PUBLIC_COPY.friends.totalStat(this.#items.length);
+    for (const btn of this.$$('.wander-btn')) {
+      btn.setAttribute('tone', bg ? 'secondary' : 'ink');
+    }
     if (wanderBtn) wanderBtn.disabled = !this.#items.length;
   }
 
@@ -118,7 +120,7 @@ export class YukilogPageFriends extends YukilogElement {
 
   #syncSubmitState() {
     const btn = this.$('.apply-submit');
-    if (btn) btn.disabled = this.#submitting;
+    if (btn) btn.loading = this.#submitting;
   }
 
   #syncFormInputs() {
@@ -141,10 +143,7 @@ export class YukilogPageFriends extends YukilogElement {
     renderInto(
       host,
       html`
-        <span class="friend-avatar" style="background:${paletteFor(myTitle)}">
-          ${myTitle.slice(0, 1)}
-          ${myAvatar ? html`<img src="${myAvatar}" alt="${myTitle}" data-fallback-img>` : ''}
-        </span>
+        <yukilog-avatar class="friend-avatar" name="${myTitle}" src="${myAvatar}" size="44"></yukilog-avatar>
         <div class="friend-copy">
           <div class="my-title">${myTitle}</div>
           <span class="my-url">${myOrigin}</span>
@@ -152,7 +151,6 @@ export class YukilogPageFriends extends YukilogElement {
         </div>
       `,
     );
-    host.querySelector('img[data-fallback-img]')?.addEventListener('error', (e) => e.currentTarget.remove(), { once: true });
   }
 
   #syncPartition() {
@@ -311,10 +309,7 @@ export class YukilogPageFriends extends YukilogElement {
           ${slice.map(
             (item) => html`
               <a class="friend-card" href="${item.url}" target="_blank" rel="noopener noreferrer">
-                <span class="friend-avatar" style="background:${paletteFor(item.name)}">
-                  ${item.name.slice(0, 1)}
-                  ${item.avatarUrl ? html`<img src="${item.avatarUrl}" alt="${item.name}" loading="lazy" data-fallback-img>` : ''}
-                </span>
+                <yukilog-avatar class="friend-avatar" name="${item.name}" src="${item.avatarUrl || ''}" size="54"></yukilog-avatar>
                 <div class="friend-copy">
                   <div class="friend-head">
                     <h3><span>${item.name}</span></h3>
@@ -329,10 +324,6 @@ export class YukilogPageFriends extends YukilogElement {
         </div>
       `,
     );
-
-    for (const img of gridHost.querySelectorAll('img[data-fallback-img]')) {
-      img.addEventListener('error', () => img.remove(), { once: true, signal: this.signal });
-    }
 
     if (animate && !isReducedMotion()) {
       animateStagger(gridHost.querySelectorAll('.friend-card'), {
@@ -415,10 +406,7 @@ export class YukilogPageFriends extends YukilogElement {
     renderInto(
       box,
       html`
-        <span class="friend-avatar" style="background:${paletteFor(name)}">
-          ${name.slice(0, 1)}
-          ${avatar ? html`<img src="${avatar}" alt="" data-fallback-img>` : ''}
-        </span>
+        <yukilog-avatar class="friend-avatar" name="${name}" src="${avatar}" size="42"></yukilog-avatar>
         <div class="friend-copy">
           <div class="my-title">${name}</div>
           <span class="my-url">${host}</span>
@@ -427,7 +415,6 @@ export class YukilogPageFriends extends YukilogElement {
         <span class="preview-tag">${c.previewTag}</span>
       `,
     );
-    box.querySelector('img[data-fallback-img]')?.addEventListener('error', (e) => e.currentTarget.remove(), { once: true });
   }
 
   async #apply(event) {
@@ -471,14 +458,14 @@ export class YukilogPageFriends extends YukilogElement {
         <yukilog-page-head kicker="${c.kicker}" title="${c.title}" lead="${c.lead}" bg="${bg}" compact ${this.#revealed ? '' : 'staged'}>
           <span slot="top-right" class="head-stat" id="friends-total-stat">${c.totalStat(this.#items.length)}</span>
           <div slot="bottom-right" class="head-actions">
-            <button type="button" class="wander-btn mobile-apply-btn" data-act="open-drawer">
+            <yukilog-button class="wander-btn mobile-apply-btn" tone="${bg ? 'secondary' : 'ink'}" pill data-act="open-drawer">
               <yukilog-icon name="plus" size="14"></yukilog-icon>
               <span>${c.exchangeButton}</span>
-            </button>
-            <button type="button" class="wander-btn" data-act="wander" ${this.#items.length ? '' : 'disabled'}>
+            </yukilog-button>
+            <yukilog-button class="wander-btn" tone="${bg ? 'secondary' : 'ink'}" pill data-act="wander" ${this.#items.length ? '' : 'disabled'}>
               <yukilog-icon name="shuffle" size="14"></yukilog-icon>
               <span>${c.randomVisit}</span>
-            </button>
+            </yukilog-button>
           </div>
         </yukilog-page-head>
 
@@ -496,12 +483,13 @@ export class YukilogPageFriends extends YukilogElement {
               <div class="side-head">
                 <h2>${c.siteCardTitle}</h2>
                 <div class="side-head-actions">
-                  <button type="button" class="copy-site-btn" data-act="copy-site">
-                    <yukilog-icon name="copy" size="12"></yukilog-icon>${c.copyCardBtn}
-                  </button>
-                  <button type="button" class="drawer-close" data-act="close-drawer" aria-label="${COMMON_COPY.actions.close}">
+                  <yukilog-button size="xs" tone="secondary" pill data-act="copy-site">
+                    <yukilog-icon name="copy" size="12"></yukilog-icon>
+                    <span>${c.copyCardBtn}</span>
+                  </yukilog-button>
+                  <yukilog-button class="drawer-close" icon size="xs" tone="ghost" pill data-act="close-drawer" aria-label="${COMMON_COPY.actions.close}">
                     <yukilog-icon name="close" size="15"></yukilog-icon>
-                  </button>
+                  </yukilog-button>
                 </div>
               </div>
               <div class="my-card" id="my-card-host"></div>
@@ -514,13 +502,13 @@ export class YukilogPageFriends extends YukilogElement {
 
               <div class="preview-box" id="apply-preview"></div>
 
-              <form class="apply-form" id="friend-form">
-                <input data-ff="name" placeholder="${c.placeholderName}" required value="${this.#form.name}">
-                <input type="url" data-ff="url" placeholder="${c.placeholderUrl}" required value="${this.#form.url}">
-                <input type="email" data-ff="email" placeholder="${c.placeholderEmail}" required value="${this.#form.email}">
-                <input type="url" data-ff="avatar_url" placeholder="${c.placeholderAvatar}" value="${this.#form.avatar_url}">
-                <textarea class="wide" rows="2" data-ff="description" placeholder="${c.placeholderDesc}">${this.#form.description}</textarea>
-                <button type="submit" class="apply-submit" ${this.#submitting ? 'disabled' : ''}>${c.submit}</button>
+              <form class="apply-form" id="friend-form" novalidate>
+                <yukilog-input data-ff="name" placeholder="${c.placeholderName}" required value="${this.#form.name}"></yukilog-input>
+                <yukilog-input type="url" data-ff="url" placeholder="${c.placeholderUrl}" required value="${this.#form.url}"></yukilog-input>
+                <yukilog-input type="email" data-ff="email" placeholder="${c.placeholderEmail}" required value="${this.#form.email}"></yukilog-input>
+                <yukilog-input type="url" data-ff="avatar_url" placeholder="${c.placeholderAvatar}" value="${this.#form.avatar_url}"></yukilog-input>
+                <yukilog-textarea class="wide" rows="2" data-ff="description" placeholder="${c.placeholderDesc}" value="${this.#form.description}"></yukilog-textarea>
+                <yukilog-button type="submit" class="apply-submit wide" tone="ink" pill full ${this.#submitting ? 'loading' : ''}>${c.submit}</yukilog-button>
               </form>
               <p class="apply-note">${c.applyNote}</p>
             </section>
@@ -553,7 +541,7 @@ export class YukilogPageFriends extends YukilogElement {
     if (form) {
       for (const key of ['name', 'url', 'email', 'avatar_url', 'description']) {
         form.querySelector(`[data-ff="${key}"]`)?.addEventListener('input', (e) => {
-          this.#form[key] = e.target.value;
+          this.#form[key] = e.detail?.value ?? '';
           this.#syncPreviewCard();
         }, { signal: this.signal });
       }
