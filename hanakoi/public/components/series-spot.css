@@ -12,21 +12,21 @@
   width: 100%;
   height: var(--yk-series-h, 100%);
   min-height: 256px;
-  padding: 18px 22px 20px;
+  padding: var(--yk-space-5) var(--yk-space-6) var(--yk-space-5);
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--yk-color-primary) 30%, var(--yk-color-border));
-  border-radius: 20px;
+  border-radius: var(--yk-radius-lg);
   background: var(--yk-color-sidebar-bg);
-  color: #ffffff;
+  color: var(--yk-color-white);
   user-select: none;
   -webkit-user-select: none;
   -webkit-user-drag: none;
   -webkit-tap-highlight-color: transparent;
-  box-shadow: 0 12px 30px -18px rgb(20 34 48 / 38%);
+  box-shadow: 0 12px 30px -18px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 38%, transparent);
   transition:
-    transform 320ms cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 320ms ease,
-    border-color 320ms ease;
+    transform var(--yk-dur-normal) var(--yk-ease-wave),
+    box-shadow var(--yk-dur-normal) ease,
+    border-color var(--yk-dur-normal) ease;
 }
 
 /* 首页精选紧凑横幅模式：高度克制在 256~292px，绝不霸屏 */
@@ -37,7 +37,7 @@
 .poster:hover {
   transform: translateY(-4px);
   border-color: color-mix(in srgb, var(--yk-color-primary) 65%, var(--yk-color-secondary));
-  box-shadow: 0 24px 48px -20px rgb(28 52 76 / 46%);
+  box-shadow: 0 24px 48px -20px color-mix(in srgb, var(--yk-color-hero-bg-top) 46%, transparent);
 }
 
 .poster:active {
@@ -53,7 +53,7 @@
   object-fit: cover;
   object-position: center 32%;
   z-index: 0;
-  transition: transform 620ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform calc(var(--yk-dur-slow) * 1.48) var(--yk-ease-wave);
 }
 
 .poster:hover .poster-bg {
@@ -67,10 +67,10 @@
   z-index: 1;
   background: linear-gradient(
     180deg,
-    rgb(10 18 28 / 22%) 0%,
-    rgb(10 18 28 / 8%) 30%,
-    rgb(12 20 32 / 48%) 62%,
-    rgb(10 18 28 / 88%) 100%
+    color-mix(in srgb, var(--yk-color-ink) 22%, transparent) 0%,
+    color-mix(in srgb, var(--yk-color-ink) 8%, transparent) 30%,
+    color-mix(in srgb, var(--yk-color-hero-bg-bottom) 48%, transparent) 62%,
+    color-mix(in srgb, var(--yk-color-ink) 88%, transparent) 100%
   );
   pointer-events: none;
 }
@@ -85,65 +85,72 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: var(--yk-space-2-5);
 }
 
 .badge {
   display: inline-flex;
   align-items: center;
-  padding: 5px 13px;
-  border: 1px solid rgb(255 255 255 / 26%);
-  border-radius: 999px;
-  background: rgb(14 22 34 / 58%);
+  min-width: 0;
+  max-width: 100%;
+  padding: var(--yk-space-1-5) var(--yk-space-3-5);
+  border: 1px solid color-mix(in srgb, var(--yk-color-white) 26%, transparent);
+  border-radius: var(--yk-radius-pill);
+  background: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 58%, transparent);
   backdrop-filter: blur(10px);
-  color: #ffffff;
-  font-size: 11.5px;
+  color: var(--yk-color-white);
+  font-size: var(--yk-text-xs);
   font-weight: 600;
   letter-spacing: 0.08em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .date-chip {
-  padding: 5px 12px;
-  border: 1px solid rgb(255 255 255 / 24%);
-  border-radius: 999px;
-  background: rgb(14 22 34 / 58%);
+  flex: none;
+  padding: var(--yk-space-1-5) var(--yk-space-3);
+  border: 1px solid color-mix(in srgb, var(--yk-color-white) 24%, transparent);
+  border-radius: var(--yk-radius-pill);
+  background: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 58%, transparent);
   backdrop-filter: blur(10px);
-  color: #ffffff;
+  color: var(--yk-color-white);
   font-family: var(--yk-font-mono);
-  font-size: 11px;
+  font-size: var(--yk-text-xs);
   font-weight: 500;
   letter-spacing: 0.06em;
+  white-space: nowrap;
 }
 
 .poster-bottom {
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 28px;
+  gap: var(--yk-space-8);
 }
 
 .copy {
   min-width: 0;
   flex: 1;
-  padding-right: 6px;
+  padding-right: var(--yk-space-1-5);
 }
 
 h3 {
   margin: 0;
   font-family: var(--yk-font-serif);
-  font-size: clamp(20px, 2vw, 26px);
+  font-size: clamp(var(--yk-text-lg), 2vw, var(--yk-text-2xl));
   font-weight: 700;
   line-height: 1.35;
-  color: #ffffff;
-  text-shadow: 0 2px 16px rgb(0 0 0 / 38%);
+  color: var(--yk-color-white);
+  text-shadow: 0 2px 16px color-mix(in srgb, var(--yk-color-ink) 38%, transparent);
 }
 
 h3 span {
-  background-image: linear-gradient(#ffffff, #ffffff);
+  background-image: linear-gradient(var(--yk-color-white), var(--yk-color-white));
   background-repeat: no-repeat;
   background-size: 0 1.5px;
   background-position: 0 97%;
-  transition: background-size 380ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: background-size var(--yk-dur-slow) var(--yk-ease-wave);
 }
 
 .poster:hover h3 span {
@@ -151,38 +158,38 @@ h3 span {
 }
 
 .summary {
-  margin: 6px 0 0;
-  color: rgb(238 243 248 / 86%);
-  font-size: 13.5px;
+  margin: var(--yk-space-1-5) 0 0;
+  color: color-mix(in srgb, var(--yk-color-ink-inverse) 86%, transparent);
+  font-size: var(--yk-text-sm);
   line-height: 1.7;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  text-shadow: 0 1px 10px rgb(0 0 0 / 35%);
+  text-shadow: 0 1px 10px color-mix(in srgb, var(--yk-color-ink) 35%, transparent);
 }
 
 .cta {
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 9px 20px;
-  border-radius: 999px;
-  background: #ffffff;
+  gap: var(--yk-space-1-5);
+  padding: var(--yk-space-2-5) var(--yk-space-5);
+  border-radius: var(--yk-radius-pill);
+  background: var(--yk-color-white);
   color: var(--yk-color-ink);
-  font-size: 13px;
+  font-size: var(--yk-text-sm);
   font-weight: 700;
-  box-shadow: 0 8px 20px rgb(0 0 0 / 22%);
+  box-shadow: 0 8px 20px color-mix(in srgb, var(--yk-color-ink) 22%, transparent);
   transition:
-    background 220ms ease,
-    color 220ms ease,
-    transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    background var(--yk-dur-normal) ease,
+    color var(--yk-dur-normal) ease,
+    transform var(--yk-dur-normal) var(--yk-ease-wave);
 }
 
 .poster:hover .cta {
   background: var(--yk-color-primary);
-  color: #ffffff;
+  color: var(--yk-color-white);
   transform: translateX(3px);
 }
 
@@ -190,7 +197,7 @@ h3 span {
 :host([orientation='portrait']:not([variant='banner'])) .poster-bottom {
   flex-direction: column;
   align-items: flex-start;
-  gap: 12px;
+  gap: var(--yk-space-3);
 }
 
 :host([orientation='portrait']:not([variant='banner'])) .poster-bg {
@@ -198,9 +205,20 @@ h3 span {
 }
 
 @media (max-width: 720px) {
+  .poster {
+    padding: var(--yk-space-4);
+  }
+
+  .badge,
+  .date-chip {
+    padding: var(--yk-space-1) var(--yk-space-2-5);
+    font-size: var(--yk-text-2xs);
+    letter-spacing: 0.03em;
+  }
+
   .poster-bottom {
     flex-direction: column;
     align-items: flex-start;
-    gap: 12px;
+    gap: var(--yk-space-3);
   }
 }
