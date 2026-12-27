@@ -69,7 +69,12 @@ export class YukilogEditor extends YukilogElement {
     this.#scheduleOverlayRender();
   }
 
-  focus() {
+  focus({ preventScroll = false } = {}) {
+    const contentDom = this.#instance?.view?.contentDOM;
+    if (preventScroll && contentDom) {
+      contentDom.focus({ preventScroll: true });
+      return;
+    }
     this.#instance?.focus();
   }
 
@@ -159,7 +164,20 @@ export class YukilogEditor extends YukilogElement {
     this.#scheduleOverlayRender();
   }
 
-  /** 读取当前编辑区纵向滚动比例（0–1），用于写作 ↔ 预览滚动联动。 */
+  /** 读取当前编辑区纵向像素滚动偏移，用于切换预览后原位还原写作视口。 */
+  getScrollTop() {
+    const scroller = this.#instance?.view?.scrollDOM;
+    return scroller ? scroller.scrollTop : 0;
+  }
+
+  /** 还原编辑区纵向像素滚动偏移。 */
+  setScrollTop(top) {
+    const scroller = this.#instance?.view?.scrollDOM;
+    if (!scroller || !Number.isFinite(top)) return;
+    scroller.scrollTop = Math.max(0, Math.round(top));
+  }
+
+  /** 读取当前编辑区纵向滚动比例（0–1），用于写作 → 预览滚动定位。 */
   getScrollRatio() {
     const scroller = this.#instance?.view?.scrollDOM;
     if (!scroller) return 0;

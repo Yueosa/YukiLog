@@ -72,19 +72,82 @@ function addUsage(usageMap, refMap, mediaId, category, refText) {
   }
 }
 
+function mediaReferenceNeedles(item) {
+  const out = [];
+  for (const candidate of [
+    item?.url,
+    item?.card_url,
+    item?.thumb_url,
+    item?.storage_key ? `/media/${item.storage_key}` : '',
+  ]) {
+    if (candidate && !out.includes(candidate)) out.push(candidate);
+  }
+  return out;
+}
+
 /**
  * 为媒体列表附加上下文用途元数据（返回浅克隆数组，不污染原始 store 项）：
- * - _usages: string[]（可能包含多个用途，未使用时为 ['unused']）
+ * - _usages: string[]（可能包含多个用途，未使用时为 ['unused']；传入 currentDoc 时命中项会含 'current_doc'）
+ * - _inCurrentDoc: boolean（当前编辑草稿/文档是否直接引用了该媒体）
+ * - _hasCurrentDocContext: boolean（是否处于文章/动态编辑上下文，供选择器按需展示「本文引用」筛选）
+ * - _currentDocLabel: string（当前上下文筛选与角标展示文案，如「本文引用」/「本条引用」）
  * - _primaryCategory: string（主用途键）
  * - _primaryLabel: string（主用途中文名）
  * - _refs: string[]（人类可读引用清单）
+ *
+ * @param {Array} mediaList
+ * @param {object} store
+ * @param {{ kind: 'article' | 'dynamic', id?: string | null, title?: string, body?: string, coverMediaId?: string | null, mediaIds?: string[] } | null} [currentDoc]
  */
-export function classifyMediaList(mediaList, store) {
+export function classifyMediaList(mediaList, store, currentDoc = null) {
   const list = Array.isArray(mediaList) ? mediaList : [];
   const usageMap = new Map();
   const refMap = new Map();
 
   const u = ADMIN_COPY.media.usageLabels;
+  const docKind =
+    currentDoc?.kind === 'article' || currentDoc?.kind === 'dynamic' ? currentDoc.kind : '';
+  const hasCurrentDoc = Boolean(docKind);
+  const currentDocId = hasCurrentDoc && currentDoc?.id ? String(currentDoc.id) : '';
+  const currentDocLabel =
+    docKind === 'dynamic' ? categoryLabel('current_dynamic') : categoryLabel('current_doc');
+  const currentDocIds = new Set();
+
+  // 优先扫描当前正在编辑的实时草稿（并跳过 store 中同 ID 的旧持久化快照），
+  // 确保未保存草稿里新插入的媒体不会被误判为「未使用」，移出草稿的媒体也能实时回到「未使用」。
+  if (docKind === 'article') {
+    if (currentDoc.coverMediaId) {
+      currentDocIds.add(currentDoc.coverMediaId);
+      addUsage(usageMap, refMap, currentDoc.coverMediaId, 'article_cover', u.currentArticleCover);
+    }
+    const liveBody = String(currentDoc.body || '');
+    if (liveBody) {
+      for (const item of list) {
+        const needles = mediaReferenceNeedles(item);
+        if (needles.length && needles.some((needle) => liveBody.includes(needle))) {
+          currentDocIds.add(item.id);
+          addUsage(usageMap, refMap, item.id, 'inline', u.currentArticleBody);
+        }
+      }
+    }
+  } else if (docKind === 'dynamic') {
+    for (const mid of Array.isArray(currentDoc.mediaIds) ? currentDoc.mediaIds : []) {
+      if (!mid) continue;
+      currentDocIds.add(mid);
+      addUsage(usageMap, refMap, mid, 'dynamic', u.currentDynamicMedia);
+    }
+    const liveBody = String(currentDoc.body || '');
+    if (liveBody) {
+      for (const item of list) {
+        const needles = mediaReferenceNeedles(item);
+        if (needles.length && needles.some((needle) => liveBody.includes(needle))) {
+          currentDocIds.add(item.id);
+          addUsage(usageMap, refMap, item.id, 'inline', u.currentDynamicBody);
+        }
+      }
+    }
+  }
+
   const settings = store?.settings;
   if (settings) {
     const heroList = Array.isArray(settings.heroBackgroundMediaIds) ? settings.heroBackgroundMediaIds : [];
@@ -101,6 +164,7 @@ export function classifyMediaList(mediaList, store) {
   }
 
   for (const art of store?.articles || []) {
+    if (docKind === 'article' && currentDocId && String(art.id) === currentDocId) continue;
     if (art.cover_media_id) {
       addUsage(usageMap, refMap, art.cover_media_id, 'article_cover', u.articleCover(art.title));
     }
@@ -113,6 +177,7 @@ export function classifyMediaList(mediaList, store) {
   }
 
   for (const dyn of store?.dynamics || []) {
+    if (docKind === 'dynamic' && currentDocId && String(dyn.id) === currentDocId) continue;
     const snippet = String(dyn.content_markdown || '').replace(/\s+/g, ' ').slice(0, 18);
     for (const m of dyn.media || []) {
       addUsage(usageMap, refMap, m.id, 'dynamic', u.dynamicMedia(snippet || dyn.id.slice(0, 8)));
@@ -128,9 +193,11 @@ export function classifyMediaList(mediaList, store) {
   // 扫描文章与动态正文里的本地 /media/... 引用，避免把正文插图误判为“未使用”
   const inlineCorpus = [];
   for (const art of store?.articles || []) {
+    if (docKind === 'article' && currentDocId && String(art.id) === currentDocId) continue;
     if (art.body_markdown) inlineCorpus.push({ text: art.body_markdown, label: u.articleBody(art.title) });
   }
   for (const dyn of store?.dynamics || []) {
+    if (docKind === 'dynamic' && currentDocId && String(dyn.id) === currentDocId) continue;
     if (dyn.content_markdown) {
       const snippet = dyn.content_markdown.replace(/\s+/g, ' ').slice(0, 18);
       inlineCorpus.push({ text: dyn.content_markdown, label: u.dynamicBody(snippet) });
@@ -139,10 +206,10 @@ export function classifyMediaList(mediaList, store) {
 
   if (inlineCorpus.length) {
     for (const item of list) {
-      const needles = [item.url, item.card_url, item.thumb_url].filter(Boolean);
+      const needles = mediaReferenceNeedles(item);
       if (!needles.length) continue;
       for (const entry of inlineCorpus) {
-        if (needles.some((u) => entry.text.includes(u))) {
+        if (needles.some((needle) => entry.text.includes(needle))) {
           addUsage(usageMap, refMap, item.id, 'inline', entry.label);
         }
       }
@@ -244,11 +311,16 @@ export function classifyMediaList(mediaList, store) {
   let nextConfirmedGroup = 1;
 
   return list.map((item, idx) => {
+    const inCurrentDoc = currentDocIds.has(item.id);
     const found = usageMap.get(item.id);
-    const ordered = found
-      ? MEDIA_GROUP_ORDER.filter((key) => found.has(key))
-      : ['unused'];
+    const baseOrdered = found ? MEDIA_GROUP_ORDER.filter((key) => found.has(key)) : [];
+    const ordered = inCurrentDoc
+      ? ['current_doc', ...baseOrdered]
+      : baseOrdered.length
+        ? baseOrdered
+        : ['unused'];
     const primary = ordered[0] || 'unused';
+    const primaryLabel = primary === 'current_doc' ? currentDocLabel : categoryLabel(primary);
     const refs = refMap.get(item.id) || [];
     const peers = peersByIdx.get(idx) || [];
     if (peers.length > 1) {
@@ -270,9 +342,12 @@ export function classifyMediaList(mediaList, store) {
     return {
       ...item,
       _usages: ordered,
-      _isUsed: Boolean(found),
+      _isUsed: Boolean(found) || inCurrentDoc,
+      _inCurrentDoc: inCurrentDoc,
+      _hasCurrentDocContext: hasCurrentDoc,
+      _currentDocLabel: hasCurrentDoc ? currentDocLabel : '',
       _primaryCategory: primary,
-      _primaryLabel: categoryLabel(primary),
+      _primaryLabel: primaryLabel,
       _refs: refs,
       _similarPeers: peers,
       _similarCluster: cluster,

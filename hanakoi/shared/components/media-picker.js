@@ -23,6 +23,7 @@ import './icon.js';
 const CATEGORY_ORDER = Object.freeze([
   'all',
   'unused',
+  'current_doc',
   'used',
   'hero',
   'masthead',
@@ -221,6 +222,9 @@ export class YukilogMediaPicker extends YukilogElement {
       );
       if (items.length) {
         const existingById = new Map(this.#media.map((m) => [m.id, m]));
+        const hasUsageMeta = this.#media.some((m) => Array.isArray(m._usages));
+        const hasCurrentDoc = this.#media.some((m) => m._hasCurrentDocContext);
+        const currentDocLabel = this.#media.find((m) => m._currentDocLabel)?._currentDocLabel || '';
         const uploadedIds = new Set(items.map((m) => m.id));
         const mergedFront = items.map((item) => {
           const existing = existingById.get(item.id);
@@ -230,9 +234,25 @@ export class YukilogMediaPicker extends YukilogElement {
               ...item,
               _usages: existing._usages,
               _isUsed: existing._isUsed,
+              _inCurrentDoc: existing._inCurrentDoc,
+              _hasCurrentDocContext: existing._hasCurrentDocContext,
+              _currentDocLabel: existing._currentDocLabel,
               _primaryCategory: existing._primaryCategory,
               _primaryLabel: existing._primaryLabel,
               _refs: existing._refs,
+            };
+          }
+          if (hasUsageMeta && !Array.isArray(item._usages)) {
+            return {
+              ...item,
+              _usages: ['unused'],
+              _isUsed: false,
+              _inCurrentDoc: false,
+              _hasCurrentDocContext: hasCurrentDoc,
+              _currentDocLabel: currentDocLabel,
+              _primaryCategory: 'unused',
+              _primaryLabel: ADMIN_COPY.media.categories.unused,
+              _refs: [],
             };
           }
           return item;
@@ -295,6 +315,9 @@ export class YukilogMediaPicker extends YukilogElement {
     if (!hasUsageMeta) return [];
 
     const labels = ADMIN_COPY.media.categories;
+    const hasCurrentDoc = base.some((item) => item._hasCurrentDocContext);
+    const currentDocLabel =
+      base.find((item) => item._currentDocLabel)?._currentDocLabel || labels.current_doc;
     const counts = new Map();
     for (const key of CATEGORY_ORDER) counts.set(key, 0);
     counts.set('all', base.length);
@@ -310,9 +333,15 @@ export class YukilogMediaPicker extends YukilogElement {
 
     return CATEGORY_ORDER.map((key) => ({
       key,
-      label: labels[key] || key,
+      label: key === 'current_doc' ? currentDocLabel : labels[key] || key,
       count: counts.get(key) || 0,
-    })).filter((opt) => opt.key === 'all' || opt.key === 'unused' || opt.count > 0);
+    })).filter(
+      (opt) =>
+        opt.key === 'all' ||
+        opt.key === 'unused' ||
+        (opt.key === 'current_doc' && hasCurrentDoc) ||
+        (opt.key !== 'current_doc' && opt.count > 0),
+    );
   }
 
   #syncFooter() {
@@ -340,7 +369,7 @@ export class YukilogMediaPicker extends YukilogElement {
             ${catOpts.map(
               (opt) => html`
                 <button
-                  class="cat-pill ${this.#category === opt.key ? 'is-active' : ''} ${opt.key === 'unused' ? 'is-unused' : ''} ${opt.key === 'used' ? 'is-used' : ''}"
+                  class="cat-pill ${this.#category === opt.key ? 'is-active' : ''} ${opt.key === 'unused' ? 'is-unused' : ''} ${opt.key === 'current_doc' ? 'is-current' : ''} ${opt.key === 'used' ? 'is-used' : ''}"
                   type="button"
                   data-cat="${opt.key}"
                 >
@@ -415,9 +444,15 @@ export class YukilogMediaPicker extends YukilogElement {
             const zoomIdx = zoomIndexById.get(item.id);
             const badgeLabel = item._primaryLabel || '';
             const isUnused = item._primaryCategory === 'unused';
+            const isCurrentDoc = item._primaryCategory === 'current_doc';
             const refs = Array.isArray(item._refs) ? item._refs : [];
             const refSummary = refs.length ? refs.join(' · ') : '';
-            const extraCount = Math.max(0, (item._usages?.length || 1) - 1);
+            const semanticUsages = Array.isArray(item._usages)
+              ? item._usages.filter((u) => u !== 'current_doc')
+              : [];
+            const extraCount = isCurrentDoc
+              ? Math.max(0, semanticUsages.length - 1)
+              : Math.max(0, (item._usages?.length || 1) - 1);
             return html`
               <div class="item ${selected ? 'is-selected' : ''} ${!isUnused ? 'is-used' : ''}" role="button" tabindex="0" data-id="${item.id}">
                 <div class="thumb-wrap ${isAudio ? 'is-audio' : isVideo ? 'is-video' : ''}">
@@ -444,7 +479,7 @@ export class YukilogMediaPicker extends YukilogElement {
                           `
                       : html`<img class="thumb" src="${src}" alt="${item.original_name}" loading="lazy">`}
                   ${badgeLabel
-                    ? html`<span class="usage-chip ${isUnused ? 'is-unused' : ''}" ${refSummary ? html`data-tip="${refSummary}" data-tip-pos="bottom"` : ''}>${badgeLabel}${extraCount ? ` +${extraCount}` : ''}</span>`
+                    ? html`<span class="usage-chip ${isUnused ? 'is-unused' : isCurrentDoc ? 'is-current' : ''}" ${refSummary ? html`data-tip="${refSummary}" data-tip-pos="bottom"` : ''}>${badgeLabel}${extraCount ? ` +${extraCount}` : ''}</span>`
                     : ''}
                   ${isAudio
                     ? html`<span class="kind-chip is-audio">${c.audioBadge}</span>`
