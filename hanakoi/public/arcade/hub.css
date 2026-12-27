@@ -19,18 +19,20 @@
   opacity: 0;
 }
 
+.lobby-shell[hidden] {
+  display: none;
+}
+
 .head-stat {
   display: inline-flex;
   align-items: center;
   padding: var(--yk-space-1-5) var(--yk-space-3-5);
   border-radius: var(--yk-radius-pill);
   border: 1px solid var(--yk-color-hero-glass-border);
-  background: var(--yk-color-hero-glass);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 74%, transparent);
   color: var(--yk-color-white);
   font-family: var(--yk-font-mono);
-  font-size: var(--yk-text-xs);
+  font-size: var(--yk-text-sm);
   font-weight: 600;
   letter-spacing: 0.06em;
   white-space: nowrap;
@@ -93,18 +95,19 @@
     flex: 1 1 0;
     min-height: 0;
     aspect-ratio: auto;
-    padding: var(--yk-space-3) var(--yk-space-3-5);
+    padding: var(--yk-space-4) var(--yk-space-5);
   }
 
   .arcade-grid:not(.is-single) .game-title {
-    font-size: var(--yk-text-lg);
+    font-size: clamp(var(--yk-text-lg), 1.65vw, var(--yk-text-xl));
   }
 
   .arcade-grid:not(.is-single) .game-subtitle {
-    font-size: var(--yk-text-xs);
-    white-space: nowrap;
+    font-size: var(--yk-text-sm);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
     overflow: hidden;
-    text-overflow: ellipsis;
   }
 
   .arcade-pager-host {
@@ -129,12 +132,13 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid color-mix(in srgb, var(--yk-color-primary) 22%, var(--yk-color-border));
+  border: 1px solid color-mix(in srgb, var(--yk-color-primary) 28%, var(--yk-color-border));
   border-radius: var(--yk-radius-lg);
   background: var(--yk-color-hero-bg-bottom);
   box-shadow: var(--yk-shadow-xs);
+  contain: layout paint style;
   transition:
-    transform var(--yk-dur-normal) var(--yk-ease-out),
+    transform var(--yk-dur-normal) var(--yk-ease-wave),
     border-color var(--yk-dur-normal) var(--yk-ease-out),
     box-shadow var(--yk-dur-normal) var(--yk-ease-out);
 }
@@ -155,7 +159,7 @@
     0 0 24px color-mix(in srgb, var(--yk-color-primary) 22%, transparent);
 }
 
-/* ===== 全幅暗夜星幕海报（信息、榜首与操作按钮直接悬浮叠压于画幅之上） ===== */
+/* ===== 全幅暗夜星幕海报（参考系列海报卡比例、大字阶与悬停下划线，零 backdrop-filter 叠压零卡顿） ===== */
 .arcade-poster {
   position: relative;
   flex: 1 1 auto;
@@ -163,8 +167,8 @@
   flex-direction: column;
   justify-content: space-between;
   gap: var(--yk-space-3);
-  min-height: 236px;
-  padding: var(--yk-space-3-5) var(--yk-space-4);
+  min-height: 256px;
+  padding: var(--yk-space-4) var(--yk-space-5);
   background: linear-gradient(
     145deg,
     var(--yk-color-hero-bg-top) 0%,
@@ -175,6 +179,8 @@
   text-align: left;
   overflow: hidden;
   cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .arcade-grid:not(.is-single) .arcade-poster {
@@ -562,17 +568,15 @@
 .cover-chip {
   display: inline-flex;
   align-items: center;
-  padding: var(--yk-space-1) var(--yk-space-2-5);
+  padding: var(--yk-space-1) var(--yk-space-3);
   border-radius: var(--yk-radius-pill);
-  border: 1px solid color-mix(in srgb, var(--yk-color-white) 18%, transparent);
-  background: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 62%, transparent);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid color-mix(in srgb, var(--yk-color-white) 22%, transparent);
+  background: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 76%, transparent);
   color: var(--yk-color-white);
   font-size: var(--yk-text-xs);
   font-weight: 600;
-  letter-spacing: 0.04em;
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 12%, transparent);
+  letter-spacing: 0.06em;
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 14%, transparent);
 }
 
 .cover-chip.is-mono {
@@ -583,20 +587,18 @@
   display: inline-flex;
   align-items: center;
   gap: var(--yk-space-1-5);
-  max-width: min(58%, 296px);
+  max-width: min(60%, 320px);
   min-width: 0;
   padding: var(--yk-space-1) var(--yk-space-3);
   border-radius: var(--yk-radius-pill);
-  border: 1px solid color-mix(in srgb, var(--yk-color-white) 16%, transparent);
-  background: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 64%, transparent);
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 12%, transparent);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid color-mix(in srgb, var(--yk-color-white) 20%, transparent);
+  background: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 78%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 14%, transparent);
 }
 
 .record-loading {
   font-family: var(--yk-font-mono);
-  font-size: var(--yk-text-xs);
+  font-size: var(--yk-text-sm);
   color: color-mix(in srgb, var(--yk-color-ink-inverse) 64%, transparent);
 }
 
@@ -609,8 +611,8 @@
 .record-main {
   flex: 1 1 auto;
   min-width: 0;
-  font-size: var(--yk-text-xs);
-  color: color-mix(in srgb, var(--yk-color-ink-inverse) 76%, transparent);
+  font-size: var(--yk-text-sm);
+  color: color-mix(in srgb, var(--yk-color-ink-inverse) 82%, transparent);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -624,18 +626,18 @@
 .record-count {
   flex: none;
   font-family: var(--yk-font-mono);
-  font-size: var(--yk-text-2xs);
-  color: color-mix(in srgb, var(--yk-color-primary-soft) 72%, transparent);
+  font-size: var(--yk-text-xs);
+  color: color-mix(in srgb, var(--yk-color-primary-soft) 78%, transparent);
 }
 
-/* ===== 海报底部图文叠压信息区 + 双操作胶囊 ===== */
+/* ===== 海报底部图文叠压信息区 + 双操作胶囊（参考系列海报卡大气排布与悬停画线） ===== */
 .poster-bottom {
   position: relative;
   z-index: 2;
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  gap: var(--yk-space-3);
+  gap: var(--yk-space-4);
   min-width: 0;
 }
 
@@ -650,7 +652,7 @@
 .arcade-title-row {
   display: flex;
   align-items: center;
-  gap: var(--yk-space-2);
+  gap: var(--yk-space-2-5);
   min-width: 0;
 }
 
@@ -658,18 +660,16 @@
   flex: none;
   display: inline-grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   border-radius: var(--yk-radius-sm);
-  border: 1px solid color-mix(in srgb, var(--yk-color-hero-accent-glow) 46%, transparent);
+  border: 1px solid color-mix(in srgb, var(--yk-color-hero-accent-glow) 48%, transparent);
   background: color-mix(in srgb, var(--yk-color-secondary) 24%, var(--yk-color-hero-bg-top));
   color: var(--yk-color-hero-accent-glow);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
 }
 
 .arcade-card[data-theme='accent'] .game-icon-chip {
-  border-color: color-mix(in srgb, var(--yk-color-primary) 48%, transparent);
+  border-color: color-mix(in srgb, var(--yk-color-primary) 50%, transparent);
   background: color-mix(in srgb, var(--yk-color-primary) 24%, var(--yk-color-hero-bg-top));
   color: var(--yk-color-primary-soft);
 }
@@ -677,22 +677,34 @@
 .game-title {
   margin: 0;
   font-family: var(--yk-font-serif);
-  font-size: var(--yk-text-xl);
+  font-size: clamp(var(--yk-text-xl), 1.9vw, var(--yk-text-2xl));
   font-weight: 700;
   line-height: var(--yk-leading-tight);
   color: var(--yk-color-white);
-  text-shadow: 0 2px 14px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 90%, transparent);
+  text-shadow: 0 2px 16px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 88%, transparent);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
+.game-title span {
+  background-image: linear-gradient(var(--yk-color-white), var(--yk-color-white));
+  background-repeat: no-repeat;
+  background-size: 0 1.5px;
+  background-position: 0 97%;
+  transition: background-size var(--yk-dur-slow) var(--yk-ease-wave);
+}
+
+.arcade-card:hover .game-title span {
+  background-size: 100% 1.5px;
+}
+
 .game-subtitle {
   margin: 0;
-  font-size: var(--yk-text-xs);
+  font-size: var(--yk-text-md);
   line-height: var(--yk-leading-normal);
-  color: color-mix(in srgb, var(--yk-color-ink-inverse) 86%, transparent);
-  text-shadow: 0 1px 8px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 84%, transparent);
+  color: color-mix(in srgb, var(--yk-color-ink-inverse) 88%, transparent);
+  text-shadow: 0 1px 10px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 84%, transparent);
 }
 
 .arcade-actions {
@@ -704,22 +716,21 @@
 }
 
 .poster-btn-lb {
-  --yk-color-surface: color-mix(in srgb, var(--yk-color-hero-bg-top) 64%, transparent);
+  --yk-color-surface: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 76%, transparent);
   --yk-color-surface-subtle: color-mix(in srgb, var(--yk-color-primary) 28%, var(--yk-color-hero-bg-top));
-  --yk-color-border: color-mix(in srgb, var(--yk-color-white) 24%, transparent);
+  --yk-color-border: color-mix(in srgb, var(--yk-color-white) 26%, transparent);
   --yk-color-ink: var(--yk-color-white);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
   border-radius: var(--yk-radius-pill);
 }
 
 .poster-btn-play {
-  filter: drop-shadow(0 6px 16px color-mix(in srgb, var(--yk-color-primary-strong) 44%, transparent));
+  border-radius: var(--yk-radius-pill);
+  box-shadow: var(--yk-shadow-primary);
 }
 
 .arcade-card[data-theme='sakura'] .poster-btn-play {
   --yk-color-primary-strong: var(--yk-poster-play-bg);
-  filter: drop-shadow(0 6px 16px color-mix(in srgb, var(--yk-color-secondary-strong) 44%, transparent));
+  box-shadow: var(--yk-shadow-secondary);
 }
 
 /* ===== Mode 2：真·全屏沉浸暗夜星光舞台（100vw × 100dvh，纯夜靛 4 阶玻璃体系） ===== */
@@ -777,9 +788,7 @@
   min-height: 56px;
   padding: var(--yk-space-2) var(--yk-space-5);
   border-bottom: 1px solid color-mix(in srgb, var(--yk-color-white) 13%, transparent);
-  background: color-mix(in srgb, var(--yk-color-hero-bg-top) 78%, transparent);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  background: color-mix(in srgb, var(--yk-color-hero-bg-top) 94%, var(--yk-color-hero-bg-bottom));
   box-shadow: 0 8px 28px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 46%, transparent);
 }
 
@@ -810,7 +819,7 @@
 .cinema-title {
   margin: 0;
   font-family: var(--yk-font-serif);
-  font-size: var(--yk-text-md);
+  font-size: var(--yk-text-lg);
   font-weight: 700;
   line-height: var(--yk-leading-tight);
   color: var(--yk-color-ink-inverse);
@@ -831,7 +840,7 @@
   display: inline-flex;
   align-items: baseline;
   gap: var(--yk-space-1-5);
-  padding: var(--yk-space-1-5) var(--yk-space-3);
+  padding: var(--yk-space-1-5) var(--yk-space-3-5);
   border: 1px solid color-mix(in srgb, var(--yk-color-white) 16%, transparent);
   border-radius: var(--yk-radius-pill);
   background: color-mix(in srgb, var(--yk-color-white) 7%, var(--yk-color-hero-bg-top));
@@ -849,14 +858,14 @@
 }
 
 .hud-metric-label {
-  font-size: var(--yk-text-xs);
+  font-size: var(--yk-text-sm);
   font-weight: 600;
-  color: color-mix(in srgb, var(--yk-color-ink-inverse) 74%, transparent);
+  color: color-mix(in srgb, var(--yk-color-ink-inverse) 76%, transparent);
 }
 
 .hud-metric-value {
   font-family: var(--yk-font-mono);
-  font-size: var(--yk-text-md);
+  font-size: var(--yk-text-base);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: var(--yk-color-ink-inverse);
@@ -972,7 +981,7 @@
 
 .submit-helper {
   margin: 0;
-  font-size: var(--yk-text-xs);
+  font-size: var(--yk-text-sm);
   color: var(--yk-color-ink-muted);
   line-height: var(--yk-leading-normal);
 }
@@ -1055,7 +1064,7 @@
 }
 
 .lb-nick {
-  font-size: var(--yk-text-sm);
+  font-size: var(--yk-text-md);
   font-weight: 700;
   color: var(--yk-color-ink);
   overflow: hidden;
@@ -1065,7 +1074,7 @@
 
 .lb-detail {
   font-family: var(--yk-font-mono);
-  font-size: var(--yk-text-2xs);
+  font-size: var(--yk-text-xs);
   color: var(--yk-color-ink-faint);
 }
 
@@ -1079,7 +1088,7 @@
 
 .lb-score {
   font-family: var(--yk-font-mono);
-  font-size: var(--yk-text-md);
+  font-size: var(--yk-text-lg);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: var(--yk-color-ink);
@@ -1091,7 +1100,7 @@
   align-items: center;
   gap: var(--yk-space-2);
   margin-top: var(--yk-space-1);
-  font-size: var(--yk-text-2xs);
+  font-size: var(--yk-text-xs);
   color: var(--yk-color-ink-faint);
 }
 

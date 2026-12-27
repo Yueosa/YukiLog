@@ -92,6 +92,7 @@ yukilog-badge {
     linear-gradient(155deg, var(--yk-color-hero-bg-top) 0%, var(--yk-color-hero-bg-bottom) 100%);
   box-shadow: var(--yk-shadow-md);
   overflow: hidden;
+  contain: layout paint style;
   user-select: none;
   -webkit-user-select: none;
 }
@@ -371,13 +372,12 @@ yukilog-badge {
   background: color-mix(in srgb, var(--yk-color-primary) 24%, var(--yk-color-hero-bg-top));
 }
 
-/* 数字 0 且周围仍有可连开格：澄明星芒提示 */
+/* 数字 0 且周围仍有可连开格：澄明星芒提示（静态清亮零重绘） */
 .cell-zero-dot {
   font-size: calc(var(--cell-size) * 0.36);
   line-height: 1;
   color: color-mix(in srgb, var(--yk-color-primary-soft) 78%, var(--yk-color-white));
   text-shadow: 0 0 8px color-mix(in srgb, var(--yk-color-primary) 64%, transparent);
-  animation: yk1999-star-twinkle 2.2s ease-in-out infinite;
   pointer-events: none;
 }
 
@@ -465,9 +465,8 @@ yukilog-badge {
 .cell-mark-sprite {
   width: 78%;
   height: 78%;
-  opacity: 0.48;
-  filter: saturate(0.5);
-  transition: opacity var(--yk-dur-fast) var(--yk-ease-out), filter var(--yk-dur-fast) var(--yk-ease-out);
+  opacity: 0.56;
+  transition: opacity var(--yk-dur-fast) var(--yk-ease-out);
 }
 
 /* 升级达标星印点亮态（mark <= heroLevel）：流金翡翠星框 + 鲜明立绘，一键直收 */
@@ -495,8 +494,7 @@ yukilog-badge {
 }
 
 .cell.is-covered.is-marked.is-mark-ready .cell-mark-sprite {
-  opacity: 0.94;
-  filter: saturate(1.12);
+  opacity: 0.96;
 }
 
 .cell.is-covered.is-marked.is-mark-ready .cell-mark-pip {
@@ -515,7 +513,7 @@ yukilog-badge {
   display: grid;
   place-items: center;
   font-family: var(--yk-font-mono);
-  font-size: max(9px, calc(var(--cell-size) * 0.28));
+  font-size: max(var(--yk-text-2xs), calc(var(--cell-size) * 0.28));
   font-weight: 800;
   line-height: 1;
   color: var(--yk-color-hero-bg-bottom);
@@ -574,16 +572,14 @@ yukilog-badge {
     ),
     color-mix(in srgb, var(--yk-color-hero-bg-top) 78%, var(--yk-color-primary));
   box-shadow:
-    0 0 14px color-mix(in srgb, var(--yk-color-primary) 48%, transparent),
-    inset 0 0 8px color-mix(in srgb, var(--yk-color-highlight) 30%, transparent);
-  animation: yk1999-safe-breathe 2s ease-in-out infinite;
+    0 0 14px color-mix(in srgb, var(--yk-color-primary) 52%, transparent),
+    inset 0 0 8px color-mix(in srgb, var(--yk-color-highlight) 32%, transparent);
 }
 
 .cell.is-exposed.is-final-reveal {
   border-color: color-mix(in srgb, var(--yk-color-primary) 34%, var(--yk-color-hero-glass-border));
   background: color-mix(in srgb, var(--yk-color-hero-bg-top) 82%, var(--yk-color-hero-bg-bottom));
   box-shadow: none;
-  animation: none;
   opacity: 0.88;
 }
 
@@ -599,7 +595,6 @@ yukilog-badge {
 .cell-exposed-sprite {
   width: 90%;
   height: 90%;
-  filter: drop-shadow(0 2px 5px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 72%, transparent));
 }
 
 .cell-lv-tag {
@@ -609,7 +604,7 @@ yukilog-badge {
   padding: 1px 3px;
   border-radius: var(--yk-radius-xs);
   font-family: var(--yk-font-mono);
-  font-size: max(8.5px, calc(var(--cell-size) * 0.25));
+  font-size: max(var(--yk-text-2xs), calc(var(--cell-size) * 0.25));
   font-weight: 800;
   line-height: 1;
   color: var(--yk-color-white);
@@ -692,10 +687,8 @@ yukilog-badge {
   max-width: calc(100% - var(--yk-space-6));
   padding: var(--yk-space-1-5) var(--yk-space-4);
   border-radius: var(--yk-radius-pill);
-  border: 1px solid color-mix(in srgb, var(--yk-color-highlight) 58%, var(--yk-color-hero-glass-border));
-  background: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 92%, var(--yk-color-hero-bg-top));
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid color-mix(in srgb, var(--yk-color-highlight) 58%, var(--yk-color-border));
+  background: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 94%, var(--yk-color-hero-bg-top));
   box-shadow: var(--yk-shadow-md);
   color: var(--yk-color-white);
   pointer-events: none;
@@ -736,7 +729,7 @@ yukilog-badge {
 
 .banner-title {
   font-family: var(--yk-font-serif);
-  font-size: var(--yk-text-sm);
+  font-size: var(--yk-text-md);
   font-weight: 700;
   color: var(--yk-color-highlight);
   line-height: var(--yk-leading-tight);
@@ -747,7 +740,7 @@ yukilog-badge {
 }
 
 .banner-desc {
-  font-size: var(--yk-text-2xs);
+  font-size: var(--yk-text-xs);
   color: var(--yk-color-ink-inverse);
   opacity: 0.9;
   white-space: nowrap;
@@ -769,15 +762,15 @@ yukilog-badge {
   margin: 0;
   padding: var(--yk-space-1) var(--yk-space-3-5);
   border-radius: var(--yk-radius-pill);
-  background: var(--yk-color-hero-glass);
-  border: 1px solid var(--yk-color-hero-glass-border);
+  background: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 82%, transparent);
+  border: 1px solid var(--yk-color-border);
   color: var(--yk-color-ink-inverse);
-  font-size: var(--yk-text-2xs);
+  font-size: var(--yk-text-xs);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   pointer-events: none;
-  opacity: 0.84;
+  opacity: 0.88;
   transition: opacity var(--yk-dur-fast) var(--yk-ease-out);
 }
 
@@ -800,7 +793,7 @@ yukilog-badge {
   display: none;
 }
 
-/* ===== 通关 / 战败玻璃结算浮层（flex + margin: auto 防矮屏裁切） ===== */
+/* ===== 通关 / 战败玻璃结算浮层（flex + margin: auto 防矮屏裁切，零实时模糊） ===== */
 .result-overlay {
   position: absolute;
   inset: 0;
@@ -808,9 +801,7 @@ yukilog-badge {
   display: flex;
   flex-direction: column;
   padding: var(--yk-space-4);
-  background: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 78%, transparent);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 86%, transparent);
   overflow-y: auto;
 }
 
@@ -852,7 +843,7 @@ yukilog-badge {
 .result-title {
   margin: 0;
   font-family: var(--yk-font-serif);
-  font-size: var(--yk-text-xl);
+  font-size: var(--yk-text-2xl);
   font-weight: 700;
   color: var(--yk-color-ink);
   line-height: var(--yk-leading-tight);
@@ -860,7 +851,7 @@ yukilog-badge {
 
 .result-desc {
   margin: 0;
-  font-size: var(--yk-text-sm);
+  font-size: var(--yk-text-md);
   color: var(--yk-color-ink-muted);
   line-height: var(--yk-leading-normal);
 }
@@ -883,13 +874,13 @@ yukilog-badge {
 }
 
 .recap-k {
-  font-size: var(--yk-text-2xs);
+  font-size: var(--yk-text-xs);
   color: var(--yk-color-ink-muted);
 }
 
 .recap-v {
   font-family: var(--yk-font-mono);
-  font-size: var(--yk-text-sm);
+  font-size: var(--yk-text-md);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: var(--yk-color-ink);
@@ -924,6 +915,7 @@ yukilog-badge {
   background: var(--yk-color-surface);
   box-shadow: var(--yk-shadow-xs);
   overflow: hidden;
+  contain: layout paint style;
 }
 
 .rail-controls {
@@ -983,7 +975,7 @@ yukilog-badge {
 
 .hero-name {
   font-family: var(--yk-font-serif);
-  font-size: var(--yk-text-md);
+  font-size: var(--yk-text-base);
   font-weight: 700;
   color: var(--yk-color-ink);
 }
@@ -1002,7 +994,7 @@ yukilog-badge {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: var(--yk-text-xs);
+  font-size: var(--yk-text-sm);
 }
 
 .exp-label {
@@ -1046,7 +1038,7 @@ yukilog-badge {
 }
 
 .hp-label {
-  font-size: var(--yk-text-xs);
+  font-size: var(--yk-text-sm);
   font-weight: 600;
   color: var(--yk-color-ink-muted);
 }
@@ -1083,7 +1075,7 @@ yukilog-badge {
 
 .rail-sec-title {
   font-family: var(--yk-font-serif);
-  font-size: var(--yk-text-sm);
+  font-size: var(--yk-text-md);
   font-weight: 700;
   color: var(--yk-color-ink);
 }
@@ -1102,14 +1094,14 @@ yukilog-badge {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 28px;
+  min-height: 30px;
   padding: 0 var(--yk-space-1);
   border: 1px solid transparent;
   border-radius: var(--yk-radius-sm);
   background: transparent;
   color: var(--yk-color-ink-muted);
   font-family: var(--yk-font-mono);
-  font-size: var(--yk-text-xs);
+  font-size: var(--yk-text-sm);
   font-weight: 700;
   white-space: nowrap;
   cursor: pointer;
@@ -1263,7 +1255,7 @@ yukilog-badge {
 
 .codex-lv {
   font-family: var(--yk-font-mono);
-  font-size: var(--yk-text-2xs);
+  font-size: var(--yk-text-xs);
   font-weight: 800;
   color: var(--yk-color-primary);
 }
@@ -1273,7 +1265,7 @@ yukilog-badge {
 .codex-row.is-lv5 .codex-lv { color: var(--yk-color-highlight); }
 
 .codex-name {
-  font-size: var(--yk-text-xs);
+  font-size: var(--yk-text-sm);
   font-weight: 700;
   color: var(--yk-color-ink);
   white-space: nowrap;
@@ -1290,7 +1282,7 @@ yukilog-badge {
 
 .codex-exp {
   font-family: var(--yk-font-mono);
-  font-size: var(--yk-text-2xs);
+  font-size: var(--yk-text-xs);
   color: var(--yk-color-ink-muted);
 }
 
@@ -1303,7 +1295,7 @@ yukilog-badge {
   background: var(--yk-dk-primary-bg);
   color: var(--yk-dk-primary-ink);
   font-family: var(--yk-font-mono);
-  font-size: var(--yk-text-2xs);
+  font-size: var(--yk-text-xs);
   font-weight: 700;
   line-height: 1.35;
 }
@@ -1328,7 +1320,7 @@ yukilog-badge {
 
 .codex-count {
   font-family: var(--yk-font-mono);
-  font-size: var(--yk-text-sm);
+  font-size: var(--yk-text-md);
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   color: var(--yk-color-ink);
@@ -1345,8 +1337,8 @@ yukilog-badge {
   border-radius: var(--yk-radius-sm);
   border: 1px dashed var(--yk-color-border-strong);
   background: var(--yk-color-surface-subtle);
-  font-size: var(--yk-text-2xs);
-  line-height: var(--yk-leading-tight);
+  font-size: var(--yk-text-xs);
+  line-height: var(--yk-leading-normal);
   color: var(--yk-color-ink-muted);
 }
 
@@ -1354,25 +1346,7 @@ yukilog-badge {
   margin: 0;
 }
 
-/* ===== 关键帧动效（严禁页面容器使用 fill: both） ===== */
-@keyframes yk1999-safe-breathe {
-  0%, 100% {
-    box-shadow:
-      0 0 8px color-mix(in srgb, var(--yk-color-primary) 24%, transparent),
-      inset 0 0 6px color-mix(in srgb, var(--yk-color-secondary) 16%, transparent);
-  }
-  50% {
-    box-shadow:
-      0 0 14px color-mix(in srgb, var(--yk-color-primary) 46%, transparent),
-      inset 0 0 10px color-mix(in srgb, var(--yk-color-secondary) 28%, transparent);
-  }
-}
-
-@keyframes yk1999-star-twinkle {
-  0%, 100% { opacity: 0.55; transform: scale(0.92); }
-  50% { opacity: 1; transform: scale(1.15); }
-}
-
+/* ===== 关键帧动效（严禁页面容器使用 fill: both；移除无限重绘 box-shadow 动画） ===== */
 @keyframes yk1999-num-shift {
   0% { transform: scale(1.32); }
   55% { transform: scale(0.92); }

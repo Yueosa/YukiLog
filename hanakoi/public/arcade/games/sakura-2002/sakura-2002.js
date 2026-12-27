@@ -561,16 +561,18 @@ export class YukilogGame2002 extends YukilogElement {
 
             <div class="arena-bottom-hud">
               <p class="arena-hint">${c.arenaHint}</p>
-              <button
-                type="button"
+              <yukilog-button
                 class="mobile-kbd-trigger"
                 id="btn-mobile-kbd"
+                size="xs"
+                tone="secondary"
+                pill
                 data-tip="${c.mobileKeyTip}"
                 data-tip-pos="top"
               >
                 <yukilog-icon name="gamepad" size="13"></yukilog-icon>
                 <span>${c.mobileKeyBtn}</span>
-              </button>
+              </yukilog-button>
             </div>
 
             <div class="stage-overlay" id="ready-overlay">

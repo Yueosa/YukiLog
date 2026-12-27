@@ -128,6 +128,11 @@ function readThemePalette() {
     burnBright: mixRgb(highlight, warn, 0.45),
     healBright: mixRgb(success, white, 0.46),
     dangerBright: mixRgb(danger, white, 0.4),
+    hullPrimary: mixRgb(ink, primary, 0.24),
+    hullSecondary: mixRgb(ink, secondaryStrong, 0.24),
+    hullAccent: mixRgb(ink, accent, 0.24),
+    hullDanger: mixRgb(ink, danger, 0.26),
+    hullHighlight: mixRgb(ink, highlight, 0.22),
     fontMono: pick('--yk-font-mono', 'ui-monospace, monospace'),
     fontSerif: pick('--yk-font-serif', 'system-ui, sans-serif'),
   };
@@ -136,6 +141,7 @@ function readThemePalette() {
 export class Sakura2099Engine {
   #canvas = null;
   #ctx = null;
+  #bgCache = null;
   #palette = null;
   #audio = null;
   #callbacks = {};
@@ -151,6 +157,8 @@ export class Sakura2099Engine {
 
   #phase = 'idle'; // 'idle' | 'playing' | 'draft' | 'gameover'
   #pausedExternal = false;
+  #transitionPaused = false;
+  #stopped = false;
   #speedMult = 1;
   #targetMode = 'nearest';
 
@@ -231,12 +239,23 @@ export class Sakura2099Engine {
   #draft = null;
   #lastStateEmitTs = 0;
 
+  #onVisibility = () => {
+    this.#syncLoop();
+  };
+
+  #onTransition = (event) => {
+    this.#transitionPaused = Boolean(event?.detail?.active);
+    this.#syncLoop();
+  };
+
   constructor({ canvas, audio, callbacks }) {
     this.#canvas = canvas;
     this.#ctx = canvas.getContext('2d');
     this.#audio = audio;
     this.#callbacks = callbacks || {};
     this.#palette = readThemePalette();
+    document.addEventListener('visibilitychange', this.#onVisibility);
+    window.addEventListener('yukilog:transition-state', this.#onTransition);
     this.resize(canvas.clientWidth || 720, canvas.clientHeight || 620);
     this.#seedBackdrop();
   }
@@ -253,6 +272,25 @@ export class Sakura2099Engine {
   setExternalPaused(paused) {
     this.#pausedExternal = Boolean(paused);
     if (this.#pausedExternal) this.#focusActive = false;
+    this.#syncLoop();
+  }
+
+  #canAnimate() {
+    if (this.#stopped || this.#pausedExternal || this.#transitionPaused || document.hidden) return false;
+    if (this.#phase === 'playing') return true;
+    if (this.#phase === 'idle') return false;
+    // draft / gameover 仅在残余特效播完前续帧，播完立刻静帧 0 功耗
+    return this.#particles.length > 0 || this.#impactRings.length > 0 || this.#floaters.length > 0;
+  }
+
+  #syncLoop() {
+    if (this.#canAnimate()) {
+      this.#startLoop();
+    } else if (this.#rafId) {
+      cancelAnimationFrame(this.#rafId);
+      this.#rafId = 0;
+      this.#lastTs = 0;
+    }
   }
 
   setSpeedMult(mult) {
@@ -270,7 +308,8 @@ export class Sakura2099Engine {
   resize(width, height) {
     const w = Math.max(320, Math.round(width || 720));
     const h = Math.max(360, Math.round(height || 620));
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    // 封顶 DPR 1.5（高分屏像素量直降 44%）
+    const dpr = Math.min(1.5, window.devicePixelRatio || 1);
     if (w === this.#w && h === this.#h && dpr === this.#dpr && this.#canvas.width === Math.round(w * dpr)) {
       return;
     }
@@ -279,8 +318,69 @@ export class Sakura2099Engine {
     this.#dpr = dpr;
     this.#canvas.width = Math.round(w * dpr);
     this.#canvas.height = Math.round(h * dpr);
+    this.#rebuildBgCache();
     this.#seedBackdrop();
     this.#draw();
+  }
+
+  #rebuildBgCache() {
+    const w = this.#w;
+    const h = this.#h;
+    const dpr = this.#dpr;
+    const p = this.#palette;
+    if (!p || w <= 0 || h <= 0) return;
+
+    if (!this.#bgCache) this.#bgCache = document.createElement('canvas');
+    this.#bgCache.width = Math.round(w * dpr);
+    this.#bgCache.height = Math.round(h * dpr);
+    const bctx = this.#bgCache.getContext('2d');
+    if (!bctx) return;
+
+    bctx.save();
+    bctx.scale(dpr, dpr);
+
+    // 1. 深邃夜空渐变 + 双层静态星云（仅 resize 时烘焙一次，60fps 主循环零渐变分配）
+    const bgGrad = bctx.createLinearGradient(0, 0, 0, h);
+    bgGrad.addColorStop(0, p.bgBottom);
+    bgGrad.addColorStop(0.5, p.bgTop);
+    bgGrad.addColorStop(1, p.bgBottom);
+    bctx.fillStyle = bgGrad;
+    bctx.fillRect(0, 0, w, h);
+
+    const neb1 = bctx.createRadialGradient(w * 0.22, h * 0.22, 10, w * 0.22, h * 0.22, w * 0.45);
+    neb1.addColorStop(0, `${p.accent}1f`);
+    neb1.addColorStop(1, 'transparent');
+    bctx.fillStyle = neb1;
+    bctx.fillRect(0, 0, w, h);
+
+    const neb2 = bctx.createRadialGradient(w * 0.78, h * 0.34, 10, w * 0.78, h * 0.34, w * 0.42);
+    neb2.addColorStop(0, `${p.secondary}19`);
+    neb2.addColorStop(1, 'transparent');
+    bctx.fillStyle = neb2;
+    bctx.fillRect(0, 0, w, h);
+
+    // 2. 星轨航道能量壁与测距弧
+    const { left, right } = this.#laneBounds();
+    bctx.strokeStyle = `${p.primary}20`;
+    bctx.lineWidth = 1.1;
+    bctx.setLineDash([5, 9]);
+    bctx.beginPath();
+    bctx.moveTo(left - 20, 16);
+    bctx.lineTo(left - 20, this.#shieldLineY());
+    bctx.moveTo(right + 20, 16);
+    bctx.lineTo(right + 20, this.#shieldLineY());
+    bctx.stroke();
+    bctx.setLineDash([]);
+
+    const tPos = this.#turretPos();
+    bctx.strokeStyle = `${p.primary}14`;
+    for (const r of [165, 320, 475]) {
+      bctx.beginPath();
+      bctx.arc(tPos.x, tPos.y, r, Math.PI * 1.12, Math.PI * 1.88);
+      bctx.stroke();
+    }
+
+    bctx.restore();
   }
 
   #turretPos() {
@@ -327,7 +427,9 @@ export class Sakura2099Engine {
   }
 
   startRun(weaponId) {
+    this.#stopped = false;
     this.#palette = readThemePalette();
+    this.#rebuildBgCache();
     this.#weaponId = findWeapon2099(weaponId).id;
     this.#cardCounts = new Map();
     this.#ownedRelics = new Map();
@@ -395,11 +497,15 @@ export class Sakura2099Engine {
   }
 
   stop() {
+    this.#stopped = true;
+    document.removeEventListener('visibilitychange', this.#onVisibility);
+    window.removeEventListener('yukilog:transition-state', this.#onTransition);
     if (this.#rafId) {
       cancelAnimationFrame(this.#rafId);
       this.#rafId = 0;
     }
     this.#lastTs = 0;
+    this.#bgCache = null;
   }
 
   handlePointerDown(x, y) {
@@ -467,6 +573,7 @@ export class Sakura2099Engine {
     this.#wave += 1;
     this.#phase = 'playing';
     this.#beginWave(this.#wave);
+    this.#syncLoop();
     this.#emitUiSnapshot(true);
     this.#emitHubState();
   }
@@ -552,12 +659,15 @@ export class Sakura2099Engine {
   }
 
   #startLoop() {
-    if (this.#rafId) return;
+    if (this.#rafId || !this.#canAnimate()) return;
     this.#lastTs = performance.now();
     this.#rafId = requestAnimationFrame(this.#tick);
   }
 
   #tick = (now) => {
+    this.#rafId = 0;
+    if (!this.#canAnimate()) return;
+
     const rawDt = Math.min(0.05, Math.max(0.001, (now - this.#lastTs) / 1000));
     this.#lastTs = now;
     this.#time += rawDt;
@@ -586,7 +696,9 @@ export class Sakura2099Engine {
     }
 
     this.#draw();
-    this.#rafId = requestAnimationFrame(this.#tick);
+    if (this.#canAnimate()) {
+      this.#rafId = requestAnimationFrame(this.#tick);
+    }
   };
 
   #updatePetals(dt) {
@@ -2604,7 +2716,6 @@ export class Sakura2099Engine {
     const p = this.#palette;
     const w = this.#w;
     const h = this.#h;
-    const { left, right } = this.#laneBounds();
 
     ctx.save();
     ctx.scale(this.#dpr, this.#dpr);
@@ -2613,28 +2724,16 @@ export class Sakura2099Engine {
       ctx.translate((Math.random() - 0.5) * this.#shake, (Math.random() - 0.5) * this.#shake);
     }
 
-    // 1. 深邃夜空渐变 + 双层极光星云
-    const bgGrad = ctx.createLinearGradient(0, 0, 0, h);
-    bgGrad.addColorStop(0, p.bgBottom);
-    bgGrad.addColorStop(0.5, p.bgTop);
-    bgGrad.addColorStop(1, p.bgBottom);
-    ctx.fillStyle = bgGrad;
-    ctx.fillRect(0, 0, w, h);
+    // 1. 复绘离屏缓存的深邃夜空 + 双层星云 + 航道线与测距弧（每帧 1 次 blit，省去 4 次全屏渐变重绘）
+    if (this.#bgCache) {
+      ctx.drawImage(this.#bgCache, 0, 0, w, h);
+    } else {
+      ctx.fillStyle = p.bgBottom;
+      ctx.fillRect(0, 0, w, h);
+    }
 
-    // 左上蓝云 + 右中绯樱云 + 底部炮台极光晕
-    const neb1 = ctx.createRadialGradient(w * 0.22, h * 0.22, 10, w * 0.22, h * 0.22, w * 0.45);
-    neb1.addColorStop(0, `${p.accent}1f`);
-    neb1.addColorStop(1, 'transparent');
-    ctx.fillStyle = neb1;
-    ctx.fillRect(0, 0, w, h);
-
-    const neb2 = ctx.createRadialGradient(w * 0.78, h * 0.34, 10, w * 0.78, h * 0.34, w * 0.42);
-    neb2.addColorStop(0, `${p.secondary}19`);
-    neb2.addColorStop(1, 'transparent');
-    ctx.fillStyle = neb2;
-    ctx.fillRect(0, 0, w, h);
-
-    const aura = ctx.createRadialGradient(w * 0.5, h - 55, 16, w * 0.5, h - 55, Math.max(w, h) * 0.55);
+    // 底部炮台极光晕（过载态染绯樱，常态晴空蓝）
+    const aura = ctx.createRadialGradient(w * 0.5, h - 55, 16, w * 0.5, h - 55, Math.max(w, h) * 0.52);
     if (this.#overdriveLeft > 0) {
       aura.addColorStop(0, `${p.secondaryStrong}46`);
       aura.addColorStop(0.45, `${p.accent}1f`);
@@ -2645,29 +2744,7 @@ export class Sakura2099Engine {
       aura.addColorStop(1, 'transparent');
     }
     ctx.fillStyle = aura;
-    ctx.fillRect(0, 0, w, h);
-
-    // 精致星轨航道能量壁与测距弧
-    ctx.save();
-    ctx.strokeStyle = `${p.primary}20`;
-    ctx.lineWidth = 1.1;
-    ctx.setLineDash([5, 9]);
-    ctx.beginPath();
-    ctx.moveTo(left - 20, 16);
-    ctx.lineTo(left - 20, this.#shieldLineY());
-    ctx.moveTo(right + 20, 16);
-    ctx.lineTo(right + 20, this.#shieldLineY());
-    ctx.stroke();
-    ctx.setLineDash([]);
-
-    const tPos = this.#turretPos();
-    ctx.strokeStyle = `${p.primary}14`;
-    for (const r of [165, 320, 475]) {
-      ctx.beginPath();
-      ctx.arc(tPos.x, tPos.y, r, Math.PI * 1.12, Math.PI * 1.88);
-      ctx.stroke();
-    }
-    ctx.restore();
+    ctx.fillRect(0, h * 0.35, w, h * 0.65);
 
     // 闪烁星点与飘落樱瓣（桜吹雪）
     for (const s of this.#stars) {
@@ -2955,9 +3032,11 @@ export class Sakura2099Engine {
       ctx.globalAlpha = 1;
       ctx.translate(m.x, m.y);
       ctx.rotate(m.rot);
+      ctx.fillStyle = `${p.warn}44`;
+      ctx.beginPath();
+      ctx.arc(0, 0, 16, 0, TAU);
+      ctx.fill();
       ctx.fillStyle = p.highlight;
-      ctx.shadowColor = p.warn;
-      ctx.shadowBlur = 14;
       this.#drawFourPointStar(ctx, 11);
       ctx.restore();
     }
@@ -2965,9 +3044,11 @@ export class Sakura2099Engine {
     // 9. 底部 6 套专属武器造型星轨炮台
     this.#drawTurret(ctx, p);
 
-    // 10. 高对比度伤害飘字（62% 全亮阅读平台期 + 实色深描边 + 暴击暖金光晕）
+    // 10. 高对比度伤害飘字（62% 全亮阅读平台期 + 双层实色描边，彻底零 shadowBlur 卡顿）
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    ctx.miterLimit = 2;
     for (const f of this.#floaters) {
       const progress = 1 - f.life / f.maxLife;
       const alpha = progress < 0.62 ? 1 : clamp((1 - progress) / 0.38, 0, 1);
@@ -2977,16 +3058,14 @@ export class Sakura2099Engine {
       ctx.translate(f.x, f.y);
       ctx.scale(pop, pop);
       ctx.font = f.big ? `800 16.5px ${p.fontMono}` : `800 13px ${p.fontMono}`;
-      ctx.lineJoin = 'round';
-      ctx.miterLimit = 2;
-      ctx.lineWidth = f.big ? 4 : 3.4;
-      ctx.strokeStyle = p.bgBottom;
       if (f.big) {
-        ctx.shadowColor = p.warn;
-        ctx.shadowBlur = 10;
+        ctx.lineWidth = 6.4;
+        ctx.strokeStyle = `${p.warn}66`;
+        ctx.strokeText(f.text, 0, 0);
       }
+      ctx.lineWidth = f.big ? 3.8 : 3.4;
+      ctx.strokeStyle = p.bgBottom;
       ctx.strokeText(f.text, 0, 0);
-      ctx.shadowBlur = 0;
       ctx.fillStyle = f.color;
       ctx.fillText(f.text, 0, 0);
       ctx.restore();
@@ -3191,15 +3270,19 @@ export class Sakura2099Engine {
               ? p.secondaryStrong
               : p.primary;
 
-    // 微染边缘色的深曜石渐变壳体（在暗夜背景上具象立现，且绝不与高明度玩家弹幕打架）
-    if (e.hitFlash > 0.2) {
-      ctx.fillStyle = p.white;
-    } else {
-      const hullGrad = ctx.createRadialGradient(0, 0, 1, 0, 0, e.radius * 1.05);
-      hullGrad.addColorStop(0, mixRgb(p.ink, rim, 0.24));
-      hullGrad.addColorStop(1, p.bgBottom);
-      ctx.fillStyle = hullGrad;
-    }
+    // 零渐变分配的预混微染深曜石壳体（在暗夜背景上具象立现且 60fps 零 GC 压力）
+    const hullFill = e.hitFlash > 0.2
+      ? p.white
+      : e.isBoss
+        ? (e.bossPhase === 2 ? p.hullDanger : p.hullHighlight)
+        : e.kind === 'armored'
+          ? p.hullAccent
+          : e.kind === 'dart'
+            ? p.hullDanger
+            : e.kind === 'splitter'
+              ? p.hullSecondary
+              : p.hullPrimary;
+    ctx.fillStyle = hullFill;
     ctx.strokeStyle = rim;
     ctx.lineWidth = e.isBoss ? 2.8 : 2;
 

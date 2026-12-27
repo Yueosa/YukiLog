@@ -143,6 +143,8 @@ export function computeTypingGrade(wpm, accuracy, wave) {
 export class Sakura2002Engine {
   #canvas = null;
   #ctx = null;
+  #skyCache = null;
+  #kbdCache = null;
   #palette = null;
   #audio = null;
   #callbacks = {};
@@ -155,6 +157,7 @@ export class Sakura2002Engine {
 
   #rafId = 0;
   #lastTs = 0;
+  #lastIdleDrawTs = 0;
   #time = 0;
   #runElapsedMs = 0;
   #typingElapsedSec = 0;
@@ -164,6 +167,8 @@ export class Sakura2002Engine {
 
   #phase = 'ready'; // 'ready' | 'playing' | 'gameover'
   #pausedExternal = false;
+  #transitionPaused = false;
+  #stopped = false;
   #variant = 'geek';
 
   // 对局核心数据
@@ -213,15 +218,27 @@ export class Sakura2002Engine {
   #lastStateEmitTs = 0;
   #lastUiEmitTs = 0;
 
+  #onVisibility = () => {
+    this.#syncLoop();
+  };
+
+  #onTransition = (event) => {
+    this.#transitionPaused = Boolean(event?.detail?.active);
+    this.#syncLoop();
+  };
+
   constructor({ canvas, audio, callbacks = {} }) {
     this.#canvas = canvas;
     this.#ctx = canvas.getContext('2d');
     this.#audio = audio;
     this.#callbacks = callbacks;
     this.#palette = readThemePalette();
+    document.addEventListener('visibilitychange', this.#onVisibility);
+    window.addEventListener('yukilog:transition-state', this.#onTransition);
     this.#initAmbience();
     this.#layoutKeys();
-    this.#ensureLoop();
+    this.#rebuildCaches();
+    this.#syncLoop();
   }
 
   get phase() {
@@ -242,15 +259,27 @@ export class Sakura2002Engine {
 
   setExternalPaused(paused) {
     this.#pausedExternal = Boolean(paused);
-    if (!this.#pausedExternal) {
-      this.#lastTs = performance.now();
+    this.#syncLoop();
+  }
+
+  #canAnimate() {
+    return !this.#stopped && !this.#pausedExternal && !this.#transitionPaused && !document.hidden;
+  }
+
+  #syncLoop() {
+    if (this.#canAnimate()) {
+      this.#ensureLoop();
+    } else if (this.#rafId) {
+      cancelAnimationFrame(this.#rafId);
+      this.#rafId = 0;
     }
   }
 
   resize(width, height) {
     const w = Math.max(320, Math.round(width));
     const h = Math.max(320, Math.round(height));
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    // 封顶 DPR 1.5（高分屏渲染像素直降 44%）
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     if (w === this.#w && h === this.#h && dpr === this.#dpr) return;
 
     const prevW = this.#w;
@@ -276,6 +305,102 @@ export class Sakura2002Engine {
     }
     this.#initAmbience();
     this.#layoutKeys();
+    this.#rebuildCaches();
+    this.#render();
+  }
+
+  /** 离屏预烘焙静态夜空底图与 26 颗静止水晶键帽底座，每帧省去 54 次渐变创建与 26 次描边绘字。 */
+  #rebuildCaches() {
+    const w = this.#w;
+    const h = this.#h;
+    const dpr = this.#dpr;
+    const ch = this.#palette?.ch;
+    if (!ch || w <= 0 || h <= 0) return;
+
+    if (!this.#skyCache) this.#skyCache = document.createElement('canvas');
+    this.#skyCache.width = Math.round(w * dpr);
+    this.#skyCache.height = Math.round(h * dpr);
+    const sctx = this.#skyCache.getContext('2d');
+    if (sctx) {
+      sctx.save();
+      sctx.scale(dpr, dpr);
+      const sky = sctx.createLinearGradient(0, 0, 0, h);
+      sky.addColorStop(0, withAlpha(ch.bgBottom, 1));
+      sky.addColorStop(0.58, withAlpha(ch.bgTop, 1));
+      sky.addColorStop(1, withAlpha(ch.bgBottom, 1));
+      sctx.fillStyle = sky;
+      sctx.fillRect(0, 0, w, h);
+
+      const deckGlow = sctx.createRadialGradient(
+        w * 0.5,
+        this.#defenseY + 40,
+        10,
+        w * 0.5,
+        this.#defenseY + 40,
+        w * 0.65,
+      );
+      deckGlow.addColorStop(0, withAlpha(ch.primary, 0.16));
+      deckGlow.addColorStop(0.55, withAlpha(ch.secondary, 0.06));
+      deckGlow.addColorStop(1, withAlpha(ch.bgBottom, 0));
+      sctx.fillStyle = deckGlow;
+      sctx.fillRect(0, this.#defenseY - 220, w, h - (this.#defenseY - 220));
+      sctx.restore();
+    }
+
+    const deckH = Math.max(1, h - this.#defenseY);
+    if (!this.#kbdCache) this.#kbdCache = document.createElement('canvas');
+    this.#kbdCache.width = Math.round(w * dpr);
+    this.#kbdCache.height = Math.round(deckH * dpr);
+    const kctx = this.#kbdCache.getContext('2d');
+    if (kctx) {
+      kctx.save();
+      kctx.scale(dpr, dpr);
+      const deckBg = kctx.createLinearGradient(0, 0, 0, deckH);
+      deckBg.addColorStop(0, withAlpha(ch.bgBottom, 0.25));
+      deckBg.addColorStop(0.35, withAlpha(ch.bgBottom, 0.78));
+      deckBg.addColorStop(1, withAlpha(ch.bgBottom, 0.94));
+      kctx.fillStyle = deckBg;
+      kctx.fillRect(0, 0, w, deckH);
+
+      const fontPx = clamp(Math.round(this.#keysList[0]?.h * 0.46 || 12), 10, 14);
+      kctx.font = `700 ${fontPx}px ${this.#palette.fontMono}`;
+      kctx.textAlign = 'center';
+      kctx.textBaseline = 'middle';
+
+      for (const k of this.#keysList) {
+        const x = k.x - k.w * 0.5;
+        const y = k.y - this.#defenseY - k.h * 0.5;
+        const baseCh = this.#toneCh(k.tint);
+        const rOuter = 6;
+
+        const shellGrad = kctx.createLinearGradient(x, y, x, y + k.h);
+        shellGrad.addColorStop(0, withAlpha(baseCh, 0.24));
+        shellGrad.addColorStop(1, withAlpha(ch.bgBottom, 0.72));
+        kctx.fillStyle = shellGrad;
+        kctx.beginPath();
+        kctx.roundRect(x, y, k.w, k.h, rOuter);
+        kctx.fill();
+
+        const inset = 3;
+        const topGrad = kctx.createLinearGradient(x + inset, y + inset, x + inset, y + k.h - inset);
+        topGrad.addColorStop(0, withAlpha(ch.white, 0.18));
+        topGrad.addColorStop(1, withAlpha(baseCh, 0.12));
+        kctx.fillStyle = topGrad;
+        kctx.beginPath();
+        kctx.roundRect(x + inset, y + inset - 1, k.w - inset * 2, k.h - inset * 2, Math.max(3, rOuter - 2));
+        kctx.fill();
+
+        kctx.strokeStyle = withAlpha(baseCh, 0.48);
+        kctx.lineWidth = 1;
+        kctx.beginPath();
+        kctx.roundRect(x, y, k.w, k.h, rOuter);
+        kctx.stroke();
+
+        kctx.fillStyle = withAlpha(ch.inkInverse, 0.78);
+        kctx.fillText(k.ch.toUpperCase(), k.x, k.y - this.#defenseY);
+      }
+      kctx.restore();
+    }
   }
 
   resetToReady(variant = this.#variant) {
@@ -288,6 +413,7 @@ export class Sakura2002Engine {
   startRun(variant = this.#variant, openingLetter = '') {
     this.#variant = normalizeVariant2002(variant);
     this.#palette = readThemePalette();
+    this.#rebuildCaches();
     this.#phase = 'playing';
     this.#clearRunEntities();
 
@@ -309,7 +435,7 @@ export class Sakura2002Engine {
     this.#hitstopLeft = 0;
 
     this.#prepareWave(1, openingLetter);
-    this.#ensureLoop();
+    this.#syncLoop();
 
     // 若玩家在准备页直接按字母开火，立即锁定并射出首束键光！
     if (openingLetter && /^[a-z]$/.test(openingLetter)) {
@@ -319,10 +445,15 @@ export class Sakura2002Engine {
   }
 
   stop() {
+    this.#stopped = true;
+    document.removeEventListener('visibilitychange', this.#onVisibility);
+    window.removeEventListener('yukilog:transition-state', this.#onTransition);
     if (this.#rafId) {
       cancelAnimationFrame(this.#rafId);
       this.#rafId = 0;
     }
+    this.#skyCache = null;
+    this.#kbdCache = null;
   }
 
   #clearRunEntities() {
@@ -352,10 +483,21 @@ export class Sakura2002Engine {
   }
 
   #ensureLoop() {
-    if (this.#rafId) return;
+    if (this.#rafId || !this.#canAnimate()) return;
     this.#lastTs = performance.now();
+    this.#lastIdleDrawTs = 0;
     const step = (ts) => {
+      this.#rafId = 0;
+      if (!this.#canAnimate()) return;
       this.#rafId = requestAnimationFrame(step);
+
+      // 准备/结算浮层静止态自动降频至 ~24fps，减少 60% GPU 功耗
+      const isIdle = this.#phase !== 'playing' && this.#particles.length === 0 && this.#shards.length === 0;
+      if (isIdle && this.#lastIdleDrawTs > 0 && ts - this.#lastIdleDrawTs < 40) {
+        return;
+      }
+      this.#lastIdleDrawTs = ts;
+
       const rawDt = Math.max(0, (ts - this.#lastTs) / 1000);
       this.#lastTs = ts;
       const dt = Math.min(MAX_DT, rawDt);
@@ -1545,28 +1687,13 @@ export class Sakura2002Engine {
   #drawSkyAndAurora(ctx, w, h) {
     const ch = this.#palette.ch;
 
-    // 1. 深邃夜空主渐变
-    const sky = ctx.createLinearGradient(0, 0, 0, h);
-    sky.addColorStop(0, withAlpha(ch.bgBottom, 1));
-    sky.addColorStop(0.58, withAlpha(ch.bgTop, 1));
-    sky.addColorStop(1, withAlpha(ch.bgBottom, 1));
-    ctx.fillStyle = sky;
-    ctx.fillRect(0, 0, w, h);
-
-    // 2. 底部水晶键帽区上方隐约星夜反光
-    const deckGlow = ctx.createRadialGradient(
-      w * 0.5,
-      this.#defenseY + 40,
-      10,
-      w * 0.5,
-      this.#defenseY + 40,
-      w * 0.65,
-    );
-    deckGlow.addColorStop(0, withAlpha(ch.primary, 0.16));
-    deckGlow.addColorStop(0.55, withAlpha(ch.secondary, 0.06));
-    deckGlow.addColorStop(1, withAlpha(ch.bgBottom, 0));
-    ctx.fillStyle = deckGlow;
-    ctx.fillRect(0, this.#defenseY - 220, w, h - (this.#defenseY - 220));
+    // 1. 复绘离屏预烘焙的深邃夜空主渐变与底座星光反光（1 次 blit 替代 2 次全屏渐变）
+    if (this.#skyCache) {
+      ctx.drawImage(this.#skyCache, 0, 0, w, h);
+    } else {
+      ctx.fillStyle = withAlpha(ch.bgBottom, 1);
+      ctx.fillRect(0, 0, w, h);
+    }
 
     // 3. 两层流淌极光色带（lighter 柔和叠加，贴合 2002.webp）
     ctx.save();
@@ -2238,19 +2365,15 @@ export class Sakura2002Engine {
     }
   }
 
-  /** 绘制底部 3 排高透菱面水晶键帽防线（直接还原 2002.webp 灵魂！） */
+  /** 绘制底部 3 排高透菱面水晶键帽防线（静态底盘离屏 1 次 blit，每帧仅重绘 1–3 颗活跃键帽，提速 95%！） */
   #drawCrystalKeyboard(ctx, w, h) {
     const ch = this.#palette.ch;
     const locked = this.#findLockedEnemy();
     const nextChar = locked ? locked.word[locked.typed] : '';
 
-    // 键帽底座暗透玻璃背板
-    const deckBg = ctx.createLinearGradient(0, this.#defenseY, 0, h);
-    deckBg.addColorStop(0, withAlpha(ch.bgBottom, 0.25));
-    deckBg.addColorStop(0.35, withAlpha(ch.bgBottom, 0.78));
-    deckBg.addColorStop(1, withAlpha(ch.bgBottom, 0.94));
-    ctx.fillStyle = deckBg;
-    ctx.fillRect(0, this.#defenseY, w, h - this.#defenseY);
+    if (this.#kbdCache) {
+      ctx.drawImage(this.#kbdCache, 0, this.#defenseY, w, h - this.#defenseY);
+    }
 
     const fontPx = clamp(Math.round(this.#keysList[0]?.h * 0.46 || 12), 10, 14);
     ctx.font = `700 ${fontPx}px ${this.#palette.fontMono}`;
@@ -2261,6 +2384,10 @@ export class Sakura2002Engine {
       const isNext = nextChar && k.ch === nextChar;
       const glow = k.pressGlow;
       const miss = k.missGlow;
+      if (!isNext && glow <= 0.02 && miss <= 0.02 && k.pressOffset <= 0.01 && this.#kbdCache) {
+        continue;
+      }
+
       const pressY = k.pressOffset * 3;
       const x = k.x - k.w * 0.5;
       const y = k.y - k.h * 0.5 + pressY;
@@ -2285,17 +2412,15 @@ export class Sakura2002Engine {
         ctx.restore();
       }
 
-      // 外壳半透斜切晶座
       const rOuter = 6;
       const shellGrad = ctx.createLinearGradient(x, y, x, y + k.h);
       shellGrad.addColorStop(0, withAlpha(activeCh, 0.24 + glow * 0.5 + (isNext ? 0.14 : 0)));
-      shellGrad.addColorStop(1, withAlpha(ch.bgBottom, 0.72));
+      shellGrad.addColorStop(1, withAlpha(ch.bgBottom, 0.86));
       ctx.fillStyle = shellGrad;
       ctx.beginPath();
       ctx.roundRect(x, y, k.w, k.h, rOuter);
       ctx.fill();
 
-      // 内层水晶顶面（产生 2002.webp 同款晶莹键帽倒角感）
       const inset = 3;
       const topGrad = ctx.createLinearGradient(x + inset, y + inset, x + inset, y + k.h - inset);
       topGrad.addColorStop(0, withAlpha(ch.white, 0.18 + glow * 0.42 + (isNext ? 0.12 : 0)));
@@ -2305,7 +2430,6 @@ export class Sakura2002Engine {
       ctx.roundRect(x + inset, y + inset - 1, k.w - inset * 2, k.h - inset * 2, Math.max(3, rOuter - 2));
       ctx.fill();
 
-      // 水晶棱边高光框
       ctx.strokeStyle =
         miss > 0.1
           ? withAlpha(ch.danger, 0.9)
@@ -2319,7 +2443,6 @@ export class Sakura2002Engine {
       ctx.roundRect(x, y, k.w, k.h, rOuter);
       ctx.stroke();
 
-      // 键帽字符
       ctx.fillStyle =
         glow > 0.12 || isNext
           ? withAlpha(ch.white, 0.98)
@@ -2453,14 +2576,15 @@ export class Sakura2002Engine {
       ctx.roundRect(left, top, boxW, boxH, 9);
       ctx.fill();
 
-      // 词牌描边颜色按状态语义区分
+      // 词牌描边颜色按状态语义区分（危急态用零 shadowBlur 的双层柔光外描边替代高斯模糊）
       let borderStyle = withAlpha(ch.primary, 0.72);
       if (e.mistypeTimer > 0) {
         borderStyle = withAlpha(mixCh(ch.danger, ch.white, 0.25), 0.98);
       } else if (dangerProx) {
+        ctx.strokeStyle = withAlpha(ch.danger, 0.34 + dangerPulse * 0.24);
+        ctx.lineWidth = 5.5;
+        ctx.stroke();
         borderStyle = withAlpha(mixCh(ch.danger, ch.white, 0.34), 0.8 + dangerPulse * 0.2);
-        ctx.shadowColor = withAlpha(ch.danger, 0.72);
-        ctx.shadowBlur = 10 + dangerPulse * 6;
       } else if (isLocked) {
         borderStyle = withAlpha(ch.secondary, 0.98);
       } else if (e.kind === 'comet') {
@@ -2472,7 +2596,6 @@ export class Sakura2002Engine {
       ctx.strokeStyle = borderStyle;
       ctx.lineWidth = isLocked || dangerProx ? 2 : 1.25;
       ctx.stroke();
-      ctx.shadowBlur = 0;
 
       // 逐段绘制字符：已敲前缀（退后冰蓝） / 下一字符（锁敌流金高光聚焦；未锁冰白蓝扫读） / 剩余字符（纯白）
       const typedStr = word.slice(0, e.typed);

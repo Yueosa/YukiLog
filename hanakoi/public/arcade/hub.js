@@ -12,10 +12,11 @@ import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core
 import { html, renderInto } from '../../shared/core/html.js';
 import {
   animateEntrance,
-  animateExit,
+  getHeroBackdrop,
   isReducedMotion,
   notifyBootPageReady,
   onPageReveal,
+  runSceneTransition,
 } from '../../shared/core/motion.js';
 import { parseQuery } from '../../shared/core/router.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
@@ -102,6 +103,8 @@ export class YukilogArcadeHub extends YukilogElement {
     this.#activeGame = null;
     this.#activeGameEl = null;
     this.#activeState = null;
+    const lobby = this.$('.lobby-shell');
+    if (lobby) lobby.hidden = false;
     document.documentElement.style.overflow = '';
     window.dispatchEvent(new CustomEvent('yukilog:arcade-fullscreen', { detail: { active: false } }));
   }
@@ -284,9 +287,9 @@ export class YukilogArcadeHub extends YukilogElement {
                   <div class="poster-meta">
                     <div class="arcade-title-row">
                       <span class="game-icon-chip" aria-hidden="true">
-                        <yukilog-icon name="${game.icon}" size="17"></yukilog-icon>
+                        <yukilog-icon name="${game.icon}" size="18"></yukilog-icon>
                       </span>
-                      <h2 class="game-title">${game.title}</h2>
+                      <h2 class="game-title"><span>${game.title}</span></h2>
                     </div>
                     <p class="game-subtitle">${game.subtitle}</p>
                   </div>
@@ -294,22 +297,22 @@ export class YukilogArcadeHub extends YukilogElement {
                   <div class="arcade-actions">
                     <yukilog-button
                       tone="secondary"
-                      size="sm"
+                      size="md"
                       pill
                       class="poster-btn-lb"
                       data-lb-game="${game.id}"
                     >
-                      <yukilog-icon name="trophy" size="13"></yukilog-icon>
+                      <yukilog-icon name="trophy" size="14"></yukilog-icon>
                       <span>${c.leaderboardBtn}</span>
                     </yukilog-button>
                     <yukilog-button
                       tone="primary"
-                      size="sm"
+                      size="md"
                       pill
                       class="poster-btn-play"
                       data-play-game="${game.id}"
                     >
-                      <yukilog-icon name="play" size="13"></yukilog-icon>
+                      <yukilog-icon name="play" size="14"></yukilog-icon>
                       <span>${c.playBtn}</span>
                     </yukilog-button>
                   </div>
@@ -375,72 +378,85 @@ export class YukilogArcadeHub extends YukilogElement {
     const seq = ++this.#cinemaSeq;
     clearTimeout(this.#cinemaTimer);
 
-    const lobby = this.$('.lobby-shell');
-    if (lobby && !immediate && !isReducedMotion()) {
-      animateExit([lobby], { dy: 12, scale: 0.985, duration: 160 });
-      await new Promise((resolve) => {
-        this.#cinemaTimer = setTimeout(resolve, 140);
-      });
+    // 点击瞬间与 420ms 樱雪斜切合拢并行拉取游戏模块，转场拉开即刻可玩！
+    const moduleReady = Promise.resolve()
+      .then(() => game.loader())
+      .then(() => ({ ok: true }))
+      .catch(() => ({ ok: false }));
+
+    const applyCinemaMount = async () => {
       if (seq !== this.#cinemaSeq || !this.isConnected) return;
-    }
 
-    this.#cinemaActive = true;
-    this.#activeGame = game;
-    this.#activeGameEl = null;
-    this.#activeState = null;
-    this.#renderedMetricKeys = '';
+      this.#cinemaActive = true;
+      this.#activeGame = game;
+      this.#activeGameEl = null;
+      this.#activeState = null;
+      this.#renderedMetricKeys = '';
 
-    document.documentElement.style.overflow = 'hidden';
-    window.dispatchEvent(new CustomEvent('yukilog:arcade-fullscreen', { detail: { active: true } }));
-    this.#syncDocumentTitle();
+      const lobby = this.$('.lobby-shell');
+      if (lobby) lobby.hidden = true;
 
-    const stage = this.$('#cinema-stage');
-    const titleEl = this.$('#cinema-title');
-    const variantEl = this.$('#cinema-variant');
-    const undoBtn = this.$('#btn-game-undo');
-    if (titleEl) titleEl.textContent = game.title;
-    if (variantEl) variantEl.textContent = game.variantLabel;
-    if (undoBtn) {
-      undoBtn.hidden = !game.supportsUndo;
-      undoBtn.disabled = true;
-      undoBtn.setAttribute('data-tip', PUBLIC_COPY.arcade.undoEmptyTip);
-    }
+      document.documentElement.style.overflow = 'hidden';
+      window.dispatchEvent(new CustomEvent('yukilog:arcade-fullscreen', { detail: { active: true } }));
+      this.#syncDocumentTitle();
 
-    const metricsHost = this.$('#cinema-metrics');
-    metricsHost?.replaceChildren();
-
-    if (stage) {
-      stage.hidden = false;
-      if (!isReducedMotion() && typeof stage.animate === 'function') {
-        stage.animate(
-          [
-            { opacity: 0, transform: 'scale(0.985)' },
-            { opacity: 1, transform: 'scale(1)' },
-          ],
-          { duration: 240, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'backwards' },
-        );
+      const stage = this.$('#cinema-stage');
+      const titleEl = this.$('#cinema-title');
+      const variantEl = this.$('#cinema-variant');
+      const undoBtn = this.$('#btn-game-undo');
+      if (titleEl) titleEl.textContent = game.title;
+      if (variantEl) variantEl.textContent = game.variantLabel;
+      if (undoBtn) {
+        undoBtn.hidden = !game.supportsUndo;
+        undoBtn.disabled = true;
+        undoBtn.setAttribute('data-tip', PUBLIC_COPY.arcade.undoEmptyTip);
       }
+
+      const metricsHost = this.$('#cinema-metrics');
+      metricsHost?.replaceChildren();
+
+      if (stage) stage.hidden = false;
+
+      await this.#mountGamePlugin(game, seq, moduleReady);
+    };
+
+    if (immediate) {
+      await applyCinemaMount();
+      return;
     }
 
-    await this.#mountGamePlugin(game, seq);
+    const backdrop =
+      getHeroBackdrop() ||
+      (game.coverUrl ? { url: game.coverUrl, position: 'center', size: 'cover' } : undefined);
+
+    await runSceneTransition(applyCinemaMount, { backdrop });
   }
 
-  async #mountGamePlugin(game, seq) {
+  async #mountGamePlugin(game, seq, preloaded = null) {
     const body = this.$('#cinema-body');
     if (!body) return;
-    renderInto(
-      body,
-      html`
-        <div class="cinema-loading">
-          <yukilog-skeleton lines="4" height="24"></yukilog-skeleton>
-        </div>
-      `,
-    );
 
-    try {
-      await game.loader();
-      if (seq !== this.#cinemaSeq || !this.isConnected || !this.#cinemaActive) return;
+    if (!preloaded) {
+      renderInto(
+        body,
+        html`
+          <div class="cinema-loading">
+            <yukilog-skeleton lines="4" height="24"></yukilog-skeleton>
+          </div>
+        `,
+      );
+    }
 
+    const res = preloaded
+      ? await preloaded
+      : await Promise.resolve()
+          .then(() => game.loader())
+          .then(() => ({ ok: true }))
+          .catch(() => ({ ok: false }));
+
+    if (seq !== this.#cinemaSeq || !this.isConnected || !this.#cinemaActive) return;
+
+    if (res.ok) {
       const gameEl = document.createElement(game.elementTag);
       gameEl.setAttribute('fullscreen', '');
       body.replaceChildren(gameEl);
@@ -450,62 +466,92 @@ export class YukilogArcadeHub extends YukilogElement {
       if (initial) {
         this.#applyGameState(initial);
       }
-    } catch {
-      if (seq !== this.#cinemaSeq || !this.isConnected || !this.#cinemaActive) return;
-      renderInto(
-        body,
-        html`
-          <div class="cinema-error">
-            <yukilog-empty text="${PUBLIC_COPY.arcade.gameLoadFailed}" variant="surface">
-              <div class="retry-slot">
-                <yukilog-button id="btn-plugin-retry" tone="primary" size="sm" pill>
-                  <yukilog-icon name="refresh" size="14"></yukilog-icon>
-                  <span>${PUBLIC_COPY.arcade.leaderboardRetry}</span>
-                </yukilog-button>
-              </div>
-            </yukilog-empty>
-          </div>
-        `,
-      );
-      body.querySelector('#btn-plugin-retry')?.addEventListener(
-        'click',
-        () => void this.#mountGamePlugin(game, seq),
-        { signal: this.signal },
-      );
+      return;
     }
+
+    renderInto(
+      body,
+      html`
+        <div class="cinema-error">
+          <yukilog-empty text="${PUBLIC_COPY.arcade.gameLoadFailed}" variant="surface">
+            <div class="retry-slot">
+              <yukilog-button id="btn-plugin-retry" tone="primary" size="sm" pill>
+                <yukilog-icon name="refresh" size="14"></yukilog-icon>
+                <span>${PUBLIC_COPY.arcade.leaderboardRetry}</span>
+              </yukilog-button>
+            </div>
+          </yukilog-empty>
+        </div>
+      `,
+    );
+    body.querySelector('#btn-plugin-retry')?.addEventListener(
+      'click',
+      () => void this.#mountGamePlugin(game, seq),
+      { signal: this.signal },
+    );
   }
 
   #exitCinema() {
     if (!this.#cinemaActive) return;
+    const seq = ++this.#cinemaSeq;
     clearTimeout(this.#cinemaTimer);
-    this.#cinemaSeq += 1;
 
     const drawer = this.$('#arcade-lb-drawer');
     if (drawer?.open) drawer.close();
 
-    this.#cinemaActive = false;
-    this.#activeGame = null;
-    this.#activeGameEl = null;
-    this.#activeState = null;
-    this.#renderedMetricKeys = '';
-
-    const body = this.$('#cinema-body');
-    body?.replaceChildren();
-
-    const stage = this.$('#cinema-stage');
-    if (stage) stage.hidden = true;
-
-    document.documentElement.style.overflow = '';
-    window.dispatchEvent(new CustomEvent('yukilog:arcade-fullscreen', { detail: { active: false } }));
-    this.#syncDocumentTitle();
-
-    const lobby = this.$('.lobby-shell');
-    if (lobby) {
-      for (const anim of lobby.getAnimations?.() || []) anim.cancel();
-      lobby.classList.remove('is-staging');
+    // 退场转场期间先暂停游戏渲染循环，避免与全屏樱雪斜切抢占 GPU
+    if (this.#activeGameEl && 'paused' in this.#activeGameEl) {
+      this.#activeGameEl.paused = true;
     }
 
-    void this.#loadCatalog();
+    const leavingGame = this.#activeGame;
+    const backdrop =
+      getHeroBackdrop() ||
+      (leavingGame?.coverUrl ? { url: leavingGame.coverUrl, position: 'center', size: 'cover' } : undefined);
+
+    const restoreLobby = () => {
+      if (seq !== this.#cinemaSeq || !this.isConnected) return;
+      this.#cinemaActive = false;
+      this.#activeGame = null;
+      this.#activeGameEl = null;
+      this.#activeState = null;
+      this.#renderedMetricKeys = '';
+
+      const body = this.$('#cinema-body');
+      body?.replaceChildren();
+
+      const stage = this.$('#cinema-stage');
+      if (stage) stage.hidden = true;
+
+      const lobby = this.$('.lobby-shell');
+      if (lobby) {
+        lobby.hidden = false;
+        lobby.classList.remove('is-staging');
+      }
+
+      document.documentElement.style.overflow = '';
+      window.dispatchEvent(new CustomEvent('yukilog:arcade-fullscreen', { detail: { active: false } }));
+      this.#syncDocumentTitle();
+      void this.#loadCatalog();
+    };
+
+    void runSceneTransition(restoreLobby, {
+      backdrop,
+      onRevealStart: () => {
+        if (seq !== this.#cinemaSeq || !this.isConnected || this.#cinemaActive) return;
+        const cards = this.$$('#playable-grid > .arcade-card');
+        if (cards.length) {
+          animateEntrance(cards, {
+            dx: 0,
+            dy: 14,
+            stagger: 50,
+            duration: 340,
+            delayBase: 40,
+            scale: 0.99,
+          });
+        }
+      },
+    });
   }
 
   #applyGameState(state) {

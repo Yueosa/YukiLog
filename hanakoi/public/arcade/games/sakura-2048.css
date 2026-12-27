@@ -84,6 +84,7 @@ yukilog-badge {
     var(--yk-shadow-lg);
   overflow: hidden;
   isolation: isolate;
+  contain: layout paint style;
 }
 
 .game-stage[data-variant='4x4'] {
@@ -149,14 +150,12 @@ yukilog-badge {
   display: flex;
   flex-direction: column;
   gap: var(--yk-space-1);
-  width: min(252px, 100%);
+  width: min(268px, 100%);
   min-width: 0;
-  padding: var(--yk-space-1-5) var(--yk-space-3);
+  padding: var(--yk-space-1-5) var(--yk-space-3-5);
   border-radius: var(--yk-radius-md);
   border: 1px solid var(--yk-color-border);
   background: var(--yk-color-surface-subtle);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
   box-shadow: inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 10%, transparent);
 }
 
@@ -165,8 +164,8 @@ yukilog-badge {
   align-items: baseline;
   justify-content: space-between;
   gap: var(--yk-space-2);
-  font-size: var(--yk-text-2xs);
-  line-height: 1;
+  font-size: var(--yk-text-xs);
+  line-height: 1.2;
   white-space: nowrap;
 }
 
@@ -227,7 +226,7 @@ yukilog-badge {
   );
   color: var(--yk-color-highlight);
   font-family: var(--yk-font-mono);
-  font-size: var(--yk-text-xs);
+  font-size: var(--yk-text-sm);
   font-weight: 700;
   line-height: 1.2;
   white-space: nowrap;
@@ -243,22 +242,23 @@ yukilog-badge {
   box-shadow: 0 0 18px color-mix(in srgb, var(--yk-color-warn) 52%, transparent);
 }
 
-/* 余格告急紧凑警示灯（悬停显示气泡，不遮挡棋盘） */
+/* 余格告急紧凑警示灯（纯透明度呼吸零重绘） */
 .danger-pill {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
   border-radius: var(--yk-radius-pill);
-  border: 1px solid color-mix(in srgb, var(--yk-color-danger) 68%, transparent);
-  background: color-mix(in srgb, var(--yk-color-danger) 28%, var(--yk-color-hero-glass));
+  border: 1px solid color-mix(in srgb, var(--yk-color-danger) 76%, var(--yk-color-highlight));
+  background: color-mix(in srgb, var(--yk-color-danger) 32%, var(--yk-color-hero-bg-top));
   color: var(--yk-color-highlight);
   font-family: var(--yk-font-mono);
-  font-size: var(--yk-text-xs);
+  font-size: var(--yk-text-sm);
   font-weight: 800;
   line-height: 1;
-  animation: danger-dot-pulse 1.4s var(--yk-ease-out) infinite;
+  box-shadow: 0 0 12px color-mix(in srgb, var(--yk-color-danger) 54%, transparent);
+  animation: danger-dot-pulse 1.4s var(--yk-ease-out) infinite alternate;
 }
 
 .danger-pill[hidden] {
@@ -266,63 +266,12 @@ yukilog-badge {
 }
 
 @keyframes danger-dot-pulse {
-  0%, 100% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--yk-color-danger) 48%, transparent);
-  }
-  50% {
-    box-shadow: 0 0 14px 2px color-mix(in srgb, var(--yk-color-danger) 62%, transparent);
-  }
+  from { opacity: 0.68; }
+  to { opacity: 1; }
 }
 
-/* 暗夜琉璃静音按钮（快捷键 M） */
-.stage-icon-btn {
-  position: relative;
-  display: inline-grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  padding: 0;
-  border-radius: var(--yk-radius-pill);
-  border: 1px solid var(--yk-color-border);
-  background: var(--yk-color-surface-subtle);
-  color: var(--yk-color-ink-inverse);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  transition:
-    background var(--yk-dur-fast) var(--yk-ease-out),
-    border-color var(--yk-dur-fast) var(--yk-ease-out),
-    color var(--yk-dur-fast) var(--yk-ease-out),
-    opacity var(--yk-dur-fast) var(--yk-ease-out);
-}
-
-.stage-icon-btn:hover {
-  border-color: color-mix(in srgb, var(--yk-color-primary) 58%, var(--yk-color-hero-glass-border));
-  background: color-mix(in srgb, var(--yk-color-primary) 20%, var(--yk-color-hero-glass));
-  color: var(--yk-color-white);
-}
-
-.stage-icon-btn.is-muted {
-  color: var(--yk-color-sidebar-muted);
-  opacity: 0.72;
-}
-
-.stage-icon-btn .mute-slash {
-  position: absolute;
-  width: 18px;
-  height: 2px;
-  border-radius: var(--yk-radius-pill);
-  background: var(--yk-color-secondary-strong);
-  transform: rotate(-42deg) scaleX(0);
-  opacity: 0;
-  pointer-events: none;
-  transition:
-    transform var(--yk-dur-fast) var(--yk-ease-out),
-    opacity var(--yk-dur-fast) var(--yk-ease-out);
-}
-
-.stage-icon-btn.is-muted .mute-slash {
-  transform: rotate(-42deg) scaleX(1);
-  opacity: 1;
+#btn-audio.is-muted {
+  opacity: 0.45;
 }
 
 /* ===== 顶部非阻断里程碑横幅 & 花吹雪多消提示 ===== */
@@ -339,16 +288,14 @@ yukilog-badge {
   border: 1px solid color-mix(in srgb, var(--yk-color-highlight) 62%, transparent);
   background: linear-gradient(
     135deg,
-    color-mix(in srgb, var(--yk-color-hero-bg-top) 92%, var(--yk-color-secondary-strong)),
-    color-mix(in srgb, var(--yk-color-hero-bg-bottom) 88%, var(--yk-color-warn))
+    color-mix(in srgb, var(--yk-color-hero-bg-top) 94%, var(--yk-color-secondary-strong)),
+    color-mix(in srgb, var(--yk-color-hero-bg-bottom) 92%, var(--yk-color-warn))
   );
   box-shadow:
     0 12px 32px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 74%, transparent),
     0 0 24px color-mix(in srgb, var(--yk-color-highlight) 32%, transparent);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
   color: var(--yk-color-white);
-  font-size: var(--yk-text-sm);
+  font-size: var(--yk-text-md);
   font-weight: 700;
   white-space: nowrap;
   pointer-events: none;
@@ -369,7 +316,7 @@ yukilog-badge {
   border-radius: var(--yk-radius-pill);
   background: color-mix(in srgb, var(--yk-color-highlight) 24%, transparent);
   color: var(--yk-color-highlight);
-  font-size: var(--yk-text-2xs);
+  font-size: var(--yk-text-xs);
   letter-spacing: 0.06em;
 }
 
@@ -390,7 +337,7 @@ yukilog-badge {
   box-shadow: 0 0 22px color-mix(in srgb, var(--yk-color-secondary) 46%, transparent);
   color: var(--yk-color-highlight);
   font-family: var(--yk-font-serif);
-  font-size: var(--yk-text-sm);
+  font-size: var(--yk-text-md);
   font-weight: 700;
   letter-spacing: 0.04em;
   white-space: nowrap;
@@ -407,7 +354,7 @@ yukilog-badge {
   transform: translate(-50%, 0) scale(1);
 }
 
-/* ===== 暗夜星光琉璃棋盘外壳 ===== */
+/* ===== 暗夜星光琉璃棋盘外壳（去除覆盖实时画布的 18px 实时模糊，保通透零掉帧） ===== */
 .board-shell {
   --board-n: 8;
   --board-gap: var(--yk-space-2);
@@ -418,14 +365,12 @@ yukilog-badge {
   width: var(--board-w);
   padding: var(--yk-space-3);
   border-radius: var(--yk-radius-lg);
-  border: 1px solid color-mix(in srgb, var(--yk-color-primary) 42%, var(--yk-color-hero-glass-border));
+  border: 1px solid color-mix(in srgb, var(--yk-color-primary) 42%, var(--yk-color-border));
   background: linear-gradient(
     148deg,
     color-mix(in srgb, var(--yk-color-primary) 16%, var(--yk-color-hero-bg-top)) 0%,
-    color-mix(in srgb, var(--yk-color-secondary) 12%, var(--yk-color-hero-bg-top)) 100%
+    color-mix(in srgb, var(--yk-color-secondary) 11%, var(--yk-color-hero-bg-top)) 100%
   );
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
   box-shadow:
     inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 18%, transparent),
     inset 0 -1px 0 color-mix(in srgb, var(--yk-color-hero-bg-bottom) 60%, transparent),
@@ -434,7 +379,7 @@ yukilog-badge {
   transition:
     border-color var(--yk-dur-slow) var(--yk-ease-out),
     box-shadow var(--yk-dur-slow) var(--yk-ease-out);
-  will-change: transform;
+  contain: layout style;
 }
 
 .board-shell[data-variant='4x4'] {
@@ -475,25 +420,13 @@ yukilog-badge {
     0 0 54px color-mix(in srgb, var(--yk-color-accent) 36%, transparent);
 }
 
-/* 余格 ≤ 12% 柔和呼吸警示（不改边框宽度，零抖动） */
+/* 余格 ≤ 12% 静态鲜明红晕（零主线程 box-shadow 重绘动画） */
 .board-shell[data-danger='true'] {
-  border-color: color-mix(in srgb, var(--yk-color-danger) 76%, var(--yk-color-secondary-strong));
-  animation: danger-breath 1.6s var(--yk-ease-out) infinite;
-}
-
-@keyframes danger-breath {
-  0%, 100% {
-    box-shadow:
-      inset 0 0 18px color-mix(in srgb, var(--yk-color-danger) 14%, transparent),
-      0 24px 56px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 78%, transparent),
-      0 0 24px color-mix(in srgb, var(--yk-color-danger) 28%, transparent);
-  }
-  50% {
-    box-shadow:
-      inset 0 0 28px color-mix(in srgb, var(--yk-color-danger) 28%, transparent),
-      0 24px 56px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 78%, transparent),
-      0 0 44px color-mix(in srgb, var(--yk-color-danger) 52%, transparent);
-  }
+  border-color: color-mix(in srgb, var(--yk-color-danger) 76%, var(--yk-color-highlight));
+  box-shadow:
+    inset 0 0 24px color-mix(in srgb, var(--yk-color-danger) 24%, transparent),
+    0 24px 56px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 78%, transparent),
+    0 0 36px color-mix(in srgb, var(--yk-color-danger) 44%, transparent);
 }
 
 /* 大额合并暖金闪光层 */
@@ -575,7 +508,6 @@ yukilog-badge {
     0
   );
   transition: transform var(--tile-slide-dur) var(--yk-ease-spring);
-  will-change: transform;
 }
 
 .tile-wrap.is-instant {
@@ -844,9 +776,8 @@ yukilog-badge {
   box-shadow:
     inset 0 1px 0 var(--yk-color-white),
     0 0 0 1px color-mix(in srgb, var(--yk-color-highlight) 78%, transparent),
-    0 0 32px color-mix(in srgb, var(--yk-color-highlight) 72%, transparent),
-    0 0 18px color-mix(in srgb, var(--yk-color-secondary) 52%, transparent);
-  animation: radiant-pulse 2.6s var(--yk-ease-out) infinite;
+    0 0 30px color-mix(in srgb, var(--yk-color-highlight) 68%, transparent),
+    0 0 18px color-mix(in srgb, var(--yk-color-secondary) 48%, transparent);
 }
 
 /* 4096：幻樱紫兰（与 128 星曜靛蓝彻底拉开） */
@@ -939,23 +870,6 @@ yukilog-badge {
   animation: prism-flow 3.6s linear infinite;
 }
 
-@keyframes radiant-pulse {
-  0%, 100% {
-    box-shadow:
-      inset 0 1px 0 var(--yk-color-white),
-      0 0 0 1px color-mix(in srgb, var(--yk-color-highlight) 74%, transparent),
-      0 0 26px color-mix(in srgb, var(--yk-color-highlight) 58%, transparent),
-      0 0 16px color-mix(in srgb, var(--yk-color-secondary) 44%, transparent);
-  }
-  50% {
-    box-shadow:
-      inset 0 1px 0 var(--yk-color-white),
-      0 0 0 1px var(--yk-color-white),
-      0 0 38px color-mix(in srgb, var(--yk-color-highlight) 82%, transparent),
-      0 0 24px color-mix(in srgb, var(--yk-color-warn) 62%, transparent);
-  }
-}
-
 @keyframes prism-flow {
   0% {
     background-position: 0% 50%;
@@ -1013,9 +927,7 @@ yukilog-badge {
   place-items: center;
   padding: var(--yk-space-5);
   border-radius: inherit;
-  background: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 74%, transparent);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 86%, transparent);
   animation: overlay-fade var(--yk-dur-normal) var(--yk-ease-out);
 }
 
@@ -1058,7 +970,7 @@ yukilog-badge {
 .overlay-title {
   margin: 0;
   font-family: var(--yk-font-serif);
-  font-size: var(--yk-text-xl);
+  font-size: var(--yk-text-2xl);
   font-weight: 700;
   color: var(--yk-color-white);
   line-height: var(--yk-leading-tight);
@@ -1066,8 +978,8 @@ yukilog-badge {
 
 .overlay-desc {
   margin: 0;
-  font-size: var(--yk-text-xs);
-  color: var(--yk-color-sidebar-muted);
+  font-size: var(--yk-text-sm);
+  color: var(--yk-color-ink-muted);
   line-height: var(--yk-leading-normal);
 }
 
@@ -1078,17 +990,17 @@ yukilog-badge {
   padding: var(--yk-space-1) var(--yk-space-3-5);
   border-radius: var(--yk-radius-pill);
   border: 1px solid color-mix(in srgb, var(--yk-color-highlight) 52%, transparent);
-  background: color-mix(in srgb, var(--yk-color-warn) 22%, var(--yk-color-hero-glass));
+  background: color-mix(in srgb, var(--yk-color-warn) 24%, var(--yk-color-hero-bg-top));
   color: var(--yk-color-highlight);
   font-family: var(--yk-font-serif);
-  font-size: var(--yk-text-sm);
+  font-size: var(--yk-text-md);
   font-weight: 700;
 }
 
 .overlay-rank-label {
   font-family: var(--yk-font-sans);
-  font-size: var(--yk-text-2xs);
-  color: var(--yk-color-sidebar-muted);
+  font-size: var(--yk-text-xs);
+  color: var(--yk-color-ink-muted);
   font-weight: 600;
 }
 
@@ -1110,13 +1022,13 @@ yukilog-badge {
 }
 
 .overlay-stat-k {
-  font-size: var(--yk-text-2xs);
-  color: var(--yk-color-sidebar-muted);
+  font-size: var(--yk-text-xs);
+  color: var(--yk-color-ink-muted);
 }
 
 .overlay-stat-v {
   font-family: var(--yk-font-mono);
-  font-size: var(--yk-text-sm);
+  font-size: var(--yk-text-md);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: var(--yk-color-white);
@@ -1137,8 +1049,8 @@ yukilog-badge {
   flex: none;
   margin: 0;
   text-align: center;
-  font-size: var(--yk-text-xs);
-  color: var(--yk-color-sidebar-muted);
+  font-size: var(--yk-text-sm);
+  color: var(--yk-color-ink-muted);
   line-height: var(--yk-leading-tight);
   letter-spacing: 0.02em;
 }
