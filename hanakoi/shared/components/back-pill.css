@@ -7,8 +7,8 @@
 .back-btn {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  padding: 7px 16px 7px 12px;
+  gap: var(--yk-space-2);
+  padding: var(--yk-space-2) var(--yk-space-4) var(--yk-space-2) var(--yk-space-3);
   border: 1px solid var(--yk-color-border);
   border-radius: var(--yk-radius-pill);
   background: var(--yk-color-surface-glass);
@@ -35,15 +35,15 @@
 
 /* 嵌在深色封面刊头内（tone="on-media"）的夜航磨砂变体 */
 :host([tone='on-media']) .back-btn {
-  padding: 6px 14px 6px 10px;
-  border-color: rgb(255 255 255 / 26%);
-  background: rgb(16 24 34 / 48%);
-  color: #ffffff;
+  padding: var(--yk-space-1-5) var(--yk-space-3-5) var(--yk-space-1-5) var(--yk-space-2-5);
+  border-color: color-mix(in srgb, var(--yk-color-white) 26%, transparent);
+  background: color-mix(in srgb, var(--yk-color-ink) 48%, transparent);
+  color: var(--yk-color-white);
   box-shadow: none;
 }
 
 :host([tone='on-media']) .back-btn:hover {
-  border-color: rgb(255 255 255 / 60%);
-  background: rgb(16 24 34 / 72%);
-  color: #ffffff;
+  border-color: color-mix(in srgb, var(--yk-color-white) 60%, transparent);
+  background: color-mix(in srgb, var(--yk-color-ink) 72%, transparent);
+  color: var(--yk-color-white);
 }

@@ -46,7 +46,7 @@
   width: var(--yk-progress-pct);
   border-radius: var(--yk-radius-pill);
   background: linear-gradient(90deg, var(--yk-progress-start), var(--yk-progress-end));
-  transition: width 160ms var(--yk-ease-out);
+  transition: width var(--yk-dur-fast) var(--yk-ease-out);
   overflow: hidden;
 }
 
@@ -56,9 +56,9 @@
   inset: 0;
   background: linear-gradient(
     90deg,
-    rgb(255 255 255 / 0%) 0%,
-    rgb(255 255 255 / 42%) 50%,
-    rgb(255 255 255 / 0%) 100%
+    color-mix(in srgb, var(--yk-color-white) 0%, transparent) 0%,
+    color-mix(in srgb, var(--yk-color-white) 42%, transparent) 50%,
+    color-mix(in srgb, var(--yk-color-white) 0%, transparent) 100%
   );
   transform: translateX(-100%);
   opacity: 0;
@@ -72,7 +72,7 @@
 :host([indeterminate]) .fill::after,
 :host([processing]) .fill::after {
   opacity: 1;
-  animation: yk-progress-shimmer 1.15s ease-in-out infinite;
+  animation: yk-progress-shimmer calc(var(--yk-dur-slow) * 2.74) ease-in-out infinite;
 }
 
 @keyframes yk-progress-shimmer {

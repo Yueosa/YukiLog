@@ -51,8 +51,8 @@
   color: var(--yk-color-white);
 }
 .btn.tone-primary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--yk-color-primary-strong) 88%, #000);
-  border-color: color-mix(in srgb, var(--yk-color-primary-strong) 88%, #000);
+  background: color-mix(in srgb, var(--yk-color-primary-strong) 88%, var(--yk-color-ink));
+  border-color: color-mix(in srgb, var(--yk-color-primary-strong) 88%, var(--yk-color-ink));
 }
 
 .btn.tone-ink {
@@ -150,7 +150,7 @@
   border: 2px solid currentColor;
   border-right-color: transparent;
   border-radius: 50%;
-  animation: yk-spin 650ms linear infinite;
+  animation: yk-spin calc(var(--yk-dur-slow) * 1.55) linear infinite;
 }
 .btn.size-xs .spinner {
   width: 12px;

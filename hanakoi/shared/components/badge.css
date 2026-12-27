@@ -8,7 +8,7 @@
   justify-content: center;
   gap: var(--yk-space-1);
   margin: 0;
-  padding: 2px 9px;
+  padding: 2px var(--yk-space-2-5);
   border: 0;
   border-radius: var(--yk-radius-pill);
   font: inherit;
@@ -24,7 +24,7 @@
   line-height: 1.4;
 }
 .size-xs {
-  gap: 3px;
+  gap: var(--yk-space-1);
   padding: 2px var(--yk-space-1-5);
   font-size: var(--yk-text-2xs);
   line-height: 1.4;

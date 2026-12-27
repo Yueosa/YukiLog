@@ -19,21 +19,21 @@
 /* 外层雪霁微光浅蓝/樱粉宣纸衬底（方角铺满 PNG 画布，明暗聊天气泡下边缘均洁净） */
 .share-poster {
   width: 640px;
-  padding: 28px;
+  padding: var(--yk-space-8);
   background:
-    radial-gradient(75% 42% at 8% 0%, rgb(126 182 217 / 22%) 0%, transparent 70%),
-    radial-gradient(68% 38% at 95% 6%, rgb(232 164 180 / 20%) 0%, transparent 70%),
-    radial-gradient(60% 35% at 50% 100%, rgb(126 182 217 / 14%) 0%, transparent 72%),
-    linear-gradient(180deg, #f5f8fa 0%, var(--yk-color-page) 52%, var(--yk-color-surface-subtle) 100%);
+    radial-gradient(75% 42% at 8% 0%, color-mix(in srgb, var(--yk-color-primary) 22%, transparent) 0%, transparent 70%),
+    radial-gradient(68% 38% at 95% 6%, color-mix(in srgb, var(--yk-color-secondary) 20%, transparent) 0%, transparent 70%),
+    radial-gradient(60% 35% at 50% 100%, color-mix(in srgb, var(--yk-color-primary) 14%, transparent) 0%, transparent 72%),
+    linear-gradient(180deg, color-mix(in srgb, var(--yk-color-surface-subtle) 90%, var(--yk-color-white)) 0%, var(--yk-color-page) 52%, var(--yk-color-surface-subtle) 100%);
 }
 
 .poster-card {
   position: relative;
   overflow: hidden;
   border: 1px solid var(--yk-color-border);
-  border-radius: 20px;
+  border-radius: var(--yk-radius-lg);
   background: var(--yk-color-surface);
-  box-shadow: 0 12px 32px -18px rgb(28 39 51 / 16%);
+  box-shadow: 0 12px 32px -18px color-mix(in srgb, var(--yk-color-ink) 16%, transparent);
 }
 
 /* 顶部极细冰蓝→樱粉折光色带 */
@@ -53,8 +53,8 @@
 .poster-head {
   display: flex;
   align-items: center;
-  gap: 13px;
-  padding: 24px 28px 18px;
+  gap: var(--yk-space-3-5);
+  padding: var(--yk-space-6) var(--yk-space-8) var(--yk-space-5);
   border-bottom: 1px solid var(--yk-color-surface-muted);
 }
 
@@ -66,12 +66,12 @@
   overflow: hidden;
   flex: none;
   background: linear-gradient(145deg, var(--yk-color-secondary), var(--yk-color-primary));
-  box-shadow: 0 0 0 2.5px var(--yk-color-surface), 0 0 0 4px rgb(126 182 217 / 28%);
+  box-shadow: 0 0 0 2.5px var(--yk-color-surface), 0 0 0 4px color-mix(in srgb, var(--yk-color-primary) 28%, transparent);
   display: grid;
   place-items: center;
   color: var(--yk-color-surface);
   font-family: var(--yk-font-serif);
-  font-size: 17px;
+  font-size: var(--yk-text-base);
   font-weight: 700;
 }
 
@@ -88,18 +88,18 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: var(--yk-space-1);
 }
 
 .poster-author-row {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: var(--yk-space-2);
   flex-wrap: wrap;
 }
 
 .poster-author {
-  font-size: 16px;
+  font-size: var(--yk-text-base);
   font-weight: 700;
   color: var(--yk-color-ink);
   line-height: 1.2;
@@ -108,14 +108,14 @@
 .poster-site-tag {
   color: var(--yk-color-primary-strong);
   font-family: var(--yk-font-mono);
-  font-size: 11px;
+  font-size: var(--yk-text-xs);
   font-weight: 600;
   letter-spacing: 0.08em;
 }
 
 .poster-tagline {
   color: var(--yk-color-ink-muted);
-  font-size: 11.5px;
+  font-size: var(--yk-text-xs);
   letter-spacing: 0.14em;
 }
 
@@ -124,16 +124,16 @@
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 6px;
+  gap: var(--yk-space-1-5);
   flex: none;
 }
 
 .poster-mood {
-  padding: 4px 11px;
+  padding: var(--yk-space-1) var(--yk-space-3);
   border-radius: var(--yk-radius-pill);
   background: var(--yk-color-secondary-soft);
   color: var(--yk-color-secondary-strong);
-  font-size: 11.5px;
+  font-size: var(--yk-text-xs);
   font-weight: 600;
   line-height: 1.25;
 }
@@ -141,17 +141,17 @@
 .poster-time {
   color: var(--yk-color-ink-faint);
   font-family: var(--yk-font-mono);
-  font-size: 11px;
+  font-size: var(--yk-text-xs);
   letter-spacing: 0.05em;
 }
 
 /* 中间内容区：LianMarkup 原生正文（静态长图防横滚折行与紧凑节律微调） */
 .poster-body {
-  padding: 22px 28px 24px;
+  padding: var(--yk-space-6) var(--yk-space-8) var(--yk-space-6);
 }
 
 .poster-body .lm-prose {
-  font-size: 15px;
+  font-size: var(--yk-text-md);
   line-height: 1.9;
   color: var(--yk-color-ink);
 }
@@ -198,36 +198,36 @@
   overflow: hidden;
   border-radius: var(--yk-radius-md);
   background: var(--yk-color-code-bg);
-  box-shadow: 0 8px 22px -12px rgb(28 39 51 / 28%);
+  box-shadow: 0 8px 22px -12px color-mix(in srgb, var(--yk-color-ink) 28%, transparent);
 }
 
 .poster-body .lm-prose .codebox-head {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 14px;
-  border-bottom: 1px solid rgb(255 255 255 / 7%);
-  background: rgb(255 255 255 / 4%);
+  gap: var(--yk-space-2);
+  padding: var(--yk-space-2) var(--yk-space-3-5);
+  border-bottom: 1px solid color-mix(in srgb, var(--yk-color-white) 7%, transparent);
+  background: color-mix(in srgb, var(--yk-color-white) 4%, transparent);
 }
 
 .poster-body .lm-prose .codebox-dots {
   display: inline-flex;
-  gap: 5px;
+  gap: var(--yk-space-1-5);
 }
 
 .poster-body .lm-prose .codebox-dots i {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: rgb(255 255 255 / 20%);
+  background: color-mix(in srgb, var(--yk-color-white) 20%, transparent);
   display: block;
 }
 
 .poster-body .lm-prose .codebox-lang {
   margin-left: auto;
-  color: #8fb8d4;
+  color: color-mix(in srgb, var(--yk-color-primary) 80%, var(--yk-color-code-ink));
   font-family: var(--yk-font-mono);
-  font-size: 10.5px;
+  font-size: var(--yk-text-2xs);
   font-weight: 600;
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -236,11 +236,11 @@
 .poster-body .lm-prose .codebox pre,
 .poster-body .lm-prose pre.lm-verbatim {
   margin: 0;
-  padding: 13px 16px;
+  padding: var(--yk-space-3-5) var(--yk-space-4);
   background: transparent;
   color: var(--yk-color-code-ink);
   font-family: var(--yk-font-mono);
-  font-size: 12.8px;
+  font-size: var(--yk-text-sm);
   line-height: 1.72;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -267,9 +267,9 @@
 
 /* 配图画廊（默认携带） */
 .poster-media {
-  margin-top: 16px;
+  margin-top: var(--yk-space-4);
   display: grid;
-  gap: 8px;
+  gap: var(--yk-space-2);
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
@@ -303,23 +303,27 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 18px;
-  padding: 16px 28px 20px;
+  gap: var(--yk-space-5);
+  padding: var(--yk-space-4) var(--yk-space-8) var(--yk-space-5);
   border-top: 1px dashed var(--yk-color-border);
-  background: linear-gradient(180deg, #fafcfd 0%, #f6f9fb 100%);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--yk-color-surface-subtle) 45%, var(--yk-color-white)) 0%,
+    color-mix(in srgb, var(--yk-color-surface-subtle) 80%, var(--yk-color-white)) 100%
+  );
 }
 
 .poster-foot-info {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: var(--yk-space-1-5);
 }
 
 .poster-foot-kicker {
   color: var(--yk-color-primary-strong);
   font-family: var(--yk-font-mono);
-  font-size: 10.5px;
+  font-size: var(--yk-text-2xs);
   font-weight: 600;
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -327,14 +331,14 @@
 
 .poster-foot-hint {
   color: var(--yk-color-ink-muted);
-  font-size: 12.5px;
+  font-size: var(--yk-text-sm);
   font-weight: 500;
 }
 
 .poster-foot-url {
   color: var(--yk-color-ink-faint);
   font-family: var(--yk-font-mono);
-  font-size: 11px;
+  font-size: var(--yk-text-xs);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -345,11 +349,11 @@
   flex: none;
   width: 74px;
   height: 74px;
-  padding: 5px;
+  padding: var(--yk-space-1-5);
   border: 1px solid var(--yk-color-border);
-  border-radius: 11px;
+  border-radius: var(--yk-radius-md);
   background: var(--yk-color-surface);
-  box-shadow: 0 4px 12px -6px rgb(28 39 51 / 12%);
+  box-shadow: 0 4px 12px -6px color-mix(in srgb, var(--yk-color-ink) 12%, transparent);
   display: grid;
   place-items: center;
 }
@@ -366,16 +370,16 @@
 
 .share-poster.is-article {
   width: 600px;
-  padding: 28px;
+  padding: var(--yk-space-8);
   background:
-    radial-gradient(78% 40% at 10% 0%, rgb(126 182 217 / 24%) 0%, transparent 72%),
-    radial-gradient(70% 36% at 92% 8%, rgb(232 164 180 / 22%) 0%, transparent 70%),
-    radial-gradient(64% 34% at 50% 100%, rgb(126 182 217 / 14%) 0%, transparent 74%),
-    linear-gradient(180deg, #f5f8fa 0%, var(--yk-color-page) 52%, var(--yk-color-surface-subtle) 100%);
+    radial-gradient(78% 40% at 10% 0%, color-mix(in srgb, var(--yk-color-primary) 24%, transparent) 0%, transparent 72%),
+    radial-gradient(70% 36% at 92% 8%, color-mix(in srgb, var(--yk-color-secondary) 22%, transparent) 0%, transparent 70%),
+    radial-gradient(64% 34% at 50% 100%, color-mix(in srgb, var(--yk-color-primary) 14%, transparent) 0%, transparent 74%),
+    linear-gradient(180deg, color-mix(in srgb, var(--yk-color-surface-subtle) 90%, var(--yk-color-white)) 0%, var(--yk-color-page) 52%, var(--yk-color-surface-subtle) 100%);
 }
 
 .poster-card.is-article {
-  border-radius: 22px;
+  border-radius: var(--yk-radius-lg);
 }
 
 /* 顶部封面画幅（带图原画裁剪 + 底部柔暗护字渐变 / 无图夜航藏书票柔彩渐变板） */
@@ -402,9 +406,9 @@
   inset: 0;
   background: linear-gradient(
     180deg,
-    rgb(16 24 34 / 6%) 0%,
-    rgb(16 24 34 / 2%) 45%,
-    rgb(16 24 34 / 52%) 100%
+    color-mix(in srgb, var(--yk-color-ink) 6%, transparent) 0%,
+    color-mix(in srgb, var(--yk-color-ink) 2%, transparent) 45%,
+    color-mix(in srgb, var(--yk-color-ink) 52%, transparent) 100%
   );
   pointer-events: none;
 }
@@ -412,10 +416,15 @@
 /* 无封面 / 封面加载失败自动降级：夜航柔彩藏书票（冰蓝 + 樱粉 + 柔乳白光雾 + 双层细框） */
 .ap-cover.is-fallback {
   background:
-    radial-gradient(64% 78% at 14% 18%, rgb(126 182 217 / 44%) 0%, transparent 70%),
-    radial-gradient(62% 76% at 88% 22%, rgb(232 164 180 / 42%) 0%, transparent 72%),
-    radial-gradient(70% 62% at 52% 96%, rgb(255 247 238 / 78%) 0%, transparent 74%),
-    linear-gradient(135deg, #e7f2fa 0%, #f6eff4 48%, #fbf5f0 100%);
+    radial-gradient(64% 78% at 14% 18%, color-mix(in srgb, var(--yk-color-primary) 44%, transparent) 0%, transparent 70%),
+    radial-gradient(62% 76% at 88% 22%, color-mix(in srgb, var(--yk-color-secondary) 42%, transparent) 0%, transparent 72%),
+    radial-gradient(70% 62% at 52% 96%, color-mix(in srgb, var(--yk-color-warn-soft) 78%, transparent) 0%, transparent 74%),
+    linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--yk-color-primary-soft) 97%, var(--yk-color-primary)) 0%,
+      color-mix(in srgb, var(--yk-color-secondary-soft) 53%, var(--yk-color-surface-muted)) 48%,
+      color-mix(in srgb, var(--yk-color-warn-soft) 60%, var(--yk-color-surface-subtle)) 100%
+    );
 }
 
 .ap-cover.is-fallback .ap-cover-scrim {
@@ -425,19 +434,19 @@
 .ap-cover.is-fallback::before {
   content: '';
   position: absolute;
-  inset: 14px;
-  border: 1px solid rgb(255 255 255 / 72%);
-  border-radius: 14px;
-  box-shadow: inset 0 0 0 1px rgb(126 182 217 / 14%);
+  inset: var(--yk-space-3-5);
+  border: 1px solid color-mix(in srgb, var(--yk-color-white) 72%, transparent);
+  border-radius: var(--yk-radius-card);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--yk-color-primary) 14%, transparent);
   pointer-events: none;
 }
 
 .ap-cover.is-fallback::after {
   content: '';
   position: absolute;
-  inset: 20px;
-  border: 1px dashed rgb(126 182 217 / 24%);
-  border-radius: 10px;
+  inset: var(--yk-space-5);
+  border: 1px dashed color-mix(in srgb, var(--yk-color-primary) 24%, transparent);
+  border-radius: var(--yk-radius-md);
   pointer-events: none;
 }
 
@@ -452,45 +461,45 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  padding: 0 36px;
+  gap: var(--yk-space-2);
+  padding: 0 var(--yk-space-10);
   text-align: center;
   pointer-events: none;
 }
 
 .ap-cover-mark-monogram {
   font-family: var(--yk-font-serif);
-  font-size: 40px;
+  font-size: calc(var(--yk-text-2xl) * 1.43);
   font-weight: 700;
   line-height: 1;
   letter-spacing: 0.14em;
-  color: rgb(28 39 51 / 12%);
+  color: color-mix(in srgb, var(--yk-color-ink) 12%, transparent);
 }
 
 .ap-cover-mark-label {
   font-family: var(--yk-font-mono);
-  font-size: 10.5px;
+  font-size: var(--yk-text-2xs);
   font-weight: 600;
   letter-spacing: 0.34em;
   text-transform: uppercase;
-  color: rgb(74 147 194 / 64%);
+  color: color-mix(in srgb, var(--yk-color-primary-strong) 64%, transparent);
 }
 
 /* 右上角书签角标 */
 .ap-corner-tag {
   position: absolute;
-  top: 16px;
-  right: 18px;
-  z-index: 2;
+  top: var(--yk-space-4);
+  right: var(--yk-space-5);
+  z-index: calc(var(--yk-z-base) + 1);
   display: inline-flex;
   align-items: center;
-  padding: 5px 12px;
-  border: 1px solid rgb(255 255 255 / 34%);
+  padding: var(--yk-space-1-5) var(--yk-space-3);
+  border: 1px solid color-mix(in srgb, var(--yk-color-white) 34%, transparent);
   border-radius: var(--yk-radius-pill);
-  background: rgb(16 24 34 / 58%);
-  color: rgb(255 255 255 / 94%);
+  background: color-mix(in srgb, var(--yk-color-ink) 58%, transparent);
+  color: color-mix(in srgb, var(--yk-color-white) 94%, transparent);
   font-family: var(--yk-font-mono);
-  font-size: 10px;
+  font-size: var(--yk-text-2xs);
   font-weight: 600;
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -498,84 +507,84 @@
 }
 
 .ap-cover.is-fallback .ap-corner-tag {
-  top: 22px;
-  right: 24px;
-  border-color: rgb(126 182 217 / 36%);
-  background: rgb(255 255 255 / 88%);
+  top: var(--yk-space-6);
+  right: var(--yk-space-6);
+  border-color: color-mix(in srgb, var(--yk-color-primary) 36%, transparent);
+  background: color-mix(in srgb, var(--yk-color-white) 88%, transparent);
   color: var(--yk-color-primary-strong);
 }
 
 /* 左下角系列与分类徽章行 */
 .ap-badges {
   position: absolute;
-  left: 22px;
-  right: 22px;
-  bottom: 16px;
-  z-index: 2;
+  left: var(--yk-space-6);
+  right: var(--yk-space-6);
+  bottom: var(--yk-space-4);
+  z-index: calc(var(--yk-z-base) + 1);
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--yk-space-2);
 }
 
 .ap-cover.is-fallback .ap-badges {
-  left: 26px;
-  right: 26px;
-  bottom: 22px;
+  left: var(--yk-space-6);
+  right: var(--yk-space-6);
+  bottom: var(--yk-space-6);
 }
 
 .ap-badge {
   display: inline-flex;
   align-items: center;
   max-width: 240px;
-  padding: 4px 11px;
+  padding: var(--yk-space-1) var(--yk-space-3);
   border-radius: var(--yk-radius-pill);
-  font-size: 11.5px;
+  font-size: var(--yk-text-xs);
   font-weight: 600;
   line-height: 1.3;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  box-shadow: 0 4px 12px -4px rgb(16 24 34 / 28%);
+  box-shadow: 0 4px 12px -4px color-mix(in srgb, var(--yk-color-ink) 28%, transparent);
 }
 
 .ap-badge.is-series {
-  border: 1px solid rgb(255 255 255 / 26%);
+  border: 1px solid color-mix(in srgb, var(--yk-color-white) 26%, transparent);
   background: var(--yk-color-accent-strong);
   color: var(--yk-color-white);
 }
 
 .ap-badge.is-category {
-  border: 1px solid rgb(255 255 255 / 28%);
+  border: 1px solid color-mix(in srgb, var(--yk-color-white) 28%, transparent);
   background: var(--yk-color-primary-strong);
   color: var(--yk-color-white);
 }
 
 .ap-cover.is-fallback .ap-badge {
-  box-shadow: 0 3px 10px -4px rgb(28 39 51 / 12%);
+  box-shadow: 0 3px 10px -4px color-mix(in srgb, var(--yk-color-ink) 12%, transparent);
 }
 
 .ap-cover.is-fallback .ap-badge.is-series {
-  border-color: rgb(92 124 250 / 28%);
+  border-color: color-mix(in srgb, var(--yk-color-accent) 28%, transparent);
   background: var(--yk-color-accent-soft);
   color: var(--yk-color-accent-strong);
 }
 
 .ap-cover.is-fallback .ap-badge.is-category {
-  border-color: rgb(126 182 217 / 38%);
+  border-color: color-mix(in srgb, var(--yk-color-primary) 38%, transparent);
   background: var(--yk-color-primary-soft);
   color: var(--yk-color-primary-strong);
 }
 
 /* 中部编辑排版区：标题 / 书签引文摘要 / 标签 / 作者与日期元信息 */
 .ap-body {
-  padding: 26px 28px 22px;
+  padding: var(--yk-space-6) var(--yk-space-8) var(--yk-space-6);
 }
 
 .ap-title {
-  margin: 0 0 14px;
+  margin: 0 0 var(--yk-space-3-5);
   font-family: var(--yk-font-serif);
-  font-size: 24px;
+  font-size: var(--yk-text-xl);
   font-weight: 700;
   line-height: 1.42;
   color: var(--yk-color-ink);
@@ -583,12 +592,12 @@
 }
 
 .ap-summary {
-  margin: 0 0 18px;
-  padding: 11px 15px;
+  margin: 0 0 var(--yk-space-5);
+  padding: var(--yk-space-3) var(--yk-space-4);
   border-left: 3px solid var(--yk-color-primary);
   border-radius: 0 var(--yk-radius-md) var(--yk-radius-md) 0;
   background: var(--yk-color-surface-subtle);
-  font-size: 14px;
+  font-size: var(--yk-text-md);
   line-height: 1.82;
   color: var(--yk-color-ink-muted);
   word-break: break-word;
@@ -597,44 +606,44 @@
 .ap-tags {
   display: flex;
   flex-wrap: wrap;
-  gap: 7px;
-  margin: 0 0 18px;
+  gap: var(--yk-space-2);
+  margin: 0 0 var(--yk-space-5);
 }
 
 .ap-tag {
   display: inline-flex;
   align-items: center;
-  padding: 3px 10px;
+  padding: var(--yk-space-1) var(--yk-space-2-5);
   border: 1px solid var(--yk-color-border);
   border-radius: var(--yk-radius-pill);
   background: var(--yk-color-surface-muted);
   color: var(--yk-color-ink-muted);
-  font-size: 11.5px;
+  font-size: var(--yk-text-xs);
   font-weight: 500;
   line-height: 1.35;
 }
 
 .ap-meta-row {
-  padding-top: 16px;
+  padding-top: var(--yk-space-4);
   border-top: 1px solid var(--yk-color-surface-muted);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--yk-space-3);
 }
 
 .ap-author-block {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--yk-space-2-5);
   min-width: 0;
 }
 
 .poster-avatar.is-sm {
   width: 34px;
   height: 34px;
-  font-size: 13.5px;
-  box-shadow: 0 0 0 2px var(--yk-color-surface), 0 0 0 3.5px rgb(126 182 217 / 28%);
+  font-size: var(--yk-text-sm);
+  box-shadow: 0 0 0 2px var(--yk-color-surface), 0 0 0 3.5px color-mix(in srgb, var(--yk-color-primary) 28%, transparent);
 }
 
 .ap-author-text {
@@ -645,7 +654,7 @@
 }
 
 .ap-author-name {
-  font-size: 13.5px;
+  font-size: var(--yk-text-sm);
   font-weight: 700;
   color: var(--yk-color-ink);
   line-height: 1.25;
@@ -654,7 +663,7 @@
 .ap-author-site {
   color: var(--yk-color-primary-strong);
   font-family: var(--yk-font-mono);
-  font-size: 10.5px;
+  font-size: var(--yk-text-2xs);
   font-weight: 600;
   letter-spacing: 0.06em;
   line-height: 1.2;
@@ -664,14 +673,14 @@
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 3px;
+  gap: var(--yk-space-1);
   flex: none;
 }
 
 .ap-date {
   color: var(--yk-color-ink-muted);
   font-family: var(--yk-font-mono);
-  font-size: 11.5px;
+  font-size: var(--yk-text-xs);
   font-weight: 600;
   letter-spacing: 0.06em;
   line-height: 1.25;
@@ -680,26 +689,26 @@
 .ap-meta-sub {
   color: var(--yk-color-ink-faint);
   font-family: var(--yk-font-mono);
-  font-size: 10.5px;
+  font-size: var(--yk-text-2xs);
   letter-spacing: 0.05em;
   line-height: 1.25;
 }
 
 /* 文章海报底栏：复用虚线底带，升级为 84×84 白框二维码与站点标语 */
 .share-poster.is-article .poster-foot {
-  padding: 18px 28px 22px;
+  padding: var(--yk-space-5) var(--yk-space-8) var(--yk-space-6);
 }
 
 .share-poster.is-article .poster-foot-head {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--yk-space-2);
   flex-wrap: wrap;
 }
 
 .share-poster.is-article .poster-foot-tagline {
   color: var(--yk-color-ink-faint);
-  font-size: 11px;
+  font-size: var(--yk-text-xs);
   letter-spacing: 0.14em;
 }
 
@@ -710,6 +719,6 @@
 .share-poster.is-article .poster-qr-frame {
   width: 84px;
   height: 84px;
-  padding: 6px;
-  border-radius: 12px;
+  padding: var(--yk-space-1-5);
+  border-radius: var(--yk-radius-md);
 }
