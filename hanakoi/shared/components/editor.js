@@ -7,6 +7,7 @@
  */
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../core/element.js';
+import { formatPunctuationToken } from '../core/punctuation.js';
 import { ADMIN_COPY } from '../copy/admin.js';
 import { toast } from './toast.js';
 import { mountLianMarkupEditor } from '../lianmarkup/editor.js';
@@ -269,7 +270,7 @@ export class YukilogEditor extends YukilogElement {
     }
     this.#skipInitialCursorHead = view.state.selection.main.head;
     this.#scheduleOverlayRender();
-    toast.info(ADMIN_COPY.punctuation.revertedOneToast(mark.original));
+    toast.info(ADMIN_COPY.punctuation.revertedOneToast(formatPunctuationToken(mark.original)));
   }
 
   #scheduleOverlayRender() {
@@ -345,8 +346,9 @@ export class YukilogEditor extends YukilogElement {
       btn.className = 'mark-undo-btn';
       btn.textContent = '↶';
       btn.dataset.markId = String(mark.id);
-      btn.setAttribute('data-tip', c.revertMarkTip(mark.original));
-      btn.setAttribute('aria-label', c.revertMarkAria(mark.original));
+      const visibleOrig = formatPunctuationToken(mark.original);
+      btn.setAttribute('data-tip', c.revertMarkTip(visibleOrig));
+      btn.setAttribute('aria-label', c.revertMarkAria(visibleOrig));
       btn.style.left = `${btnLeft}px`;
       btn.style.top = `${btnTop}px`;
       frag.append(btn);

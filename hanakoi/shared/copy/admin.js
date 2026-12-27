@@ -1261,10 +1261,10 @@ export const ADMIN_COPY = Object.freeze({
     btnLabel: '标点转换',
     btnTip: '一键转换半角 / 全角标点，支持预览与编辑器单处撤回',
     modalTitle: '标点全角 / 半角转换',
-    modalDesc: '自动跳过 Frontmatter、// 注释、代码块、公式、链接、属性块与小数点，转换后编辑器内会高亮变动位置，光标移至字符即消隐，旁侧可单处撤回。',
     dirLabel: '转换方向',
     dirToFull: '半角 → 全角（中文）',
     dirToHalf: '全角 → 半角（英文）',
+    consumeSpacesLabel: '吸收相邻半角空格',
     groupsLabel: '转换符号范围',
     groups: Object.freeze({
       comma: '逗号 , / ，',

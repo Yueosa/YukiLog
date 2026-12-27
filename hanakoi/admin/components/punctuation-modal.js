@@ -9,6 +9,7 @@ import { html, renderInto } from '../../shared/core/html.js';
 import {
   PUNCTUATION_GROUPS,
   defaultEnabledGroups,
+  formatPunctuationToken,
   scanPunctuationConversions,
 } from '../../shared/core/punctuation.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
@@ -23,6 +24,7 @@ export class YukilogPunctuationModal extends YukilogElement {
   #mounted = false;
   #editor = null;
   #direction = 'to-full';
+  #consumeSpaces = true;
   #enabledGroups = defaultEnabledGroups('to-full');
   #matches = [];
   #excludedIds = new Set();
@@ -35,15 +37,24 @@ export class YukilogPunctuationModal extends YukilogElement {
     if (!editorEl) return;
     this.#editor = editorEl;
     this.#direction = 'to-full';
+    this.#consumeSpaces = true;
     this.#enabledGroups = defaultEnabledGroups('to-full');
     this.#excludedIds.clear();
 
     const seg = this.$('#punct-dir-seg');
     if (seg) seg.value = this.#direction;
+    this.#syncSpaceControl();
 
     this.#rescan();
     const modal = this.$('#punct-modal');
     if (modal) modal.open = true;
+  }
+
+  #syncSpaceControl() {
+    const row = this.$('#punct-space-row');
+    if (row) row.classList.toggle('is-hidden', this.#direction !== 'to-full');
+    const toggle = this.$('#punct-consume-space');
+    if (toggle) toggle.checked = this.#consumeSpaces;
   }
 
   close() {
@@ -56,6 +67,7 @@ export class YukilogPunctuationModal extends YukilogElement {
     this.#matches = scanPunctuationConversions(text, {
       direction: this.#direction,
       enabledGroups: this.#enabledGroups,
+      consumeSpaces: this.#consumeSpaces,
     });
     const validIds = new Set(this.#matches.map((m) => m.id));
     for (const id of [...this.#excludedIds]) {
@@ -143,7 +155,7 @@ export class YukilogPunctuationModal extends YukilogElement {
                 <yukilog-checkbox data-check-id="${m.id}" ${checked ? 'checked' : ''}></yukilog-checkbox>
                 <span class="preview-line">${c.lineTag(m.line)}</span>
                 <div class="preview-snippet">
-                  <span>${m.beforeCtx}</span><span class="tok-old">${m.original}</span><span class="tok-arrow">→</span><span class="tok-new">${m.converted}</span><span>${m.afterCtx}</span>
+                  <span>${m.beforeCtx}</span><span class="tok-old">${formatPunctuationToken(m.original)}</span><span class="tok-arrow">→</span><span class="tok-new">${m.converted}</span><span>${m.afterCtx}</span>
                 </div>
                 <yukilog-button
                   size="xs"
@@ -209,12 +221,14 @@ export class YukilogPunctuationModal extends YukilogElement {
     return html`
       <yukilog-modal id="punct-modal" layer="overlay" size="lg" heading="${c.modalTitle}">
         <div class="punct-shell">
-          <p class="punct-desc">${c.modalDesc}</p>
-
           <div class="punct-controls">
             <div class="control-row">
               <span class="control-label">${c.dirLabel}</span>
               <yukilog-segmented id="punct-dir-seg" value="to-full"></yukilog-segmented>
+            </div>
+            <div class="control-row" id="punct-space-row">
+              <span class="control-label">${c.consumeSpacesLabel}</span>
+              <yukilog-toggle id="punct-consume-space" checked></yukilog-toggle>
             </div>
             <div class="groups-wrap">
               <span class="control-label">${c.groupsLabel}</span>
@@ -264,11 +278,23 @@ export class YukilogPunctuationModal extends YukilogElement {
           this.#direction = next;
           this.#enabledGroups = defaultEnabledGroups(next);
           this.#excludedIds.clear();
+          this.#syncSpaceControl();
           this.#rescan();
         },
         opts,
       );
     }
+
+    this.$('#punct-consume-space')?.addEventListener(
+      'change',
+      (e) => {
+        e.stopPropagation();
+        this.#consumeSpaces = Boolean(e.detail?.checked);
+        this.#excludedIds.clear();
+        this.#rescan();
+      },
+      opts,
+    );
 
     this.$('#punct-select-all')?.addEventListener(
       'click',

@@ -88,6 +88,14 @@ const HALF_STATIC_MAP = Object.freeze({
   ']': { out: '】', group: 'brackets' },
 });
 
+const CONSUME_TRAILING_SPACE = new Set([',', '.', '?', '!', ':', ';', ')', ']']);
+const CONSUME_LEADING_SPACE = new Set(['(', '[']);
+
+/** 将标点替换词中的半角空格可视化为 `␣`，便于预览徽标与撤回提示辨识空格被吸收/还原。 */
+export function formatPunctuationToken(token) {
+  return String(token ?? '').replace(/ /g, '␣');
+}
+
 function buildLineIndex(text) {
   const starts = [0];
   for (let i = 0; i < text.length; i += 1) {
@@ -226,10 +234,21 @@ export function findProtectedSpans(text) {
       push(lineStart, lineStart + cardMatch[0].length);
     }
 
-    // 任务列表前缀（- [ ] / - [x] / * [ ] / * [x]）
+    // 标题前缀（# ~ ###### 后紧跟半角空格）
+    const headingMatch = rawLine.match(/^\s*#{1,6}\s+/);
+    if (headingMatch) {
+      push(lineStart, lineStart + headingMatch[0].length);
+    }
+
+    // 任务列表前缀（- [ ] / - [x] / * [ ] / * [x]）与无序列表前缀（- / * ）
     const taskMatch = rawLine.match(/^\s*[-*]\s+\[[ xX]\]\s+/);
     if (taskMatch) {
       push(lineStart, lineStart + taskMatch[0].length);
+    } else {
+      const ulMatch = rawLine.match(/^\s*[-*]\s+/);
+      if (ulMatch) {
+        push(lineStart, lineStart + ulMatch[0].length);
+      }
     }
 
     // 单级与多级有序列表前缀（如 "1. " / "2) " / "1.2 " / "1.2. "）
@@ -403,7 +422,7 @@ function isInSpans(spans, pos) {
 /** 扫描文档中符合条件的全角 ↔ 半角标点候选列表，供预览弹窗逐条勾选与批量应用。 */
 export function scanPunctuationConversions(
   text,
-  { direction = 'to-full', enabledGroups = defaultEnabledGroups(direction) } = {},
+  { direction = 'to-full', enabledGroups = defaultEnabledGroups(direction), consumeSpaces = true } = {},
 ) {
   const src = String(text ?? '');
   if (!src) return [];
@@ -414,6 +433,7 @@ export function scanPunctuationConversions(
   const protectedSpans = findProtectedSpans(src);
   const lineStarts = buildLineIndex(src);
   const matches = [];
+  let lastMatchEnd = 0;
 
   // 逐段跟踪成对开合引号状态，遇空行自动复位防失配传染全文
   let doubleQuoteOpen = true;
@@ -469,15 +489,21 @@ export function scanPunctuationConversions(
 
     let converted = '';
     let groupKey = '';
+    let isOpeningQuote = false;
+    let isClosingQuote = false;
 
     if (ch === '"' || ch === "'") {
       if (!groups.has('quotes')) continue;
       if (ch === "'") {
         // 保护英文所有格/缩写（如 don't / it's / Arch's）
         if (ASCII_ALPHA_RE.test(prev) && ASCII_ALPHA_RE.test(next)) continue;
+        isOpeningQuote = singleQuoteOpen;
+        isClosingQuote = !singleQuoteOpen;
         converted = singleQuoteOpen ? '‘' : '’';
         singleQuoteOpen = !singleQuoteOpen;
       } else {
+        isOpeningQuote = doubleQuoteOpen;
+        isClosingQuote = !doubleQuoteOpen;
         converted = doubleQuoteOpen ? '“' : '”';
         doubleQuoteOpen = !doubleQuoteOpen;
       }
@@ -536,18 +562,52 @@ export function scanPunctuationConversions(
       groupKey = rule.group;
     }
 
+    let from = i;
+    let to = i + 1;
+    const effectiveLineEnd = lineEnd < 0 ? src.length : lineEnd;
+
+    // 半角 → 全角时默认吸收紧邻的半角空格（如 ", " → "，"，" (注) " → "（注）"），
+    // 同时避开行首缩进、标题/列表/引用语法空格、表格分隔符 `|` 与前一个已匹配区间（零重叠）。
+    if (consumeSpaces) {
+      const wantLeading = CONSUME_LEADING_SPACE.has(ch) || isOpeningQuote;
+      const wantTrailing = CONSUME_TRAILING_SPACE.has(ch) || isClosingQuote;
+
+      if (
+        wantLeading &&
+        from > loc.lineStart &&
+        from - 1 >= lastMatchEnd &&
+        src[from - 1] === ' ' &&
+        !isInSpans(protectedSpans, from - 1) &&
+        src.slice(loc.lineStart, from).trim().length > 0 &&
+        (from < 2 || src[from - 2] !== '|')
+      ) {
+        from -= 1;
+      }
+
+      if (wantTrailing) {
+        let end = to;
+        while (end < effectiveLineEnd && src[end] === ' ' && !isInSpans(protectedSpans, end)) {
+          if (end + 1 < effectiveLineEnd && src[end + 1] === '|') break;
+          end += 1;
+        }
+        to = end;
+      }
+    }
+
+    lastMatchEnd = to;
     matches.push({
-      id: `${i}:${i + 1}`,
-      from: i,
-      to: i + 1,
+      id: `${from}:${to}`,
+      from,
+      to,
       line: loc.line,
       col: loc.col,
-      original: ch,
+      original: src.slice(from, to),
       converted,
       groupKey,
-      beforeCtx: src.slice(Math.max(loc.lineStart, i - 14), i),
-      afterCtx: src.slice(i + 1, Math.min(lineEnd, i + 15)),
+      beforeCtx: src.slice(Math.max(loc.lineStart, from - 14), from),
+      afterCtx: src.slice(to, Math.min(effectiveLineEnd, to + 15)),
     });
+    if (to - 1 > i) i = to - 1;
   }
 
   return matches;
