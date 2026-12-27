@@ -186,16 +186,17 @@
   color: inherit;
 }
 
-/* ===== 原生 Top-Layer 多级叠层旁注栈（零滚动条零抖动） ===== */
+/* ===== 原生 Top-Layer 多级叠层旁注栈（零滚动条零抖动，留出柔和阴影缓冲避免 overflow 裁切黑框） ===== */
 .note-pop-stack {
   position: fixed;
   inset: auto;
+  box-sizing: border-box;
   margin: 0;
-  padding: 0;
+  padding: var(--yk-space-3);
   border: 0;
   background: transparent;
-  width: min(336px, calc(100vw - var(--yk-space-6)));
-  max-height: calc(100dvh - var(--yk-space-8));
+  width: min(360px, calc(100vw - var(--yk-space-4)));
+  max-height: calc(100dvh - var(--yk-space-6));
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
@@ -209,7 +210,7 @@
 .note-pop-stack:popover-open {
   display: flex;
   flex-direction: column;
-  gap: var(--yk-space-2);
+  gap: var(--yk-space-2-5);
 }
 
 .note-pop-stack:not(:popover-open) {
@@ -220,9 +221,9 @@
   padding: var(--yk-space-3) var(--yk-space-3-5) var(--yk-space-3-5);
   border: 1px solid color-mix(in srgb, var(--yk-color-border-strong) 80%, transparent);
   border-radius: var(--yk-radius-card);
-  background: color-mix(in srgb, var(--yk-color-white) 96%, transparent);
+  background: color-mix(in srgb, var(--yk-color-white) 98%, transparent);
   backdrop-filter: blur(14px);
-  box-shadow: var(--yk-shadow-lg);
+  box-shadow: var(--yk-shadow-sm);
   font-size: var(--yk-text-sm);
   line-height: 1.78;
   color: var(--yk-color-ink);
