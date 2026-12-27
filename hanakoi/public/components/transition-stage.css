@@ -105,8 +105,8 @@
   position: absolute;
   inset: 0;
   background:
-    radial-gradient(ellipse 76% 68% at 50% 44%, transparent 32%, rgb(7 14 26 / 46%) 100%),
-    linear-gradient(180deg, rgb(6 14 26 / 30%), rgb(6 14 26 / 6%) 45%, rgb(9 17 30 / 42%) 100%);
+    radial-gradient(ellipse 76% 68% at 50% 44%, transparent 32%, color-mix(in srgb, var(--yk-color-hero-bg-bottom) 46%, transparent) 100%),
+    linear-gradient(180deg, color-mix(in srgb, var(--yk-color-hero-bg-bottom) 30%, transparent), color-mix(in srgb, var(--yk-color-hero-bg-bottom) 6%, transparent) 45%, color-mix(in srgb, var(--yk-color-hero-bg-bottom) 42%, transparent) 100%);
 }
 
 .trans-slash.is-covering .slash-accent {
@@ -114,7 +114,7 @@
 }
 
 .trans-slash.is-covering .slash-main {
-  animation: yk-slash-clip-in var(--yk-dur-transition-in) var(--yk-ease-dramatic) 52ms forwards;
+  animation: yk-slash-clip-in var(--yk-dur-transition-in) var(--yk-ease-dramatic) calc(var(--yk-dur-fast) * 0.35) forwards;
 }
 
 .trans-slash.is-revealing .slash-main {
@@ -124,7 +124,7 @@
 
 .trans-slash.is-revealing .slash-accent {
   clip-path: polygon(0% 0%, 114% 0%, 100% 100%, -14% 100%);
-  animation: yk-slash-clip-out var(--yk-dur-transition-out) var(--yk-ease-dramatic) 56ms forwards;
+  animation: yk-slash-clip-out var(--yk-dur-transition-out) var(--yk-ease-dramatic) calc(var(--yk-dur-fast) * 0.37) forwards;
 }
 
 @keyframes yk-slash-clip-in {
@@ -169,7 +169,7 @@
   border-radius: 50%;
   background: radial-gradient(
     circle,
-    rgb(255 255 255 / 44%) 0%,
+    color-mix(in srgb, var(--yk-color-white) 44%, transparent) 0%,
     color-mix(in srgb, var(--yk-color-primary) 34%, transparent) 38%,
     color-mix(in srgb, var(--yk-color-secondary) 22%, transparent) 64%,
     transparent 76%
@@ -193,26 +193,26 @@
 }
 
 .reveal-ring-1 {
-  border: 2.5px solid color-mix(in srgb, var(--yk-color-primary) 88%, #ffffff);
+  border: 2.5px solid color-mix(in srgb, var(--yk-color-primary) 88%, var(--yk-color-white));
   box-shadow:
     0 0 28px color-mix(in srgb, var(--yk-color-primary) 65%, transparent),
     inset 0 0 22px color-mix(in srgb, var(--yk-color-primary) 38%, transparent);
 }
 
 .reveal-ring-2 {
-  border: 2px solid color-mix(in srgb, var(--yk-color-secondary) 82%, #ffffff);
+  border: 2px solid color-mix(in srgb, var(--yk-color-secondary) 82%, var(--yk-color-white));
   box-shadow:
     0 0 24px color-mix(in srgb, var(--yk-color-secondary) 55%, transparent),
     inset 0 0 18px color-mix(in srgb, var(--yk-color-secondary) 28%, transparent);
 }
 
 .reveal-ring-3 {
-  border: 1.4px solid rgb(255 255 255 / 72%);
-  box-shadow: 0 0 16px rgb(255 255 255 / 42%);
+  border: 1.4px solid color-mix(in srgb, var(--yk-color-white) 72%, transparent);
+  box-shadow: 0 0 16px color-mix(in srgb, var(--yk-color-white) 42%, transparent);
 }
 
 .reveal-ripple.is-playing .reveal-glow {
-  animation: yk-reveal-glow 1150ms var(--yk-ease-ripple) forwards;
+  animation: yk-reveal-glow calc(var(--yk-dur-slow) * 2.74) var(--yk-ease-ripple) forwards;
 }
 
 .reveal-ripple.is-playing .reveal-ring-1 {
@@ -220,11 +220,11 @@
 }
 
 .reveal-ripple.is-playing .reveal-ring-2 {
-  animation: yk-reveal-ring calc(var(--yk-dur-reveal) + 180ms) var(--yk-ease-ripple) 200ms forwards;
+  animation: yk-reveal-ring calc(var(--yk-dur-reveal) + var(--yk-dur-fast)) var(--yk-ease-ripple) var(--yk-dur-normal) forwards;
 }
 
 .reveal-ripple.is-playing .reveal-ring-3 {
-  animation: yk-reveal-ring calc(var(--yk-dur-reveal) + 340ms) var(--yk-ease-ripple) 400ms forwards;
+  animation: yk-reveal-ring calc(var(--yk-dur-reveal) + var(--yk-dur-slow)) var(--yk-ease-ripple) var(--yk-dur-slow) forwards;
 }
 
 @keyframes yk-reveal-glow {
@@ -290,15 +290,15 @@
   background:
     linear-gradient(
       110deg,
-      rgb(18 27 40 / 40%) 0%,
-      rgb(18 27 40 / 24%) 54%,
-      rgb(18 27 40 / 12%) 100%
+      color-mix(in srgb, var(--yk-color-ink) 40%, transparent) 0%,
+      color-mix(in srgb, var(--yk-color-ink) 24%, transparent) 54%,
+      color-mix(in srgb, var(--yk-color-ink) 12%, transparent) 100%
     ),
     linear-gradient(
       180deg,
-      rgb(255 255 255 / 6%) 0%,
-      rgb(18 27 40 / 0%) 55%,
-      rgb(18 27 40 / 28%) 100%
+      color-mix(in srgb, var(--yk-color-white) 6%, transparent) 0%,
+      color-mix(in srgb, var(--yk-color-ink) 0%, transparent) 55%,
+      color-mix(in srgb, var(--yk-color-ink) 28%, transparent) 100%
     );
 }
 
@@ -307,7 +307,7 @@
   overflow: hidden;
   opacity: 0;
   background: var(--yk-color-surface-muted);
-  box-shadow: 0 22px 50px -16px rgb(16 24 34 / 32%);
+  box-shadow: 0 22px 50px -16px color-mix(in srgb, var(--yk-color-ink) 32%, transparent);
   transform-origin: top left;
   will-change: transform, opacity;
   contain: layout paint;
@@ -321,8 +321,8 @@
 }
 
 .trans-morph.is-portrait-flight .morph-card {
-  border: 1px solid rgb(255 255 255 / 34%);
-  box-shadow: 0 22px 48px -12px rgb(6 10 18 / 60%);
+  border: 1px solid color-mix(in srgb, var(--yk-color-white) 34%, transparent);
+  box-shadow: 0 22px 48px -12px color-mix(in srgb, var(--yk-color-ink) 60%, transparent);
 }
 
 .morph-img,
@@ -349,10 +349,10 @@
   opacity: 0;
   background: linear-gradient(
     180deg,
-    rgb(15 23 36 / 16%) 0%,
-    rgb(15 23 36 / 0%) 28%,
-    rgb(15 23 36 / 10%) 56%,
-    rgb(15 23 36 / 54%) 100%
+    color-mix(in srgb, var(--yk-color-hero-bg-bottom) 16%, transparent) 0%,
+    color-mix(in srgb, var(--yk-color-hero-bg-bottom) 0%, transparent) 28%,
+    color-mix(in srgb, var(--yk-color-hero-bg-bottom) 10%, transparent) 56%,
+    color-mix(in srgb, var(--yk-color-hero-bg-bottom) 54%, transparent) 100%
   );
   will-change: opacity;
 }

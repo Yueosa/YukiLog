@@ -11,9 +11,9 @@
   grid-template-columns: minmax(0, 1fr) clamp(118px, 19%, 190px) minmax(0, 1fr);
   align-items: center;
   min-height: 274px;
-  padding: 28px 26px;
+  padding: var(--yk-space-8) var(--yk-space-6);
   border: 1px solid color-mix(in srgb, var(--yk-color-secondary) 38%, var(--yk-color-border));
-  border-radius: 22px;
+  border-radius: var(--yk-radius-lg);
   background:
     radial-gradient(56% 86% at 14% 22%, color-mix(in srgb, var(--yk-color-primary-soft) 92%, transparent) 0%, transparent 72%),
     radial-gradient(56% 86% at 86% 78%, color-mix(in srgb, var(--yk-color-secondary-soft) 94%, transparent) 0%, transparent 72%),
@@ -22,12 +22,12 @@
   box-shadow:
     0 12px 34px -22px color-mix(in srgb, var(--yk-color-primary-strong) 42%, transparent),
     0 14px 36px -22px color-mix(in srgb, var(--yk-color-secondary-strong) 44%, transparent),
-    inset 0 1px 0 rgb(255 255 255 / 88%);
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 88%, transparent);
   overflow: hidden;
   isolation: isolate;
   transition:
-    border-color 280ms var(--yk-ease-out),
-    box-shadow 320ms var(--yk-ease-out);
+    border-color var(--yk-dur-normal) var(--yk-ease-out),
+    box-shadow var(--yk-dur-normal) var(--yk-ease-out);
 }
 
 .bond-stage:hover {
@@ -35,7 +35,7 @@
   box-shadow:
     0 18px 42px -22px color-mix(in srgb, var(--yk-color-primary-strong) 46%, transparent),
     0 20px 44px -22px color-mix(in srgb, var(--yk-color-secondary-strong) 52%, transparent),
-    inset 0 1px 0 rgb(255 255 255 / 92%);
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 92%, transparent);
 }
 
 /* 顶部柔光氛围星点（极轻呼吸，不抢正文） */
@@ -45,8 +45,8 @@
   pointer-events: none;
   z-index: 0;
   background:
-    radial-gradient(circle at 26% 18%, rgb(126 182 217 / 18%) 0, transparent 34%),
-    radial-gradient(circle at 74% 82%, rgb(232 164 180 / 20%) 0, transparent 36%);
+    radial-gradient(circle at 26% 18%, color-mix(in srgb, var(--yk-color-primary) 18%, transparent) 0, transparent 34%),
+    radial-gradient(circle at 74% 82%, color-mix(in srgb, var(--yk-color-secondary) 20%, transparent) 0, transparent 36%);
   animation: bond-aura-breathe 7.5s ease-in-out infinite alternate;
 }
 
@@ -74,14 +74,14 @@
   position: absolute;
   left: var(--gx, 50%);
   top: var(--gy, 50%);
-  font-size: var(--gsize, 15px);
+  font-size: var(--gsize, var(--yk-text-md));
   line-height: 1;
   font-family: var(--yk-font-sans);
   font-weight: 600;
   user-select: none;
   opacity: 0;
   will-change: transform, opacity;
-  animation: bond-glyph-float var(--gdur, 3800ms) cubic-bezier(0.22, 0.72, 0.36, 1) forwards;
+  animation: bond-glyph-float var(--gdur, calc(var(--yk-dur-slow) * 9.05)) cubic-bezier(0.22, 0.72, 0.36, 1) forwards;
 }
 
 .bond-glyph.tone-blue {
@@ -164,20 +164,20 @@
   position: relative;
   display: flex;
   align-items: center;
-  gap: 15px;
-  padding: 20px 20px;
-  border-radius: 18px;
+  gap: var(--yk-space-4);
+  padding: var(--yk-space-5) var(--yk-space-5);
+  border-radius: var(--yk-radius-lg);
   border: 1px solid var(--yk-color-border);
-  background: rgb(255 255 255 / 86%);
+  background: color-mix(in srgb, var(--yk-color-white) 86%, transparent);
   backdrop-filter: blur(14px);
-  box-shadow: 0 10px 26px -18px rgb(28 39 51 / 22%);
+  box-shadow: 0 10px 26px -18px color-mix(in srgb, var(--yk-color-ink) 22%, transparent);
   color: inherit;
   text-decoration: none;
   transition:
-    transform 280ms var(--yk-ease-out),
-    border-color 260ms ease,
-    box-shadow 280ms ease,
-    background 260ms ease;
+    transform var(--yk-dur-normal) var(--yk-ease-out),
+    border-color var(--yk-dur-normal) ease,
+    box-shadow var(--yk-dur-normal) ease,
+    background var(--yk-dur-normal) ease;
 }
 
 .bond-card.is-mine {
@@ -192,7 +192,7 @@
 
 .bond-card:hover {
   transform: translateY(-4px) scale(1.015);
-  background: rgb(255 255 255 / 96%);
+  background: color-mix(in srgb, var(--yk-color-white) 96%, transparent);
 }
 
 .bond-card.is-mine:hover {
@@ -214,21 +214,21 @@
   place-items: center;
   overflow: hidden;
   border-radius: 50%;
-  color: #ffffff;
+  color: var(--yk-color-white);
   font-family: var(--yk-font-serif);
-  font-size: 22px;
+  font-size: var(--yk-text-xl);
   font-weight: 700;
 }
 
 .bond-card.is-mine .bond-avatar {
   box-shadow:
-    0 0 0 3px #ffffff,
+    0 0 0 3px var(--yk-color-white),
     0 0 0 5px color-mix(in srgb, var(--yk-color-primary) 54%, transparent);
 }
 
 .bond-card.is-partner .bond-avatar {
   box-shadow:
-    0 0 0 3px #ffffff,
+    0 0 0 3px var(--yk-color-white),
     0 0 0 5px color-mix(in srgb, var(--yk-color-secondary) 60%, transparent);
 }
 
@@ -250,13 +250,13 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--yk-space-2);
 }
 
 .bond-name {
   margin: 0;
   font-family: var(--yk-font-serif);
-  font-size: 18px;
+  font-size: var(--yk-text-lg);
   font-weight: 700;
   color: var(--yk-color-ink);
   overflow: hidden;
@@ -269,7 +269,7 @@
   background-repeat: no-repeat;
   background-size: 0 1.5px;
   background-position: 0 97%;
-  transition: background-size 320ms var(--yk-ease-out);
+  transition: background-size var(--yk-dur-normal) var(--yk-ease-out);
 }
 
 .bond-card:hover .bond-name span {
@@ -278,9 +278,9 @@
 
 .bond-arrow {
   flex: none;
-  font-size: 13px;
+  font-size: var(--yk-text-sm);
   color: var(--yk-color-ink-faint);
-  transition: transform 220ms ease, color 220ms ease;
+  transition: transform var(--yk-dur-normal) ease, color var(--yk-dur-normal) ease;
 }
 
 .bond-card.is-mine:hover .bond-arrow {
@@ -295,9 +295,9 @@
 
 .bond-url {
   display: block;
-  margin: 3px 0 7px;
+  margin: var(--yk-space-1) 0 var(--yk-space-2);
   font-family: var(--yk-font-mono);
-  font-size: 11px;
+  font-size: var(--yk-text-xs);
   letter-spacing: 0.04em;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -314,7 +314,7 @@
 
 .bond-desc {
   margin: 0;
-  font-size: 12.5px;
+  font-size: var(--yk-text-sm);
   line-height: 1.65;
   color: var(--yk-color-ink-muted);
   display: -webkit-box;
@@ -330,7 +330,7 @@
   display: grid;
   place-items: center;
   height: 124px;
-  margin-inline: -10px;
+  margin-inline: calc(var(--yk-space-2-5) * -1);
 }
 
 .bond-ecg-svg {
@@ -403,21 +403,21 @@
 /* 中央爱心按钮（可点击/悬停触发欢快回跳 + 字符微爆发） */
 .bond-heart-btn {
   position: relative;
-  z-index: 4;
+  z-index: calc(var(--yk-z-base) + 3);
   display: grid;
   width: 48px;
   height: 48px;
   place-items: center;
   padding: 0;
-  border: 1px solid color-mix(in srgb, var(--yk-color-secondary) 46%, #ffffff);
+  border: 1px solid color-mix(in srgb, var(--yk-color-secondary) 46%, var(--yk-color-white));
   border-radius: 50%;
-  background: rgb(255 255 255 / 92%);
+  background: color-mix(in srgb, var(--yk-color-white) 92%, transparent);
   backdrop-filter: blur(10px);
   box-shadow:
     0 8px 22px -10px color-mix(in srgb, var(--yk-color-secondary-strong) 62%, transparent),
     0 0 0 4px color-mix(in srgb, var(--yk-color-secondary-soft) 72%, transparent);
   cursor: pointer;
-  transition: border-color 220ms ease, box-shadow 240ms ease;
+  transition: border-color var(--yk-dur-normal) ease, box-shadow var(--yk-dur-normal) ease;
 }
 
 .bond-heart-btn:hover {
@@ -429,7 +429,7 @@
 
 .bond-heart-ripple {
   position: absolute;
-  inset: -4px;
+  inset: calc(var(--yk-space-1) * -1);
   border-radius: 50%;
   border: 1.5px solid color-mix(in srgb, var(--yk-color-secondary) 72%, transparent);
   opacity: 0;
@@ -437,7 +437,7 @@
 }
 
 .bond-heart-btn.is-hopping .bond-heart-ripple {
-  animation: bond-heart-ripple 720ms var(--yk-ease-wave) 1;
+  animation: bond-heart-ripple calc(var(--yk-dur-slow) * 1.71) var(--yk-ease-wave) 1;
 }
 
 @keyframes bond-heart-ripple {
@@ -484,9 +484,9 @@
 @media (max-width: 720px) {
   .bond-stage {
     grid-template-columns: 1fr;
-    gap: 6px;
+    gap: var(--yk-space-1-5);
     min-height: 0;
-    padding: 20px 16px;
+    padding: var(--yk-space-5) var(--yk-space-4);
   }
 
   .bond-bridge {
@@ -497,10 +497,10 @@
   .bond-avatar {
     width: 50px;
     height: 50px;
-    font-size: 19px;
+    font-size: var(--yk-text-lg);
   }
 
   .bond-card {
-    padding: 15px 16px;
+    padding: var(--yk-space-4) var(--yk-space-4);
   }
 }

@@ -5,7 +5,7 @@
 .prelude {
   position: fixed;
   inset: 0;
-  z-index: 420;
+  z-index: var(--yk-z-prelude);
   display: grid;
   place-items: center;
   overflow: hidden;
@@ -13,9 +13,9 @@
   color: var(--yk-color-ink);
   cursor: pointer;
   transition:
-    opacity 620ms cubic-bezier(0.22, 0.61, 0.36, 1),
-    transform 620ms cubic-bezier(0.22, 0.61, 0.36, 1),
-    visibility 620ms;
+    opacity calc(var(--yk-dur-slow) * 1.48) var(--yk-ease-out),
+    transform calc(var(--yk-dur-slow) * 1.48) var(--yk-ease-out),
+    visibility calc(var(--yk-dur-slow) * 1.48);
 }
 
 .prelude.is-leaving {
@@ -77,8 +77,8 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 20px;
-  padding: 24px;
+  gap: var(--yk-space-5);
+  padding: var(--yk-space-6);
   text-align: center;
 }
 
@@ -86,7 +86,7 @@
 .emblem {
   width: 68px;
   height: 68px;
-  animation: emblem-pop 760ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation: emblem-pop calc(var(--yk-dur-slow) * 1.81) cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
 .emblem .orbit {
@@ -95,7 +95,7 @@
   stroke-width: 1.4;
   stroke-dasharray: 180;
   stroke-dashoffset: 180;
-  animation: stroke-draw 1.15s cubic-bezier(0.25, 0.7, 0.25, 1) 0.08s forwards;
+  animation: stroke-draw calc(var(--yk-dur-slow) * 2.74) cubic-bezier(0.25, 0.7, 0.25, 1) var(--yk-dur-fast) forwards;
 }
 
 .emblem .orbit-accent {
@@ -104,7 +104,7 @@
   stroke-width: 1.4;
   stroke-dasharray: 160;
   stroke-dashoffset: 160;
-  animation: stroke-draw 1.15s cubic-bezier(0.25, 0.7, 0.25, 1) 0.22s forwards;
+  animation: stroke-draw calc(var(--yk-dur-slow) * 2.74) cubic-bezier(0.25, 0.7, 0.25, 1) var(--yk-dur-normal) forwards;
 }
 
 .emblem .star {
@@ -132,21 +132,21 @@
 .title {
   margin: 0;
   font-family: var(--yk-font-serif);
-  font-size: clamp(36px, 6.2vw, 62px);
+  font-size: clamp(calc(var(--yk-text-2xl) * 1.29), 6.2vw, calc(var(--yk-text-2xl) * 2.21));
   font-weight: 700;
   letter-spacing: 0.14em;
   color: var(--yk-color-ink);
-  animation: title-rise 720ms cubic-bezier(0.2, 0.8, 0.2, 1) 0.12s both;
+  animation: title-rise calc(var(--yk-dur-slow) * 1.71) cubic-bezier(0.2, 0.8, 0.2, 1) var(--yk-dur-fast) both;
 }
 
 .sub {
-  margin: -6px 0 0;
+  margin: calc(var(--yk-space-1-5) * -1) 0 0;
   font-family: var(--yk-font-mono);
-  font-size: 11px;
+  font-size: var(--yk-text-xs);
   letter-spacing: 0.34em;
   text-transform: uppercase;
   color: var(--yk-color-ink-muted);
-  animation: title-rise 720ms cubic-bezier(0.2, 0.8, 0.2, 1) 0.24s both;
+  animation: title-rise calc(var(--yk-dur-slow) * 1.71) cubic-bezier(0.2, 0.8, 0.2, 1) var(--yk-dur-normal) both;
 }
 
 @keyframes title-rise {
@@ -158,9 +158,9 @@
   position: relative;
   width: 176px;
   height: 3px;
-  margin-top: 6px;
+  margin-top: var(--yk-space-1-5);
   overflow: hidden;
-  border-radius: 999px;
+  border-radius: var(--yk-radius-pill);
   background: color-mix(in srgb, var(--yk-color-border) 85%, transparent);
 }
 
@@ -168,9 +168,9 @@
   position: absolute;
   inset: 0;
   width: 46%;
-  border-radius: 999px;
+  border-radius: var(--yk-radius-pill);
   background: linear-gradient(90deg, var(--yk-color-primary), var(--yk-color-secondary));
-  animation: bar-sweep 1.35s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+  animation: bar-sweep calc(var(--yk-dur-slow) * 3.21) cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
 }
 
 @keyframes bar-sweep {
@@ -180,10 +180,10 @@
 
 .skip-hint {
   position: fixed;
-  right: 26px;
-  bottom: 20px;
+  right: var(--yk-space-6);
+  bottom: var(--yk-space-5);
   font-family: var(--yk-font-mono);
-  font-size: 11px;
+  font-size: var(--yk-text-xs);
   letter-spacing: 0.18em;
   color: var(--yk-color-ink-faint);
 }
