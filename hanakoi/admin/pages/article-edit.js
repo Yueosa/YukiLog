@@ -34,6 +34,10 @@ import {
   frontMatterFingerprint,
   parseFrontMatter,
 } from '../state/front-matter.js';
+import {
+  ArticlePreviewStageController,
+  previewStageSheet,
+} from './article-edit/preview-stage.js';
 
 const LOCAL_DRAFT_DEBOUNCE_MS = 1200;
 const INLINE_MEDIA_EXT_RE = /\.(mp3|ogg|wav|flac|m4a|aac|mp4|webm)$/i;
@@ -170,14 +174,24 @@ function removeLocalDraft(key) {
 }
 
 export class YukilogAdminArticleEdit extends YukilogElement {
-  static styles = [sheet];
+  static styles = [sheet, previewStageSheet];
   static observedAttributes = ['article-id'];
 
   #mounted = false;
   #mode = 'write'; // write | preview
+  #previewWide = false;
   #previewHtml = '';
   #pendingPreviewScrollRatio = null;
   #previewUserScrolled = false;
+  #previewStage = new ArticlePreviewStageController({
+    getRoot: () => this.root,
+    getPane: () => this.$('#preview-pane'),
+    getProse: () => this.$('yukilog-prose'),
+    onUserScroll: () => {
+      this.#previewUserScrolled = true;
+      this.#pendingPreviewScrollRatio = null;
+    },
+  });
   #detectedMatter = null;
   #matterPlan = null;
   #dismissedMatterKey = '';
@@ -214,6 +228,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
       summary: '',
       body_markdown: '',
       allow_comments: true,
+      featured: false,
       tag_ids: [],
       published_at: '',
       status: 'draft',
@@ -232,6 +247,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
       summary: String(d.summary || ''),
       body_markdown: String(d.body_markdown || ''),
       allow_comments: Boolean(d.allow_comments),
+      featured: Boolean(d.featured),
       tag_ids: Array.isArray(d.tag_ids) ? [...new Set(d.tag_ids.filter(Boolean))] : [],
       published_at: String(d.published_at || ''),
     };
@@ -250,6 +266,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
       summary: String(d.summary || ''),
       body_markdown: String(d.body_markdown || ''),
       allow_comments: Boolean(d.allow_comments),
+      featured: Boolean(d.featured),
       tag_ids: tagIds,
       published_at: isoToLocalInput(d.published_at),
     });
@@ -325,6 +342,10 @@ export class YukilogAdminArticleEdit extends YukilogElement {
         typeof stored.draft.allow_comments === 'boolean'
           ? stored.draft.allow_comments
           : this.#draft.allow_comments,
+      featured:
+        typeof stored.draft.featured === 'boolean'
+          ? stored.draft.featured
+          : this.#draft.featured,
       tag_ids: Array.isArray(stored.draft.tag_ids)
         ? stored.draft.tag_ids.filter(Boolean)
         : this.#draft.tag_ids,
@@ -419,6 +440,11 @@ export class YukilogAdminArticleEdit extends YukilogElement {
     window.addEventListener(
       'keydown',
       (e) => {
+        if (e.key === 'Escape' && this.#previewStage.hasOpenPopover()) {
+          e.preventDefault();
+          this.#previewStage.closeTopPopover();
+          return;
+        }
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
           e.preventDefault();
           void this.#save(false);
@@ -447,6 +473,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
     this.#localDraftTimer = 0;
     this.#checkAbort?.abort();
     this.#checkSource = null;
+    this.#previewStage.disconnect();
   }
 
   attributeChangedCallback(name, _old, next) {
@@ -463,9 +490,11 @@ export class YukilogAdminArticleEdit extends YukilogElement {
     const epoch = ++this.#articleSessionEpoch;
     this.#loadedId = id;
     this.#mode = 'write';
+    this.#previewWide = false;
     this.#previewHtml = '';
     this.#pendingPreviewScrollRatio = null;
     this.#previewUserScrolled = false;
+    this.#previewStage.reset();
     clearTimeout(this.#matterTimer);
     this.#matterTimer = 0;
     clearTimeout(this.#localDraftTimer);
@@ -502,6 +531,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
         summary: data.summary || '',
         body_markdown: data.body_markdown,
         allow_comments: data.allow_comments,
+        featured: Boolean(data.featured_at),
         tag_ids: data.tag_ids || [],
         published_at: data.published_at || '',
         status: data.status,
@@ -521,9 +551,30 @@ export class YukilogAdminArticleEdit extends YukilogElement {
     const modeSeg = this.$('[data-role="mode"]');
     if (modeSeg && modeSeg.value !== this.#mode) modeSeg.value = this.#mode;
     const isWrite = this.#mode === 'write';
+    const c = ADMIN_COPY.articles;
     this.$('#editor-pane')?.classList.toggle('is-hidden', !isWrite);
     this.$('#preview-pane')?.classList.toggle('is-hidden', isWrite);
     this.$('#insert-media-btn')?.classList.toggle('is-hidden', !isWrite);
+    this.$('#art-punct-btn')?.classList.toggle('is-hidden', !isWrite);
+
+    const wideBtn = this.$('#preview-wide-btn');
+    if (wideBtn) {
+      wideBtn.classList.toggle('is-hidden', isWrite);
+      wideBtn.setAttribute('tone', this.#previewWide ? 'primary' : 'secondary');
+      wideBtn.dataset.tip = this.#previewWide ? c.previewWideRestoreTip : c.previewWideExpandTip;
+      const label = wideBtn.querySelector('#preview-wide-label');
+      if (label) label.textContent = this.#previewWide ? c.previewWideRestore : c.previewWideExpand;
+    }
+
+    this.$('.workspace')?.classList.toggle('is-preview-wide', !isWrite && this.#previewWide);
+    this.#previewStage.onModeChange(!isWrite);
+  }
+
+  #syncFooterToggles() {
+    const featToggle = this.$('yukilog-toggle[data-field="featured"]');
+    if (featToggle) featToggle.toggleAttribute('checked', Boolean(this.#draft.featured));
+    const commentsToggle = this.$('yukilog-toggle[data-field="allow_comments"]');
+    if (commentsToggle) commentsToggle.toggleAttribute('checked', Boolean(this.#draft.allow_comments));
   }
 
   #syncWordCount() {
@@ -1161,11 +1212,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
     const summaryInput = this.$('[data-field="summary"]');
     if (summaryInput) summaryInput.value = this.#draft.summary;
 
-    const toggle = this.$('yukilog-toggle');
-    if (toggle) {
-      if (this.#draft.allow_comments) toggle.setAttribute('checked', '');
-      else toggle.removeAttribute('checked');
-    }
+    this.#syncFooterToggles();
   }
 
   #syncBusyButtons() {
@@ -1295,6 +1342,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
     this.#syncPreviewMasthead();
     if (!this.#draft.body_markdown.trim()) {
       this.#previewHtml = '';
+      this.#previewStage.reset();
       if (prose) prose.contentHtml = '';
       this.#refreshMatterDetection(null);
       if (Number.isFinite(targetRatio) && this.#mode === 'preview' && !this.#previewUserScrolled) {
@@ -1310,6 +1358,10 @@ export class YukilogAdminArticleEdit extends YukilogElement {
       const res = await adminApi.previewMarkup(this.#draft.body_markdown);
       if (epoch !== this.#articleSessionEpoch || !this.isConnected) return;
       this.#previewHtml = res.html;
+      this.#previewStage.setData({
+        headings: res.headings || [],
+        notes: res.notes || [],
+      });
       if (prose) prose.contentHtml = this.#previewHtml;
       this.#refreshMatterDetection(res.frontMatter || parseFrontMatter(this.#draft.body_markdown));
       if (Number.isFinite(targetRatio) && this.#mode === 'preview' && !this.#previewUserScrolled) {
@@ -1345,15 +1397,18 @@ export class YukilogAdminArticleEdit extends YukilogElement {
         this.#draft.status = withdrawn.status;
         this.#draft.published_at = withdrawn.published_at || '';
         this.#draft.updated_at = withdrawn.updated_at;
+        this.#draft.featured = Boolean(withdrawn.featured_at);
         if (this.#savedBaseline) {
           this.#savedBaseline = {
             ...this.#savedBaseline,
             published_at: this.#draft.published_at,
+            featured: this.#draft.featured,
           };
           this.#savedSnapshot = this.#serializeDraft(this.#savedBaseline);
         }
         adminStore.patchArticle(withdrawn);
         this.#syncPublishedAtInput();
+        this.#syncFooterToggles();
         this.#syncCoverStrip();
         this.#syncActionButtons();
         this.#notifyDirty({ scheduleBackup: false });
@@ -1419,26 +1474,39 @@ export class YukilogAdminArticleEdit extends YukilogElement {
           this.#loadedId = saved.id;
         }
 
+        const solidifyCreated = (created) => {
+          this.#draft.status = created.status;
+          this.#draft.updated_at = created.updated_at;
+          this.#draft.featured = Boolean(created.featured_at);
+          clearTimeout(this.#localDraftTimer);
+          this.#localDraftTimer = 0;
+          removeLocalDraft(localDraftStorageKey(''));
+          this.#pendingLocalDraft = null;
+          this.#captureSavedBaseline(this.#draft);
+          adminStore.patchArticle(created);
+          this.#syncLocalDraftBanner();
+          this.#syncFooterToggles();
+          this.#syncCoverStrip();
+          this.#syncActionButtons();
+          navigateHash(`#/articles/${created.id}`, { replace: true });
+        };
+
         if (publishAfter) {
           try {
             saved = await adminApi.publishArticle(saved.id, this.#draft.published_at || null);
           } catch (publishErr) {
             // 若新建草稿已成功而发布接口失败，先固化草稿 ID 与 URL，避免重试创建重复文章
-            if (isCreate) {
-              this.#draft.status = saved.status;
-              this.#draft.updated_at = saved.updated_at;
-              clearTimeout(this.#localDraftTimer);
-              this.#localDraftTimer = 0;
-              removeLocalDraft(localDraftStorageKey(''));
-              this.#pendingLocalDraft = null;
-              this.#captureSavedBaseline(this.#draft);
-              adminStore.patchArticle(saved);
-              this.#syncLocalDraftBanner();
-              this.#syncCoverStrip();
-              this.#syncActionButtons();
-              navigateHash(`#/articles/${saved.id}`, { replace: true });
-            }
+            if (isCreate) solidifyCreated(saved);
             throw publishErr;
+          }
+        }
+
+        if (Boolean(saved.featured_at) !== Boolean(this.#draft.featured)) {
+          try {
+            saved = await adminApi.setArticleFeatured(saved.id, Boolean(this.#draft.featured));
+          } catch (featErr) {
+            if (isCreate) solidifyCreated(saved);
+            throw featErr;
           }
         }
 
@@ -1446,6 +1514,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
         this.#draft.slug = saved.slug;
         this.#draft.summary = saved.summary || '';
         this.#draft.status = saved.status;
+        this.#draft.featured = Boolean(saved.featured_at);
         this.#draft.updated_at = saved.updated_at;
         this.#draft.view_count = saved.view_count ?? this.#draft.view_count ?? 0;
         this.#draft.series_order = saved.series_order ?? null;
@@ -1475,6 +1544,7 @@ export class YukilogAdminArticleEdit extends YukilogElement {
 
         this.#syncLocalDraftBanner();
         this.#syncPublishedAtInput();
+        this.#syncFooterToggles();
         this.#syncCoverStrip();
         this.#syncActionButtons();
         this.#syncPreviewMasthead();
@@ -1524,6 +1594,18 @@ export class YukilogAdminArticleEdit extends YukilogElement {
             <yukilog-icon name="sliders" size="13"></yukilog-icon>
             <span>${c.punctuationBtn}</span>
           </yukilog-button>
+          <yukilog-button
+            id="preview-wide-btn"
+            class="is-hidden"
+            tone="secondary"
+            size="sm"
+            pill
+            data-tip="${c.previewWideExpandTip}"
+            data-tip-pos="bottom"
+          >
+            <yukilog-icon name="sidebar" size="13"></yukilog-icon>
+            <span id="preview-wide-label">${c.previewWideExpand}</span>
+          </yukilog-button>
           <yukilog-segmented value="${this.#mode}" data-role="mode" memory-key="admin:editor-mode"></yukilog-segmented>
           <a
             class="topbar-public-link is-hidden"
@@ -1570,8 +1652,18 @@ export class YukilogAdminArticleEdit extends YukilogElement {
             <yukilog-editor placeholder="${c.sourcePlaceholder}"></yukilog-editor>
           </div>
           <div class="preview-box is-hidden" id="preview-pane">
-            <header class="preview-masthead" id="preview-masthead"></header>
-            <yukilog-prose></yukilog-prose>
+            <div class="preview-stage" id="preview-stage">
+              <aside class="preview-toc-rail" id="preview-toc-rail" aria-label="${c.previewTocTitle}"></aside>
+              <div class="preview-head-slot">
+                <header class="preview-masthead" id="preview-masthead"></header>
+                <div class="preview-toc-inline-host" id="preview-toc-inline"></div>
+              </div>
+              <div class="preview-prose-slot">
+                <yukilog-prose></yukilog-prose>
+              </div>
+              <aside class="preview-notes" id="preview-notes" aria-label="${c.previewNotesTitle}"></aside>
+            </div>
+            <div class="note-pop-stack" id="preview-note-pop-stack" popover="manual" aria-label="${c.previewNotesTitle}"></div>
           </div>
         </div>
 
@@ -1614,7 +1706,8 @@ export class YukilogAdminArticleEdit extends YukilogElement {
             <section id="article-checks" class="article-checks"></section>
 
             <footer class="meta-foot">
-              <yukilog-toggle label="${c.fieldAllowComments}"></yukilog-toggle>
+              <yukilog-toggle data-field="featured" label="${c.fieldFeatured}"></yukilog-toggle>
+              <yukilog-toggle data-field="allow_comments" label="${c.fieldAllowComments}"></yukilog-toggle>
             </footer>
           </section>
         </aside>
@@ -1701,9 +1794,12 @@ export class YukilogAdminArticleEdit extends YukilogElement {
       signal: this.signal,
     });
 
+    this.#previewStage.connect(this.signal);
+
     this.$('yukilog-prose')?.addEventListener(
       'prose-ready',
       () => {
+        this.#previewStage.onProseReady();
         if (
           this.#mode === 'preview' &&
           this.#pendingPreviewScrollRatio !== null &&
@@ -1717,6 +1813,15 @@ export class YukilogAdminArticleEdit extends YukilogElement {
             }
           });
         }
+      },
+      { signal: this.signal },
+    );
+
+    this.$('#preview-wide-btn')?.addEventListener(
+      'click',
+      () => {
+        this.#previewWide = !this.#previewWide;
+        this.#syncModeView();
       },
       { signal: this.signal },
     );
@@ -1895,7 +2000,16 @@ export class YukilogAdminArticleEdit extends YukilogElement {
       { signal: this.signal },
     );
 
-    this.$('yukilog-toggle')?.addEventListener(
+    this.$('yukilog-toggle[data-field="featured"]')?.addEventListener(
+      'change',
+      (e) => {
+        this.#draft.featured = Boolean(e.detail?.checked);
+        this.#notifyDirty();
+      },
+      { signal: this.signal },
+    );
+
+    this.$('yukilog-toggle[data-field="allow_comments"]')?.addEventListener(
       'change',
       (e) => {
         this.#draft.allow_comments = Boolean(e.detail?.checked);

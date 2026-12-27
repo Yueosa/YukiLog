@@ -215,6 +215,16 @@ export const ADMIN_COPY = Object.freeze({
     changeCover: '更换封面',
     clearCover: '清除',
     fieldAllowComments: '允许访客评论',
+    fieldFeatured: '精选文章',
+    previewWideExpand: '宽屏预览',
+    previewWideExpandTip: '临时收起右侧元数据栏，全宽预览目录与挂边旁注',
+    previewWideRestore: '显示侧栏',
+    previewWideRestoreTip: '恢复右侧文章元数据与检查栏',
+    previewTocTitle: '目录',
+    previewTocSummary: (n) => `目录（${n} 节）`,
+    previewTocReadLabel: '已读',
+    previewNotesTitle: '旁注',
+    previewCloseNoteAria: (no) => `关闭旁注 ${no}`,
     importMatter: '识别到 Front Matter，点击查看差异并导入',
     matterBannerSummary: (actionable, newTags, unmatched) => {
       const parts = [];
