@@ -493,11 +493,16 @@ pub async fn fetch_from_url(
 }
 
 /// 服务启动时后台静默为尚未计算多维视觉指纹的历史图片补全 `visual_fingerprint`（同时更新 `perceptual_hash`）。
-pub fn spawn_hash_backfill(db: DatabaseConnection, storage: MediaStorage) {
+pub fn spawn_hash_backfill(
+    db: DatabaseConnection,
+    storage: MediaStorage,
+    events: crate::ops::events::AdminEventBus,
+) {
     tokio::spawn(async move {
         let count = backfill_missing_perceptual_hashes(&db, &storage).await;
         if count > 0 {
             tracing::info!(backfilled = count, "media visual fingerprints backfilled");
+            events.publish(crate::ops::events::AdminEvent::content_changed("media"));
         }
     });
 }

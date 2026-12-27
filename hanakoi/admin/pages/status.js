@@ -68,8 +68,19 @@ export class YukilogAdminStatus extends YukilogElement {
       'change',
       (e) => {
         const kind = e?.detail?.kind;
-        if (kind === 'sse-sync' && e.detail?.scopes?.includes('system')) {
+        if (kind === 'full') {
           void this.#fetchStatus(false);
+          return;
+        }
+        if (kind === 'sse-sync') {
+          const scopes = e?.detail?.scopes || [];
+          if (
+            scopes.some((s) =>
+              ['system', 'deliveries', 'subscriptions', 'notifications', 'comments', 'media'].includes(s),
+            )
+          ) {
+            void this.#fetchStatus(false);
+          }
         }
       },
       { signal: this.signal },
@@ -169,6 +180,7 @@ export class YukilogAdminStatus extends YukilogElement {
     this.#savingThresholds = true;
     saveBtn?.setAttribute('loading', '');
     try {
+      adminStore.markLocal('system');
       const saved = await adminApi.putSystemThresholds(payload);
       this.#savedThresholds = normalizeThresholds(saved);
       this.#draftThresholds = { ...this.#savedThresholds };

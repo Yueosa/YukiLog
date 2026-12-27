@@ -1,9 +1,13 @@
-//! 管理台进程内实时事件总线（零 HTTP 依赖，SSE 端点位于 `http::admin::events`）。
+//! 管理台进程内实时事件总线与跨进程 PostgreSQL `LISTEN / NOTIFY` 桥接（零 HTTP 依赖，SSE 端点位于 `http::admin::events`）。
 
-use serde::Serialize;
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use sqlx::postgres::PgListener;
 use tokio::sync::broadcast;
 
 const BUS_CAPACITY: usize = 128;
+pub const PG_EVENTS_CHANNEL: &str = "yukilog_admin_events";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct AdminEvent {
@@ -63,6 +67,22 @@ impl AdminEvent {
         }
     }
 
+    pub fn mail_delivery_updated() -> Self {
+        Self {
+            topic: "mail_delivery_updated",
+            scope: Some("deliveries"),
+            summary: None,
+        }
+    }
+
+    pub fn mail_notification_updated() -> Self {
+        Self {
+            topic: "mail_notification_updated",
+            scope: Some("notifications"),
+            summary: None,
+        }
+    }
+
     pub fn content_changed(scope: &'static str) -> Self {
         Self {
             topic: "content_changed",
@@ -78,6 +98,99 @@ impl AdminEvent {
             summary: None,
         }
     }
+}
+
+#[derive(Debug, Deserialize)]
+struct PgEventWire {
+    topic: String,
+    #[serde(default)]
+    scope: Option<String>,
+    #[serde(default)]
+    summary: Option<String>,
+}
+
+fn static_content_scope(raw: &str) -> Option<&'static str> {
+    match raw {
+        "articles" => Some("articles"),
+        "series" => Some("series"),
+        "dynamics" => Some("dynamics"),
+        "categories" => Some("categories"),
+        "tags" => Some("tags"),
+        "comments" => Some("comments"),
+        "media" => Some("media"),
+        "friends" => Some("friends"),
+        "notifications" => Some("notifications"),
+        "subscriptions" => Some("subscriptions"),
+        "deliveries" => Some("deliveries"),
+        "settings" => Some("settings"),
+        "system" => Some("system"),
+        "overview" => Some("overview"),
+        _ => None,
+    }
+}
+
+/// 解析跨进程 PostgreSQL `NOTIFY` JSON 载荷为强类型进程内 `AdminEvent`。
+pub fn parse_pg_payload(raw: &str) -> Option<AdminEvent> {
+    let wire: PgEventWire = serde_json::from_str(raw).ok()?;
+    match wire.topic.as_str() {
+        "mail_delivery_updated" => Some(AdminEvent::mail_delivery_updated()),
+        "mail_notification_updated" => Some(AdminEvent::mail_notification_updated()),
+        "subscriber_changed" => Some(AdminEvent::subscriber_changed()),
+        "friend_health" => Some(AdminEvent::friend_health()),
+        "like_changed" => Some(AdminEvent::like_changed()),
+        "sync" => Some(AdminEvent::sync()),
+        "comment_created" => Some(AdminEvent::comment_created(wire.summary.unwrap_or_default())),
+        "friend_applied" => Some(AdminEvent::friend_applied(wire.summary.unwrap_or_default())),
+        "system_alert" => Some(AdminEvent::system_alert(wire.summary.unwrap_or_default())),
+        "content_changed" => {
+            let scope = wire.scope.as_deref().and_then(static_content_scope)?;
+            Some(AdminEvent::content_changed(scope))
+        }
+        _ => None,
+    }
+}
+
+/// 启动后台常驻 PostgreSQL `LISTEN` 桥接任务：将独立进程（如 `yukilog-mailer`）发出的事件实时转发到 SSE 总线。
+pub fn spawn_pg_event_bridge(database_url: String, bus: AdminEventBus) {
+    tokio::spawn(async move {
+        let mut backoff_secs = 2_u64;
+        let mut had_disconnect = false;
+        loop {
+            match PgListener::connect(&database_url).await {
+                Ok(mut listener) => {
+                    if let Err(error) = listener.listen(PG_EVENTS_CHANNEL).await {
+                        tracing::warn!(%error, "failed to LISTEN on PostgreSQL admin events channel");
+                    } else {
+                        backoff_secs = 2;
+                        if std::mem::take(&mut had_disconnect) {
+                            bus.publish(AdminEvent::sync());
+                        }
+                        tracing::debug!(channel = PG_EVENTS_CHANNEL, "PostgreSQL SSE event bridge listening");
+                        loop {
+                            match listener.recv().await {
+                                Ok(notification) => {
+                                    if let Some(event) = parse_pg_payload(notification.payload()) {
+                                        bus.publish(event);
+                                    }
+                                }
+                                Err(error) => {
+                                    tracing::warn!(%error, "PostgreSQL SSE event bridge disconnected; reconnecting");
+                                    had_disconnect = true;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+                Err(error) => {
+                    tracing::warn!(%error, backoff_secs, "PostgreSQL SSE event bridge connect failed; retrying");
+                    had_disconnect = true;
+                }
+            }
+            tokio::time::sleep(Duration::from_secs(backoff_secs)).await;
+            backoff_secs = (backoff_secs * 2).min(15);
+        }
+    });
 }
 
 #[derive(Clone)]
@@ -124,5 +237,29 @@ mod tests {
         assert!(json.contains(r#""topic":"content_changed""#));
         assert!(json.contains(r#""scope":"articles""#));
         assert!(!json.contains("summary"));
+    }
+
+    #[test]
+    fn pg_payload_roundtrips_mail_and_content_events() {
+        let delivery_json = serde_json::to_string(&AdminEvent::mail_delivery_updated()).unwrap();
+        assert_eq!(
+            parse_pg_payload(&delivery_json),
+            Some(AdminEvent::mail_delivery_updated())
+        );
+
+        let notif_json = serde_json::to_string(&AdminEvent::mail_notification_updated()).unwrap();
+        assert_eq!(
+            parse_pg_payload(&notif_json),
+            Some(AdminEvent::mail_notification_updated())
+        );
+
+        let sys_json = serde_json::to_string(&AdminEvent::content_changed("system")).unwrap();
+        assert_eq!(
+            parse_pg_payload(&sys_json),
+            Some(AdminEvent::content_changed("system"))
+        );
+
+        assert_eq!(parse_pg_payload(r#"{"topic":"unknown"}"#), None);
+        assert_eq!(parse_pg_payload("not-json"), None);
     }
 }

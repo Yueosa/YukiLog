@@ -88,6 +88,7 @@ pub async fn article_comment_form(
     .await?;
     if is_owner {
         state.events.publish(AdminEvent::content_changed("comments"));
+        state.events.publish(AdminEvent::mail_delivery_updated());
         Ok(Redirect::to(&format!("/articles/{slug}#comments")))
     } else {
         state.events.publish(AdminEvent::comment_created(format!(
@@ -137,6 +138,7 @@ pub async fn dynamic_comment_form(
     let short = crate::service::dynamics::short_id(dynamic_id);
     if is_owner {
         state.events.publish(AdminEvent::content_changed("comments"));
+        state.events.publish(AdminEvent::mail_delivery_updated());
         Ok(Redirect::to(&format!("/dynamics/{short}")))
     } else {
         state
@@ -159,6 +161,7 @@ pub async fn article_like_form(
     enforce_like_limit(&state, &headers, peer, article.id).await?;
     let (jar, visitor_hash) = visitor_identity(&state, jar);
     interactions::like_article(&state.database, &article, visitor_hash).await?;
+    state.events.publish(AdminEvent::like_changed());
     Ok((jar, Redirect::to(&format!("/articles/{slug}#comments"))))
 }
 
@@ -175,6 +178,7 @@ pub async fn dynamic_like_form(
     enforce_like_limit(&state, &headers, peer, dynamic_id).await?;
     let (jar, visitor_hash) = visitor_identity(&state, jar);
     interactions::like_dynamic(&state.database, dynamic_id, visitor_hash).await?;
+    state.events.publish(AdminEvent::like_changed());
     let return_to = form.ok().and_then(|Form(input)| input.return_to);
     let target = resolve_dynamic_like_return_to(return_to.as_deref(), dynamic_id);
     Ok((jar, Redirect::to(&target)))

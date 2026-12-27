@@ -427,6 +427,10 @@ export class YukilogAdminArticleEdit extends YukilogElement {
       (event) => {
         const kind = event?.detail?.kind;
         if (kind === 'busy' || kind === 'overview' || kind === 'identity' || kind === 'dispatches-changed') return;
+        if (kind === 'sse-sync') {
+          const scopes = event?.detail?.scopes || [];
+          if (!scopes.some((s) => ['categories', 'series', 'tags', 'media'].includes(s))) return;
+        }
         if (this.#mounted) {
           this.#syncOptionsFromStore();
           this.#syncCoverStrip();

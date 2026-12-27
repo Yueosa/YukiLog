@@ -6,7 +6,7 @@ use axum_extra::extract::cookie::CookieJar;
 use crate::{
     AppState,
     error::AppError,
-    http::guard,
+    http::{admin::notify_content, guard},
     service::system::{self, AlertThresholdsDto, SystemAlertCheckResult, SystemStatusDto},
 };
 
@@ -51,5 +51,6 @@ pub async fn put_thresholds(
 ) -> Result<Json<AlertThresholdsDto>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
     let saved = system::update_thresholds(&state.database, input).await?;
+    notify_content(&state, "system");
     Ok(Json(saved))
 }

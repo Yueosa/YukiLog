@@ -23,11 +23,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     )
     .await?;
     let listener = tokio::net::TcpListener::bind(listen_addr).await?;
+    yukilog_server::ops::events::spawn_pg_event_bridge(config.database_url.clone(), state.events());
     yukilog_server::service::friend_health::spawn_background_checker(
         database.clone(),
         state.events(),
     );
-    yukilog_server::service::media::spawn_hash_backfill(database.clone(), state.media_storage());
+    yukilog_server::service::media::spawn_hash_backfill(
+        database.clone(),
+        state.media_storage(),
+        state.events(),
+    );
     yukilog_server::service::system::spawn_background_monitor(
         database.clone(),
         state.media_storage(),
