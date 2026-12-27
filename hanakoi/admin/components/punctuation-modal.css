@@ -9,13 +9,6 @@
   color: var(--yk-color-ink);
 }
 
-.punct-desc {
-  margin: 0;
-  font-size: var(--yk-text-xs);
-  line-height: var(--yk-leading-normal);
-  color: var(--yk-color-ink-muted);
-}
-
 .punct-controls {
   display: flex;
   flex-direction: column;
