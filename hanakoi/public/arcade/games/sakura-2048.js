@@ -1753,11 +1753,11 @@ export class YukilogGame2048 extends YukilogElement {
         ? clamp((stats.sumAll / 8) * 100, 10, 96)
         : clamp(((stats.sumAll - maxVal) / maxVal) * 100, 6, 98);
 
-    if (curEl) curEl.textContent = `${tierDisplayName(maxVal)} ${formatArcadeNumber(maxVal)}`;
+    if (curEl) curEl.textContent = c.goalCur(formatArcadeNumber(maxVal));
     if (nextEl) {
       nextEl.textContent = isMaxed
         ? c.goalMaxed
-        : `${tierDisplayName(nextGoal)} ${formatArcadeNumber(nextGoal)}`;
+        : c.goalNext(formatArcadeNumber(nextGoal));
     }
     if (fillEl) {
       fillEl.style.width = `${pct.toFixed(1)}%`;

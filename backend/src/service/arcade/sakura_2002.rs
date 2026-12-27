@@ -67,11 +67,11 @@ impl ArcadeGamePlugin for Sakura2002Plugin {
     }
 
     fn subtitle(&self) -> &'static str {
-        "终端星流打字防线 · 极客命令与星海词库"
+        "打字防线 · 敲字击落来袭目标"
     }
 
     fn tag(&self) -> &'static str {
-        "键盘竞速"
+        "打字"
     }
 
     fn default_variant(&self) -> &'static str {
@@ -83,7 +83,7 @@ impl ArcadeGamePlugin for Sakura2002Plugin {
     }
 
     fn score_label(&self) -> &'static str {
-        "战绩"
+        "得分"
     }
 
     fn validate_payload(

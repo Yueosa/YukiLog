@@ -61,6 +61,67 @@
   display: none;
 }
 
+/* 桌面端锁定精确 100dvh 一屏展示（与文章/系列/动态/友链页一致，4 卡 2×2 吃满一屏零纵滚） */
+@media (min-width: 961px) and (min-height: 680px) {
+  .lobby-shell {
+    height: 100dvh;
+    max-height: 100dvh;
+    padding: calc(var(--yk-nav-height) + var(--yk-space-2)) 0 var(--yk-space-4);
+    gap: var(--yk-space-3-5);
+    overflow: hidden;
+  }
+
+  .arcade-stage {
+    flex: 1 1 0;
+    min-height: 0;
+    gap: var(--yk-space-3);
+  }
+
+  .arcade-grid:not(.is-single) {
+    flex: 1 1 0;
+    min-height: 0;
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+    gap: var(--yk-space-3-5);
+  }
+
+  .arcade-grid:not(.is-single) .arcade-card {
+    min-height: 0;
+    height: 100%;
+  }
+
+  .arcade-grid:not(.is-single) .arcade-cover {
+    flex: 1 1 0;
+    min-height: 0;
+    aspect-ratio: auto;
+    padding: var(--yk-space-3) var(--yk-space-3-5);
+  }
+
+  .arcade-grid:not(.is-single) .arcade-info {
+    flex: none;
+    gap: var(--yk-space-2);
+    padding: var(--yk-space-3) var(--yk-space-4);
+  }
+
+  .arcade-grid:not(.is-single) .game-title {
+    font-size: var(--yk-text-lg);
+  }
+
+  .arcade-grid:not(.is-single) .game-subtitle {
+    font-size: var(--yk-text-xs);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .arcade-grid:not(.is-single) .arcade-record {
+    padding: var(--yk-space-1-5) var(--yk-space-2-5);
+  }
+
+  .arcade-grid:not(.is-single) .arcade-actions {
+    padding-top: 0;
+  }
+}
+
 /* 1 款游戏：大气双栏图文展卡；2+ 款游戏：清爽 2×2 分页视觉海报画廊 */
 .arcade-grid {
   display: grid;

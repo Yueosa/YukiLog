@@ -77,7 +77,7 @@ impl ArcadeGamePlugin for Sakura2048Plugin {
     }
 
     fn subtitle(&self) -> &'static str {
-        "8×8 扩展棋盘 · Z 键单步撤回"
+        "8×8 / 4×4 滑块合并 · Z 键撤回"
     }
 
     fn tag(&self) -> &'static str {

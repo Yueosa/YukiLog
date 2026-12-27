@@ -76,11 +76,11 @@ impl ArcadeGamePlugin for Sakura1999Plugin {
     }
 
     fn subtitle(&self) -> &'static str {
-        "星图魔物扫雷 · 升级推理收服 5 阶星灵"
+        "等级扫雷 · 打怪升级清空棋盘"
     }
 
     fn tag(&self) -> &'static str {
-        "逻辑推理"
+        "扫雷"
     }
 
     fn default_variant(&self) -> &'static str {
@@ -92,7 +92,7 @@ impl ArcadeGamePlugin for Sakura1999Plugin {
     }
 
     fn score_label(&self) -> &'static str {
-        "星辉"
+        "得分"
     }
 
     fn validate_payload(
