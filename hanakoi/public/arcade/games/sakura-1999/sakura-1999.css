@@ -1,0 +1,1453 @@
+/* 《夜樱 1999》星图魔物扫雷 70:30 左右沉浸舞台样式（100% 消费 --yk-* Token，零原始色值） */
+
+:host {
+  --yk-color-ink: var(--yk-color-ink-inverse);
+  --yk-color-ink-muted: color-mix(in srgb, var(--yk-color-ink-inverse) 72%, transparent);
+  --yk-color-ink-faint: color-mix(in srgb, var(--yk-color-ink-inverse) 50%, transparent);
+  --yk-color-surface: color-mix(in srgb, var(--yk-color-hero-bg-top) 84%, var(--yk-color-sidebar-surface));
+  --yk-color-surface-glass: color-mix(in srgb, var(--yk-color-hero-bg-top) 92%, var(--yk-color-hero-bg-bottom));
+  --yk-color-surface-subtle: color-mix(in srgb, var(--yk-color-hero-glass) 88%, var(--yk-color-hero-bg-bottom));
+  --yk-color-surface-muted: color-mix(in srgb, var(--yk-color-ink-inverse) 10%, var(--yk-color-hero-bg-bottom));
+  --yk-color-border: var(--yk-color-hero-glass-border);
+  --yk-color-border-strong: color-mix(in srgb, var(--yk-color-ink-inverse) 26%, transparent);
+  --yk-color-primary-soft: color-mix(in srgb, var(--yk-color-primary) 22%, transparent);
+  --yk-color-secondary-soft: color-mix(in srgb, var(--yk-color-secondary) 22%, transparent);
+  --yk-color-accent-soft: color-mix(in srgb, var(--yk-color-accent) 24%, transparent);
+  --yk-color-warn-soft: color-mix(in srgb, var(--yk-color-warn) 24%, transparent);
+  --yk-color-danger-soft: color-mix(in srgb, var(--yk-color-danger) 24%, transparent);
+  --yk-color-success-soft: color-mix(in srgb, var(--yk-color-success) 24%, transparent);
+  --yk1999-danger-bright: color-mix(in srgb, var(--yk-color-danger) 55%, var(--yk-color-white));
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  color: var(--yk-color-ink-inverse);
+}
+
+yukilog-segmented,
+yukilog-button[tone='ink'] {
+  --yk-color-ink: var(--yk-color-primary-strong);
+}
+
+yukilog-badge {
+  --yk-color-primary-strong: var(--yk-color-primary);
+  --yk-color-secondary-strong: var(--yk-color-secondary);
+  --yk-color-warn: var(--yk-color-highlight);
+  --yk-color-danger: var(--yk1999-danger-bright);
+}
+
+.stage-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(312px, 30vw, 392px);
+  gap: var(--yk-space-4);
+  width: min(var(--yk-container-wide), 100%);
+  height: 100%;
+  min-height: 0;
+  margin: 0 auto;
+}
+
+/* ===== 左栏：暗夜星图棋盘舞台 ===== */
+.board-pane {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}
+
+.board-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: var(--yk-space-4) var(--yk-space-4) var(--yk-space-10);
+  border-radius: var(--yk-radius-lg);
+  border: 1px solid color-mix(in srgb, var(--yk-color-primary) 34%, var(--yk-color-border));
+  background:
+    radial-gradient(
+      ellipse 60% 50% at 18% 16%,
+      color-mix(in srgb, var(--yk-color-primary) 20%, transparent) 0%,
+      transparent 72%
+    ),
+    radial-gradient(
+      ellipse 56% 48% at 84% 82%,
+      color-mix(in srgb, var(--yk-color-secondary) 22%, transparent) 0%,
+      transparent 74%
+    ),
+    radial-gradient(
+      circle at 52% 48%,
+      color-mix(in srgb, var(--yk-color-accent) 14%, transparent) 0%,
+      transparent 62%
+    ),
+    linear-gradient(155deg, var(--yk-color-hero-bg-top) 0%, var(--yk-color-hero-bg-bottom) 100%);
+  box-shadow: var(--yk-shadow-md);
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* 背景浑天星轨装饰环（纯视觉氛围，不阻挡交互） */
+.stage-astrolabe-bg {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.astrolabe-ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  border-radius: var(--yk-radius-pill);
+  border: 1px solid color-mix(in srgb, var(--yk-color-highlight) 12%, transparent);
+  transform: translate(-50%, -50%);
+}
+
+.astrolabe-ring.is-outer {
+  width: min(86%, 760px);
+  aspect-ratio: 1 / 1;
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--yk-color-primary) 16%, transparent);
+}
+
+.astrolabe-ring.is-inner {
+  width: min(64%, 560px);
+  aspect-ratio: 1 / 1;
+  border-color: color-mix(in srgb, var(--yk-color-highlight) 14%, transparent);
+}
+
+.stage-sparkle {
+  position: absolute;
+  font-size: var(--yk-text-sm);
+  line-height: 1;
+  opacity: 0.45;
+  color: var(--yk-color-highlight);
+}
+
+.stage-sparkle.s1 { top: 7%; left: 6%; color: var(--yk-color-primary-soft); }
+.stage-sparkle.s2 { top: 10%; right: 7%; color: var(--yk-color-hero-accent-glow); }
+.stage-sparkle.s3 { bottom: 11%; left: 8%; color: var(--yk-color-highlight); }
+.stage-sparkle.s4 { bottom: 13%; right: 6%; color: var(--yk-color-primary); }
+
+/* 棋盘视口测量壳（窄屏允许平滑滚动防 20×16 裁切） */
+.board-viewport {
+  position: relative;
+  z-index: var(--yk-z-base);
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--yk-color-border-strong) transparent;
+}
+
+.board-frame {
+  position: relative;
+  flex: none;
+  margin: auto;
+  padding: var(--yk-space-2-5);
+  border-radius: var(--yk-radius-card);
+  border: 1px solid color-mix(in srgb, var(--yk-color-highlight) 28%, var(--yk-color-hero-glass-border));
+  background: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 74%, var(--yk-color-hero-bg-top));
+  box-shadow:
+    0 20px 50px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 72%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--yk-color-primary) 18%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-highlight) 22%, transparent);
+}
+
+.board-frame.is-brush-active {
+  border-color: color-mix(in srgb, var(--yk-color-secondary) 56%, var(--yk-color-highlight));
+  box-shadow:
+    0 20px 50px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 72%, transparent),
+    0 0 0 2px color-mix(in srgb, var(--yk-color-secondary) 28%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-highlight) 28%, transparent);
+}
+
+.board-frame.is-shake {
+  animation: yk1999-board-shake 360ms var(--yk-ease-out);
+}
+
+.board-frame.is-hurt-flash {
+  box-shadow:
+    0 20px 50px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 72%, transparent),
+    0 0 0 3px color-mix(in srgb, var(--yk-color-danger) 68%, transparent),
+    inset 0 0 28px color-mix(in srgb, var(--yk-color-danger) 36%, transparent);
+}
+
+.board-frame.is-levelup-flash {
+  box-shadow:
+    0 20px 50px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 72%, transparent),
+    0 0 0 3px color-mix(in srgb, var(--yk-color-highlight) 68%, transparent),
+    inset 0 0 32px color-mix(in srgb, var(--yk-color-highlight) 26%, transparent);
+}
+
+/* 星盘网格本体 */
+.star-board {
+  --cell-size: 32px;
+  --cell-gap: 3px;
+  --cols: 16;
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(var(--cols), var(--cell-size));
+  gap: var(--cell-gap);
+}
+
+/* ===== 单个星盘格（告别 Win98 灰格子：夜蓝星晶玻璃倒角） ===== */
+.cell {
+  position: relative;
+  width: var(--cell-size);
+  height: var(--cell-size);
+  padding: 0;
+  border-radius: calc(var(--yk-radius-xs) + 1px);
+  border: 1px solid transparent;
+  background: transparent;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  outline: none;
+  transition:
+    background-color var(--yk-dur-fast) var(--yk-ease-out),
+    border-color var(--yk-dur-fast) var(--yk-ease-out),
+    box-shadow var(--yk-dur-fast) var(--yk-ease-out);
+}
+
+.cell:focus-visible {
+  outline: 2px solid var(--yk-color-highlight);
+  outline-offset: -1px;
+  z-index: 2;
+}
+
+/* 未翻开星格：夜航深蓝立体星晶玻璃 */
+.cell.is-hidden {
+  border-color: color-mix(in srgb, var(--yk-color-primary) 34%, var(--yk-color-hero-glass-border));
+  background:
+    radial-gradient(
+      circle at 50% 50%,
+      color-mix(in srgb, var(--yk-color-highlight) 14%, transparent) 0%,
+      transparent 28%
+    ),
+    linear-gradient(
+      155deg,
+      color-mix(in srgb, var(--yk-color-primary) 26%, var(--yk-color-hero-bg-top)) 0%,
+      color-mix(in srgb, var(--yk-color-sidebar-bg) 88%, var(--yk-color-hero-bg-bottom)) 100%
+    );
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 22%, transparent),
+    inset 0 -2px 0 color-mix(in srgb, var(--yk-color-hero-bg-bottom) 74%, transparent);
+}
+
+.cell.is-hidden::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--yk-color-white) 16%, transparent) 0%,
+    transparent 48%
+  );
+  pointer-events: none;
+  opacity: 0.7;
+  transition: opacity var(--yk-dur-fast) var(--yk-ease-out);
+}
+
+.cell.is-hidden:hover {
+  border-color: color-mix(in srgb, var(--yk-color-highlight) 58%, var(--yk-color-primary));
+  background:
+    radial-gradient(
+      circle at 50% 35%,
+      color-mix(in srgb, var(--yk-color-primary-soft) 28%, transparent) 0%,
+      transparent 72%
+    ),
+    linear-gradient(
+      155deg,
+      color-mix(in srgb, var(--yk-color-primary) 42%, var(--yk-color-hero-bg-top)) 0%,
+      color-mix(in srgb, var(--yk-color-accent) 26%, var(--yk-color-hero-bg-top)) 100%
+    );
+  box-shadow:
+    0 0 12px color-mix(in srgb, var(--yk-color-primary) 34%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 38%, transparent),
+    inset 0 -2px 0 color-mix(in srgb, var(--yk-color-hero-bg-bottom) 52%, transparent);
+}
+
+.cell.is-hidden:hover::after {
+  opacity: 1;
+}
+
+.cell.is-hidden.is-peek {
+  border-color: color-mix(in srgb, var(--yk-color-highlight) 72%, var(--yk-color-primary));
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--yk-color-highlight) 48%, transparent),
+    inset 0 0 10px color-mix(in srgb, var(--yk-color-highlight) 28%, transparent);
+}
+
+/* 已翻开星格：通透星盘深空底面 */
+.cell.is-revealed {
+  border-color: color-mix(in srgb, var(--yk-color-primary) 14%, transparent);
+  background: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 74%, var(--yk-color-hero-bg-top));
+  cursor: default;
+}
+
+.cell.is-revealed.is-chordable {
+  cursor: pointer;
+}
+
+.cell.is-revealed.is-chordable:hover {
+  border-color: color-mix(in srgb, var(--yk-color-primary) 44%, transparent);
+  background: color-mix(in srgb, var(--yk-color-primary) 16%, var(--yk-color-hero-bg-bottom));
+}
+
+/* 曾收服过星灵的格子：保留一抹淡淡樱蓝星尘收服光晕 */
+.cell.is-revealed.is-captured-floor {
+  background:
+    radial-gradient(
+      circle at 50% 50%,
+      color-mix(in srgb, var(--yk-color-secondary) 22%, transparent) 0%,
+      color-mix(in srgb, var(--yk-color-primary) 10%, transparent) 55%,
+      transparent 100%
+    ),
+    color-mix(in srgb, var(--yk-color-hero-bg-bottom) 70%, var(--yk-color-hero-bg-top));
+  border-color: color-mix(in srgb, var(--yk-color-secondary) 24%, transparent);
+}
+
+/* 安全洞察静态翡翠星辉框：数字 > 0 且 <= 当前英雄等级（周围星灵全可直收！） */
+.cell.is-revealed.is-safe-insight {
+  border-color: color-mix(in srgb, var(--yk-color-success) 68%, var(--yk-color-primary));
+  background:
+    radial-gradient(
+      circle at 50% 50%,
+      color-mix(in srgb, var(--yk-color-success) 28%, transparent) 0%,
+      color-mix(in srgb, var(--yk-color-primary) 16%, transparent) 66%,
+      transparent 100%
+    ),
+    color-mix(in srgb, var(--yk-color-hero-bg-top) 62%, var(--yk-color-hero-bg-bottom));
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--yk-color-success) 44%, var(--yk-color-primary)),
+    0 0 8px color-mix(in srgb, var(--yk-color-success) 24%, transparent);
+  cursor: pointer;
+}
+
+.cell.is-revealed.is-safe-insight:hover {
+  border-color: color-mix(in srgb, var(--yk-color-success) 56%, var(--yk-color-white));
+  background:
+    radial-gradient(
+      circle at 50% 50%,
+      color-mix(in srgb, var(--yk-color-success) 38%, transparent) 0%,
+      color-mix(in srgb, var(--yk-color-primary) 22%, transparent) 68%,
+      transparent 100%
+    ),
+    color-mix(in srgb, var(--yk-color-hero-bg-top) 56%, var(--yk-color-hero-bg-bottom));
+}
+
+/* 推算可连开提示：高阶星灵已通过星印/现形定位，剩余邻格可安全连开 */
+.cell.is-revealed.is-deduced-chordable {
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--yk-color-primary) 76%, var(--yk-color-white));
+  background:
+    radial-gradient(
+      circle at 50% 50%,
+      color-mix(in srgb, var(--yk-color-primary) 20%, transparent) 0%,
+      transparent 72%
+    ),
+    color-mix(in srgb, var(--yk-color-hero-bg-top) 68%, var(--yk-color-hero-bg-bottom));
+  box-shadow: inset 0 0 8px color-mix(in srgb, var(--yk-color-primary) 28%, transparent);
+  cursor: pointer;
+}
+
+.cell.is-revealed.is-deduced-chordable:hover {
+  border-color: var(--yk-color-highlight);
+  background: color-mix(in srgb, var(--yk-color-primary) 24%, var(--yk-color-hero-bg-top));
+}
+
+/* 数字 0 且周围仍有可连开格：澄明星芒提示 */
+.cell-zero-dot {
+  font-size: calc(var(--cell-size) * 0.36);
+  line-height: 1;
+  color: color-mix(in srgb, var(--yk-color-primary-soft) 78%, var(--yk-color-white));
+  text-shadow: 0 0 8px color-mix(in srgb, var(--yk-color-primary) 64%, transparent);
+  animation: yk1999-star-twinkle 2.2s ease-in-out infinite;
+  pointer-events: none;
+}
+
+/* 动态剩余等级之和数字 */
+.cell-num {
+  position: relative;
+  z-index: 1;
+  font-family: var(--yk-font-mono);
+  font-size: calc(var(--cell-size) * 0.5);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  color: var(--yk-color-ink-inverse);
+}
+
+.cell-num.tier-1 {
+  color: color-mix(in srgb, var(--yk-color-primary-soft) 84%, var(--yk-color-primary));
+  text-shadow: 0 0 10px color-mix(in srgb, var(--yk-color-primary) 42%, transparent);
+}
+
+.cell-num.tier-2 {
+  color: var(--yk-color-hero-accent-glow);
+  text-shadow: 0 0 10px color-mix(in srgb, var(--yk-color-secondary) 44%, transparent);
+}
+
+.cell-num.tier-3 {
+  color: color-mix(in srgb, var(--yk-color-accent) 62%, var(--yk-color-white));
+  text-shadow: 0 0 12px color-mix(in srgb, var(--yk-color-accent) 68%, transparent);
+}
+
+.cell-num.tier-4 {
+  color: var(--yk-color-highlight);
+  text-shadow: 0 0 12px color-mix(in srgb, var(--yk-color-warn) 58%, transparent);
+}
+
+.cell-num.is-num-shift {
+  animation: yk1999-num-shift 340ms var(--yk-ease-spring);
+}
+
+/* ===== 星印标记格（未翻开 + 玩家标注 Lv.1–5） ===== */
+.cell.is-hidden.is-marked {
+  border-style: dashed;
+}
+
+.cell.is-marked.mark-1 {
+  border-color: color-mix(in srgb, var(--yk-color-primary) 78%, var(--yk-color-white));
+  background: color-mix(in srgb, var(--yk-color-primary) 22%, var(--yk-color-hero-bg-top));
+}
+
+.cell.is-marked.mark-2 {
+  border-color: color-mix(in srgb, var(--yk-color-primary-strong) 82%, var(--yk-color-primary-soft));
+  background: color-mix(in srgb, var(--yk-color-primary-strong) 26%, var(--yk-color-hero-bg-top));
+}
+
+.cell.is-marked.mark-3 {
+  border-color: color-mix(in srgb, var(--yk-color-secondary) 82%, var(--yk-color-white));
+  background: color-mix(in srgb, var(--yk-color-secondary) 24%, var(--yk-color-hero-bg-top));
+}
+
+.cell.is-marked.mark-4 {
+  border-color: color-mix(in srgb, var(--yk-color-accent) 82%, var(--yk-color-white));
+  background: color-mix(in srgb, var(--yk-color-accent) 26%, var(--yk-color-hero-bg-top));
+}
+
+.cell.is-marked.mark-5 {
+  border-color: color-mix(in srgb, var(--yk-color-highlight) 82%, var(--yk-color-warn));
+  background: color-mix(in srgb, var(--yk-color-warn) 26%, var(--yk-color-hero-bg-top));
+}
+
+.cell-mark-wrap {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.cell-mark-sprite {
+  width: 78%;
+  height: 78%;
+  opacity: 0.48;
+  filter: saturate(0.5);
+  transition: opacity var(--yk-dur-fast) var(--yk-ease-out), filter var(--yk-dur-fast) var(--yk-ease-out);
+}
+
+/* 升级达标星印点亮态（mark <= heroLevel）：流金翡翠星框 + 鲜明立绘，一键直收 */
+.cell.is-hidden.is-marked.is-mark-ready {
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--yk-color-highlight) 64%, var(--yk-color-success));
+  background:
+    radial-gradient(
+      circle at 50% 50%,
+      color-mix(in srgb, var(--yk-color-success) 32%, transparent) 0%,
+      color-mix(in srgb, var(--yk-color-highlight) 14%, transparent) 72%,
+      transparent 100%
+    ),
+    color-mix(in srgb, var(--yk-color-hero-bg-top) 78%, var(--yk-color-success));
+  box-shadow:
+    0 0 10px color-mix(in srgb, var(--yk-color-success) 42%, transparent),
+    inset 0 0 8px color-mix(in srgb, var(--yk-color-highlight) 26%, transparent);
+}
+
+.cell.is-hidden.is-marked.is-mark-ready:hover {
+  border-color: var(--yk-color-highlight);
+  box-shadow:
+    0 0 14px color-mix(in srgb, var(--yk-color-success) 56%, transparent),
+    inset 0 0 10px color-mix(in srgb, var(--yk-color-highlight) 36%, transparent);
+}
+
+.cell.is-hidden.is-marked.is-mark-ready .cell-mark-sprite {
+  opacity: 0.94;
+  filter: saturate(1.12);
+}
+
+.cell.is-hidden.is-marked.is-mark-ready .cell-mark-pip {
+  background: linear-gradient(135deg, var(--yk-color-highlight), color-mix(in srgb, var(--yk-color-success) 48%, var(--yk-color-white)));
+  color: var(--yk-color-hero-bg-bottom);
+}
+
+.cell-mark-pip {
+  position: absolute;
+  right: 1px;
+  bottom: 1px;
+  min-width: calc(var(--cell-size) * 0.38);
+  height: calc(var(--cell-size) * 0.38);
+  padding: 0 2px;
+  border-radius: var(--yk-radius-xs);
+  display: grid;
+  place-items: center;
+  font-family: var(--yk-font-mono);
+  font-size: max(9px, calc(var(--cell-size) * 0.28));
+  font-weight: 800;
+  line-height: 1;
+  color: var(--yk-color-hero-bg-bottom);
+  background: var(--yk-color-primary-soft);
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 60%, transparent);
+}
+
+.cell.mark-2 .cell-mark-pip {
+  background: var(--yk-color-primary);
+  color: var(--yk-color-white);
+}
+
+.cell.mark-3 .cell-mark-pip {
+  background: var(--yk-color-hero-accent-glow);
+  color: var(--yk-color-hero-bg-bottom);
+}
+
+.cell.mark-4 .cell-mark-pip {
+  background: var(--yk-color-accent);
+  color: var(--yk-color-white);
+}
+
+.cell.mark-5 .cell-mark-pip {
+  background: var(--yk-color-highlight);
+  color: var(--yk-color-hero-bg-bottom);
+}
+
+.cell.is-mark-wiggle {
+  animation: yk1999-wiggle 260ms var(--yk-ease-out);
+}
+
+/* ===== 已现形星灵格（误触高阶星灵后永久驻留棋盘） ===== */
+.cell.is-exposed {
+  border-color: color-mix(in srgb, var(--yk-color-danger) 76%, var(--yk-color-warn));
+  background:
+    radial-gradient(
+      circle at 50% 50%,
+      color-mix(in srgb, var(--yk-color-danger) 30%, transparent) 0%,
+      color-mix(in srgb, var(--yk-color-warn) 16%, transparent) 72%,
+      transparent 100%
+    ),
+    color-mix(in srgb, var(--yk-color-hero-bg-bottom) 74%, var(--yk-color-danger));
+  box-shadow:
+    0 0 12px color-mix(in srgb, var(--yk-color-danger) 38%, transparent),
+    inset 0 0 8px color-mix(in srgb, var(--yk-color-warn) 28%, transparent);
+}
+
+.cell.is-exposed.is-capturable {
+  border-color: color-mix(in srgb, var(--yk-color-primary) 72%, var(--yk-color-highlight));
+  background:
+    radial-gradient(
+      circle at 50% 50%,
+      color-mix(in srgb, var(--yk-color-primary) 34%, transparent) 0%,
+      color-mix(in srgb, var(--yk-color-secondary) 18%, transparent) 72%,
+      transparent 100%
+    ),
+    color-mix(in srgb, var(--yk-color-hero-bg-top) 78%, var(--yk-color-primary));
+  box-shadow:
+    0 0 14px color-mix(in srgb, var(--yk-color-primary) 48%, transparent),
+    inset 0 0 8px color-mix(in srgb, var(--yk-color-highlight) 30%, transparent);
+  animation: yk1999-safe-breathe 2s ease-in-out infinite;
+}
+
+.cell.is-exposed.is-final-reveal {
+  border-color: color-mix(in srgb, var(--yk-color-primary) 34%, var(--yk-color-hero-glass-border));
+  background: color-mix(in srgb, var(--yk-color-hero-bg-top) 82%, var(--yk-color-hero-bg-bottom));
+  box-shadow: none;
+  animation: none;
+  opacity: 0.88;
+}
+
+.cell-exposed-wrap {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.cell-exposed-sprite {
+  width: 90%;
+  height: 90%;
+  filter: drop-shadow(0 2px 5px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 72%, transparent));
+}
+
+.cell-lv-tag {
+  position: absolute;
+  right: 1px;
+  bottom: 1px;
+  padding: 1px 3px;
+  border-radius: var(--yk-radius-xs);
+  font-family: var(--yk-font-mono);
+  font-size: max(8.5px, calc(var(--cell-size) * 0.25));
+  font-weight: 800;
+  line-height: 1;
+  color: var(--yk-color-white);
+  background: color-mix(in srgb, var(--yk-color-danger) 88%, var(--yk-color-warn));
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 65%, transparent);
+}
+
+.cell.is-exposed.is-capturable .cell-lv-tag {
+  color: var(--yk-color-hero-bg-bottom);
+  background: linear-gradient(135deg, var(--yk-color-highlight), var(--yk-color-primary-soft));
+}
+
+/* ===== 粒子特效层（收服飞升 + 升级金色星环扩散） ===== */
+.fx-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: visible;
+  z-index: calc(var(--yk-z-base) + 3);
+}
+
+.fx-ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 60px;
+  height: 60px;
+  border-radius: var(--yk-radius-pill);
+  border: 3px solid var(--yk-color-highlight);
+  box-shadow:
+    0 0 24px color-mix(in srgb, var(--yk-color-highlight) 75%, transparent),
+    inset 0 0 18px color-mix(in srgb, var(--yk-color-secondary) 55%, transparent);
+  transform: translate(-50%, -50%) scale(0.4);
+  animation: yk1999-level-ring 780ms var(--yk-ease-wave) forwards;
+}
+
+.fx-float-score {
+  position: absolute;
+  left: var(--fx-x, 50%);
+  top: var(--fx-y, 50%);
+  transform: translate(-50%, -50%);
+  font-family: var(--yk-font-mono);
+  font-size: var(--yk-text-xs);
+  font-weight: 800;
+  color: var(--yk-color-highlight);
+  text-shadow: 0 2px 8px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 88%, transparent);
+  white-space: nowrap;
+  animation: yk1999-float-up 680ms var(--yk-ease-out) forwards;
+}
+
+.fx-spark {
+  position: absolute;
+  left: var(--fx-x, 50%);
+  top: var(--fx-y, 50%);
+  width: 7px;
+  height: 7px;
+  border-radius: var(--yk-radius-pill);
+  background: var(--yk-color-highlight);
+  box-shadow: 0 0 8px var(--yk-color-primary-soft);
+  animation: yk1999-spark-burst 560ms var(--yk-ease-out) forwards;
+}
+
+.fx-spark.tone-1 { background: var(--yk-color-primary-soft); }
+.fx-spark.tone-2 { background: var(--yk-color-primary); }
+.fx-spark.tone-3 { background: var(--yk-color-hero-accent-glow); }
+.fx-spark.tone-4 { background: var(--yk-color-accent-soft); }
+.fx-spark.tone-5 { background: var(--yk-color-highlight); }
+
+/* ===== 底部预留带非阻塞星辉提示条（零遮挡棋盘） ===== */
+.stage-banner {
+  position: absolute;
+  top: auto;
+  bottom: var(--yk-space-2);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: calc(var(--yk-z-base) + 5);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--yk-space-2-5);
+  max-width: calc(100% - var(--yk-space-6));
+  padding: var(--yk-space-1-5) var(--yk-space-4);
+  border-radius: var(--yk-radius-pill);
+  border: 1px solid color-mix(in srgb, var(--yk-color-highlight) 58%, var(--yk-color-hero-glass-border));
+  background: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 92%, var(--yk-color-hero-bg-top));
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: var(--yk-shadow-md);
+  color: var(--yk-color-white);
+  pointer-events: none;
+  animation: yk1999-banner-in 240ms var(--yk-ease-spring);
+}
+
+.stage-banner[hidden] {
+  display: none;
+}
+
+.stage-banner.is-levelup {
+  border-color: color-mix(in srgb, var(--yk-color-highlight) 78%, var(--yk-color-warn));
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--yk-color-warn) 34%, var(--yk-color-hero-bg-top)),
+    color-mix(in srgb, var(--yk-color-secondary-strong) 28%, var(--yk-color-hero-bg-bottom))
+  );
+}
+
+.stage-banner.is-hurt {
+  border-color: color-mix(in srgb, var(--yk-color-danger) 76%, var(--yk-color-warn));
+  background: color-mix(in srgb, var(--yk-color-danger) 28%, var(--yk-color-hero-bg-bottom));
+}
+
+.banner-icon {
+  flex: none;
+  display: inline-flex;
+  width: 26px;
+  height: 26px;
+}
+
+.banner-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.banner-title {
+  font-family: var(--yk-font-serif);
+  font-size: var(--yk-text-sm);
+  font-weight: 700;
+  color: var(--yk-color-highlight);
+  line-height: var(--yk-leading-tight);
+}
+
+.stage-banner.is-hurt .banner-title {
+  color: var(--yk-color-hero-accent-glow);
+}
+
+.banner-desc {
+  font-size: var(--yk-text-2xs);
+  color: var(--yk-color-ink-inverse);
+  opacity: 0.9;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 舞台底栏提示与检视返回按钮 */
+.stage-foot-hint {
+  position: absolute;
+  left: 50%;
+  bottom: var(--yk-space-2-5);
+  transform: translateX(-50%);
+  z-index: calc(var(--yk-z-base) + 2);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--yk-space-2);
+  max-width: calc(100% - var(--yk-space-6));
+  margin: 0;
+  padding: var(--yk-space-1) var(--yk-space-3-5);
+  border-radius: var(--yk-radius-pill);
+  background: var(--yk-color-hero-glass);
+  border: 1px solid var(--yk-color-hero-glass-border);
+  color: var(--yk-color-ink-inverse);
+  font-size: var(--yk-text-2xs);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  opacity: 0.84;
+  transition: opacity var(--yk-dur-fast) var(--yk-ease-out);
+}
+
+.stage-banner:not([hidden]) ~ .stage-foot-hint {
+  opacity: 0;
+}
+
+.stage-foot-hint[hidden] {
+  display: none;
+}
+
+.inspect-reopen {
+  position: absolute;
+  right: var(--yk-space-3);
+  bottom: var(--yk-space-2-5);
+  z-index: calc(var(--yk-z-base) + 4);
+}
+
+.inspect-reopen[hidden] {
+  display: none;
+}
+
+/* ===== 通关 / 战败玻璃结算浮层（flex + margin: auto 防矮屏裁切） ===== */
+.result-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: calc(var(--yk-z-base) + 8);
+  display: flex;
+  flex-direction: column;
+  padding: var(--yk-space-4);
+  background: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 78%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  overflow-y: auto;
+}
+
+.result-overlay[hidden] {
+  display: none;
+}
+
+.result-card {
+  margin: auto;
+  width: min(492px, 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: var(--yk-space-3-5);
+  padding: var(--yk-space-6);
+  border-radius: var(--yk-radius-lg);
+  border: 1px solid var(--yk-color-border);
+  background: var(--yk-color-surface-glass);
+  box-shadow: var(--yk-shadow-lg);
+}
+
+.result-card.is-victory {
+  border-color: color-mix(in srgb, var(--yk-color-warn) 48%, var(--yk-color-secondary));
+  background: linear-gradient(
+    165deg,
+    color-mix(in srgb, var(--yk-color-warn-soft) 56%, var(--yk-color-surface)),
+    color-mix(in srgb, var(--yk-color-secondary-soft) 36%, var(--yk-color-surface))
+  );
+}
+
+.result-emblem {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--yk-space-2);
+}
+
+.result-title {
+  margin: 0;
+  font-family: var(--yk-font-serif);
+  font-size: var(--yk-text-xl);
+  font-weight: 700;
+  color: var(--yk-color-ink);
+  line-height: var(--yk-leading-tight);
+}
+
+.result-desc {
+  margin: 0;
+  font-size: var(--yk-text-sm);
+  color: var(--yk-color-ink-muted);
+  line-height: var(--yk-leading-normal);
+}
+
+.recap-grid {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--yk-space-2);
+}
+
+.recap-pill {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--yk-space-2-5) var(--yk-space-2);
+  border-radius: var(--yk-radius-md);
+  border: 1px solid var(--yk-color-border);
+  background: var(--yk-color-surface);
+}
+
+.recap-k {
+  font-size: var(--yk-text-2xs);
+  color: var(--yk-color-ink-muted);
+}
+
+.recap-v {
+  font-family: var(--yk-font-mono);
+  font-size: var(--yk-text-sm);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--yk-color-ink);
+}
+
+.recap-pill.is-highlight .recap-v {
+  color: var(--yk-color-primary);
+}
+
+.recap-pill.is-bonus .recap-v {
+  color: var(--yk-color-highlight);
+}
+
+.result-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: var(--yk-space-2);
+}
+
+/* ===== 右栏：星灵图鉴 & 战况面板 ===== */
+.codex-rail {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--yk-space-3);
+  padding: var(--yk-space-3-5) var(--yk-space-4);
+  border-radius: var(--yk-radius-lg);
+  border: 1px solid var(--yk-color-border);
+  background: var(--yk-color-surface);
+  box-shadow: var(--yk-shadow-xs);
+  overflow: hidden;
+}
+
+.rail-controls {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--yk-space-2);
+}
+
+#btn-audio.is-muted {
+  opacity: 0.45;
+}
+
+/* 英雄等级 & 经验 & 星盾卡片 */
+.hero-card {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--yk-space-2-5);
+  padding: var(--yk-space-3);
+  border-radius: var(--yk-radius-md);
+  border: 1px solid color-mix(in srgb, var(--yk-color-primary) 26%, var(--yk-color-border));
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--yk-color-primary-soft) 68%, var(--yk-color-surface)),
+    color-mix(in srgb, var(--yk-color-secondary-soft) 52%, var(--yk-color-surface))
+  );
+}
+
+.hero-head {
+  display: flex;
+  align-items: center;
+  gap: var(--yk-space-2-5);
+}
+
+.hero-crest {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--yk-radius-sm);
+  background: var(--yk-color-surface);
+  border: 1px solid var(--yk-color-border);
+  box-shadow: var(--yk-shadow-xs);
+}
+
+.hero-id {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--yk-space-1-5);
+  flex-wrap: wrap;
+}
+
+.hero-name {
+  font-family: var(--yk-font-serif);
+  font-size: var(--yk-text-md);
+  font-weight: 700;
+  color: var(--yk-color-ink);
+}
+
+#hero-streak-badge[hidden] {
+  display: none;
+}
+
+.exp-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yk-space-1);
+}
+
+.exp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--yk-text-xs);
+}
+
+.exp-label {
+  font-weight: 600;
+  color: var(--yk-color-ink-muted);
+}
+
+.exp-val {
+  font-family: var(--yk-font-mono);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--yk-color-ink);
+}
+
+.exp-track {
+  height: 8px;
+  border-radius: var(--yk-radius-pill);
+  background: color-mix(in srgb, var(--yk-color-surface-muted) 86%, var(--yk-color-border));
+  overflow: hidden;
+}
+
+.exp-fill {
+  height: 100%;
+  width: 0;
+  border-radius: var(--yk-radius-pill);
+  background: linear-gradient(90deg, var(--yk-color-primary-strong), var(--yk-color-secondary-strong));
+  transition: width var(--yk-dur-normal) var(--yk-ease-spring);
+}
+
+.exp-fill.is-max {
+  background: linear-gradient(90deg, var(--yk-color-secondary-strong), var(--yk-color-warn));
+}
+
+.hp-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--yk-space-2);
+  padding-top: var(--yk-space-1);
+  border-top: 1px dashed color-mix(in srgb, var(--yk-color-border-strong) 70%, transparent);
+}
+
+.hp-label {
+  font-size: var(--yk-text-xs);
+  font-weight: 600;
+  color: var(--yk-color-ink-muted);
+}
+
+.hp-hearts {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--yk-space-1);
+}
+
+.hp-heart {
+  display: inline-flex;
+  transition: transform var(--yk-dur-fast) var(--yk-ease-spring);
+}
+
+.hp-heart.is-lost {
+  opacity: 0.56;
+}
+
+/* 星印画笔快捷选择条 */
+.brush-section {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--yk-space-1-5);
+}
+
+.brush-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--yk-space-2);
+}
+
+.rail-sec-title {
+  font-family: var(--yk-font-serif);
+  font-size: var(--yk-text-sm);
+  font-weight: 700;
+  color: var(--yk-color-ink);
+}
+
+.brush-strip {
+  display: grid;
+  grid-template-columns: minmax(52px, 1.35fr) repeat(5, minmax(0, 1fr));
+  gap: var(--yk-space-1);
+  padding: 3px;
+  border-radius: var(--yk-radius-md);
+  border: 1px solid var(--yk-color-border);
+  background: var(--yk-color-surface-subtle);
+}
+
+.brush-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  padding: 0 var(--yk-space-1);
+  border: 1px solid transparent;
+  border-radius: var(--yk-radius-sm);
+  background: transparent;
+  color: var(--yk-color-ink-muted);
+  font-family: var(--yk-font-mono);
+  font-size: var(--yk-text-xs);
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--yk-dur-fast) var(--yk-ease-out),
+    border-color var(--yk-dur-fast) var(--yk-ease-out),
+    color var(--yk-dur-fast) var(--yk-ease-out);
+}
+
+.brush-btn:hover {
+  color: var(--yk-color-ink);
+  background: var(--yk-color-surface);
+}
+
+.brush-btn.is-active {
+  background: var(--yk-color-primary-strong);
+  color: var(--yk-color-white);
+  border-color: var(--yk-color-primary);
+  box-shadow: var(--yk-shadow-xs);
+}
+
+.brush-btn.is-lv1.is-active {
+  background: var(--yk-color-primary-strong);
+  border-color: var(--yk-color-primary-strong);
+}
+
+.brush-btn.is-lv2.is-active {
+  background: color-mix(in srgb, var(--yk-color-primary-strong) 82%, var(--yk-color-accent));
+  border-color: var(--yk-color-primary-strong);
+}
+
+.brush-btn.is-lv3.is-active {
+  background: var(--yk-color-secondary-strong);
+  border-color: var(--yk-color-secondary-strong);
+}
+
+.brush-btn.is-lv4.is-active {
+  background: var(--yk-color-accent);
+  border-color: var(--yk-color-accent);
+}
+
+.brush-btn.is-lv5.is-active {
+  background: var(--yk-color-highlight);
+  border-color: var(--yk-color-highlight);
+  color: var(--yk-color-hero-bg-bottom);
+}
+
+/* 5 阶星灵实时图鉴列表 */
+.codex-section {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--yk-space-2);
+}
+
+.codex-list {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: var(--yk-space-1-5);
+  padding-right: 2px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--yk-color-border) transparent;
+}
+
+.codex-row {
+  display: flex;
+  align-items: center;
+  gap: var(--yk-space-2-5);
+  width: 100%;
+  padding: var(--yk-space-1-5) var(--yk-space-2-5);
+  border-radius: var(--yk-radius-md);
+  border: 1px solid var(--yk-color-border);
+  background: var(--yk-color-surface-subtle);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--yk-dur-fast) var(--yk-ease-out),
+    border-color var(--yk-dur-fast) var(--yk-ease-out),
+    box-shadow var(--yk-dur-fast) var(--yk-ease-out);
+}
+
+.codex-row:hover {
+  background: var(--yk-color-surface);
+  border-color: var(--yk-color-border-strong);
+}
+
+.codex-row.is-capturable {
+  border-color: color-mix(in srgb, var(--yk-color-primary) 42%, var(--yk-color-border));
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--yk-color-primary-soft) 56%, var(--yk-color-surface)),
+    var(--yk-color-surface)
+  );
+}
+
+.codex-row.is-brush-selected {
+  border-color: var(--yk-color-secondary-strong);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--yk-color-secondary) 28%, transparent);
+}
+
+.codex-row.is-empty {
+  opacity: 0.52;
+  background: var(--yk-color-surface-subtle);
+  border-color: var(--yk-color-border);
+}
+
+.codex-portrait {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--yk-radius-sm);
+  display: grid;
+  place-items: center;
+  background: linear-gradient(150deg, var(--yk-color-hero-bg-top), var(--yk-color-hero-bg-bottom));
+  border: 1px solid color-mix(in srgb, var(--yk-color-primary) 28%, transparent);
+  overflow: hidden;
+}
+
+.codex-row.is-lv3 .codex-portrait {
+  border-color: color-mix(in srgb, var(--yk-color-secondary) 44%, transparent);
+}
+
+.codex-row.is-lv4 .codex-portrait {
+  border-color: color-mix(in srgb, var(--yk-color-accent) 48%, transparent);
+}
+
+.codex-row.is-lv5 .codex-portrait {
+  border-color: color-mix(in srgb, var(--yk-color-warn) 52%, transparent);
+}
+
+.codex-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.codex-name-line {
+  display: flex;
+  align-items: baseline;
+  gap: var(--yk-space-1-5);
+  min-width: 0;
+}
+
+.codex-lv {
+  font-family: var(--yk-font-mono);
+  font-size: var(--yk-text-2xs);
+  font-weight: 800;
+  color: var(--yk-color-primary);
+}
+
+.codex-row.is-lv3 .codex-lv { color: var(--yk-color-secondary); }
+.codex-row.is-lv4 .codex-lv { color: color-mix(in srgb, var(--yk-color-accent) 70%, var(--yk-color-white)); }
+.codex-row.is-lv5 .codex-lv { color: var(--yk-color-highlight); }
+
+.codex-name {
+  font-size: var(--yk-text-xs);
+  font-weight: 700;
+  color: var(--yk-color-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.codex-meta-line {
+  display: flex;
+  align-items: center;
+  gap: var(--yk-space-1-5);
+  min-width: 0;
+}
+
+.codex-exp {
+  font-family: var(--yk-font-mono);
+  font-size: var(--yk-text-2xs);
+  color: var(--yk-color-ink-muted);
+}
+
+.codex-marked {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 5px;
+  border-radius: var(--yk-radius-pill);
+  border: 1px solid color-mix(in srgb, var(--yk-color-primary) 38%, transparent);
+  background: var(--yk-color-primary-soft);
+  color: var(--yk-color-primary);
+  font-family: var(--yk-font-mono);
+  font-size: var(--yk-text-2xs);
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.codex-marked[hidden] {
+  display: none;
+}
+
+.codex-marked.is-over {
+  border-color: color-mix(in srgb, var(--yk-color-danger) 62%, transparent);
+  background: var(--yk-color-danger-soft);
+  color: var(--yk1999-danger-bright);
+}
+
+.codex-right {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+}
+
+.codex-count {
+  font-family: var(--yk-font-mono);
+  font-size: var(--yk-text-sm);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--yk-color-ink);
+  line-height: 1;
+}
+
+/* 底部 2 行精炼操作指南 */
+.rail-guide {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: var(--yk-space-2) var(--yk-space-2-5);
+  border-radius: var(--yk-radius-sm);
+  border: 1px dashed var(--yk-color-border-strong);
+  background: var(--yk-color-surface-subtle);
+  font-size: var(--yk-text-2xs);
+  line-height: var(--yk-leading-tight);
+  color: var(--yk-color-ink-muted);
+}
+
+.rail-guide p {
+  margin: 0;
+}
+
+/* ===== 关键帧动效（严禁页面容器使用 fill: both） ===== */
+@keyframes yk1999-safe-breathe {
+  0%, 100% {
+    box-shadow:
+      0 0 8px color-mix(in srgb, var(--yk-color-primary) 24%, transparent),
+      inset 0 0 6px color-mix(in srgb, var(--yk-color-secondary) 16%, transparent);
+  }
+  50% {
+    box-shadow:
+      0 0 14px color-mix(in srgb, var(--yk-color-primary) 46%, transparent),
+      inset 0 0 10px color-mix(in srgb, var(--yk-color-secondary) 28%, transparent);
+  }
+}
+
+@keyframes yk1999-star-twinkle {
+  0%, 100% { opacity: 0.55; transform: scale(0.92); }
+  50% { opacity: 1; transform: scale(1.15); }
+}
+
+@keyframes yk1999-num-shift {
+  0% { transform: scale(1.32); }
+  55% { transform: scale(0.92); }
+  100% { transform: scale(1); }
+}
+
+@keyframes yk1999-wiggle {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-3px); }
+  75% { transform: translateX(3px); }
+}
+
+@keyframes yk1999-board-shake {
+  0%, 100% { transform: translate(0, 0); }
+  20% { transform: translate(-6px, 2px); }
+  40% { transform: translate(5px, -3px); }
+  60% { transform: translate(-4px, 2px); }
+  80% { transform: translate(3px, -1px); }
+}
+
+@keyframes yk1999-banner-in {
+  0% { opacity: 0; transform: translate(-50%, 8px) scale(0.96); }
+  100% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+}
+
+@keyframes yk1999-level-ring {
+  0% { opacity: 0.92; transform: translate(-50%, -50%) scale(0.35); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(8.5); }
+}
+
+@keyframes yk1999-float-up {
+  0% { opacity: 1; transform: translate(-50%, -40%) scale(0.92); }
+  100% { opacity: 0; transform: translate(-50%, -195%) scale(1.08); }
+}
+
+@keyframes yk1999-spark-burst {
+  0% { opacity: 1; transform: translate(-50%, -50%) translate(0, 0) scale(1.1); }
+  100% { opacity: 0; transform: translate(-50%, -50%) translate(var(--dx, 0px), var(--dy, 0px)) scale(0.2); }
+}
+
+/* ===== 响应式适配 ===== */
+@media (max-width: 960px) {
+  .stage-split {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+
+  .codex-rail {
+    max-height: 248px;
+    overflow-y: auto;
+  }
+
+  .codex-section {
+    flex: none;
+  }
+
+  .codex-list {
+    overflow-y: visible;
+  }
+}
+
+@media (max-width: 640px) {
+  .board-stage {
+    padding: var(--yk-space-2) var(--yk-space-2) var(--yk-space-8);
+  }
+
+  .board-frame {
+    padding: var(--yk-space-1-5);
+    border-radius: var(--yk-radius-md);
+  }
+
+  .star-board {
+    gap: 1.5px;
+  }
+
+  .stage-foot-hint {
+    display: none;
+  }
+
+  .recap-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cell.is-revealed.is-safe-insight,
+  .cell-zero-dot,
+  .cell.is-exposed.is-capturable {
+    animation: none;
+  }
+}

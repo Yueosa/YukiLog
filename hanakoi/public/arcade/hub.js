@@ -525,6 +525,11 @@ export class YukilogArcadeHub extends YukilogElement {
       undoBtn.setAttribute('data-tip', canUndo ? c.undoTip : c.undoEmptyTip);
     }
 
+    const variantEl = this.$('#cinema-variant');
+    if (variantEl && state.variantLabel) {
+      variantEl.textContent = state.variantLabel;
+    }
+
     const host = this.$('#cinema-metrics');
     if (!host || !Array.isArray(state.metrics)) return;
 
@@ -686,7 +691,7 @@ export class YukilogArcadeHub extends YukilogElement {
 
     const state = this.#activeGameEl?.getState?.() || this.#activeState;
     const score = Number(state?.score || 0);
-    if (!state || score <= 0) {
+    if (!state || score <= 0 || state.canSubmit === false) {
       toast.error(c.scoreZeroToast);
       return;
     }

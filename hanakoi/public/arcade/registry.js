@@ -30,6 +30,8 @@ function maxTileBadgeTone(tile) {
 
 const copy2048 = PUBLIC_COPY.arcade.games.sakura2048;
 const copy2099 = PUBLIC_COPY.arcade.games.sakura2099;
+const copy1999 = PUBLIC_COPY.arcade.games.sakura1999;
+const copy2002 = PUBLIC_COPY.arcade.games.sakura2002;
 
 function weaponLabel2099(weaponId) {
   return copy2099.weapons?.[weaponId]?.shortName || copy2099.weapons?.[weaponId]?.name || '';
@@ -119,6 +121,82 @@ export const ARCADE_GAMES = Object.freeze([
         scoreText: copy2099.scoreUnit(formatArcadeNumber(entry?.score)),
         badgeText: weaponName,
         badgeTone: weaponTone2099(weaponId),
+        detailText: detailParts.join(' · '),
+      };
+    },
+  }),
+  Object.freeze({
+    id: '1999',
+    title: copy1999.title,
+    subtitle: copy1999.subtitle,
+    tag: copy1999.tag,
+    icon: 'grid-3',
+    theme: 'sakura',
+    coverUrl: '/static/public/arcade/art/1999.webp',
+    coverKind: 'sakura-1999',
+    defaultVariant: 'classic',
+    variantLabel: copy1999.modes[0].label,
+    elementTag: 'yukilog-game-1999',
+    supportsUndo: false,
+    loader: () => import('./games/sakura-1999/sakura-1999.js'),
+    formatRunSummary(state) {
+      if (!state || Number(state.score) <= 0) {
+        return copy1999.runSummaryIdle;
+      }
+      const level = Number(state.meta?.level || 1);
+      const defeated = Number(state.meta?.defeated || 0);
+      const cleared = Boolean(state.meta?.cleared);
+      return copy1999.runSummary(formatArcadeNumber(state.score), level, defeated, cleared);
+    },
+    formatMetrics(entry) {
+      const level = Number(entry?.meta?.level || 1);
+      const defeated = Number(entry?.meta?.defeated || 0);
+      const cleared = Boolean(entry?.meta?.cleared);
+      const detailParts = [copy1999.levelUnit(level)];
+      if (defeated > 0) detailParts.push(copy1999.capturedCountUnit(defeated));
+      return {
+        scoreText: copy1999.scoreUnit(formatArcadeNumber(entry?.score)),
+        badgeText: cleared ? copy1999.victoryBadge : copy1999.levelUnit(level),
+        badgeTone: cleared ? 'warn' : 'primary',
+        detailText: detailParts.join(' · '),
+      };
+    },
+  }),
+  Object.freeze({
+    id: '2002',
+    title: copy2002.title,
+    subtitle: copy2002.subtitle,
+    tag: copy2002.tag,
+    icon: 'sliders',
+    theme: 'accent',
+    coverUrl: '/static/public/arcade/art/2002.webp',
+    coverKind: 'sakura-2002',
+    defaultVariant: 'geek',
+    variantLabel: copy2002.variants.geek.label,
+    elementTag: 'yukilog-game-2002',
+    supportsUndo: false,
+    loader: () => import('./games/sakura-2002/sakura-2002.js'),
+    formatRunSummary(state) {
+      if (!state || Number(state.score) <= 0 || state.canSubmit === false) {
+        return copy2002.runSummaryIdle;
+      }
+      const wpm = Number(state.meta?.wpm || 0);
+      const wave = Number(state.meta?.wave || 1);
+      const words = Number(state.meta?.words || 0);
+      const vLabel = copy2002.variants[state.variant]?.label || copy2002.variants.geek.label;
+      return copy2002.runSummary(formatArcadeNumber(state.score), wpm, wave, words, vLabel);
+    },
+    formatMetrics(entry) {
+      const wpm = Number(entry?.meta?.wpm || 0);
+      const wave = Number(entry?.meta?.wave || 0);
+      const accuracy = Number(entry?.meta?.accuracy ?? 0);
+      const detailParts = [];
+      if (wave > 0) detailParts.push(copy2002.waveUnit(wave));
+      if (accuracy > 0) detailParts.push(`${accuracy}%`);
+      return {
+        scoreText: copy2002.scoreUnit(formatArcadeNumber(entry?.score)),
+        badgeText: wpm > 0 ? copy2002.wpmUnit(wpm) : '',
+        badgeTone: wpm >= 75 ? 'warn' : wpm >= 45 ? 'secondary' : 'primary',
         detailText: detailParts.join(' · '),
       };
     },

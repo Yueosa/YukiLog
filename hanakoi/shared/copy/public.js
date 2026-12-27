@@ -1,4 +1,6 @@
 /** 公开站互动版（?ssr=0）UI 文案字典。 */
+import { ARCADE_1999_COPY } from './arcade-1999.js';
+import { ARCADE_2002_COPY } from './arcade-2002.js';
 import { ARCADE_2099_COPY } from './arcade-2099.js';
 
 export const PUBLIC_COPY = Object.freeze({
@@ -531,6 +533,8 @@ export const PUBLIC_COPY = Object.freeze({
         undoDoneToast: '已撤回上一步',
       }),
       sakura2099: ARCADE_2099_COPY,
+      sakura1999: ARCADE_1999_COPY,
+      sakura2002: ARCADE_2002_COPY,
     }),
   }),
   footer: Object.freeze({
