@@ -74,49 +74,11 @@
 }
 
 /* ===== 邮箱头像（QQ 真头像 + 首字渐变兜底） ===== */
-.email-avatar-btn {
-  display: block;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  cursor: zoom-in;
-  flex: none;
-}
-
 .email-avatar {
-  border-radius: 50%;
-  object-fit: cover;
-  display: block;
+  border-radius: var(--yk-radius-pill);
   border: 2px solid var(--yk-color-surface);
   box-shadow: var(--yk-shadow-xs);
   flex: none;
-}
-
-.email-avatar.size-md {
-  width: 46px;
-  height: 46px;
-}
-
-.email-avatar.size-sm {
-  width: 32px;
-  height: 32px;
-}
-
-.email-avatar.is-fallback {
-  display: grid;
-  place-items: center;
-  color: var(--yk-color-white);
-  font-family: var(--yk-font-serif);
-  font-weight: 700;
-}
-
-.email-avatar.size-md.is-fallback {
-  font-size: var(--yk-text-lg);
-}
-
-.email-avatar.size-sm.is-fallback {
-  font-size: var(--yk-text-sm);
 }
 
 /* ===== Tab 1：订阅者双列展柜 ===== */

@@ -68,23 +68,6 @@
   color: var(--yk-color-primary-strong);
 }
 
-.reset-icon-btn {
-  display: grid;
-  width: 34px;
-  height: 34px;
-  place-items: center;
-  border: 1px solid color-mix(in srgb, var(--yk-color-secondary) 46%, var(--yk-color-border));
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--yk-color-secondary-soft) 72%, var(--yk-color-white));
-  color: var(--yk-color-secondary-strong);
-  transition: background var(--yk-dur-fast) ease, transform var(--yk-dur-fast) ease;
-}
-
-.reset-icon-btn:hover {
-  background: var(--yk-color-secondary-soft);
-  transform: scale(1.05);
-}
-
 /* ===== 响应式双列友链卡片展柜 ===== */
 .stage-host {
   flex: 1 1 auto;
@@ -157,33 +140,10 @@
   flex: none;
 }
 
-.friend-avatar-btn {
-  display: block;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  cursor: zoom-in;
-}
-
 .friend-avatar {
-  width: 54px;
-  height: 54px;
-  border-radius: 50%;
-  object-fit: cover;
-  display: block;
+  border-radius: var(--yk-radius-pill);
   border: 2px solid var(--yk-color-surface);
   box-shadow: var(--yk-shadow-sm);
-  background: var(--yk-color-surface-muted);
-}
-
-.friend-avatar.is-fallback {
-  display: grid;
-  place-items: center;
-  color: var(--yk-color-white);
-  font-family: var(--yk-font-serif);
-  font-size: var(--yk-text-lg);
-  font-weight: 700;
 }
 
 .friend-main {
@@ -452,22 +412,9 @@
 }
 
 .edit-avatar-img {
-  width: 54px;
-  height: 54px;
-  border-radius: 50%;
-  object-fit: cover;
-  display: block;
+  border-radius: var(--yk-radius-pill);
   border: 2px solid var(--yk-color-surface);
   box-shadow: var(--yk-shadow-xs);
-}
-
-.edit-avatar-img.is-fallback {
-  display: grid;
-  place-items: center;
-  color: var(--yk-color-white);
-  font-family: var(--yk-font-serif);
-  font-size: var(--yk-text-lg);
-  font-weight: 700;
 }
 
 .edit-avatar-ops {
@@ -509,13 +456,6 @@
   color: var(--yk-color-ink-muted);
 }
 
-.delete-msg {
-  margin: 0;
-  font-size: var(--yk-text-sm);
-  line-height: 1.65;
-  color: var(--yk-color-ink-muted);
-}
-
 @media (max-width: 960px) {
   .friend-grid {
     grid-template-columns: 1fr;
@@ -548,10 +488,6 @@
   .friend-top {
     padding: var(--yk-space-3);
     gap: var(--yk-space-2-5);
-  }
-  .friend-avatar {
-    width: 44px;
-    height: 44px;
   }
   .friend-url-row {
     flex-wrap: wrap;

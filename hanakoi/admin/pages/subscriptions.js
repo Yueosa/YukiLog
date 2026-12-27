@@ -17,8 +17,6 @@ import { animateStagger } from '../../shared/core/motion.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
 import { confirmModal } from '../../shared/components/confirm-modal.js';
-import { openImageViewer } from '../../shared/components/image-viewer.js';
-import { paletteFor } from '../../shared/components/cover.js';
 import { toast } from '../../shared/components/toast.js';
 import { adminApi } from '../api/client.js';
 import { formatCountdown } from '../components/dispatch-modal.js';
@@ -618,51 +616,18 @@ export class YukilogAdminSubscriptions extends YukilogElement {
   #renderEmailAvatar(email, size = 'md') {
     const { thumb, full } = avatarUrlsForEmail(email);
     const { local } = splitEmail(email);
-    const initial = local.slice(0, 1).toUpperCase() || '?';
-    const bg = paletteFor(email || 'sub');
-
-    if (!thumb) {
-      return html`<span class="email-avatar size-${size} is-fallback" style="background:${bg}">${initial}</span>`;
-    }
+    const px = size === 'sm' ? '32' : '46';
     return html`
-      <button
-        class="email-avatar-btn size-${size}"
-        type="button"
-        data-zoom-src="${full}"
-        data-zoom-alt="${email}"
-        aria-label="${ADMIN_COPY.subscriptions.avatarZoomAria}"
-      >
-        <img
-          class="email-avatar size-${size}"
-          src="${thumb}"
-          alt="${email}"
-          referrerpolicy="no-referrer"
-          loading="lazy"
-          data-fb-initial="${initial}"
-          data-fb-bg="${bg}"
-          data-fb-size="${size}"
-        >
-      </button>
+      <yukilog-avatar
+        class="email-avatar"
+        name="${local || '?'}"
+        src="${thumb}"
+        size="${px}"
+        ${thumb ? 'zoomable' : ''}
+        zoom-src="${full}"
+        alt="${email || ''}"
+      ></yukilog-avatar>
     `;
-  }
-
-  #bindAvatarEvents(scope) {
-    for (const img of scope.querySelectorAll('img.email-avatar')) {
-      img.addEventListener('error', () => {
-        const btn = img.closest('.email-avatar-btn');
-        const span = document.createElement('span');
-        span.className = `email-avatar size-${img.dataset.fbSize || 'md'} is-fallback`;
-        span.style.background = img.dataset.fbBg || paletteFor('sub');
-        span.textContent = img.dataset.fbInitial || '?';
-        if (btn) btn.replaceWith(span);
-        else img.replaceWith(span);
-      });
-    }
-    for (const btn of scope.querySelectorAll('[data-zoom-src]')) {
-      btn.addEventListener('click', () => {
-        openImageViewer([{ src: btn.dataset.zoomSrc, alt: btn.dataset.zoomAlt || '' }], 0);
-      });
-    }
   }
 
   #syncTabs() {
@@ -847,8 +812,6 @@ export class YukilogAdminSubscriptions extends YukilogElement {
         <span class="foot-spacer" aria-hidden="true"></span>
       `,
     );
-
-    this.#bindAvatarEvents(host);
 
     for (const btn of host.querySelectorAll('[data-pick-chan]')) {
       btn.addEventListener('click', () => {
@@ -1404,7 +1367,6 @@ export class YukilogAdminSubscriptions extends YukilogElement {
     const batch = this.#findBatch(batchKey);
     if (!drawerHost || !batch) return;
     renderInto(drawerHost, this.#renderDrawerContent(batch));
-    this.#bindAvatarEvents(drawerHost);
     this.#bindDrawerEvents(drawerHost, batchKey);
   }
 
@@ -1913,7 +1875,6 @@ export class YukilogAdminSubscriptions extends YukilogElement {
       `,
     );
 
-    this.#bindAvatarEvents(host);
     this.#bindBatchEvents(host);
 
     footHost.querySelector('yukilog-pager')?.addEventListener('page-change', (e) => {
