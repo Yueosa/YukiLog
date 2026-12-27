@@ -22,9 +22,9 @@
   height: 18px;
   padding: 0;
   border: 1.5px solid var(--yk-color-border-strong);
-  border-radius: 5px;
+  border-radius: var(--yk-radius-xs);
   background: var(--yk-color-surface);
-  color: #ffffff;
+  color: var(--yk-color-white);
   cursor: inherit;
   transition: background var(--yk-dur-fast) var(--yk-ease-out), border-color var(--yk-dur-fast) var(--yk-ease-out);
 }

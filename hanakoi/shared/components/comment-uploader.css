@@ -93,8 +93,8 @@
 
 .pending-remove {
   position: absolute;
-  top: 3px;
-  right: 3px;
+  top: var(--yk-space-1);
+  right: var(--yk-space-1);
   display: grid;
   place-items: center;
   width: 18px;

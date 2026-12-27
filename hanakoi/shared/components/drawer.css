@@ -4,7 +4,7 @@
 
 .drawer-root {
   position: fixed;
-  z-index: var(--yk-z-drawer, 220);
+  z-index: var(--yk-z-drawer);
   inset: 0;
   display: flex;
   pointer-events: none;
@@ -44,7 +44,7 @@
 
 .drawer-panel {
   position: relative;
-  z-index: 1;
+  z-index: var(--yk-z-base);
   display: flex;
   flex-direction: column;
   background: var(--yk-color-surface);
@@ -179,12 +179,4 @@
 
 .drawer-foot.is-empty {
   display: none;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .drawer-root,
-  .drawer-backdrop,
-  .drawer-panel {
-    transition-duration: 0.01ms;
-  }
 }

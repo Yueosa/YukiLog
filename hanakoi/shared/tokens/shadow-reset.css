@@ -68,18 +68,18 @@ img {
 
 /* 搜索跳转精准正文命中高亮（全站 Shadow DOM 共享） */
 .yk-search-hit {
-  padding: 1px 4px;
-  border-radius: 5px;
+  padding: 1px var(--yk-space-1);
+  border-radius: var(--yk-radius-xs);
   background: color-mix(in srgb, var(--yk-color-secondary) 28%, var(--yk-color-highlight));
   color: inherit;
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
-  transition: background 400ms ease, box-shadow 400ms ease;
+  transition: background var(--yk-dur-slow) ease, box-shadow var(--yk-dur-slow) ease;
 }
 
 .yk-search-hit.is-pulse {
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--yk-color-primary) 34%, transparent);
-  animation: yk-hit-pulse 1.1s var(--yk-ease-wave) 2;
+  animation: yk-hit-pulse calc(var(--yk-dur-slow) * 2.62) var(--yk-ease-wave) 2;
 }
 
 @keyframes yk-hit-pulse {

@@ -13,7 +13,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: var(--yk-space-1-5);
   font: inherit;
   white-space: nowrap;
   cursor: pointer;
@@ -40,12 +40,12 @@
 
 /* 公开站动态卡操作胶囊（与 .act-pill 严丝合缝） */
 :host([variant='pill']) .trigger {
-  padding: 5px 13px;
+  padding: var(--yk-space-1-5) var(--yk-space-3-5);
   border: 1px solid var(--yk-color-border);
   border-radius: var(--yk-radius-pill);
   background: var(--yk-color-surface-subtle);
   color: var(--yk-color-ink-muted);
-  font-size: 12px;
+  font-size: var(--yk-text-xs);
   font-weight: 500;
 }
 
@@ -64,7 +64,7 @@
 /* 管理端卡片底栏轻透明小按钮（与 <yukilog-button size="sm" tone="ghost"> 对齐） */
 :host([variant='ghost']) .trigger {
   height: 28px;
-  padding: 0 9px;
+  padding: 0 var(--yk-space-2-5);
   border: 1px solid transparent;
   border-radius: var(--yk-radius-sm);
   background: transparent;
@@ -132,7 +132,7 @@
 /* 管理端顶栏/工具栏描边按钮 */
 :host(:not([variant='pill']):not([variant='ghost']):not([variant='icon']):not([variant='dock'])) .trigger {
   height: 32px;
-  padding: 0 12px;
+  padding: 0 var(--yk-space-3);
   border: 1px solid var(--yk-color-border);
   border-radius: var(--yk-radius-sm);
   background: var(--yk-color-surface);
@@ -151,21 +151,21 @@
 /* 紧凑磨砂弹出菜单（支持自动向上翻转，禁止 fill: both 残留 transform） */
 .menu {
   position: absolute;
-  top: calc(100% + 8px);
+  top: calc(100% + var(--yk-space-2));
   right: 0;
   z-index: var(--yk-z-dropdown);
   min-width: 174px;
-  padding: 6px;
+  padding: var(--yk-space-1-5);
   border: 1px solid var(--yk-color-border);
   border-radius: var(--yk-radius-md);
-  background: rgb(255 255 255 / 96%);
+  background: color-mix(in srgb, var(--yk-color-white) 96%, transparent);
   backdrop-filter: blur(14px);
-  box-shadow: var(--yk-shadow-md), 0 0 0 1px rgb(255 255 255 / 60%) inset;
+  box-shadow: var(--yk-shadow-md), 0 0 0 1px color-mix(in srgb, var(--yk-color-white) 60%, transparent) inset;
   display: flex;
   flex-direction: column;
   gap: 2px;
   transform-origin: top right;
-  animation: yk-action-menu-down 180ms var(--yk-ease-wave) backwards;
+  animation: yk-action-menu-down var(--yk-dur-fast) var(--yk-ease-wave) backwards;
 }
 
 .menu[hidden] {
@@ -180,13 +180,13 @@
 
 .menu[data-place='top'] {
   top: auto;
-  bottom: calc(100% + 8px);
+  bottom: calc(100% + var(--yk-space-2));
   transform-origin: bottom right;
   animation-name: yk-action-menu-up;
 }
 
 :host([variant='dock']) .menu[data-place='top'] {
-  bottom: calc(100% + 12px);
+  bottom: calc(100% + var(--yk-space-3));
 }
 
 :host([align='left']) .menu[data-place='top'] {
@@ -218,9 +218,9 @@
 .opt {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: var(--yk-space-2-5);
   width: 100%;
-  padding: 8px 11px;
+  padding: var(--yk-space-2) var(--yk-space-3);
   border: 0;
   border-radius: var(--yk-radius-sm);
   background: transparent;

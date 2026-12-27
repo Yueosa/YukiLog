@@ -36,49 +36,49 @@
 }
 .tools {
   position: fixed;
-  top: 18px;
-  right: 18px;
-  z-index: 2;
+  top: var(--yk-space-5);
+  right: var(--yk-space-5);
+  z-index: calc(var(--yk-z-base) + 1);
   display: flex;
-  gap: 8px;
+  gap: var(--yk-space-2);
 }
 .tool-btn, .nav-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   border: 0;
-  background: rgb(255 255 255 / 12%);
+  background: color-mix(in srgb, var(--yk-color-white) 12%, transparent);
   color: var(--yk-color-ink-inverse);
   cursor: pointer;
   transition: background var(--yk-dur-fast) var(--yk-ease-out);
 }
-.tool-btn:hover, .nav-btn:hover { background: rgb(255 255 255 / 24%); }
-.tool-btn { width: 38px; height: 38px; border-radius: 10px; }
+.tool-btn:hover, .nav-btn:hover { background: color-mix(in srgb, var(--yk-color-white) 24%, transparent); }
+.tool-btn { width: 38px; height: 38px; border-radius: var(--yk-radius-md); }
 .nav-btn {
   position: fixed;
   top: 50%;
-  z-index: 2;
+  z-index: calc(var(--yk-z-base) + 1);
   width: 44px;
   height: 44px;
   border-radius: 50%;
   translate: 0 -50%;
 }
-.nav-btn.prev { left: 20px; }
-.nav-btn.next { right: 20px; }
+.nav-btn.prev { left: var(--yk-space-5); }
+.nav-btn.next { right: var(--yk-space-5); }
 .nav-btn[hidden], .counter[hidden], .caption[hidden], .tool-btn[hidden] { display: none; }
 .zoom {
   position: fixed;
-  top: 18px;
+  top: var(--yk-space-5);
   left: 50%;
-  z-index: 2;
-  padding: 6px 14px;
+  z-index: calc(var(--yk-z-base) + 1);
+  padding: var(--yk-space-1-5) var(--yk-space-3-5);
   border-radius: var(--yk-radius-pill);
-  background: rgb(255 255 255 / 12%);
+  background: color-mix(in srgb, var(--yk-color-white) 12%, transparent);
   color: var(--yk-color-ink-inverse);
   font: var(--yk-text-xs) var(--yk-font-mono);
   translate: -50%;
   opacity: 0;
-  transition: opacity 280ms ease;
+  transition: opacity var(--yk-dur-normal) ease;
   pointer-events: none;
 }
 .zoom.show { opacity: 1; }
@@ -86,7 +86,7 @@
   position: fixed;
   bottom: calc(var(--yk-space-12) + var(--yk-space-2));
   left: 50%;
-  z-index: 2;
+  z-index: calc(var(--yk-z-base) + 1);
   margin: 0;
   max-width: min(640px, calc(100vw - var(--yk-space-8)));
   padding: var(--yk-space-1-5) var(--yk-space-4);
@@ -109,22 +109,22 @@
 }
 .counter {
   position: fixed;
-  bottom: 20px;
+  bottom: var(--yk-space-5);
   left: 50%;
-  z-index: 2;
-  padding: 6px 16px;
+  z-index: calc(var(--yk-z-base) + 1);
+  padding: var(--yk-space-1-5) var(--yk-space-4);
   border-radius: var(--yk-radius-pill);
-  background: rgb(255 255 255 / 12%);
+  background: color-mix(in srgb, var(--yk-color-white) 12%, transparent);
   color: var(--yk-color-ink-inverse);
   font: var(--yk-text-xs) var(--yk-font-mono);
   translate: -50%;
 }
 .hint {
   position: fixed;
-  right: 20px;
-  bottom: 20px;
-  z-index: 2;
-  color: rgb(255 255 255 / 45%);
+  right: var(--yk-space-5);
+  bottom: var(--yk-space-5);
+  z-index: calc(var(--yk-z-base) + 1);
+  color: color-mix(in srgb, var(--yk-color-white) 45%, transparent);
   font: 11px var(--yk-font-mono);
 }
 @media (max-width: 640px) {

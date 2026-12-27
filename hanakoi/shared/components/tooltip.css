@@ -66,11 +66,11 @@
 }
 
 .tip-bubble.is-top .tip-arrow {
-  bottom: -4.5px;
+  bottom: calc(var(--yk-space-1) * -1 - 0.5px);
   transform: translateX(-50%) rotate(45deg);
 }
 
 .tip-bubble.is-bottom .tip-arrow {
-  top: -4.5px;
+  top: calc(var(--yk-space-1) * -1 - 0.5px);
   transform: translateX(-50%) rotate(225deg);
 }

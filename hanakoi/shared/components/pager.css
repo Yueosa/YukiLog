@@ -7,32 +7,32 @@
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 5px;
+  gap: var(--yk-space-1);
+  padding: var(--yk-space-1-5);
   border: 1px solid var(--yk-color-border);
-  border-radius: 999px;
-  background: rgb(255 255 255 / 92%);
-  box-shadow: 0 8px 24px -10px rgb(28 39 51 / 14%);
+  border-radius: var(--yk-radius-pill);
+  background: color-mix(in srgb, var(--yk-color-white) 92%, transparent);
+  box-shadow: 0 8px 24px -10px color-mix(in srgb, var(--yk-color-ink) 14%, transparent);
   backdrop-filter: blur(12px);
 }
 
 button {
   position: relative;
-  z-index: 1;
+  z-index: var(--yk-z-base);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: var(--yk-space-1-5);
   min-width: 34px;
   height: 34px;
-  padding: 0 12px;
+  padding: 0 var(--yk-space-3);
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--yk-radius-pill);
   background: transparent;
   color: var(--yk-color-ink-muted);
-  font-size: 13px;
+  font-size: var(--yk-text-sm);
   font-weight: 500;
-  transition: color 220ms ease, background 200ms ease, transform 140ms ease;
+  transition: color var(--yk-dur-normal) ease, background var(--yk-dur-normal) ease, transform var(--yk-dur-fast) ease;
 }
 
 button:active:not(:disabled) {
@@ -40,9 +40,9 @@ button:active:not(:disabled) {
 }
 
 button.num {
-  padding: 0 10px;
+  padding: 0 var(--yk-space-2-5);
   font-family: var(--yk-font-mono);
-  font-size: 12.5px;
+  font-size: var(--yk-text-sm);
 }
 
 button:hover:not(:disabled):not(.cur) {
@@ -51,7 +51,7 @@ button:hover:not(:disabled):not(.cur) {
 }
 
 button.cur {
-  color: #ffffff;
+  color: var(--yk-color-white);
   font-weight: 700;
 }
 
@@ -62,18 +62,18 @@ button:disabled {
 
 .gap {
   position: relative;
-  z-index: 1;
-  padding: 0 4px;
+  z-index: var(--yk-z-base);
+  padding: 0 var(--yk-space-1);
   color: var(--yk-color-ink-faint);
   font-family: var(--yk-font-mono);
-  font-size: 12px;
+  font-size: var(--yk-text-xs);
 }
 
 .mobile-pos {
   display: none;
-  padding: 0 10px;
+  padding: 0 var(--yk-space-2-5);
   font-family: var(--yk-font-mono);
-  font-size: 12.5px;
+  font-size: var(--yk-text-sm);
   color: var(--yk-color-ink-muted);
 }
 
