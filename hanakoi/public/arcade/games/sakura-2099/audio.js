@@ -1,12 +1,15 @@
 /**
- * 《夜樱 2099》零外部资源 Web Audio 轻柔合成音效引擎。
- * 全部采用柔和滤波包络与节流保护，避免高频连发刺耳或爆音；静音时零节点开销。
+ * 《夜樱 2099》零外部资源 Web Audio 轻柔合成音效引擎（含五声音阶连杀升调与三阶蓄热音高）。
  */
+
+const KILL_SCALE = Object.freeze([523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66]);
 
 export class SynthAudio2099 {
   #ctx = null;
   #muted = false;
   #lastPlay = new Map();
+  #killStreak = 0;
+  #lastKillTs = 0;
 
   get muted() {
     return this.#muted;
@@ -62,23 +65,25 @@ export class SynthAudio2099 {
     osc.stop(now + duration + 0.02);
   }
 
-  playShot(weaponId) {
+  playShot(weaponId, tier = 1) {
     switch (weaponId) {
       case 'bow':
         if (!this.#canPlay('bow', 75)) return;
-        this.#tone({ type: 'triangle', freqStart: 740, freqEnd: 320, duration: 0.065, gain: 0.036 });
+        this.#tone({ type: 'triangle', freqStart: 760, freqEnd: 330, duration: 0.065, gain: 0.036 });
         break;
-      case 'laser':
-        if (!this.#canPlay('laser', 140)) return;
-        this.#tone({ type: 'sine', freqStart: 540, freqEnd: 620, duration: 0.09, gain: 0.022 });
+      case 'laser': {
+        if (!this.#canPlay('laser', 190)) return;
+        const baseFreq = tier >= 3 ? 640 : tier === 2 ? 520 : 420;
+        this.#tone({ type: 'sine', freqStart: baseFreq, freqEnd: baseFreq * 1.12, duration: 0.11, gain: 0.018 });
         break;
+      }
       case 'wave':
         if (!this.#canPlay('wave', 120)) return;
-        this.#tone({ type: 'sine', freqStart: 260, freqEnd: 105, duration: 0.16, gain: 0.048 });
+        this.#tone({ type: 'sine', freqStart: 250, freqEnd: 102, duration: 0.16, gain: 0.048 });
         break;
       case 'fireball':
         if (!this.#canPlay('fireball', 110)) return;
-        this.#tone({ type: 'sawtooth', freqStart: 220, freqEnd: 88, duration: 0.12, gain: 0.03 });
+        this.#tone({ type: 'sawtooth', freqStart: 220, freqEnd: 88, duration: 0.12, gain: 0.028 });
         break;
       case 'arc':
         if (!this.#canPlay('arc', 90)) return;
@@ -95,7 +100,7 @@ export class SynthAudio2099 {
 
   playExplosion() {
     if (!this.#canPlay('boom', 85)) return;
-    this.#tone({ type: 'triangle', freqStart: 155, freqEnd: 48, duration: 0.16, gain: 0.055 });
+    this.#tone({ type: 'triangle', freqStart: 155, freqEnd: 48, duration: 0.16, gain: 0.052 });
   }
 
   playKill(isBoss = false) {
@@ -106,12 +111,26 @@ export class SynthAudio2099 {
       this.#tone({ type: 'sine', freqStart: 784, freqEnd: 1046, duration: 0.28, gain: 0.065, delay: 0.2 });
       return;
     }
-    this.#tone({ type: 'sine', freqStart: 520, freqEnd: 760, duration: 0.06, gain: 0.026 });
+    const now = performance.now();
+    if (now - this.#lastKillTs < 1400) {
+      this.#killStreak = Math.min(KILL_SCALE.length - 1, this.#killStreak + 1);
+    } else {
+      this.#killStreak = 0;
+    }
+    this.#lastKillTs = now;
+    const freq = KILL_SCALE[this.#killStreak];
+    this.#tone({ type: 'sine', freqStart: freq, freqEnd: freq * 1.18, duration: 0.065, gain: 0.026 });
   }
 
-  playHitShield() {
+  playHitShield(heavy = false) {
     if (!this.#canPlay('shield', 180)) return;
-    this.#tone({ type: 'sawtooth', freqStart: 140, freqEnd: 62, duration: 0.18, gain: 0.05 });
+    this.#tone({
+      type: 'sawtooth',
+      freqStart: heavy ? 115 : 155,
+      freqEnd: heavy ? 46 : 72,
+      duration: heavy ? 0.22 : 0.14,
+      gain: heavy ? 0.055 : 0.04,
+    });
   }
 
   playOverdrive() {

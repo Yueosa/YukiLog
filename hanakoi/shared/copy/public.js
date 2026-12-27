@@ -493,7 +493,15 @@ export const PUBLIC_COPY = Object.freeze({
     submitPlayNowBtn: '开始游玩',
     runSummaryIdle: '获得有效分数后即可提交成绩上榜',
     submittedFeedback: (rank, score) => `已上榜！当前全站第 #${rank} 名（${score} 分）`,
+    submittedImprovedFeedback: (rank, score, prev) =>
+      `新纪录！已覆盖旧成绩（${prev} 分），当前第 #${rank} 名（${score} 分）`,
+    submittedKeptBestFeedback: (rank, best) =>
+      `未超过个人最高分，已保留原纪录第 #${rank} 名（${best} 分）`,
     submittedToast: (rank) => `成绩已录入全站榜单，当前第 #${rank} 名！`,
+    submittedImprovedToast: (rank, prev) =>
+      `新纪录！已刷新你的旧成绩（${prev} 分），当前第 #${rank} 名！`,
+    submittedKeptBestToast: (rank, best) =>
+      `未超过你的历史最高分（${best} 分），已保留原榜第 #${rank} 名`,
     nicknameRequiredToast: '请先输入昵称再提交成绩',
     scoreZeroToast: '还没有得分，先玩几步再提交吧',
     rankLabel: (rank) => `#${rank}`,

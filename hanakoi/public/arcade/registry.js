@@ -50,7 +50,7 @@ export const ARCADE_GAMES = Object.freeze([
     tag: copy2048.tag,
     icon: 'gamepad',
     theme: 'sakura',
-    coverUrl: '',
+    coverUrl: '/static/public/arcade/art/2048.webp',
     coverKind: 'sakura-2048',
     coverTiles: Object.freeze([
       2048, 1024, 512, 128,
@@ -91,7 +91,7 @@ export const ARCADE_GAMES = Object.freeze([
     tag: copy2099.tag,
     icon: 'activity',
     theme: 'accent',
-    coverUrl: '',
+    coverUrl: '/static/public/arcade/art/2099.webp',
     coverKind: 'sakura-2099',
     defaultVariant: 'endless',
     variantLabel: copy2099.variantLabel,

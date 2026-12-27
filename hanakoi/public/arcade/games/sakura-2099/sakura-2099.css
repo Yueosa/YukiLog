@@ -1,4 +1,4 @@
-/* 《夜樱 2099》68:32 左右分栏舞台样式（100% 消费 --yk-* 设计 Token，零原始色值） */
+/* 《夜樱 2099》68:32 左右分栏舞台样式（v3：100% 消费 --yk-* 设计 Token，零原始色值） */
 
 :host {
   display: flex;
@@ -9,7 +9,7 @@
 
 .stage-split {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(310px, 31vw, 390px);
+  grid-template-columns: minmax(0, 1fr) clamp(310px, 31vw, 396px);
   gap: var(--yk-space-4);
   width: min(var(--yk-container-wide), 100%);
   height: 100%;
@@ -60,16 +60,16 @@
   opacity: 0.72;
 }
 
-/* ===== 开局 6 大主武器选单浮层 ===== */
+/* ===== 浮层（flex + margin: auto 杜绝 768p 矮屏顶部裁切） ===== */
 .weapon-select-overlay,
 .draft-overlay,
 .gameover-overlay {
   position: absolute;
   inset: 0;
   z-index: calc(var(--yk-z-base) + 5);
-  display: grid;
-  place-items: center;
-  padding: var(--yk-space-5);
+  display: flex;
+  flex-direction: column;
+  padding: var(--yk-space-4);
   background: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 82%, transparent);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
@@ -84,7 +84,8 @@
 
 .select-panel,
 .draft-panel {
-  width: min(820px, 100%);
+  margin: auto;
+  width: min(840px, 100%);
   display: flex;
   flex-direction: column;
   gap: var(--yk-space-4);
@@ -126,7 +127,7 @@
   font-size: var(--yk-text-sm);
   color: var(--yk-color-ink-muted);
   line-height: var(--yk-leading-normal);
-  max-width: 56ch;
+  max-width: 58ch;
 }
 
 .weapon-grid {
@@ -157,21 +158,10 @@
   box-shadow: var(--yk-shadow-sm);
 }
 
-.weapon-card.tone-primary:hover {
-  border-color: var(--yk-color-primary-strong);
-}
-
-.weapon-card.tone-secondary:hover {
-  border-color: var(--yk-color-secondary-strong);
-}
-
-.weapon-card.tone-accent:hover {
-  border-color: var(--yk-color-accent);
-}
-
-.weapon-card.tone-warn:hover {
-  border-color: var(--yk-color-warn);
-}
+.weapon-card.tone-primary:hover { border-color: var(--yk-color-primary-strong); }
+.weapon-card.tone-secondary:hover { border-color: var(--yk-color-secondary-strong); }
+.weapon-card.tone-accent:hover { border-color: var(--yk-color-accent); }
+.weapon-card.tone-warn:hover { border-color: var(--yk-color-warn); }
 
 .weapon-card-head {
   display: flex;
@@ -229,6 +219,49 @@
   color: var(--yk-color-ink-muted);
 }
 
+/* 三维能力指示点（单体 / 群清 / 控场） */
+.weapon-ratings {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--yk-space-2);
+  padding: var(--yk-space-1-5) var(--yk-space-2);
+  border-radius: var(--yk-radius-sm);
+  background: var(--yk-color-surface-subtle);
+}
+
+.rating-row {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--yk-space-1);
+}
+
+.rating-row em {
+  font-style: normal;
+  font-size: var(--yk-text-2xs);
+  color: var(--yk-color-ink-muted);
+}
+
+.rating-dots {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.rating-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: var(--yk-radius-pill);
+  background: var(--yk-color-border-strong);
+}
+
+.rating-dot.is-on {
+  background: var(--yk-color-primary-strong);
+}
+
+.weapon-card.tone-secondary .rating-dot.is-on { background: var(--yk-color-secondary-strong); }
+.weapon-card.tone-accent .rating-dot.is-on { background: var(--yk-color-accent); }
+.weapon-card.tone-warn .rating-dot.is-on { background: var(--yk-color-warn); }
+
 .weapon-meta {
   margin-top: auto;
   display: flex;
@@ -241,7 +274,7 @@
   line-height: var(--yk-leading-tight);
 }
 
-/* ===== 波次三选一强化卡 / 星渊 Boss 金色遗物 ===== */
+/* ===== 波次三选一 & Boss 金色遗物 ===== */
 .draft-cards {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -331,12 +364,32 @@
   color: var(--yk-color-ink-muted);
 }
 
-.draft-card-lv {
+.draft-card-foot {
   margin-top: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.draft-card-lv {
   font-family: var(--yk-font-mono);
   font-size: var(--yk-text-2xs);
   font-weight: 700;
   color: var(--yk-color-primary-strong);
+}
+
+.draft-key-hint {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--yk-radius-xs);
+  border: 1px solid var(--yk-color-border-strong);
+  background: var(--yk-color-surface-subtle);
+  font-family: var(--yk-font-mono);
+  font-size: var(--yk-text-2xs);
+  font-weight: 700;
+  color: var(--yk-color-ink-muted);
 }
 
 .draft-foot {
@@ -344,19 +397,79 @@
   justify-content: center;
 }
 
-/* ===== 战败结算浮窗 ===== */
+/* ===== 战败高光复盘卡 ===== */
 .gameover-card {
-  width: min(440px, 100%);
+  margin: auto;
+  width: min(480px, 100%);
   display: flex;
   flex-direction: column;
   align-items: center;
   text-align: center;
-  gap: var(--yk-space-3-5);
+  gap: var(--yk-space-4);
   padding: var(--yk-space-6);
   border-radius: var(--yk-radius-lg);
   border: 1px solid var(--yk-color-border);
   background: var(--yk-color-surface);
   box-shadow: var(--yk-shadow-lg);
+}
+
+.recap-grid {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--yk-space-2);
+}
+
+.recap-pill {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yk-space-1);
+  padding: var(--yk-space-2-5);
+  border-radius: var(--yk-radius-md);
+  border: 1px solid var(--yk-color-border);
+  background: var(--yk-color-surface-subtle);
+}
+
+.recap-k {
+  font-size: var(--yk-text-2xs);
+  color: var(--yk-color-ink-muted);
+}
+
+.recap-v {
+  font-family: var(--yk-font-mono);
+  font-size: var(--yk-text-sm);
+  font-weight: 700;
+  color: var(--yk-color-ink);
+}
+
+.recap-split {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--yk-space-1-5);
+  text-align: left;
+}
+
+.recap-bar {
+  display: flex;
+  height: 8px;
+  border-radius: var(--yk-radius-pill);
+  overflow: hidden;
+  background: var(--yk-color-surface-muted);
+}
+
+.recap-seg.is-main { background: var(--yk-color-primary-strong); }
+.recap-seg.is-dot { background: var(--yk-color-warn); }
+.recap-seg.is-relic { background: var(--yk-color-accent); }
+.recap-seg.is-patrol { background: var(--yk-color-secondary-strong); }
+
+.recap-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--yk-space-3);
+  font-family: var(--yk-font-mono);
+  font-size: var(--yk-text-2xs);
+  color: var(--yk-color-ink-muted);
 }
 
 .gameover-actions {
@@ -514,12 +627,34 @@
   color: var(--yk-color-ink-muted);
 }
 
+.stat-value-row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--yk-space-1-5);
+  flex-wrap: wrap;
+}
+
 .stat-value {
   font-family: var(--yk-font-mono);
   font-size: var(--yk-text-sm);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: var(--yk-color-ink);
+}
+
+.stat-preview {
+  font-family: var(--yk-font-mono);
+  font-size: var(--yk-text-2xs);
+  font-weight: 700;
+  color: var(--yk-color-success);
+}
+
+.stat-preview.is-down {
+  color: var(--yk-color-warn);
+}
+
+.stat-preview[hidden] {
+  display: none;
 }
 
 .build-list {
@@ -567,15 +702,24 @@
   background: color-mix(in srgb, var(--yk-color-warn-soft) 56%, var(--yk-color-surface));
 }
 
+.build-item.is-synergy {
+  border-color: color-mix(in srgb, var(--yk-color-secondary-strong) 54%, var(--yk-color-border));
+  border-left: 3px solid var(--yk-color-secondary-strong);
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--yk-color-secondary-soft) 72%, var(--yk-color-surface)),
+    color-mix(in srgb, var(--yk-color-primary-soft) 52%, var(--yk-color-surface))
+  );
+}
+
 .build-icon {
   flex: none;
   display: inline-flex;
   color: var(--yk-color-ink-muted);
 }
 
-.build-item.is-mythic .build-icon {
-  color: var(--yk-color-warn);
-}
+.build-item.is-mythic .build-icon { color: var(--yk-color-warn); }
+.build-item.is-synergy .build-icon { color: var(--yk-color-secondary-strong); }
 
 .build-name {
   flex: 1 1 auto;
@@ -587,7 +731,7 @@
   text-overflow: ellipsis;
 }
 
-/* ===== 响应式适配 ===== */
+/* ===== 响应式适配（修复 ≤960px 右栏滚动裁切） ===== */
 @media (max-width: 960px) {
   .stage-split {
     grid-template-columns: 1fr;
@@ -595,7 +739,12 @@
   }
 
   .build-rail {
-    max-height: 210px;
+    max-height: 230px;
+    overflow-y: auto;
+  }
+
+  .rail-build-sec {
+    flex: none;
   }
 
   .weapon-grid,
