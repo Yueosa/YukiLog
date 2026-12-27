@@ -1,0 +1,239 @@
+:host {
+  display: block;
+  min-width: 0;
+}
+
+.cm-list,
+.cm-children {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cm-list.is-article {
+  margin-top: var(--yk-space-5);
+}
+
+/* ===== 评论条目与待审 / 锚点高亮态 ===== */
+.cm-item {
+  padding: var(--yk-space-4) var(--yk-space-2);
+  border-bottom: 1px solid var(--yk-color-border);
+  border-radius: var(--yk-radius-md);
+  scroll-margin-top: calc(var(--yk-nav-height) + var(--yk-space-6));
+  transition:
+    background var(--yk-dur-normal) var(--yk-ease-out),
+    box-shadow var(--yk-dur-normal) var(--yk-ease-out);
+}
+
+.cm-list.is-compact > .cm-item {
+  padding: var(--yk-space-3-5) var(--yk-space-1-5);
+  border-bottom: 1px dashed var(--yk-color-border);
+}
+
+.cm-list > .cm-item:last-child {
+  border-bottom: 0;
+}
+
+.cm-list.is-article > .cm-item:last-child {
+  padding-bottom: var(--yk-space-1);
+}
+
+.cm-child-item {
+  padding: var(--yk-space-2-5) var(--yk-space-2);
+  border-bottom: 1px dashed var(--yk-color-border);
+  border-radius: var(--yk-radius-sm);
+  scroll-margin-top: calc(var(--yk-nav-height) + var(--yk-space-6));
+  transition:
+    background var(--yk-dur-normal) var(--yk-ease-out),
+    box-shadow var(--yk-dur-normal) var(--yk-ease-out);
+}
+
+.cm-list.is-compact .cm-child-item {
+  padding: var(--yk-space-1) var(--yk-space-1-5);
+  border-bottom: 0;
+}
+
+.cm-children > .cm-child-item:last-child {
+  border-bottom: 0;
+}
+
+.cm-item.is-pending-local,
+.cm-child-item.is-pending-local {
+  background: color-mix(in srgb, var(--yk-color-warn-soft) 50%, transparent);
+}
+
+.cm-item.is-anchor-hit,
+.cm-child-item.is-anchor-hit {
+  animation: cm-anchor-pulse calc(var(--yk-dur-slow) * 5.24) var(--yk-ease-out);
+}
+
+@keyframes cm-anchor-pulse {
+  0% {
+    background: color-mix(in srgb, var(--yk-color-primary-soft) 95%, transparent);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--yk-color-primary) 55%, transparent);
+  }
+  30% {
+    background: var(--yk-color-primary-soft);
+    box-shadow: var(--yk-shadow-primary);
+  }
+  100% {
+    background: transparent;
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+/* ===== 单条评论头部与元信息 ===== */
+.cm-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--yk-space-2-5);
+}
+
+.cm-avatar {
+  margin-top: 2px;
+  flex: none;
+}
+
+.cm-main {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.cm-head {
+  display: flex;
+  align-items: center;
+  gap: var(--yk-space-2);
+  flex-wrap: wrap;
+}
+
+.cm-name {
+  font-size: var(--yk-text-sm);
+  font-weight: 700;
+  color: var(--yk-color-ink);
+  text-decoration: none;
+}
+
+.cm-list.is-article .cm-name {
+  font-weight: 600;
+}
+
+a.cm-name:hover {
+  color: var(--yk-color-primary-strong);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.cm-head time {
+  color: var(--yk-color-ink-faint);
+  font-family: var(--yk-font-mono);
+  font-size: var(--yk-text-xs);
+}
+
+.cm-list.is-compact .cm-head time {
+  font-size: var(--yk-text-2xs);
+}
+
+.cm-reply-btn {
+  margin-left: auto;
+  flex: none;
+}
+
+.cm-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--yk-space-1) var(--yk-space-3);
+  margin-top: var(--yk-space-1);
+  font-family: var(--yk-font-mono);
+  font-size: var(--yk-text-xs);
+  color: var(--yk-color-ink-faint);
+}
+
+.cm-list.is-compact .cm-meta {
+  gap: var(--yk-space-1) var(--yk-space-2-5);
+  font-size: var(--yk-text-2xs);
+}
+
+.cm-meta-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--yk-space-1);
+  max-width: 100%;
+  min-width: 0;
+}
+
+.cm-meta-item span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cm-meta-item.is-link {
+  color: var(--yk-color-ink-muted);
+  text-decoration: none;
+  transition: color var(--yk-dur-fast) var(--yk-ease-out);
+}
+
+.cm-meta-item.is-link:hover {
+  color: var(--yk-color-primary-strong);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* ===== 正文与附图 ===== */
+.cm-text {
+  margin: var(--yk-space-2) 0 0;
+  color: var(--yk-color-ink);
+  font-size: var(--yk-text-md);
+  line-height: var(--yk-leading-normal);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.cm-list.is-compact .cm-text {
+  margin-top: var(--yk-space-1-5);
+  font-size: var(--yk-text-sm);
+  line-height: 1.75;
+}
+
+/* ===== 楼中楼子回复缩进树 ===== */
+.cm-children {
+  margin: var(--yk-space-3) 0 0 var(--yk-space-12);
+  padding: var(--yk-space-1) 0 var(--yk-space-1) var(--yk-space-4);
+  border-left: 2px solid var(--yk-color-border);
+}
+
+.cm-list.is-compact .cm-children {
+  margin: var(--yk-space-3) 0 0 var(--yk-space-5);
+  padding: 2px 0 2px var(--yk-space-3-5);
+  border-left-color: color-mix(in srgb, var(--yk-color-primary) 34%, var(--yk-color-border));
+  display: flex;
+  flex-direction: column;
+  gap: var(--yk-space-2-5);
+}
+
+/* ===== 空态提示 ===== */
+.cm-empty-note {
+  margin: var(--yk-space-4) 0 0;
+  color: var(--yk-color-ink-faint);
+  font-size: var(--yk-text-xs);
+}
+
+.cm-empty-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--yk-space-2);
+  min-height: 180px;
+  color: var(--yk-color-ink-faint);
+  font-size: var(--yk-text-sm);
+  text-align: center;
+}
+
+@media (max-width: 760px) {
+  .cm-list.is-article .cm-children {
+    margin-left: var(--yk-space-4);
+    padding-left: var(--yk-space-3);
+  }
+}
