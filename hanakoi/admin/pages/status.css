@@ -158,6 +158,7 @@
 }
 
 .meter-fill {
+  width: var(--meter-w, 0%);
   height: 100%;
   border-radius: inherit;
   background: linear-gradient(90deg, var(--yk-color-primary), var(--yk-color-primary-strong));
