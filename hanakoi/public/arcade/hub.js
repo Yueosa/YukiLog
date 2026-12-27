@@ -25,6 +25,7 @@ import { publicApi } from '../api/client.js';
 import { ARCADE_GAMES, findArcadeGame, formatArcadeNumber } from './registry.js';
 
 const sheet = await loadStyleSheet(new URL('./hub.css', import.meta.url));
+const PAGE_SIZE = 4;
 
 function rankBadgeTone(rank) {
   if (rank === 1) return 'warn';
@@ -54,6 +55,7 @@ export class YukilogArcadeHub extends YukilogElement {
 
   #catalogLoading = true;
   #catalogById = new Map();
+  #page = 1;
 
   #cinemaActive = false;
   #cinemaSeq = 0;
@@ -186,6 +188,42 @@ export class YukilogArcadeHub extends YukilogElement {
       `;
     }
 
+    if (game.coverKind === 'sakura-2099') {
+      return html`
+        <span class="cover-aurora is-2099" aria-hidden="true"></span>
+        <div class="cover-2099-stage" aria-hidden="true">
+          <svg class="cover-2099-svg" viewBox="0 0 420 260" fill="none">
+            <path class="c99-shield-arc" d="M 38 222 Q 210 194 382 222" />
+            <path class="c99-wave-arc" d="M 116 184 A 118 118 0 0 1 304 184" />
+            <path class="c99-wave-arc is-outer" d="M 82 152 A 164 164 0 0 1 338 152" />
+
+            <line class="c99-laser-glow" x1="210" y1="214" x2="268" y2="82" />
+            <line class="c99-laser-core" x1="210" y1="214" x2="268" y2="82" />
+            <line class="c99-laser-fork" x1="268" y1="82" x2="334" y2="112" />
+            <line class="c99-laser-fork" x1="268" y1="82" x2="220" y2="48" />
+
+            <line class="c99-arrow" x1="202" y1="212" x2="114" y2="92" />
+            <line class="c99-arrow is-sub" x1="206" y1="212" x2="154" y2="62" />
+            <polyline class="c99-arc" points="218,214 176,154 148,136 116,96" />
+
+            <polygon class="c99-boss" points="268,54 288,68 292,90 274,106 252,102 242,82 250,62" />
+            <circle class="c99-boss-core" cx="268" cy="82" r="10" />
+            <polygon class="c99-enemy is-sky" points="114,80 126,92 114,104 102,92" />
+            <polygon class="c99-enemy is-accent" points="334,100 345,108 345,120 334,126 323,120 323,108" />
+            <polygon class="c99-enemy is-warn" points="154,50 163,68 145,68" />
+            <circle class="c99-fireball" cx="318" cy="64" r="14" />
+            <circle class="c99-fireball-core" cx="318" cy="64" r="6" />
+
+            <circle class="c99-turret-halo" cx="210" cy="222" r="28" />
+            <circle class="c99-drone" cx="164" cy="216" r="6" />
+            <circle class="c99-drone is-sakura" cx="256" cy="216" r="6" />
+            <circle class="c99-turret-core" cx="210" cy="222" r="14" />
+          </svg>
+        </div>
+        <span class="cover-scrim" aria-hidden="true"></span>
+      `;
+    }
+
     return html`
       <span class="cover-aurora" aria-hidden="true"></span>
       <span class="cover-fallback-emblem" aria-hidden="true">
@@ -199,12 +237,16 @@ export class YukilogArcadeHub extends YukilogElement {
     const host = this.$('#playable-grid');
     if (!host) return;
     const c = PUBLIC_COPY.arcade;
-    host.classList.toggle('is-single', ARCADE_GAMES.length === 1);
+    const totalPages = Math.max(1, Math.ceil(ARCADE_GAMES.length / PAGE_SIZE));
+    this.#page = Math.max(1, Math.min(this.#page, totalPages));
+    const start = (this.#page - 1) * PAGE_SIZE;
+    const pageGames = ARCADE_GAMES.slice(start, start + PAGE_SIZE);
+    host.classList.toggle('is-single', pageGames.length === 1 && totalPages === 1);
 
     renderInto(
       host,
       html`
-        ${ARCADE_GAMES.map((game) => {
+        ${pageGames.map((game) => {
           const stats = this.#catalogById.get(game.id) || null;
           const totalEntries = Number(stats?.totalEntries || 0);
           const hasTop = stats?.topScore !== null && stats?.topScore !== undefined && stats?.topNickname;
@@ -299,6 +341,29 @@ export class YukilogArcadeHub extends YukilogElement {
         },
         { signal: this.signal },
       );
+    }
+
+    const pagerHost = this.$('#arcade-pager-host');
+    if (pagerHost) {
+      if (totalPages > 1) {
+        renderInto(
+          pagerHost,
+          html`<yukilog-pager page="${this.#page}" total-pages="${totalPages}" scope="arcade-lobby"></yukilog-pager>`,
+        );
+        pagerHost.querySelector('yukilog-pager')?.addEventListener(
+          'page-change',
+          (event) => {
+            const next = Number(event.detail?.page);
+            if (next && next !== this.#page) {
+              this.#page = next;
+              this.#renderPlayableGrid();
+            }
+          },
+          { signal: this.signal },
+        );
+      } else {
+        pagerHost.replaceChildren();
+      }
     }
   }
 
@@ -576,11 +641,27 @@ export class YukilogArcadeHub extends YukilogElement {
       const submitted = this.#submittedRuns.get(this.#lbGame.id) || null;
       const matchesCurrent =
         submitted &&
-        submitted.score === score &&
-        JSON.stringify(submitted.meta || {}) === JSON.stringify(state?.meta || {});
-      helper.classList.toggle('is-success', Boolean(matchesCurrent));
+        submitted.submittedScore === score &&
+        JSON.stringify(submitted.submittedMeta || {}) === JSON.stringify(state?.meta || {});
+      helper.classList.toggle('is-success', Boolean(matchesCurrent && submitted.recordStatus !== 'kept_best'));
       if (matchesCurrent) {
-        helper.textContent = c.submittedFeedback(submitted.rank, formatArcadeNumber(submitted.score));
+        if (submitted.recordStatus === 'improved' && submitted.previousBestScore != null) {
+          helper.textContent = c.submittedImprovedFeedback(
+            submitted.entry.rank,
+            formatArcadeNumber(submitted.entry.score),
+            formatArcadeNumber(submitted.previousBestScore),
+          );
+        } else if (submitted.recordStatus === 'kept_best') {
+          helper.textContent = c.submittedKeptBestFeedback(
+            submitted.entry.rank,
+            formatArcadeNumber(submitted.entry.score),
+          );
+        } else {
+          helper.textContent = c.submittedFeedback(
+            submitted.entry.rank,
+            formatArcadeNumber(submitted.entry.score),
+          );
+        }
       } else if (typeof this.#lbGame.formatRunSummary === 'function') {
         helper.textContent = this.#lbGame.formatRunSummary(state);
       } else {
@@ -625,19 +706,37 @@ export class YukilogArcadeHub extends YukilogElement {
     try {
       const res = await publicApi.submitArcadeScore(this.#lbGame.id, payload);
       const entry = res?.entry || null;
+      const recordStatus = res?.recordStatus || 'created';
+      const previousBestScore = res?.previousBestScore ?? null;
       if (entry) {
-        this.#submittedRuns.set(this.#lbGame.id, entry);
+        this.#submittedRuns.set(this.#lbGame.id, {
+          entry,
+          recordStatus,
+          previousBestScore,
+          submittedScore: score,
+          submittedMeta: state.meta || {},
+        });
       }
       if (Array.isArray(res?.leaderboard)) {
         this.#lbItems = res.leaderboard;
       }
-      this.#lbTotalEntries = Math.max(this.#lbTotalEntries + 1, this.#lbItems.length);
+      if (Number.isFinite(Number(res?.totalEntries))) {
+        this.#lbTotalEntries = Number(res.totalEntries);
+      } else {
+        this.#lbTotalEntries = Math.max(this.#lbTotalEntries, this.#lbItems.length);
+      }
       this.#lbError = false;
       this.#syncLeaderboardBadge();
       this.#syncSubmitControls();
       this.#renderLeaderboardList();
       if (entry?.rank) {
-        toast.success(c.submittedToast(entry.rank));
+        if (recordStatus === 'improved' && previousBestScore != null) {
+          toast.success(c.submittedImprovedToast(entry.rank, formatArcadeNumber(previousBestScore)));
+        } else if (recordStatus === 'kept_best') {
+          toast.info(c.submittedKeptBestToast(entry.rank, formatArcadeNumber(entry.score)));
+        } else {
+          toast.success(c.submittedToast(entry.rank));
+        }
       }
     } catch (err) {
       toast.error(err?.message || COMMON_COPY.status.unknownError);
@@ -719,7 +818,8 @@ export class YukilogArcadeHub extends YukilogElement {
       return;
     }
 
-    const mineEntry = this.#lbGame ? this.#submittedRuns.get(this.#lbGame.id) || null : null;
+    const mineRecord = this.#lbGame ? this.#submittedRuns.get(this.#lbGame.id) || null : null;
+    const mineEntry = mineRecord?.entry || null;
     const mineId = mineEntry?.id || '';
     const mineInTop = mineId ? this.#lbItems.some((item) => item.id === mineId) : false;
 
@@ -744,19 +844,35 @@ export class YukilogArcadeHub extends YukilogElement {
   }
 
   #onKeyDown = (event) => {
-    if (event.key !== 'Escape') return;
     if (event.defaultPrevented) return;
 
     const drawer = this.$('#arcade-lb-drawer');
-    if (drawer?.open) {
-      event.preventDefault();
-      drawer.close();
+    if (event.key === 'Escape') {
+      if (drawer?.open) {
+        event.preventDefault();
+        drawer.close();
+        return;
+      }
+
+      if (this.#cinemaActive) {
+        event.preventDefault();
+        this.#exitCinema();
+      }
       return;
     }
 
-    if (this.#cinemaActive) {
-      event.preventDefault();
-      this.#exitCinema();
+    // 大厅分页键盘左右翻页（仅大厅态、未开抽屉、非输入框聚焦时响应）
+    if (!this.#cinemaActive && !drawer?.open && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+      const tag = event.target?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea') return;
+      const totalPages = Math.max(1, Math.ceil(ARCADE_GAMES.length / PAGE_SIZE));
+      if (totalPages <= 1) return;
+      const next = event.key === 'ArrowLeft' ? this.#page - 1 : this.#page + 1;
+      if (next >= 1 && next <= totalPages) {
+        event.preventDefault();
+        this.#page = next;
+        this.#renderPlayableGrid();
+      }
     }
   };
 
@@ -775,16 +891,12 @@ export class YukilogArcadeHub extends YukilogElement {
           lead="${c.subtitle}"
           bg="${bg}"
         >
-          <yukilog-back-pill
-            slot="top-right"
-            fallback="/404"
-            fallback-label="${c.backTo404}"
-          ></yukilog-back-pill>
           <span slot="bottom-right" class="head-stat">${c.totalGamesStat(ARCADE_GAMES.length)}</span>
         </yukilog-page-head>
 
         <section class="arcade-stage">
           <div class="arcade-grid ${ARCADE_GAMES.length === 1 ? 'is-single' : ''}" id="playable-grid"></div>
+          <div class="arcade-pager-host" id="arcade-pager-host"></div>
         </section>
       </main>
 

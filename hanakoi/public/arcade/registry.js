@@ -29,6 +29,18 @@ function maxTileBadgeTone(tile) {
 }
 
 const copy2048 = PUBLIC_COPY.arcade.games.sakura2048;
+const copy2099 = PUBLIC_COPY.arcade.games.sakura2099;
+
+function weaponLabel2099(weaponId) {
+  return copy2099.weapons?.[weaponId]?.shortName || copy2099.weapons?.[weaponId]?.name || '';
+}
+
+function weaponTone2099(weaponId) {
+  if (weaponId === 'laser' || weaponId === 'arc') return 'primary';
+  if (weaponId === 'blade') return 'secondary';
+  if (weaponId === 'fireball') return 'warn';
+  return 'primary';
+}
 
 export const ARCADE_GAMES = Object.freeze([
   Object.freeze({
@@ -38,7 +50,7 @@ export const ARCADE_GAMES = Object.freeze([
     tag: copy2048.tag,
     icon: 'gamepad',
     theme: 'sakura',
-    coverUrl: '',
+    coverUrl: '/static/public/arcade/art/2048.webp',
     coverKind: 'sakura-2048',
     coverTiles: Object.freeze([
       2048, 1024, 512, 128,
@@ -69,6 +81,45 @@ export const ARCADE_GAMES = Object.freeze([
         badgeText: maxTile > 0 ? copy2048.maxTileUnit(maxTile) : '',
         badgeTone: maxTileBadgeTone(maxTile),
         detailText: movesNum !== null && Number.isFinite(movesNum) ? copy2048.movesUnit(movesNum) : '',
+      };
+    },
+  }),
+  Object.freeze({
+    id: '2099',
+    title: copy2099.title,
+    subtitle: copy2099.subtitle,
+    tag: copy2099.tag,
+    icon: 'activity',
+    theme: 'accent',
+    coverUrl: '/static/public/arcade/art/2099.webp',
+    coverKind: 'sakura-2099',
+    defaultVariant: 'endless',
+    variantLabel: copy2099.variantLabel,
+    elementTag: 'yukilog-game-2099',
+    supportsUndo: false,
+    loader: () => import('./games/sakura-2099/sakura-2099.js'),
+    formatRunSummary(state) {
+      if (!state || Number(state.score) <= 0) {
+        return copy2099.runSummaryIdle;
+      }
+      const wave = Number(state.meta?.wave || 1);
+      const kills = Number(state.meta?.kills || 0);
+      const wName = weaponLabel2099(state.meta?.weapon) || copy2099.weapons.bow.shortName;
+      return copy2099.runSummary(formatArcadeNumber(state.score), wave, kills, wName);
+    },
+    formatMetrics(entry) {
+      const wave = Number(entry?.meta?.wave || 0);
+      const kills = Number(entry?.meta?.kills || 0);
+      const weaponId = entry?.meta?.weapon || '';
+      const weaponName = weaponLabel2099(weaponId);
+      const detailParts = [];
+      if (wave > 0) detailParts.push(copy2099.waveUnit(wave));
+      if (kills > 0) detailParts.push(copy2099.killsUnit(kills));
+      return {
+        scoreText: copy2099.scoreUnit(formatArcadeNumber(entry?.score)),
+        badgeText: weaponName,
+        badgeTone: weaponTone2099(weaponId),
+        detailText: detailParts.join(' · '),
       };
     },
   }),

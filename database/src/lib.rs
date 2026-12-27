@@ -127,6 +127,11 @@ pub const MIGRATIONS: &[MigrationSpec] = &[
         name: "016_arcade_game_manager",
         sql: include_str!("../migrations/016_arcade_game_manager.sql"),
     },
+    MigrationSpec {
+        version: "017",
+        name: "017_arcade_best_score_per_player",
+        sql: include_str!("../migrations/017_arcade_best_score_per_player.sql"),
+    },
 ];
 
 #[derive(Clone, Debug)]
@@ -680,6 +685,20 @@ mod tests {
         assert!(sql.contains("ALTER COLUMN board_size DROP DEFAULT"));
         assert!(sql.contains("CREATE INDEX IF NOT EXISTS idx_arcade_scores_game_variant"));
         assert!(sql.contains("ON arcade_scores (game, variant, score DESC, created_at ASC)"));
+        assert!(!sql.contains("BEGIN;"));
+        assert!(!sql.contains("COMMIT;"));
+    }
+
+    #[test]
+    fn arcade_best_score_per_player_migration_deduplicates_and_creates_unique_index() {
+        let sql = MIGRATIONS[17].sql;
+        assert_eq!(MIGRATIONS[17].version, "017");
+        assert_eq!(MIGRATIONS[17].name, "017_arcade_best_score_per_player");
+        assert!(sql.contains("DELETE FROM arcade_scores"));
+        assert!(sql.contains("PARTITION BY game, variant, lower(nickname)"));
+        assert!(sql.contains("ORDER BY score DESC, created_at ASC, id ASC"));
+        assert!(sql.contains("CREATE UNIQUE INDEX IF NOT EXISTS idx_arcade_scores_player_best"));
+        assert!(sql.contains("ON arcade_scores (game, variant, lower(nickname))"));
         assert!(!sql.contains("BEGIN;"));
         assert!(!sql.contains("COMMIT;"));
     }

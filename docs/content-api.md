@@ -165,7 +165,7 @@ UUID 必须存在于媒体库，数组顺序即 `position` 展示顺序，传 `[
 - `GET /api/public/viewer`：静默检测当前访客是否携带有效管理员会话（恒返回 HTTP 200 与 `Cache-Control: private, no-store`，绝不返回 401 污染控制台），返回 `{ isOwner, displayName, email, website, avatarUrl }` 供公开评论表单自动预填站长身份；
 - `GET /api/public/arcade/games`（每 IP 300ms 冷却）→ `{ games: [{ id, name, subtitle, tag, defaultVariant, variants, scoreLabel, totalEntries, topScore, topNickname }] }`：返回后端插件注册表中全部已上架小游戏的元数据与实时榜首统计；
 - `GET /api/public/arcade/{game}/scores?variant=...`（每 IP 300ms 冷却）→ `{ game, variant, scoreLabel, items: [{ id, game, variant, nickname, score, durationMs, meta, maxTile?, moves?, boardSize?, createdAt, rank }], totalEntries }`：按游戏插件与规格实时查询全站 Top 10 排行榜（未知游戏返回 `404`，自动兼容 2048 旧参数 `boardSize`）；
-- `POST /api/public/arcade/{game}/scores`（同源 `Origin` 校验 + 先走插件反作弊校验不消耗冷却 + 每 IP 10s 冷却）→ `201 Created` `{ entry, leaderboard }`：按 `{game}` 自动派发 `ArcadeGamePlugin` 校验器（`2048` 校验 2 的幂方块/步数/得分数学合法性并落库 `meta` JSONB）；
+- `POST /api/public/arcade/{game}/scores`（同源 `Origin` 校验 + 先走插件反作弊校验不消耗冷却 + 每 IP 10s 冷却）→ `201 Created` `{ entry, leaderboard, totalEntries, recordStatus: "created" | "improved" | "kept_best", previousBestScore }`：按 `{game}` 自动派发 `ArcadeGamePlugin` 校验器（`2048` 校验 2 的幂方块/步数/得分数学合法性，`2099` 校验无尽波次/击杀/主武器枚举/遗物与强化卡上限及战绩分合理性，统一落库 `meta` JSONB）；并按 `(game, variant, lower(nickname))` 执行事务级择优去重（首次直接入榜 `created`、高分原地覆盖旧纪录 `improved`、未破个人历史最高分保留原纪录 `kept_best`），彻底防止单人刷占榜单；
 - `GET /api/public/avatar`：公开站点头像同源二进制流（本地媒体直读磁盘，外链头像走 SSRF 防护下载器并带 5 分钟进程内缓存，无头像返回 204），专供公开站与管理端纯前端海报导出绘制头像零 Canvas 跨域污染；
 - `GET /api/public/dynamics?page=N&pageSize=M&focus=<key>`（分页规则同上；`focus` 支持 8 位短 ID 或完整 UUID）→ `{ items: [{ id,
   shortId, contentHtml, mood | null, mediaUrls: [], mediaCardUrls: [], likes, commentCount,
