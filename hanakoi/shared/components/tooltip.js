@@ -50,7 +50,10 @@ function isInsideOpenModal(el) {
   while (cur) {
     if (cur.nodeType === 1) {
       const tag = cur.tagName;
-      if ((tag === 'DIALOG' && cur.open) || (tag === 'YUKILOG-MODAL' && cur.hasAttribute('open'))) {
+      if (
+        (tag === 'DIALOG' && cur.open) ||
+        (tag === 'YUKILOG-MODAL' && cur.hasAttribute('open') && cur.layer === 'dialog')
+      ) {
         return true;
       }
     }

@@ -25,11 +25,11 @@ dialog[open] {
   flex-direction: column;
 }
 
-/* 非 Top Layer 遮罩层模式（保留自定义光标与 Toast 层级可见） */
+/* 统一 Token 层级遮罩模式（严守 --yk-z-modal < --yk-z-lightbox < --yk-z-toast < --yk-z-cursor） */
 .overlay {
   position: fixed;
   inset: 0;
-  z-index: var(--yk-z-modal);
+  z-index: calc(var(--yk-z-modal) + var(--modal-stack-offset, 0));
   display: flex;
   align-items: center;
   justify-content: center;
@@ -37,6 +37,7 @@ dialog[open] {
   background: var(--yk-color-backdrop);
   backdrop-filter: blur(4px);
   -webkit-backdrop-filter: blur(4px);
+  overscroll-behavior: contain;
 }
 
 .overlay[hidden] {
@@ -100,6 +101,7 @@ dialog[open] {
   flex: 1;
   min-height: 0;
   overflow: auto;
+  overscroll-behavior: contain;
   padding: var(--yk-space-5);
 }
 .foot {

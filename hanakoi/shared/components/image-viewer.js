@@ -7,6 +7,11 @@ import { COMMON_COPY } from '../copy/common.js';
 import './icon.js';
 
 const VIEWER_EVENT = 'yukilog:open-lightbox';
+let activeViewerCount = 0;
+
+export function isImageViewerOpen() {
+  return activeViewerCount > 0;
+}
 
 function deriveDownloadName(src) {
   if (!src || src.startsWith('data:') || src.startsWith('blob:')) return '';
@@ -68,6 +73,7 @@ export class YukilogImageViewer extends YukilogElement {
         if (!this.#open) return;
         if (e.key === 'Escape') {
           e.preventDefault();
+          e.stopPropagation();
           this.#close();
         } else if (e.key === 'ArrowLeft') {
           e.preventDefault();
@@ -77,12 +83,15 @@ export class YukilogImageViewer extends YukilogElement {
           this.#move(1);
         }
       },
-      { signal: this.signal },
+      { capture: true, signal: this.signal },
     );
   }
 
   onDisconnect() {
     clearTimeout(this.#badgeTimer);
+    if (this.#open) activeViewerCount = Math.max(0, activeViewerCount - 1);
+    this.#open = false;
+    this.removeAttribute('open');
     this.#resetInteractionState();
   }
 
@@ -105,6 +114,8 @@ export class YukilogImageViewer extends YukilogElement {
     if (!this.#open) {
       this.#prevFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       this.#open = true;
+      activeViewerCount += 1;
+      this.toggleAttribute('open', true);
       lightbox.hidden = false;
       lightbox.classList.add('is-open');
       lightbox.focus({ preventScroll: true });
@@ -116,6 +127,8 @@ export class YukilogImageViewer extends YukilogElement {
     if (!this.#open) return;
     const lightbox = this.$('.lightbox');
     this.#open = false;
+    activeViewerCount = Math.max(0, activeViewerCount - 1);
+    this.removeAttribute('open');
     this.#resetInteractionState();
     if (lightbox) {
       lightbox.classList.remove('is-open');

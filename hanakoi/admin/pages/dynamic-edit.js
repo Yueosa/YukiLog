@@ -22,7 +22,7 @@ import { ADMIN_COPY } from '../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
 import { confirmModal } from '../../shared/components/confirm-modal.js';
 import { toast } from '../../shared/components/toast.js';
-import { openImageViewer } from '../../shared/components/image-viewer.js';
+import { isImageViewerOpen, openImageViewer } from '../../shared/components/image-viewer.js';
 import { adminApi } from '../api/client.js';
 import { openDispatchModal } from '../components/dispatch-modal.js';
 import '../components/punctuation-modal.js';
@@ -168,12 +168,12 @@ export class YukilogAdminDynamicEdit extends YukilogElement {
   }
 
   #hasOpenModal() {
-    if (this.$('yukilog-media-picker')?.open || this.$('#dyn-punct-modal')?.open) {
+    if (isImageViewerOpen() || this.$('yukilog-media-picker')?.open || this.$('#dyn-punct-modal')?.open) {
       return true;
     }
     return Boolean(
       document.querySelector(
-        'yukilog-modal[open], yukilog-confirm-modal[open], yukilog-dispatch-modal[open], yukilog-image-viewer[open]',
+        'yukilog-modal[open], yukilog-confirm-modal[open], yukilog-dispatch-modal[open]',
       ),
     );
   }

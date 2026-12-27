@@ -1,4 +1,9 @@
-/** <yukilog-modal title="..." size="sm|md|lg|xl" layer="dialog|overlay" open>：支持原生 <dialog> 与非 Top Layer 固定遮罩层双模式的无障碍弹窗。 */
+/**
+ * <yukilog-modal title="..." size="sm|md|lg|xl" layer="overlay|dialog" open>：
+ * 默认采用统一设计 Token 层级（layer="overlay"，基于 --yk-z-modal），
+ * 确保全站灯箱（--yk-z-lightbox）、Toast（--yk-z-toast）、Tooltip 与自定义光标严格按阶梯叠放，
+ * 并内置多弹窗 LIFO 栈序、顶层 ESC 拦截与背景防滚动锁；仅在显式声明 layer="dialog" 时启用原生 Top Layer <dialog>。
+ */
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../core/element.js';
 import { html } from '../core/html.js';
@@ -6,6 +11,41 @@ import { COMMON_COPY } from '../copy/common.js';
 import './icon.js';
 
 const sheet = await loadStyleSheet(new URL('./modal.css', import.meta.url));
+const openOverlayStack = [];
+let savedDocOverflow = '';
+
+function syncOverlayStackOffsets() {
+  for (let i = 0; i < openOverlayStack.length; i += 1) {
+    const inst = openOverlayStack[i];
+    const overlay = inst.shadowRoot?.querySelector('.overlay');
+    if (overlay) {
+      overlay.style.setProperty('--modal-stack-offset', String(Math.min(40, i)));
+    }
+  }
+}
+
+function registerOverlayModal(instance) {
+  const wasEmpty = openOverlayStack.length === 0;
+  const idx = openOverlayStack.indexOf(instance);
+  if (idx >= 0) openOverlayStack.splice(idx, 1);
+  openOverlayStack.push(instance);
+  if (wasEmpty) {
+    savedDocOverflow = document.documentElement.style.overflow;
+    document.documentElement.style.overflow = 'hidden';
+  }
+  syncOverlayStackOffsets();
+}
+
+function unregisterOverlayModal(instance) {
+  const idx = openOverlayStack.indexOf(instance);
+  if (idx < 0) return;
+  openOverlayStack.splice(idx, 1);
+  syncOverlayStackOffsets();
+  if (openOverlayStack.length === 0) {
+    document.documentElement.style.overflow = savedDocOverflow;
+    savedDocOverflow = '';
+  }
+}
 
 export class YukilogModal extends YukilogElement {
   static styles = [sheet];
@@ -21,7 +61,7 @@ export class YukilogModal extends YukilogElement {
   }
 
   get layer() {
-    return this.getAttribute('layer') === 'overlay' ? 'overlay' : 'dialog';
+    return this.getAttribute('layer') === 'dialog' ? 'dialog' : 'overlay';
   }
   set layer(val) {
     if (val) this.setAttribute('layer', String(val));
@@ -50,13 +90,23 @@ export class YukilogModal extends YukilogElement {
     document.addEventListener(
       'keydown',
       (event) => {
-        if (event.key === 'Escape' && this.layer === 'overlay' && this.open) {
+        if (event.defaultPrevented) return;
+        if (
+          event.key === 'Escape' &&
+          this.layer === 'overlay' &&
+          this.open &&
+          openOverlayStack[openOverlayStack.length - 1] === this
+        ) {
           event.preventDefault();
           this.close();
         }
       },
       { signal: this.signal },
     );
+  }
+
+  onDisconnect() {
+    unregisterOverlayModal(this);
   }
 
   attributeChangedCallback(name, _old, next) {
@@ -137,11 +187,18 @@ export class YukilogModal extends YukilogElement {
         },
         { signal: this.signal },
       );
-      if (this.open && panel && !this.contains(document.activeElement) && !this.shadowRoot.contains(document.activeElement)) {
-        panel.focus({ preventScroll: true });
+      if (this.open) {
+        registerOverlayModal(this);
+        if (panel && !this.contains(document.activeElement) && !this.shadowRoot.contains(document.activeElement)) {
+          panel.focus({ preventScroll: true });
+        }
+      } else {
+        unregisterOverlayModal(this);
       }
       return;
     }
+
+    unregisterOverlayModal(this);
 
     const dialog = this.$('dialog');
     if (!dialog) return;
