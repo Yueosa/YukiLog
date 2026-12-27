@@ -3,9 +3,11 @@
 import './icon.js';
 import './button.js';
 import './badge.js';
+import './chip.js';
 import './avatar.js';
 import './card.js';
 import './input.js';
+import './textarea.js';
 import './action-menu.js';
 import './select.js';
 import './checkbox.js';
