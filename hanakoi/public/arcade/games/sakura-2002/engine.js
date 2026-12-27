@@ -217,6 +217,7 @@ export class Sakura2002Engine {
   #empFlash = 0;
   #lastStateEmitTs = 0;
   #lastUiEmitTs = 0;
+  #waveCheckpoint = null;
 
   #onVisibility = () => {
     this.#syncLoop();
@@ -406,8 +407,110 @@ export class Sakura2002Engine {
   resetToReady(variant = this.#variant) {
     this.#variant = normalizeVariant2002(variant);
     this.#phase = 'ready';
+    this.#waveCheckpoint = null;
     this.#clearRunEntities();
+    this.#score = 0;
+    this.#wave = 1;
+    this.#words = 0;
+    this.#combo = 0;
+    this.#maxCombo = 0;
+    this.#correctKeys = 0;
+    this.#totalKeys = 0;
+    this.#shield = MAX_SHIELD;
+    this.#empCharge = 0;
+    this.#empUsed = 0;
+    this.#empReadyNotified = false;
+    this.#runElapsedMs = 0;
+    this.#typingElapsedSec = 0;
+    this.#typingStarted = false;
     this.#emitAll(true);
+  }
+
+  /** 将已校验的波次检查点载入就绪态（显示存档进度但不提前出怪，按任意键安全续战）。 */
+  loadCheckpointReady(slot) {
+    if (!slot) return;
+    this.#variant = normalizeVariant2002(slot.variant);
+    this.#phase = 'ready';
+    this.#clearRunEntities();
+    this.#score = slot.score;
+    this.#wave = slot.wave;
+    this.#words = slot.words;
+    this.#combo = slot.combo;
+    this.#maxCombo = slot.maxCombo;
+    this.#correctKeys = slot.correctKeys;
+    this.#totalKeys = slot.totalKeys;
+    this.#shield = slot.shield;
+    this.#empCharge = slot.empCharge;
+    this.#empUsed = slot.empUsed;
+    this.#empReadyNotified = slot.empCharge >= 100;
+    this.#typingElapsedSec = slot.typingElapsedSec || 0;
+    this.#runElapsedMs = slot.runElapsedMs || 0;
+    this.#typingStarted = this.#typingElapsedSec > 0;
+    this.#waveCheckpoint = this.#buildCheckpointSnapshot();
+    this.#emitAll(true);
+  }
+
+  /** 从已校验的波次检查点正式开火继续当前波次。 */
+  resumeFromCheckpoint(slot, openingLetter = '') {
+    if (!slot) {
+      this.startRun(this.#variant, openingLetter);
+      return;
+    }
+    this.#variant = normalizeVariant2002(slot.variant);
+    this.#palette = readThemePalette();
+    this.#rebuildCaches();
+    this.#phase = 'playing';
+    this.#clearRunEntities();
+
+    this.#score = slot.score;
+    this.#wave = slot.wave;
+    this.#words = slot.words;
+    this.#combo = slot.combo;
+    this.#maxCombo = slot.maxCombo;
+    this.#correctKeys = slot.correctKeys;
+    this.#totalKeys = slot.totalKeys;
+    this.#shield = slot.shield;
+    this.#empCharge = slot.empCharge;
+    this.#empUsed = slot.empUsed;
+    this.#empReadyNotified = slot.empCharge >= 100;
+    this.#typingElapsedSec = slot.typingElapsedSec || 0;
+    this.#runElapsedMs = slot.runElapsedMs || 0;
+    this.#typingStarted = this.#typingElapsedSec > 0;
+    this.#lastWordFinishTs = 0;
+    this.#hitstopLeft = 0;
+
+    this.#waveCheckpoint = this.#buildCheckpointSnapshot();
+    this.#prepareWave(this.#wave, openingLetter, { spawnOpening: true });
+    this.#syncLoop();
+
+    if (openingLetter && /^[a-z]$/.test(openingLetter)) {
+      this.handleLetter(openingLetter);
+    }
+    this.#emitAll(true);
+  }
+
+  exportSnapshot() {
+    if (this.#phase === 'gameover') return null;
+    return this.#waveCheckpoint ? { ...this.#waveCheckpoint } : null;
+  }
+
+  #buildCheckpointSnapshot() {
+    if (this.#wave <= 1 && this.#score === 0 && this.#words === 0) return null;
+    return {
+      variant: this.#variant,
+      wave: this.#wave,
+      score: this.#score,
+      words: this.#words,
+      combo: this.#combo,
+      maxCombo: this.#maxCombo,
+      correctKeys: this.#correctKeys,
+      totalKeys: this.#totalKeys,
+      shield: this.#shield,
+      empCharge: Math.round(this.#empCharge),
+      empUsed: this.#empUsed,
+      typingElapsedSec: Math.round(this.#typingElapsedSec * 100) / 100,
+      runElapsedMs: Math.round(this.#runElapsedMs),
+    };
   }
 
   startRun(variant = this.#variant, openingLetter = '') {
@@ -415,6 +518,7 @@ export class Sakura2002Engine {
     this.#palette = readThemePalette();
     this.#rebuildCaches();
     this.#phase = 'playing';
+    this.#waveCheckpoint = null;
     this.#clearRunEntities();
 
     this.#score = 0;
@@ -625,7 +729,7 @@ export class Sakura2002Engine {
     return word;
   }
 
-  #prepareWave(wave, openingLetter = '') {
+  #prepareWave(wave, openingLetter = '', { spawnOpening = false } = {}) {
     this.#wave = wave;
     const c = ARCADE_2002_COPY;
     const isBossWave = wave % 4 === 0;
@@ -675,8 +779,8 @@ export class Sakura2002Engine {
     this.#spawnTimer = 0.05;
     this.#waveClearBuffer = 0;
 
-    // 第一波开场立刻实体化首艘星舰，若玩家通过敲字母开局则必匹配其首字母！
-    if (wave === 1 && this.#spawnQueue.length > 0) {
+    // 第一波或存档续战开场立刻实体化首艘星舰，若玩家通过敲字母开局则必匹配其首字母！
+    if ((wave === 1 || spawnOpening) && this.#spawnQueue.length > 0 && this.#spawnQueue[0].kind !== 'boss') {
       const firstSpec = this.#spawnQueue.shift();
       this.#spawnEnemy(firstSpec.kind, {
         requiredFirst: openingLetter,
@@ -1353,6 +1457,7 @@ export class Sakura2002Engine {
 
   #triggerGameOver() {
     this.#phase = 'gameover';
+    this.#waveCheckpoint = null;
     this.#lockedId = null;
     this.#spawnQueue = [];
     this.#emitAll(true);
@@ -1479,13 +1584,17 @@ export class Sakura2002Engine {
     }
     this.#enemies = remaining;
 
-    // 波次清空后优雅进入下一波
+    // 波次清空后优雅进入下一波并自动落盘波次检查点
     if (this.#spawnQueue.length === 0 && this.#enemies.length === 0) {
       this.#waveClearBuffer += dt;
       if (this.#waveClearBuffer >= 0.85) {
         const clearBonus = Math.min(1800, this.#wave * 150);
         this.#addScore(clearBonus);
         this.#prepareWave(this.#wave + 1);
+        this.#waveCheckpoint = this.#buildCheckpointSnapshot();
+        if (this.#waveCheckpoint) {
+          this.#callbacks.onCheckpoint?.(this.#waveCheckpoint);
+        }
         this.#emitAll(true);
       }
     }

@@ -1,0 +1,296 @@
+:host {
+  display: contents;
+}
+
+.save-shell {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yk-space-5);
+  color: var(--yk-color-ink);
+}
+
+.save-lead {
+  margin: 0;
+  font-size: var(--yk-text-sm);
+  line-height: var(--yk-leading-normal);
+  color: var(--yk-color-ink-muted);
+}
+
+.storage-warn {
+  padding: var(--yk-space-2-5) var(--yk-space-3-5);
+  border: 1px solid color-mix(in srgb, var(--yk-color-warn) 42%, var(--yk-color-border));
+  border-radius: var(--yk-radius-md);
+  background: var(--yk-color-warn-soft);
+  color: var(--yk-color-ink);
+  font-size: var(--yk-text-sm);
+  line-height: var(--yk-leading-normal);
+}
+
+.storage-warn[hidden] {
+  display: none;
+}
+
+.save-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yk-space-3);
+}
+
+.sec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--yk-space-3);
+  flex-wrap: wrap;
+}
+
+.sec-title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--yk-space-2);
+}
+
+.sec-title {
+  margin: 0;
+  font-family: var(--yk-font-serif);
+  font-size: var(--yk-text-base);
+  font-weight: 700;
+  color: var(--yk-color-ink);
+}
+
+/* ===== 本地存档槽位列表 ===== */
+.slots-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yk-space-2-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.slot-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--yk-space-3);
+  padding: var(--yk-space-3) var(--yk-space-3-5);
+  border: 1px solid var(--yk-color-border);
+  border-radius: var(--yk-radius-md);
+  background: var(--yk-color-surface-subtle);
+  transition: border-color var(--yk-dur-fast) var(--yk-ease-out);
+}
+
+.slot-row.is-active-game {
+  border-color: color-mix(in srgb, var(--yk-color-primary) 52%, var(--yk-color-border));
+  background: color-mix(in srgb, var(--yk-color-primary-soft) 42%, var(--yk-color-surface));
+}
+
+.slot-main {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--yk-space-3);
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.slot-icon {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--yk-radius-sm);
+  border: 1px solid var(--yk-color-border);
+  background: var(--yk-color-surface);
+  color: var(--yk-color-primary-strong);
+}
+
+.slot-info {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yk-space-1);
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.slot-title-row {
+  display: flex;
+  align-items: center;
+  gap: var(--yk-space-1-5);
+  flex-wrap: wrap;
+}
+
+.slot-title {
+  font-size: var(--yk-text-md);
+  font-weight: 700;
+  color: var(--yk-color-ink);
+}
+
+.slot-summary {
+  margin: 0;
+  font-size: var(--yk-text-sm);
+  color: var(--yk-color-ink-muted);
+  line-height: var(--yk-leading-normal);
+}
+
+.slot-time {
+  font-size: var(--yk-text-xs);
+  color: var(--yk-color-ink-faint);
+}
+
+.slot-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--yk-space-1-5);
+  flex: none;
+  flex-wrap: wrap;
+}
+
+/* ===== 导出动作带 ===== */
+.export-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--yk-space-2-5);
+  flex-wrap: wrap;
+}
+
+.export-fallback {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yk-space-1-5);
+  padding: var(--yk-space-3);
+  border: 1px solid var(--yk-color-border);
+  border-radius: var(--yk-radius-md);
+  background: var(--yk-color-surface-subtle);
+}
+
+.export-fallback[hidden] {
+  display: none;
+}
+
+.export-fallback-label {
+  font-size: var(--yk-text-xs);
+  font-weight: 600;
+  color: var(--yk-color-ink-muted);
+}
+
+/* ===== 导入区 ===== */
+.import-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yk-space-2-5);
+  padding: var(--yk-space-3-5);
+  border: 1px solid var(--yk-color-border);
+  border-radius: var(--yk-radius-md);
+  background: var(--yk-color-surface-subtle);
+}
+
+.import-file-input {
+  display: none;
+}
+
+.import-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--yk-space-2-5);
+  flex-wrap: wrap;
+}
+
+.import-tools-left,
+.import-tools-right {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--yk-space-2);
+  flex-wrap: wrap;
+}
+
+.import-status {
+  padding: var(--yk-space-2-5) var(--yk-space-3);
+  border-radius: var(--yk-radius-sm);
+  font-size: var(--yk-text-sm);
+  line-height: var(--yk-leading-normal);
+}
+
+.import-status[hidden] {
+  display: none;
+}
+
+.import-status.is-error {
+  border: 1px solid color-mix(in srgb, var(--yk-color-danger) 42%, var(--yk-color-border));
+  background: var(--yk-color-danger-soft);
+  color: var(--yk-color-danger);
+}
+
+.import-status.is-ok {
+  border: 1px solid color-mix(in srgb, var(--yk-color-success) 42%, var(--yk-color-border));
+  background: var(--yk-color-success-soft);
+  color: var(--yk-color-ink);
+}
+
+.import-preview-title {
+  margin: 0 0 var(--yk-space-1-5);
+  font-size: var(--yk-text-sm);
+  font-weight: 700;
+  color: var(--yk-color-success);
+}
+
+.import-preview-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yk-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.import-preview-item {
+  display: flex;
+  align-items: center;
+  gap: var(--yk-space-2);
+  font-size: var(--yk-text-xs);
+  color: var(--yk-color-ink-muted);
+  flex-wrap: wrap;
+}
+
+.import-preview-name {
+  font-weight: 700;
+  color: var(--yk-color-ink);
+}
+
+.import-mode-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--yk-space-3);
+  flex-wrap: wrap;
+  padding-top: var(--yk-space-1);
+}
+
+.import-mode-row[hidden] {
+  display: none;
+}
+
+.import-mode-group {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--yk-space-2);
+  flex-wrap: wrap;
+}
+
+.import-mode-label {
+  font-size: var(--yk-text-sm);
+  font-weight: 600;
+  color: var(--yk-color-ink-muted);
+}
+
+@media (max-width: 640px) {
+  .slot-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .slot-actions {
+    justify-content: flex-end;
+  }
+}

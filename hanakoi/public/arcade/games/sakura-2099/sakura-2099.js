@@ -10,6 +10,14 @@ import { YukilogElement, defineElement, loadStyleSheet } from '../../../../share
 import { html, renderInto } from '../../../../shared/core/html.js';
 import { ARCADE_2099_COPY } from '../../../../shared/copy/arcade-2099.js';
 import { toast } from '../../../../shared/components/toast.js';
+import {
+  clearGameSaveSlot,
+  getGameMuted,
+  getGameSaveSlot,
+  setGameMuted,
+  setGameSaveSlot,
+  validateGameSlot,
+} from '../../saves.js';
 import { SynthAudio2099 } from './audio.js';
 import { computeBuildStats, findCard2099, findRelic2099 } from './cards.js';
 import { Sakura2099Engine } from './engine.js';
@@ -91,8 +99,40 @@ export class YukilogGame2099 extends YukilogElement {
     this.#audio.destroy();
   }
 
+  /** 公共插件接口：导出当前波次/抽卡检查点存档。 */
+  exportSave() {
+    return this.#engine?.exportSnapshot?.() || null;
+  }
+
+  /** 公共插件接口：热加载并恢复一份已校验的波次/抽卡检查点。 */
+  importSave(rawSlot) {
+    const slot = validateGameSlot('2099', rawSlot);
+    if (!slot || !this.#engine) return false;
+    this.#lastWeaponId = findWeapon2099(slot.weaponId).id;
+    this.#prevStatSig.clear();
+    this.#renderedBuildSig = '';
+    this.#renderedStatsWeapon = '';
+    this.#previewStats = null;
+
+    const selectEl = this.$('#weapon-select-overlay');
+    if (selectEl) selectEl.hidden = true;
+    this.$('#arena-canvas-wrap')?.classList.remove('is-overdrive');
+    this.#renderGameOver(null);
+
+    const seg = this.$('#seg-target');
+    if (seg && slot.targetMode) seg.value = slot.targetMode;
+
+    this.#syncCanvasSize();
+    const ok = this.#engine.restoreSnapshot(slot);
+    if (ok) {
+      setGameSaveSlot('2099', 'endless', this.#engine.exportSnapshot() || slot);
+    }
+    return ok;
+  }
+
   restart() {
-    this.#engine?.stop();
+    clearGameSaveSlot('2099', 'endless');
+    this.#engine?.resetToIdle();
     this.#previewStats = null;
     this.#showWeaponSelect();
     this.$('#arena-canvas-wrap')?.classList.remove('is-overdrive');
@@ -154,15 +194,21 @@ export class YukilogGame2099 extends YukilogElement {
   }
 
   #toggleMute() {
-    const c = ARCADE_2099_COPY;
-    const audioBtn = this.$('#btn-audio');
     const nextMuted = !this.#audio.muted;
     this.#audio.setMuted(nextMuted);
     if (!nextMuted) this.#audio.unlock();
+    setGameMuted('2099', nextMuted);
+    this.#syncAudioButton();
+  }
+
+  #syncAudioButton() {
+    const c = ARCADE_2099_COPY;
+    const muted = this.#audio.muted;
+    const audioBtn = this.$('#btn-audio');
     if (audioBtn) {
-      audioBtn.classList.toggle('is-muted', nextMuted);
-      audioBtn.setAttribute('data-tip', nextMuted ? c.audioOffTip : c.audioOnTip);
-      audioBtn.setAttribute('aria-label', nextMuted ? c.audioOffTip : c.audioOnTip);
+      audioBtn.classList.toggle('is-muted', muted);
+      audioBtn.setAttribute('data-tip', muted ? c.audioOffTip : c.audioOnTip);
+      audioBtn.setAttribute('aria-label', muted ? c.audioOffTip : c.audioOnTip);
     }
   }
 
@@ -768,6 +814,9 @@ export class YukilogGame2099 extends YukilogElement {
       );
     }
 
+    this.#audio.setMuted(getGameMuted('2099'));
+    this.#syncAudioButton();
+
     const canvas = this.$('#arena-canvas');
     const wrap = this.$('#arena-canvas-wrap');
     if (canvas) {
@@ -778,7 +827,11 @@ export class YukilogGame2099 extends YukilogElement {
           onHubState: (state) => this.emit('arcade-state', state),
           onUiTick: (snap) => this.#onUiTick(snap),
           onDraftChange: (draft) => this.#renderDraft(draft),
+          onCheckpoint: (snap) => {
+            if (snap) setGameSaveSlot('2099', 'endless', snap);
+          },
           onGameOver: (state, recap) => {
+            clearGameSaveSlot('2099', 'endless');
             this.#renderGameOver(state, recap);
             this.emit('arcade-gameover', state);
           },
@@ -835,7 +888,12 @@ export class YukilogGame2099 extends YukilogElement {
 
     this.$('#btn-audio')?.addEventListener('click', () => this.#toggleMute(), opts);
 
-    this.emit('arcade-state', this.getState());
+    const saved = getGameSaveSlot('2099', 'endless');
+    if (saved && this.#engine) {
+      this.importSave(saved);
+    } else {
+      this.emit('arcade-state', this.getState());
+    }
   }
 }
 
