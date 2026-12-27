@@ -1035,7 +1035,7 @@ export class YukilogGame1999 extends YukilogElement {
     for (let i = 0; i < this.#cells.length; i += 1) {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'cell is-hidden';
+      btn.className = 'cell is-covered';
       btn.dataset.idx = String(i);
       frag.appendChild(btn);
       this.#cellEls.push(btn);
@@ -1118,8 +1118,8 @@ export class YukilogGame1999 extends YukilogElement {
 
     el.className =
       cell.mark > 0
-        ? `cell is-hidden is-marked mark-${cell.mark}${markReady ? ' is-mark-ready' : ''}`
-        : 'cell is-hidden';
+        ? `cell is-covered is-marked mark-${cell.mark}${markReady ? ' is-mark-ready' : ''}`
+        : 'cell is-covered';
     el.setAttribute('aria-label', c.cellAriaHidden(row1, col1, cell.mark));
     if (cell.mark > 0) {
       renderInto(

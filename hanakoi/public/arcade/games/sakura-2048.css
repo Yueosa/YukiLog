@@ -46,30 +46,30 @@ yukilog-badge {
   border: 1px solid color-mix(in srgb, var(--yk-color-primary) 26%, var(--yk-color-hero-glass-border));
   background:
     radial-gradient(
-      ellipse 68% 46% at 50% 8%,
-      color-mix(in srgb, var(--yk-color-accent) 20%, transparent) 0%,
+      ellipse 72% 52% at 50% 6%,
+      color-mix(in srgb, var(--yk-color-primary) 34%, transparent) 0%,
       transparent 72%
     ),
     radial-gradient(
-      ellipse 52% 44% at 16% 26%,
-      color-mix(in srgb, var(--yk-color-primary) 22%, transparent) 0%,
+      ellipse 58% 48% at 14% 24%,
+      color-mix(in srgb, var(--yk-color-primary) 30%, transparent) 0%,
       transparent 74%
     ),
     radial-gradient(
-      ellipse 56% 48% at 86% 78%,
-      color-mix(in srgb, var(--yk-color-secondary) 22%, transparent) 0%,
+      ellipse 60% 52% at 86% 78%,
+      color-mix(in srgb, var(--yk-color-secondary) 32%, transparent) 0%,
       transparent 74%
     ),
     radial-gradient(
-      circle at 50% 54%,
-      color-mix(in srgb, var(--yk-color-primary-strong) 14%, transparent) 0%,
-      transparent 56%
+      circle at 52% 52%,
+      color-mix(in srgb, var(--yk-color-accent) 18%, transparent) 0%,
+      transparent 60%
     ),
     linear-gradient(
-      172deg,
-      var(--yk-color-hero-bg-top) 0%,
-      color-mix(in srgb, var(--yk-color-hero-bg-top) 48%, var(--yk-color-hero-bg-bottom)) 48%,
-      var(--yk-color-hero-bg-bottom) 100%
+      168deg,
+      color-mix(in srgb, var(--yk-color-primary-strong) 30%, var(--yk-color-hero-bg-top)) 0%,
+      var(--yk-color-hero-bg-top) 54%,
+      color-mix(in srgb, var(--yk-color-accent) 16%, var(--yk-color-hero-bg-bottom)) 100%
     );
   box-shadow:
     inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 14%, transparent),
@@ -410,11 +410,11 @@ yukilog-badge {
   width: var(--board-w);
   padding: var(--yk-space-3);
   border-radius: var(--yk-radius-lg);
-  border: 1px solid color-mix(in srgb, var(--yk-color-primary) 26%, var(--yk-color-hero-glass-border));
+  border: 1px solid color-mix(in srgb, var(--yk-color-primary) 42%, var(--yk-color-hero-glass-border));
   background: linear-gradient(
     148deg,
-    color-mix(in srgb, var(--yk-color-hero-glass) 88%, var(--yk-color-sidebar-surface)) 0%,
-    color-mix(in srgb, var(--yk-color-hero-glass) 96%, var(--yk-color-hero-bg-bottom)) 100%
+    color-mix(in srgb, var(--yk-color-primary) 16%, var(--yk-color-hero-bg-top)) 0%,
+    color-mix(in srgb, var(--yk-color-secondary) 12%, var(--yk-color-hero-bg-top)) 100%
   );
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
@@ -531,13 +531,15 @@ yukilog-badge {
   min-width: 0;
   min-height: 0;
   border-radius: var(--yk-radius-sm);
-  border: 1px solid color-mix(in srgb, var(--yk-color-white) 7%, transparent);
+  border: 1px solid color-mix(in srgb, var(--yk-color-primary) 22%, transparent);
   background: linear-gradient(
     155deg,
-    color-mix(in srgb, var(--yk-color-hero-bg-bottom) 76%, var(--yk-color-sidebar-surface)) 0%,
-    color-mix(in srgb, var(--yk-color-hero-bg-top) 62%, var(--yk-color-hero-glass)) 100%
+    color-mix(in srgb, var(--yk-color-primary) 14%, var(--yk-color-hero-bg-top)) 0%,
+    color-mix(in srgb, var(--yk-color-white) 8%, var(--yk-color-hero-bg-top)) 100%
   );
-  box-shadow: inset 0 2px 6px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 64%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 12%, transparent),
+    inset 0 -2px 5px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 28%, transparent);
 }
 
 .board-shell[data-variant='4x4'] .cell,
@@ -678,101 +680,107 @@ yukilog-badge {
   letter-spacing: -0.06em;
 }
 
-/* ===== 16 阶夜樱琉璃水晶色盘（彻底消灭 4096+ 撞衫！） ===== */
+/* ===== 16 阶灵动透亮夜樱水晶色盘（告别灰沉，呼应 2048.webp 发光玻璃砖！） ===== */
 
-/* 2 / 4：月白冰霜玻璃 */
+/* 2 / 4：月白冰晶 & 晴雾浅蓝（清爽灵动、一眼通透） */
 .tile-face[data-tile='2'] {
   background: linear-gradient(
     145deg,
-    color-mix(in srgb, var(--yk-color-primary-soft) 24%, var(--yk-color-sidebar-bg)),
-    color-mix(in srgb, var(--yk-color-primary-soft) 14%, var(--yk-color-hero-bg-top))
+    color-mix(in srgb, var(--yk-color-white) 88%, var(--yk-color-primary-soft)),
+    color-mix(in srgb, var(--yk-color-primary-soft) 92%, var(--yk-color-white))
   );
-  border-color: color-mix(in srgb, var(--yk-color-primary-soft) 34%, transparent);
-  color: var(--yk-color-ink-inverse);
-  text-shadow: 0 1px 6px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 68%, transparent);
+  border-color: color-mix(in srgb, var(--yk-color-white) 86%, var(--yk-color-primary));
+  color: var(--yk-color-on-primary);
+  text-shadow: 0 1px 0 color-mix(in srgb, var(--yk-color-white) 72%, transparent);
+  box-shadow:
+    inset 0 1px 0 var(--yk-color-white),
+    0 4px 12px color-mix(in srgb, var(--yk-color-primary) 22%, transparent);
 }
 
 .tile-face[data-tile='4'] {
   background: linear-gradient(
     145deg,
-    color-mix(in srgb, var(--yk-color-primary-soft) 42%, var(--yk-color-hero-bg-top)),
-    color-mix(in srgb, var(--yk-color-primary) 26%, var(--yk-color-hero-bg-top))
+    color-mix(in srgb, var(--yk-color-primary-soft) 66%, var(--yk-color-white)),
+    color-mix(in srgb, var(--yk-color-primary) 42%, var(--yk-color-white))
   );
-  border-color: color-mix(in srgb, var(--yk-color-primary-soft) 48%, transparent);
-  color: var(--yk-color-white);
-  text-shadow: 0 1px 6px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 60%, transparent);
+  border-color: color-mix(in srgb, var(--yk-color-primary) 68%, var(--yk-color-white));
+  color: var(--yk-color-on-primary);
+  text-shadow: 0 1px 0 color-mix(in srgb, var(--yk-color-white) 62%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 84%, transparent),
+    0 4px 14px color-mix(in srgb, var(--yk-color-primary) 28%, transparent);
 }
 
-/* 8 / 16：雾海冰蓝 */
+/* 8 / 16：澄空冰蓝 & 星海湛蓝 */
 .tile-face[data-tile='8'] {
   background: linear-gradient(
     145deg,
-    color-mix(in srgb, var(--yk-color-primary) 64%, var(--yk-color-hero-bg-top)),
-    color-mix(in srgb, var(--yk-color-primary-strong) 58%, var(--yk-color-hero-bg-bottom))
+    color-mix(in srgb, var(--yk-color-primary) 78%, var(--yk-color-white)),
+    var(--yk-color-primary)
   );
-  border-color: color-mix(in srgb, var(--yk-color-primary) 72%, var(--yk-color-white));
+  border-color: color-mix(in srgb, var(--yk-color-primary-soft) 72%, var(--yk-color-white));
   color: var(--yk-color-white);
-  text-shadow: 0 1px 8px color-mix(in srgb, var(--yk-color-on-primary) 64%, transparent);
+  text-shadow: 0 1px 6px color-mix(in srgb, var(--yk-color-on-primary) 54%, transparent);
   box-shadow:
-    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 44%, transparent),
-    0 4px 14px color-mix(in srgb, var(--yk-color-primary) 28%, transparent);
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 58%, transparent),
+    0 5px 16px color-mix(in srgb, var(--yk-color-primary) 36%, transparent);
 }
 
 .tile-face[data-tile='16'] {
   background: linear-gradient(
     145deg,
-    color-mix(in srgb, var(--yk-color-primary) 82%, var(--yk-color-white)),
-    color-mix(in srgb, var(--yk-color-primary-strong) 88%, var(--yk-color-hero-bg-top))
+    var(--yk-color-primary),
+    var(--yk-color-primary-strong)
   );
-  border-color: color-mix(in srgb, var(--yk-color-primary-soft) 72%, var(--yk-color-primary));
+  border-color: color-mix(in srgb, var(--yk-color-primary) 68%, var(--yk-color-white));
   color: var(--yk-color-white);
-  text-shadow: 0 1px 8px color-mix(in srgb, var(--yk-color-on-primary) 72%, transparent);
+  text-shadow: 0 1px 8px color-mix(in srgb, var(--yk-color-on-primary) 64%, transparent);
   box-shadow:
-    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 48%, transparent),
-    0 6px 18px color-mix(in srgb, var(--yk-color-primary-strong) 40%, transparent);
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 52%, transparent),
+    0 6px 18px color-mix(in srgb, var(--yk-color-primary-strong) 44%, transparent);
 }
 
-/* 32 / 64 / 128：绯樱粉霞 */
+/* 32 / 64 / 128：清透樱粉 → 绯樱 → 紫霞（杜绝暗褐灰！） */
 .tile-face[data-tile='32'] {
   background: linear-gradient(
     145deg,
-    color-mix(in srgb, var(--yk-color-secondary) 56%, var(--yk-color-hero-bg-top)),
-    color-mix(in srgb, var(--yk-color-secondary-strong) 54%, var(--yk-color-hero-bg-bottom))
+    color-mix(in srgb, var(--yk-color-secondary-soft) 45%, var(--yk-color-hero-accent-glow)),
+    var(--yk-color-secondary)
   );
-  border-color: color-mix(in srgb, var(--yk-color-hero-accent-glow) 64%, transparent);
-  color: var(--yk-color-white);
-  text-shadow: 0 1px 8px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 66%, transparent);
+  border-color: color-mix(in srgb, var(--yk-color-secondary-soft) 76%, var(--yk-color-white));
+  color: var(--yk-color-on-primary);
+  text-shadow: 0 1px 0 color-mix(in srgb, var(--yk-color-white) 54%, transparent);
   box-shadow:
-    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 44%, transparent),
-    0 6px 16px color-mix(in srgb, var(--yk-color-secondary) 32%, transparent);
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 68%, transparent),
+    0 6px 16px color-mix(in srgb, var(--yk-color-secondary) 36%, transparent);
 }
 
 .tile-face[data-tile='64'] {
   background: linear-gradient(
     145deg,
-    color-mix(in srgb, var(--yk-color-hero-accent-glow) 82%, var(--yk-color-secondary)),
-    color-mix(in srgb, var(--yk-color-secondary-strong) 88%, var(--yk-color-hero-bg-top))
+    var(--yk-color-hero-accent-glow),
+    var(--yk-color-secondary-strong)
   );
-  border-color: color-mix(in srgb, var(--yk-color-secondary-soft) 68%, var(--yk-color-secondary));
+  border-color: color-mix(in srgb, var(--yk-color-secondary-soft) 74%, var(--yk-color-white));
   color: var(--yk-color-white);
-  text-shadow: 0 1px 9px color-mix(in srgb, var(--yk-color-on-primary) 64%, transparent);
+  text-shadow: 0 1px 8px color-mix(in srgb, var(--yk-color-on-primary) 54%, transparent);
   box-shadow:
-    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 52%, transparent),
-    0 6px 20px color-mix(in srgb, var(--yk-color-secondary-strong) 44%, transparent);
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 58%, transparent),
+    0 6px 20px color-mix(in srgb, var(--yk-color-secondary-strong) 46%, transparent);
 }
 
 .tile-face[data-tile='128'] {
   background: linear-gradient(
     142deg,
-    var(--yk-color-secondary-strong) 0%,
-    color-mix(in srgb, var(--yk-color-secondary-strong) 68%, var(--yk-color-accent-strong)) 100%
+    color-mix(in srgb, var(--yk-color-secondary) 46%, var(--yk-color-accent)) 0%,
+    var(--yk-color-accent) 100%
   );
-  border-color: color-mix(in srgb, var(--yk-color-hero-accent-glow) 82%, var(--yk-color-white));
+  border-color: color-mix(in srgb, var(--yk-color-hero-accent-glow) 78%, var(--yk-color-white));
   color: var(--yk-color-white);
-  text-shadow: 0 1px 10px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 68%, transparent);
+  text-shadow: 0 1px 10px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 60%, transparent);
   box-shadow:
-    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 52%, transparent),
-    0 0 18px color-mix(in srgb, var(--yk-color-secondary-strong) 56%, transparent);
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 54%, transparent),
+    0 0 20px color-mix(in srgb, var(--yk-color-accent) 52%, transparent);
 }
 
 /* 256 / 512 / 1024 / 2048：灼樱流金发光 */

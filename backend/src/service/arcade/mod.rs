@@ -526,7 +526,7 @@ mod tests {
         let plugin = find_plugin(GAME_2048).expect("2048 plugin must be registered");
         assert_eq!(plugin.id(), "2048");
         assert_eq!(plugin.name(), "夜樱 2048");
-        assert_eq!(plugin.subtitle(), "8×8 扩展棋盘 · Z 键单步撤回");
+        assert_eq!(plugin.subtitle(), "8×8 / 4×4 滑块合并 · Z 键撤回");
         assert_eq!(plugin.tag(), "益智");
         assert_eq!(plugin.default_variant(), "8x8");
         assert_eq!(plugin.variants(), &["8x8", "4x4"]);
@@ -535,26 +535,20 @@ mod tests {
         let plugin_1999 = find_plugin(sakura_1999::GAME_1999).expect("1999 plugin must be registered");
         assert_eq!(plugin_1999.id(), "1999");
         assert_eq!(plugin_1999.name(), "夜樱 1999");
-        assert_eq!(
-            plugin_1999.subtitle(),
-            "星图魔物扫雷 · 升级推理收服 5 阶星灵"
-        );
-        assert_eq!(plugin_1999.tag(), "逻辑推理");
+        assert_eq!(plugin_1999.subtitle(), "等级扫雷 · 打怪升级清空棋盘");
+        assert_eq!(plugin_1999.tag(), "扫雷");
         assert_eq!(plugin_1999.default_variant(), "classic");
         assert_eq!(plugin_1999.variants(), &["classic", "expert"]);
-        assert_eq!(plugin_1999.score_label(), "星辉");
+        assert_eq!(plugin_1999.score_label(), "得分");
 
         let plugin_2002 = find_plugin(sakura_2002::GAME_2002).expect("2002 plugin must be registered");
         assert_eq!(plugin_2002.id(), "2002");
         assert_eq!(plugin_2002.name(), "夜樱 2002");
-        assert_eq!(
-            plugin_2002.subtitle(),
-            "终端星流打字防线 · 极客命令与星海词库"
-        );
-        assert_eq!(plugin_2002.tag(), "键盘竞速");
+        assert_eq!(plugin_2002.subtitle(), "打字防线 · 敲字击落来袭目标");
+        assert_eq!(plugin_2002.tag(), "打字");
         assert_eq!(plugin_2002.default_variant(), "geek");
         assert_eq!(plugin_2002.variants(), &["geek", "starlight"]);
-        assert_eq!(plugin_2002.score_label(), "战绩");
+        assert_eq!(plugin_2002.score_label(), "得分");
 
         let err = find_plugin("unknown-game").err().expect("unknown game must fail");
         assert!(matches!(err, AppError::NotFound));

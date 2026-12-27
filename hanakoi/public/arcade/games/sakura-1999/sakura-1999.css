@@ -222,7 +222,7 @@ yukilog-badge {
 }
 
 /* 未翻开星格：夜航深蓝立体星晶玻璃 */
-.cell.is-hidden {
+.cell.is-covered {
   border-color: color-mix(in srgb, var(--yk-color-primary) 34%, var(--yk-color-hero-glass-border));
   background:
     radial-gradient(
@@ -240,7 +240,7 @@ yukilog-badge {
     inset 0 -2px 0 color-mix(in srgb, var(--yk-color-hero-bg-bottom) 74%, transparent);
 }
 
-.cell.is-hidden::after {
+.cell.is-covered::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -255,7 +255,7 @@ yukilog-badge {
   transition: opacity var(--yk-dur-fast) var(--yk-ease-out);
 }
 
-.cell.is-hidden:hover {
+.cell.is-covered:hover {
   border-color: color-mix(in srgb, var(--yk-color-highlight) 58%, var(--yk-color-primary));
   background:
     radial-gradient(
@@ -274,11 +274,11 @@ yukilog-badge {
     inset 0 -2px 0 color-mix(in srgb, var(--yk-color-hero-bg-bottom) 52%, transparent);
 }
 
-.cell.is-hidden:hover::after {
+.cell.is-covered:hover::after {
   opacity: 1;
 }
 
-.cell.is-hidden.is-peek {
+.cell.is-covered.is-peek {
   border-color: color-mix(in srgb, var(--yk-color-highlight) 72%, var(--yk-color-primary));
   box-shadow:
     0 0 0 1px color-mix(in srgb, var(--yk-color-highlight) 48%, transparent),
@@ -412,7 +412,7 @@ yukilog-badge {
 }
 
 /* ===== 星印标记格（未翻开 + 玩家标注 Lv.1–5） ===== */
-.cell.is-hidden.is-marked {
+.cell.is-covered.is-marked {
   border-style: dashed;
 }
 
@@ -459,7 +459,7 @@ yukilog-badge {
 }
 
 /* 升级达标星印点亮态（mark <= heroLevel）：流金翡翠星框 + 鲜明立绘，一键直收 */
-.cell.is-hidden.is-marked.is-mark-ready {
+.cell.is-covered.is-marked.is-mark-ready {
   border-style: solid;
   border-color: color-mix(in srgb, var(--yk-color-highlight) 64%, var(--yk-color-success));
   background:
@@ -475,19 +475,19 @@ yukilog-badge {
     inset 0 0 8px color-mix(in srgb, var(--yk-color-highlight) 26%, transparent);
 }
 
-.cell.is-hidden.is-marked.is-mark-ready:hover {
+.cell.is-covered.is-marked.is-mark-ready:hover {
   border-color: var(--yk-color-highlight);
   box-shadow:
     0 0 14px color-mix(in srgb, var(--yk-color-success) 56%, transparent),
     inset 0 0 10px color-mix(in srgb, var(--yk-color-highlight) 36%, transparent);
 }
 
-.cell.is-hidden.is-marked.is-mark-ready .cell-mark-sprite {
+.cell.is-covered.is-marked.is-mark-ready .cell-mark-sprite {
   opacity: 0.94;
   filter: saturate(1.12);
 }
 
-.cell.is-hidden.is-marked.is-mark-ready .cell-mark-pip {
+.cell.is-covered.is-marked.is-mark-ready .cell-mark-pip {
   background: linear-gradient(135deg, var(--yk-color-highlight), color-mix(in srgb, var(--yk-color-success) 48%, var(--yk-color-white)));
   color: var(--yk-color-hero-bg-bottom);
 }

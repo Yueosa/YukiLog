@@ -498,7 +498,7 @@ mod tests {
             res.into_body().collect().await.unwrap().to_bytes().to_vec(),
         )
         .unwrap();
-        assert!(body.contains("夜航电玩厅"));
+        assert!(body.contains("游戏厅"));
         assert!(body.contains(r#"href="/arcade?render_preference=spa""#));
         assert!(body.contains(r#"href="/""#));
         assert!(body.contains(r#"href="/404""#));
@@ -520,7 +520,7 @@ mod tests {
             res.into_body().collect().await.unwrap().to_bytes().to_vec(),
         )
         .unwrap();
-        assert!(body.contains("夜航电玩厅"));
+        assert!(body.contains("游戏厅"));
 
         // 4. GET /api/public/arcade/unknown/scores → 404 JSON
         let peer_a = ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 40001)));

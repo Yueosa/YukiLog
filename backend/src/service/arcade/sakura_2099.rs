@@ -61,7 +61,7 @@ impl ArcadeGamePlugin for Sakura2099Plugin {
     }
 
     fn subtitle(&self) -> &'static str {
-        "星轨自动防线 · 6 大武器与跨界遗物构筑"
+        "自动炮台打怪 · 过关抽卡升级"
     }
 
     fn tag(&self) -> &'static str {
@@ -77,7 +77,7 @@ impl ArcadeGamePlugin for Sakura2099Plugin {
     }
 
     fn score_label(&self) -> &'static str {
-        "战绩"
+        "得分"
     }
 
     fn validate_payload(

@@ -207,12 +207,10 @@ pub(super) fn page(
 
 /// 书简版电玩厅暖心纸面说明（用于 `/arcade?ssr=1` 或爬虫访问，引导切入沉浸版游玩）。
 pub(super) fn render_arcade_page(site: &SiteView, uri: &Uri) -> Result<Html<String>, AppError> {
-    let mut meta = PageMeta::new(site, "夜航电玩厅", "/arcade").with_request_uri(uri);
-    meta.description =
-        "夜航电玩厅收录了站内可插拔小游戏与实时排行榜，切换至沉浸版即可开启完整交互体验。"
-            .to_owned();
+    let mut meta = PageMeta::new(site, "游戏厅", "/arcade").with_request_uri(uri);
+    meta.description = "站内小游戏合集与排行榜，切换至沉浸版即可游玩。".to_owned();
     let content = format!(
-        r#"<section class="not-found-paper"><p class="kicker">ARCADE · NIGHTFLIGHT</p><h1>夜航电玩厅</h1><p class="not-found-copy">这里收录了站内可插拔小游戏与实时排行榜。书简版主打零脚本轻阅读，交互机台与键盘操控需要在沉浸版中开启——点击下方按钮即可无缝切入完整电玩厅，也可以随时回到首页或 404 彩蛋页逛逛。</p><nav class="not-found-actions" aria-label="电玩厅导航"><a class="not-found-btn primary" href="{}">切换沉浸版游玩 ↗</a><a class="not-found-btn" href="/">回到首页</a><a class="not-found-btn" href="/404">前往 404 页</a></nav></section>"#,
+        r#"<section class="not-found-paper"><p class="kicker">ARCADE</p><h1>游戏厅</h1><p class="not-found-copy">这里放着几个站内小游戏和排行榜。书简版主打无脚本轻阅读，交互小游戏需要在沉浸版中打开——点击下方按钮即可切到沉浸版游玩，也可以返回首页逛逛。</p><nav class="not-found-actions" aria-label="游戏厅导航"><a class="not-found-btn primary" href="{}">切换沉浸版游玩 ↗</a><a class="not-found-btn" href="/">回到首页</a><a class="not-found-btn" href="/404">前往 404 页</a></nav></section>"#,
         escape_html(&meta.spa_switch_href),
     );
     page(site, &meta, &content)
@@ -430,7 +428,7 @@ mod tests {
         let site = test_site();
         let uri: Uri = "/arcade?game=2048&ssr=1".parse().unwrap();
         let Html(html) = render_arcade_page(&site, &uri).expect("render");
-        assert!(html.contains("夜航电玩厅"));
+        assert!(html.contains("游戏厅"));
         assert!(html.contains(r#"<link rel="canonical" href="https://blog.example.com/arcade">"#));
         assert!(
             html.contains(r#"href="/arcade?game=2048&amp;render_preference=spa""#)
