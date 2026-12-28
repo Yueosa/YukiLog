@@ -160,4 +160,28 @@ export const adminApi = Object.freeze({
   getSystemStatus: () => apiRequest('/api/admin/system/status'),
   checkSystemAlerts: () => apiRequest('/api/admin/system/check-alerts', { method: 'POST' }),
   putSystemThresholds: (body) => apiRequest('/api/admin/system/thresholds', { method: 'PUT', body }),
+
+  /* 游戏厅管理（上下架、排序、玩法说明与排行榜记录） */
+  listArcadeGames: () => apiRequest('/api/admin/arcade/games'),
+  updateArcadeGame: (game, body) =>
+    apiRequest(`/api/admin/arcade/games/${encodeURIComponent(game)}`, { method: 'PUT', body }),
+  clearArcadeGameScores: (game, variant = null) =>
+    apiRequest(`/api/admin/arcade/games/${encodeURIComponent(game)}/clear-scores`, {
+      method: 'POST',
+      body: variant && variant !== 'all' ? { variant } : {},
+    }),
+  listArcadeScores: (params = {}) => {
+    const sp = new URLSearchParams();
+    if (params.game && params.game !== 'all') sp.set('game', params.game);
+    if (params.variant && params.variant !== 'all') sp.set('variant', params.variant);
+    if (params.q && String(params.q).trim()) sp.set('q', String(params.q).trim());
+    if (params.sort) sp.set('sort', params.sort);
+    if (params.page && Number(params.page) > 1) sp.set('page', String(params.page));
+    if (params.pageSize) sp.set('pageSize', String(params.pageSize));
+    const qs = sp.toString();
+    return apiRequest(`/api/admin/arcade/scores${qs ? `?${qs}` : ''}`);
+  },
+  deleteArcadeScore: (id) => apiRequest(`/api/admin/arcade/scores/${id}`, { method: 'DELETE' }),
+  batchDeleteArcadeScores: (ids) =>
+    apiRequest('/api/admin/arcade/scores/batch-delete', { method: 'POST', body: { ids } }),
 });

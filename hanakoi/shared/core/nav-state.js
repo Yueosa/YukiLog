@@ -58,6 +58,8 @@ export function describeHashOrigin(rawHash = window.location.hash) {
       return params.get('tab') === 'external' ? o.mediaExternal : o.media;
     case 'friends':
       return o.friends;
+    case 'arcade':
+      return o.arcade;
     case 'notifications':
       return o.notifications;
     case 'subscriptions':

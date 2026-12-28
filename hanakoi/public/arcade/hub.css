@@ -891,7 +891,8 @@
   justify-self: end;
 }
 
-#btn-game-undo[hidden] {
+#btn-game-undo[hidden],
+#btn-open-guide[hidden] {
   display: none;
 }
 
@@ -1128,6 +1129,22 @@
 
 .retry-slot {
   margin-top: var(--yk-space-2-5);
+}
+
+/* ===== 玩法与制作说明抽屉（消费后台编辑的 LianMarkup 正文） ===== */
+.guide-drawer-content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yk-space-5);
+}
+
+.guide-play-wrap {
+  padding-top: var(--yk-space-3);
+  border-top: 1px solid var(--yk-color-border);
+}
+
+.guide-play-wrap[hidden] {
+  display: none;
 }
 
 /* ===== 响应式适配 ===== */
