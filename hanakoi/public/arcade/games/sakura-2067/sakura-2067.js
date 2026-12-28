@@ -1664,6 +1664,7 @@ export class YukilogGame2067 extends YukilogElement {
     const out = evaluateTapeOutput(this.#program, this.#cells);
     const tapeVal = this.$('#out-tape-val');
     const resWrap = this.$('#out-res-wrap');
+    const resLabel = this.$('#out-res-label');
     const resVal = this.$('#out-res-val');
     const haltBadge = this.$('#out-halt-badge');
 
@@ -1673,6 +1674,13 @@ export class YukilogGame2067 extends YukilogElement {
     if (resWrap && resVal) {
       const showRes = Boolean(finalOut && finalOut !== out.rawSlice);
       resWrap.hidden = !showRes;
+      if (resLabel) {
+        const label =
+          !out.matchedMapping && this.#program.outputMode === 'binary67'
+            ? c.outputBinaryLabel
+            : c.outputResultLabel;
+        resLabel.textContent = `→ ${label}`;
+      }
       resVal.textContent = finalOut;
     }
 
@@ -1786,7 +1794,7 @@ export class YukilogGame2067 extends YukilogElement {
               <span class="output-v" id="out-tape-val"></span>
             </span>
             <span class="output-seg" id="out-res-wrap" hidden>
-              <span class="output-k">→ ${c.outputResultLabel}</span>
+              <span class="output-k" id="out-res-label">→ ${c.outputResultLabel}</span>
               <span class="output-v is-accent" id="out-res-val"></span>
             </span>
             <yukilog-badge id="out-halt-badge" size="xs" tone="warn" hidden>${c.outputHaltedBadge}</yukilog-badge>
