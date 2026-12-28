@@ -223,14 +223,16 @@ pub async fn pulse(db: &DatabaseConnection) -> Result<PulseResponse, AppError> {
         });
     }
     for champ in crate::service::arcade::list_top_champions(db).await? {
+        let target_title = champ.display_title();
+        let target_url = champ.target_url();
         items.push(PulseItem {
             kind: "arcade",
             author: champ.nickname,
             avatar_url: String::new(),
             avatar_fallbacks: Vec::new(),
             is_owner: false,
-            target_title: champ.game_name.to_owned(),
-            target_url: format!("/arcade?game={}", champ.game_id),
+            target_title,
+            target_url,
             score: Some(champ.score),
             created_at: champ.created_at,
         });

@@ -76,6 +76,13 @@ impl ArcadeGamePlugin for Sakura2099Plugin {
         VARIANTS
     }
 
+    fn variant_label(&self, variant: &str) -> &'static str {
+        match variant {
+            "endless" => "闯关升级",
+            _ => "",
+        }
+    }
+
     fn score_label(&self) -> &'static str {
         "得分"
     }

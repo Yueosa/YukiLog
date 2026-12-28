@@ -224,13 +224,15 @@ pub(super) async fn load_pulse(state: &AppState, limit: usize) -> Result<Vec<Pul
         ));
     }
     for champ in crate::service::arcade::list_top_champions(&state.database).await? {
+        let target_title = champ.display_title();
+        let target_url = champ.target_url();
         dated.push((
             champ.created_at,
             PulseCard {
                 kind: "arcade",
                 author: champ.nickname,
-                target_title: champ.game_name.to_owned(),
-                target_url: format!("/arcade?game={}", champ.game_id),
+                target_title,
+                target_url,
                 score: Some(champ.score),
                 rel_time: rel_time(&champ.created_at),
             },
