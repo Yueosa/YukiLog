@@ -9,6 +9,8 @@
 }
 
 .stage-wrap {
+  --yk-2067-bubble-bottom: 50%;
+  --yk-2067-head-top: 70%;
   position: relative;
   flex: 1 1 auto;
   display: flex;
@@ -130,17 +132,16 @@
   }
 }
 
-/* ===== 星空中央本地实时时钟 + 正下方绝对固定的小恋轻语 ===== */
+/* ===== 星空中央本地实时时钟 ===== */
 .sky-center {
   position: absolute;
-  top: clamp(54px, 10%, 88px);
+  top: clamp(46px, 7.5%, 74px);
   left: var(--yk-space-4);
   right: var(--yk-space-4);
   z-index: calc(var(--yk-z-base) + 1);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--yk-space-2-5);
   pointer-events: none;
 }
 
@@ -186,34 +187,171 @@
   color: color-mix(in srgb, var(--yk-color-ink-inverse) 64%, transparent);
 }
 
-.fixed-whisper {
-  min-height: 36px;
-  display: flex;
+/* ===== 小恋头顶稳定对话气泡（不抖动，向下小三角指向小恋） ===== */
+.lya-bubble {
+  position: absolute;
+  left: 50%;
+  bottom: var(--yk-2067-bubble-bottom, 50%);
+  z-index: calc(var(--yk-z-base) + 2);
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  max-width: min(560px, 90vw);
+  max-width: min(520px, 88vw);
   padding: var(--yk-space-1-5) var(--yk-space-4);
   border-radius: var(--yk-radius-pill);
-  border: 1px solid color-mix(in srgb, var(--yk-color-secondary) 32%, var(--yk-color-border));
-  background: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 84%, transparent);
+  border: 1px solid color-mix(in srgb, var(--yk-color-secondary) 46%, var(--yk-color-border));
+  background: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 92%, var(--yk-color-hero-bg-top));
   color: var(--yk-color-white);
   font-size: var(--yk-text-sm);
+  font-weight: 600;
   line-height: var(--yk-leading-normal);
   text-align: center;
+  pointer-events: none;
   opacity: 0;
-  transform: translateY(-4px);
+  transform: translate(-50%, 6px);
   transition:
     opacity var(--yk-dur-normal) var(--yk-ease-out),
     transform var(--yk-dur-normal) var(--yk-ease-out);
 }
 
-.fixed-whisper.is-visible {
-  opacity: 1;
-  transform: translateY(0);
+.lya-bubble::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -6px;
+  width: 10px;
+  height: 10px;
+  transform: translateX(-50%) rotate(45deg);
+  border-right: 1px solid color-mix(in srgb, var(--yk-color-secondary) 46%, var(--yk-color-border));
+  border-bottom: 1px solid color-mix(in srgb, var(--yk-color-secondary) 46%, var(--yk-color-border));
+  background: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 92%, var(--yk-color-hero-bg-top));
 }
 
-.fixed-whisper.is-highlight {
+.lya-bubble.is-visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.lya-bubble.is-highlight {
+  border-color: color-mix(in srgb, var(--yk-color-highlight) 64%, transparent);
+  color: var(--yk-color-highlight);
+}
+
+.lya-bubble.is-highlight::after {
+  border-right-color: color-mix(in srgb, var(--yk-color-highlight) 64%, transparent);
+  border-bottom-color: color-mix(in srgb, var(--yk-color-highlight) 64%, transparent);
+}
+
+/* ===== 纸带正下方读写头指针（向上 ▲ 箭头直指当前脚下砖块） ===== */
+.head-pointer {
+  position: absolute;
+  left: 50%;
+  top: var(--yk-2067-head-top, 70%);
+  transform: translateX(-50%);
+  z-index: calc(var(--yk-z-base) + 2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: var(--yk-space-1-5);
+  max-width: min(680px, 92vw);
+  padding: var(--yk-space-1-5) var(--yk-space-3-5);
+  border-radius: var(--yk-radius-md);
+  border: 1px solid color-mix(in srgb, var(--yk-color-primary) 42%, var(--yk-color-border));
+  background: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 90%, var(--yk-color-hero-bg-top));
+  font-family: var(--yk-font-mono);
+  font-size: var(--yk-text-xs);
+  line-height: var(--yk-leading-tight);
+  color: var(--yk-color-ink-inverse);
+  pointer-events: none;
+}
+
+.head-pointer::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: -6px;
+  width: 10px;
+  height: 10px;
+  transform: translateX(-50%) rotate(45deg);
+  border-left: 1px solid color-mix(in srgb, var(--yk-color-primary) 42%, var(--yk-color-border));
+  border-top: 1px solid color-mix(in srgb, var(--yk-color-primary) 42%, var(--yk-color-border));
+  background: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 90%, var(--yk-color-hero-bg-top));
+}
+
+.head-pointer.is-halted {
   border-color: color-mix(in srgb, var(--yk-color-highlight) 58%, transparent);
+}
+
+.head-pointer.is-halted::before {
+  border-left-color: color-mix(in srgb, var(--yk-color-highlight) 58%, transparent);
+  border-top-color: color-mix(in srgb, var(--yk-color-highlight) 58%, transparent);
+}
+
+.hp-state {
+  padding: calc(var(--yk-space-1) / 2) var(--yk-space-2);
+  border-radius: var(--yk-radius-xs);
+  background: color-mix(in srgb, var(--yk-color-primary) 24%, transparent);
+  color: var(--yk-color-primary-soft);
+  font-weight: 700;
+}
+
+.hp-muted {
+  color: color-mix(in srgb, var(--yk-color-ink-inverse) 66%, transparent);
+}
+
+.hp-arrow,
+.hp-sep {
+  color: color-mix(in srgb, var(--yk-color-ink-inverse) 42%, transparent);
+}
+
+.hp-sym {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  padding: calc(var(--yk-space-1) / 2) var(--yk-space-1-5);
+  border-radius: var(--yk-radius-xs);
+  font-weight: 700;
+  color: var(--yk-color-white);
+  background: color-mix(in srgb, var(--yk-color-white) 14%, transparent);
+}
+
+.hp-sym.is-six {
+  background: color-mix(in srgb, var(--yk-color-secondary) 32%, transparent);
+  color: var(--yk-color-hero-accent-glow);
+}
+
+.hp-sym.is-seven {
+  background: color-mix(in srgb, var(--yk-color-primary) 34%, transparent);
+  color: var(--yk-color-primary-soft);
+}
+
+.hp-sym.is-blank {
+  background: color-mix(in srgb, var(--yk-color-white) 10%, transparent);
+  color: color-mix(in srgb, var(--yk-color-ink-inverse) 64%, transparent);
+}
+
+.hp-move {
+  font-weight: 700;
+  color: var(--yk-color-white);
+}
+
+.hp-move.is-right {
+  color: var(--yk-color-hero-accent-glow);
+}
+
+.hp-move.is-left {
+  color: var(--yk-color-primary-soft);
+}
+
+.hp-next {
+  font-weight: 700;
+  color: var(--yk-color-primary-soft);
+}
+
+.hp-halt {
+  font-weight: 700;
   color: var(--yk-color-highlight);
 }
 
@@ -329,20 +467,6 @@
 .space-keycap.is-halted {
   border-color: color-mix(in srgb, var(--yk-color-highlight) 68%, transparent);
   letter-spacing: 0.08em;
-}
-
-.space-keycap-dir {
-  font-size: var(--yk-text-xs);
-  letter-spacing: 0.04em;
-  padding: calc(var(--yk-space-1) / 2) var(--yk-space-2-5);
-  border-radius: var(--yk-radius-pill);
-  background: color-mix(in srgb, var(--yk-color-secondary) 26%, transparent);
-  color: var(--yk-color-hero-accent-glow);
-}
-
-.space-keycap-dir.is-left {
-  background: color-mix(in srgb, var(--yk-color-primary) 28%, transparent);
-  color: var(--yk-color-primary-soft);
 }
 
 @media (max-width: 820px) {

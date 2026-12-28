@@ -255,7 +255,7 @@
   align-items: flex-end;
   gap: var(--yk-space-1-5);
   overflow-x: auto;
-  padding-bottom: var(--yk-space-1);
+  padding: var(--yk-space-1) var(--yk-space-1) var(--yk-space-1-5);
 }
 
 .ws-mini-cell {

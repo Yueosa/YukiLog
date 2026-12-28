@@ -191,7 +191,7 @@ export class YukilogTuringWorkshop extends YukilogElement {
     const segBlank = this.$('#ws-seg-blank');
     if (segBlank) segBlank.value = d.defaultBlank === '6' || d.defaultBlank === '7' ? d.defaultBlank : '_';
     const segOut = this.$('#ws-seg-output-mode');
-    if (segOut) segOut.value = d.outputMode;
+    if (segOut) segOut.value = d.outputMode === 'none' || d.outputMode === 'unary7' ? d.outputMode : 'tape';
 
     const customWrap = this.$('#ws-custom-fields');
     if (customWrap) customWrap.hidden = d.tapeMode === 'random67';
@@ -292,13 +292,10 @@ export class YukilogTuringWorkshop extends YukilogElement {
     if (d.outputMode !== 'none') {
       const ev = evaluateTapeOutput(d, simMap);
       const rawTxt = ev.rawSlice || '_';
-      if (d.outputMode === 'binary67' && ev.rawSlice && /^[67]+$/.test(ev.rawSlice)) {
-        const bin = ev.rawSlice.replace(/6/g, '0').replace(/7/g, '1');
-        decodeSummary = `${rawTxt} (${bin}₂) → ${ev.decodedText}`;
-      } else if (ev.decodedText && ev.decodedText !== rawTxt) {
+      if (d.outputMode === 'unary7') {
         decodeSummary = `${rawTxt} → ${ev.decodedText}`;
       } else {
-        decodeSummary = rawTxt;
+        decodeSummary = `${ARCADE_2067_COPY.outputTapeLabel} ${rawTxt}`;
       }
     }
 
@@ -906,7 +903,6 @@ export class YukilogTuringWorkshop extends YukilogElement {
       segOut.options = [
         { value: 'none', label: c.outputModeNone },
         { value: 'tape', label: c.outputModeTape },
-        { value: 'binary67', label: c.outputModeBinary },
         { value: 'unary7', label: c.outputModeUnary },
       ];
       segOut.addEventListener(
