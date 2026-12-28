@@ -31,16 +31,16 @@ const SHADOW_RESET_SHEET = await loadStyleSheet(
 );
 
 /**
- * 全站 Shadow DOM / Light DOM 共享的动态光标隐藏样式表：
+ * 全站 Shadow DOM / Light DOM 共享的动态光标样式表：
  * CSS 规则来自独立外部文件 shared/tokens/cursor-hide.css（零 JS 内联 CSS 字符串），
- * 仅在公开沉浸版启用自定义 SVG 光标时注入，管理后台下保持完全空白零开销。
+ * 由共享 <yukilog-cursor> 在公开沉浸版与管理端启用硬件 SVG 光标时注入。
  */
 const CURSOR_OVERRIDE_SHEET = new CSSStyleSheet();
 const CURSOR_HIDE_CSS_URL = new URL('../tokens/cursor-hide.css', import.meta.url).href;
 let cursorHideCssText = null;
 let cursorHidePromise = null;
 
-/** 仅由公开沉浸版 <yukilog-cursor> 顶层预加载，管理后台零网络开销。 */
+/** 由共享 <yukilog-cursor> 顶层预加载，全站仅请求一次。 */
 export function preloadCursorHideCss() {
   if (cursorHideCssText !== null) return Promise.resolve(cursorHideCssText);
   cursorHidePromise ??= fetch(CURSOR_HIDE_CSS_URL)
