@@ -1,6 +1,7 @@
 /** 公开站互动版（?ssr=0）UI 文案字典。 */
 import { ARCADE_1999_COPY } from './arcade-1999.js';
 import { ARCADE_2002_COPY } from './arcade-2002.js';
+import { ARCADE_2067_COPY } from './arcade-2067.js';
 import { ARCADE_2099_COPY } from './arcade-2099.js';
 
 export const PUBLIC_COPY = Object.freeze({
@@ -80,7 +81,7 @@ export const PUBLIC_COPY = Object.freeze({
     pulseFriendVerb: '加入了友链',
     pulseArcadeVerb: '登顶',
     pulseArcadeSuffix: '榜首',
-    pulseArcadeScore: (score) => `${Number(score || 0).toLocaleString('en-US')} 分`,
+    pulseArcadeScore: (score, unit = '分') => `${Number(score || 0).toLocaleString('en-US')} ${unit || '分'}`,
     pulseEmpty: '还没有新动静。',
     pulseCommentArticle: (author, title) => `${author} 评论了《${title}》`,
     pulseCommentDynamic: (author) => `${author} 评论了一条动态`,
@@ -470,8 +471,9 @@ export const PUBLIC_COPY = Object.freeze({
     title: '游戏厅',
     subtitle: '挑个小游戏，歇一会儿。',
     totalGamesStat: (n) => `${n} 款游戏`,
-    topRecord: (nick, score) => `${nick} · ${score} 分`,
-    topRecordWithVariant: (variantLabel, nick, score) => `${variantLabel} · ${nick} · ${score} 分`,
+    topRecord: (nick, score, unit = '分') => `${nick} · ${score} ${unit || '分'}`,
+    topRecordWithVariant: (variantLabel, nick, score, unit = '分') =>
+      `${variantLabel} · ${nick} · ${score} ${unit || '分'}`,
     topRecordEmpty: '还没有记录',
     entriesStat: (n) => `${n} 条记录`,
     playBtn: '开始游玩',
@@ -500,16 +502,16 @@ export const PUBLIC_COPY = Object.freeze({
     submitPlayFirstHint: '进入游戏并获得分数后，即可在此提交成绩。',
     submitPlayNowBtn: '开始游玩',
     runSummaryIdle: '获得有效分数后即可提交成绩',
-    submittedFeedback: (rank, score) => `已上榜，当前第 #${rank} 名（${score} 分）`,
-    submittedImprovedFeedback: (rank, score, prev) =>
-      `刷新记录！超过旧成绩（${prev} 分），当前第 #${rank} 名（${score} 分）`,
-    submittedKeptBestFeedback: (rank, best) =>
-      `未超过最高分，已保留原记录第 #${rank} 名（${best} 分）`,
+    submittedFeedback: (rank, score, unit = '分') => `已上榜，当前第 #${rank} 名（${score} ${unit || '分'}）`,
+    submittedImprovedFeedback: (rank, score, prev, unit = '分') =>
+      `刷新记录！超过旧成绩（${prev} ${unit || '分'}），当前第 #${rank} 名（${score} ${unit || '分'}）`,
+    submittedKeptBestFeedback: (rank, best, unit = '分') =>
+      `未超过最高记录，已保留原记录第 #${rank} 名（${best} ${unit || '分'}）`,
     submittedToast: (rank) => `已上榜，当前第 #${rank} 名`,
-    submittedImprovedToast: (rank, prev) =>
-      `刷新记录！已覆盖旧成绩（${prev} 分），当前第 #${rank} 名`,
-    submittedKeptBestToast: (rank, best) =>
-      `未超过历史最高分（${best} 分），已保留原第 #${rank} 名`,
+    submittedImprovedToast: (rank, prev, unit = '分') =>
+      `刷新记录！已覆盖旧成绩（${prev} ${unit || '分'}），当前第 #${rank} 名`,
+    submittedKeptBestToast: (rank, best, unit = '分') =>
+      `未超过历史最高记录（${best} ${unit || '分'}），已保留原第 #${rank} 名`,
     nicknameRequiredToast: '请先输入昵称再提交成绩',
     scoreZeroToast: '还没有得分，先玩几步再提交吧',
     rankLabel: (rank) => `#${rank}`,
@@ -541,7 +543,7 @@ export const PUBLIC_COPY = Object.freeze({
       slotDeletedToast: (title) => `已清除《${title}》的本地存档`,
       clearAllBtn: '清空全部',
       clearAllTitle: '清空全部本地存档？',
-      clearAllMessage: '这会清除当前浏览器里全部 4 款游戏的进行中进度（已提交到全站排行榜的成绩不受影响）。',
+      clearAllMessage: '这会清除当前浏览器里全部游戏的进行中进度（已提交到全站排行榜的成绩不受影响）。',
       clearAllConfirm: '确认清空',
       clearAllDoneToast: '已清空全部本地存档',
       exportHeading: '导出存档',
@@ -602,6 +604,7 @@ export const PUBLIC_COPY = Object.freeze({
       sakura2099: ARCADE_2099_COPY,
       sakura1999: ARCADE_1999_COPY,
       sakura2002: ARCADE_2002_COPY,
+      sakura2067: ARCADE_2067_COPY,
     }),
   }),
   footer: Object.freeze({

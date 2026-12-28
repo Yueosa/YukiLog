@@ -289,6 +289,8 @@ pub struct PulseItem {
     pub target_url: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub score: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub score_unit: Option<&'static str>,
     pub created_at: DateTime<FixedOffset>,
 }
 

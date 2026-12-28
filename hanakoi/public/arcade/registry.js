@@ -32,6 +32,7 @@ const copy2048 = PUBLIC_COPY.arcade.games.sakura2048;
 const copy2099 = PUBLIC_COPY.arcade.games.sakura2099;
 const copy1999 = PUBLIC_COPY.arcade.games.sakura1999;
 const copy2002 = PUBLIC_COPY.arcade.games.sakura2002;
+const copy2067 = PUBLIC_COPY.arcade.games.sakura2067;
 
 function weaponLabel2099(weaponId) {
   return copy2099.weapons?.[weaponId]?.shortName || copy2099.weapons?.[weaponId]?.name || '';
@@ -272,6 +273,66 @@ export const ARCADE_GAMES = Object.freeze([
         scoreText: copy2002.scoreUnit(formatArcadeNumber(entry?.score)),
         badgeText: wpm > 0 ? copy2002.wpmUnit(wpm) : '',
         badgeTone: wpm >= 75 ? 'warn' : wpm >= 45 ? 'secondary' : 'primary',
+        detailText: detailParts.join(' · '),
+      };
+    },
+  }),
+  Object.freeze({
+    id: '2067',
+    title: copy2067.title,
+    subtitle: copy2067.subtitle,
+    tag: copy2067.tag,
+    icon: 'shuffle',
+    theme: 'sakura',
+    scoreUnit: copy2067.scoreUnit,
+    coverUrl: '/static/public/arcade/art/2067.webp',
+    coverKind: 'sakura-2067',
+    defaultVariant: 'infinite',
+    variants: Object.freeze([
+      Object.freeze({
+        value: 'infinite',
+        label: copy2067.variantLabel,
+        shortLabel: copy2067.variantLabel,
+      }),
+    ]),
+    variantLabel: copy2067.variantLabel,
+    elementTag: 'yukilog-game-2067',
+    supportsUndo: false,
+    loader: () => import('./games/sakura-2067/sakura-2067.js'),
+    variantDisplayName() {
+      return copy2067.variantLabel;
+    },
+    variantShortName() {
+      return copy2067.variantLabel;
+    },
+    formatSaveSlot(slot) {
+      if (!slot) return '';
+      return copy2067.runSummaryInfinite(formatArcadeNumber(slot.steps || 0), slot.maxDistance || 0);
+    },
+    formatRunSummary(state) {
+      if (state?.meta?.sandbox) {
+        return copy2067.runSummarySandbox;
+      }
+      if (!state || Number(state.score) <= 0 || state.canSubmit === false) {
+        return copy2067.runSummaryIdle;
+      }
+      return copy2067.runSummaryInfinite(
+        formatArcadeNumber(state.score),
+        Number(state.meta?.maxDistance || 0),
+      );
+    },
+    formatMetrics(entry) {
+      const maxDist = Number(entry?.meta?.maxDistance || 0);
+      const sixCount = Number(entry?.meta?.sixCount || 0);
+      const sevenCount = Number(entry?.meta?.sevenCount || 0);
+      const detailParts = [];
+      if (sixCount + sevenCount > 0) {
+        detailParts.push(copy2067.sixSevenUnit(sixCount, sevenCount));
+      }
+      return {
+        scoreText: copy2067.stepsUnit(formatArcadeNumber(entry?.score)),
+        badgeText: maxDist > 0 ? copy2067.maxDistUnit(maxDist) : '',
+        badgeTone: 'primary',
         detailText: detailParts.join(' · '),
       };
     },

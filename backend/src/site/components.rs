@@ -134,9 +134,20 @@ pub(super) fn render_home(context: &RenderContext<'_>) -> Result<String, AppErro
                 )
             }
         } else if item.kind == "arcade" {
+            let unit = if item.score_unit.is_empty() {
+                "分"
+            } else {
+                item.score_unit
+            };
             let score_part = item
                 .score
-                .map(|s| format!(" · {} 分", crate::service::arcade::format_score_thousands(s)))
+                .map(|s| {
+                    format!(
+                        " · {} {}",
+                        crate::service::arcade::format_score_thousands(s),
+                        unit
+                    )
+                })
                 .unwrap_or_default();
             format!(
                 "<strong>{}</strong> 登顶《{}》榜首{}",

@@ -1,0 +1,160 @@
+/* 《夜樱 2067》图灵工坊配置与程序分享码弹窗样式（100% --yk-* Token，零原始色值） */
+
+:host {
+  display: block;
+}
+
+.ws-shell {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yk-space-5);
+}
+
+.ws-lead {
+  margin: 0;
+  font-size: var(--yk-text-sm);
+  line-height: var(--yk-leading-relaxed);
+  color: var(--yk-color-ink-muted);
+}
+
+.ws-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yk-space-3);
+  padding: var(--yk-space-4);
+  border-radius: var(--yk-radius-md);
+  border: 1px solid var(--yk-color-border);
+  background: var(--yk-color-surface-subtle);
+}
+
+.ws-sec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--yk-space-2);
+  flex-wrap: wrap;
+}
+
+.ws-sec-title {
+  margin: 0;
+  font-size: var(--yk-text-sm);
+  font-weight: 700;
+  color: var(--yk-color-ink);
+}
+
+.ws-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--yk-space-2);
+}
+
+.ws-preset-desc {
+  margin: 0;
+  font-size: var(--yk-text-xs);
+  line-height: var(--yk-leading-normal);
+  color: var(--yk-color-ink-muted);
+}
+
+.ws-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--yk-space-3);
+}
+
+.ws-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--yk-space-3);
+}
+
+.ws-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yk-space-1-5);
+  min-width: 0;
+}
+
+.ws-label {
+  font-size: var(--yk-text-xs);
+  font-weight: 600;
+  color: var(--yk-color-ink-muted);
+}
+
+.ws-rules-tip {
+  margin: 0;
+  font-family: var(--yk-font-mono);
+  font-size: var(--yk-text-xs);
+  color: var(--yk-color-ink-faint);
+}
+
+.ws-rules-error {
+  margin: 0;
+  padding: var(--yk-space-2) var(--yk-space-3);
+  border-radius: var(--yk-radius-sm);
+  border: 1px solid color-mix(in srgb, var(--yk-color-danger) 42%, transparent);
+  background: var(--yk-color-danger-soft);
+  color: var(--yk-color-danger);
+  font-size: var(--yk-text-xs);
+  font-weight: 600;
+}
+
+.ws-rules-error[hidden] {
+  display: none;
+}
+
+.ws-mappings-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yk-space-2);
+}
+
+.ws-mapping-row {
+  display: grid;
+  grid-template-columns: minmax(90px, 1fr) minmax(160px, 2fr) auto auto;
+  gap: var(--yk-space-2);
+  align-items: center;
+}
+
+.ws-share-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--yk-space-2);
+}
+
+.ws-fallback {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yk-space-1-5);
+}
+
+.ws-fallback[hidden] {
+  display: none;
+}
+
+.ws-import-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yk-space-2);
+}
+
+.ws-file-input {
+  display: none;
+}
+
+.ws-footer-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--yk-space-2);
+}
+
+@media (max-width: 720px) {
+  .ws-grid-2,
+  .ws-grid-3 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ws-mapping-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}

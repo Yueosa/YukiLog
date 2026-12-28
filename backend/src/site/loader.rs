@@ -205,6 +205,7 @@ pub(super) async fn load_pulse(state: &AppState, limit: usize) -> Result<Vec<Pul
                 target_title: title,
                 target_url: url,
                 score: None,
+                score_unit: "",
                 rel_time: rel_time(&comment.created_at),
             },
         ));
@@ -219,6 +220,7 @@ pub(super) async fn load_pulse(state: &AppState, limit: usize) -> Result<Vec<Pul
                 target_title: String::new(),
                 target_url: friend.url,
                 score: None,
+                score_unit: "",
                 rel_time: rel_time(&friend.created_at),
             },
         ));
@@ -234,6 +236,7 @@ pub(super) async fn load_pulse(state: &AppState, limit: usize) -> Result<Vec<Pul
                 target_title,
                 target_url,
                 score: Some(champ.score),
+                score_unit: champ.score_unit,
                 rel_time: rel_time(&champ.created_at),
             },
         ));

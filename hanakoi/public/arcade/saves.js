@@ -20,7 +20,8 @@ export const STORAGE_KEY = 'yukilog.arcade.save.v1';
 export const SAVE_FORMAT = 'yukilog-arcade-save';
 export const SAVE_VERSION = 1;
 
-const GAME_IDS = Object.freeze(['2048', '2099', '1999', '2002']);
+const GAME_IDS = Object.freeze(['2048', '2099', '1999', '2002', '2067']);
+const MILESTONES_2067 = new Set([67, 206, 670, 2067, 6700]);
 const MAX_DURATION_MS = 86_400_000;
 
 const WEAPON_IDS_2099 = new Set(WEAPONS_2099.map((w) => w.id));
@@ -496,12 +497,76 @@ function validate2002Slot(raw) {
   };
 }
 
+function validate2067Slot(raw) {
+  if (!isPlainObject(raw)) return null;
+  if (raw.variant !== 'infinite') return null;
+
+  const steps = toInt(raw.steps, -1);
+  if (steps < 1 || steps > 500_000) return null;
+
+  const sixCount = toInt(raw.sixCount, -1);
+  const sevenCount = toInt(raw.sevenCount, -1);
+  if (sixCount < 0 || sevenCount < 0 || sixCount + sevenCount !== steps) return null;
+
+  const autoSteps = clamp(toInt(raw.autoSteps, 0) || 0, 0, steps);
+  const durationMs = clamp(toInt(raw.durationMs, 0) || 0, 0, MAX_DURATION_MS);
+  const facing = raw.facing === -1 ? -1 : 1;
+
+  const milestones = Array.isArray(raw.milestones)
+    ? [...new Set(raw.milestones.map((n) => toInt(n, 0)).filter((n) => MILESTONES_2067.has(n) && n <= steps))]
+    : [];
+
+  // 无限纸带：确定性种子 + 稀疏翻面覆盖表
+  const pos = toInt(raw.pos, NaN);
+  const maxDistCeiling = steps * 4;
+  if (!Number.isInteger(pos) || Math.abs(pos) > maxDistCeiling) return null;
+  const maxDistance = toInt(raw.maxDistance, Math.abs(pos));
+  if (maxDistance < Math.abs(pos) || maxDistance > maxDistCeiling) return null;
+  const seed = (toInt(raw.seed, 2067) >>> 0);
+
+  const overrides = {};
+  if (isPlainObject(raw.overrides)) {
+    const entries = [];
+    for (const [k, v] of Object.entries(raw.overrides)) {
+      const coord = toInt(k, NaN);
+      const val = toInt(v, 0);
+      if (!Number.isInteger(coord) || Math.abs(coord) > maxDistCeiling) continue;
+      if (val !== 6 && val !== 7) continue;
+      entries.push([coord, val]);
+    }
+    if (entries.length > 4096) {
+      entries.sort((a, b) => Math.abs(a[0] - pos) - Math.abs(b[0] - pos));
+      entries.length = 4096;
+    }
+    for (const [coord, val] of entries) {
+      overrides[String(coord)] = val;
+    }
+  }
+
+  return {
+    variant: 'infinite',
+    savedAt: normalizeIso(raw.savedAt),
+    steps,
+    pos,
+    facing,
+    maxDistance,
+    sixCount,
+    sevenCount,
+    autoSteps,
+    durationMs,
+    seed,
+    overrides,
+    milestones,
+  };
+}
+
 export function validateGameSlot(gameId, raw) {
   switch (gameId) {
     case '2048': return validate2048Slot(raw);
     case '2099': return validate2099Slot(raw);
     case '1999': return validate1999Slot(raw);
     case '2002': return validate2002Slot(raw);
+    case '2067': return validate2067Slot(raw);
     default: return null;
   }
 }

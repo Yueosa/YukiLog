@@ -657,7 +657,7 @@ export class YukilogPageHome extends YukilogElement {
                       ${isComment
                         ? html`<strong>${item.author}</strong> ${idCopy.pulseCommentVerb}${item.targetTitle ? html`《${item.targetTitle}》` : idCopy.pulseDynamicTarget}`
                         : isArcade
-                          ? html`<strong>${item.author}</strong> ${idCopy.pulseArcadeVerb}《${item.targetTitle}》${idCopy.pulseArcadeSuffix}${item.score !== null && item.score !== undefined ? html` · <span class="pulse-score">${idCopy.pulseArcadeScore(item.score)}</span>` : ''}`
+                          ? html`<strong>${item.author}</strong> ${idCopy.pulseArcadeVerb}《${item.targetTitle}》${idCopy.pulseArcadeSuffix}${item.score !== null && item.score !== undefined ? html` · <span class="pulse-score">${idCopy.pulseArcadeScore(item.score, item.scoreUnit)}</span>` : ''}`
                           : html`<strong>${item.author}</strong> ${idCopy.pulseFriendVerb}`}
                     </span>
                   </div>
