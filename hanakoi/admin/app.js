@@ -559,6 +559,7 @@ export class YukilogAdmin extends YukilogElement {
         <div class="checking-stage">
           <yukilog-empty text="${ADMIN_COPY.auth.checking}"></yukilog-empty>
         </div>
+        <yukilog-cursor></yukilog-cursor>
       `;
     }
 
@@ -617,6 +618,7 @@ export class YukilogAdmin extends YukilogElement {
             </form>
           </div>
         </section>
+        <yukilog-cursor></yukilog-cursor>
         <yukilog-toast-host></yukilog-toast-host>
       `;
     }
@@ -713,6 +715,7 @@ export class YukilogAdmin extends YukilogElement {
           <div class="admin-stage" id="admin-stage"></div>
         </main>
       </div>
+      <yukilog-cursor></yukilog-cursor>
       <yukilog-image-viewer></yukilog-image-viewer>
       <yukilog-toast-host></yukilog-toast-host>
     `;

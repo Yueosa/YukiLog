@@ -1,4 +1,4 @@
-/* 公开沉浸版原生硬件 SVG 光标样式表（通过操作系统硬件光标层渲染，0ms 延迟、零卡顿、彻底杜绝 macOS 冻结与 Windows 乱跳） */
+/* 全站（公开沉浸版 + 管理端）原生硬件 SVG 光标样式表（通过操作系统硬件光标层渲染，0ms 延迟、零卡顿、彻底杜绝 macOS 冻结与 Windows 乱跳） */
 
 html,
 body,
@@ -30,7 +30,16 @@ summary,
 .series-reel,
 .bond-card,
 .bond-heart-btn,
+.drop-zone,
+.batch-card.is-expandable .batch-head,
+.noti-msg.is-expandable,
+.thumb-box.is-video-poster,
+.thumb-box.is-audio,
+.cm-foldGutter span,
 yukilog-button:not([disabled]),
+yukilog-chip:not([disabled]),
+yukilog-toggle:not([disabled]),
+yukilog-checkbox:not([disabled]),
 yukilog-article-card,
 yukilog-series-spot,
 yukilog-back-pill,
@@ -48,7 +57,12 @@ textarea,
 }
 
 button:disabled,
+input:disabled,
+textarea:disabled,
 [aria-disabled='true'],
-yukilog-button[disabled] {
+yukilog-button[disabled],
+yukilog-chip[disabled],
+yukilog-toggle[disabled],
+yukilog-checkbox[disabled] {
   cursor: not-allowed;
 }

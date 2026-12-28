@@ -4,6 +4,7 @@
   z-index: var(--yk-z-cursor);
   pointer-events: none;
   display: block;
+  contain: strict;
 }
 
 .cursor-canvas {

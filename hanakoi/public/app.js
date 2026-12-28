@@ -6,7 +6,6 @@
 
 import '../shared/components/public.js';
 import './components/prelude.js';
-import './components/cursor.js';
 import './components/transition-stage.js';
 import { openSubscribeModal } from './components/subscribe-loader.js';
 
