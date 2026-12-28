@@ -1,8 +1,8 @@
 /**
  * 文章详情旁注控制器：直接操作宿主 <yukilog-page-article> Shadow DOM（不另起子 ShadowRoot）。
  * - 统一管理宽屏右侧 Tufte 正文同行挂边旁注 / 窄屏文末旁注（#post-notes）与双向悬停高亮；
- * - 统一管理原生 Top-Layer 多级叠层旁注卡栈（#note-pop-stack），含 enhanceProse + adoptKatexStyleSheet
- *   行内公式/剧透增强与隐形测量零跳动坐标重排；
+ * - 统一管理设计 Token 层级（--yk-z-modal + 40）多级叠层旁注卡栈（#note-pop-stack），不抢占 Top Layer，
+ *   确保灯箱、Toast、Tooltip 与自定义光标点击特效始终按阶梯正确覆盖其上；
  * - 绝不写入或污染地址栏 URL hash。
  */
 
@@ -66,7 +66,7 @@ export function renderSidenotesRail(notes) {
 /** 渲染多级弹出旁注卡栈容器。 */
 export function renderNotePopStack() {
   return html`
-    <div class="note-pop-stack" id="note-pop-stack" popover="manual" aria-label="${PUBLIC_COPY.articles.notesTitle}"></div>
+    <div class="note-pop-stack" id="note-pop-stack" aria-label="${PUBLIC_COPY.articles.notesTitle}"></div>
   `;
 }
 
@@ -137,12 +137,8 @@ export class ArticleSidenotesController {
     while (stack.children.length > level) {
       stack.lastElementChild?.remove();
     }
-    if (stack.children.length === 0 && stack.matches?.(':popover-open')) {
-      try {
-        stack.hidePopover();
-      } catch {
-        // 静默兼容
-      }
+    if (stack.children.length === 0) {
+      stack.removeAttribute('open');
     }
   }
 
@@ -376,14 +372,10 @@ export class ArticleSidenotesController {
       stack.style.top = `${top}px`;
     };
 
-    const needsOpen = typeof stack.showPopover === 'function' && !stack.matches(':popover-open');
+    const needsOpen = !stack.hasAttribute('open');
     if (needsOpen) {
       stack.style.visibility = 'hidden';
-      try {
-        stack.showPopover();
-      } catch {
-        // 已打开时忽略
-      }
+      stack.setAttribute('open', '');
     }
 
     clampPopPosition();
