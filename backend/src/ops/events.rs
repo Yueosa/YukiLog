@@ -119,6 +119,7 @@ fn static_content_scope(raw: &str) -> Option<&'static str> {
         "comments" => Some("comments"),
         "media" => Some("media"),
         "friends" => Some("friends"),
+        "arcade" => Some("arcade"),
         "notifications" => Some("notifications"),
         "subscriptions" => Some("subscriptions"),
         "deliveries" => Some("deliveries"),

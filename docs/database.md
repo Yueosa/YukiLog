@@ -445,7 +445,8 @@ URL 协议与 SSRF、JSON 组件 schema、限流及把约束错误转换为可�
 - `015_comment_reply_to.sql`：为 `comments` 新增 `reply_to_comment_id`（`ON DELETE SET NULL`）与部分索引，支持楼中楼三级回复精准定位与定向通知；
 - `016_arcade_game_manager.sql`：为 `arcade_scores` 新增 `variant`、`duration_ms`、`meta jsonb` 与 `(game, variant, score DESC, created_at ASC)` 通用复合索引，放宽 2048 专属旧列非空约束，支撑可插拔多游戏后端管理器；
 - `017_arcade_best_score_per_player.sql`：清理同 `(game, variant, lower(nickname))` 历史低分重复行并建立唯一索引 `idx_arcade_scores_player_best`，落实「同玩家高分覆盖低分、防单人刷榜」机制；
-- 后续所有改动一律追加 `018_xxx.sql`……禁止修改已发布版本 SQL。
+- `018_arcade_game_configs.sql`：新建 `arcade_game_configs` 表持久化各小游戏的上下架开关（`enabled`）、展示排序权重（`sort_order`）与 LianMarkup 玩法/制作说明（`guide_source` / `guide_html`），并挂载 `yukilog_set_updated_at()` 更新时间触发器；
+- 后续所有改动一律追加 `019_xxx.sql`……禁止修改已发布版本 SQL。
 
 版本元数据自标注于 `yukilog_schema_migrations (version, name, checksum, applied_at)`。
 迁移执行器（`yukilog-migration up|status|verify` 与纯 `psql` 入口 `database/scripts/migrate.sh`）

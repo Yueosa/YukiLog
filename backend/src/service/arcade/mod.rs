@@ -6,16 +6,24 @@ pub mod sakura_2048;
 pub mod sakura_2067;
 pub mod sakura_2099;
 
+use std::collections::HashMap;
+
 use chrono::{DateTime, FixedOffset, Utc};
 use sea_orm::{DatabaseConnection, TransactionTrait, prelude::Uuid};
 use serde::{Deserialize, Serialize};
 
-use crate::{entities::arcade_scores, error::AppError, repo};
+use crate::{
+    entities::{arcade_game_configs, arcade_scores},
+    error::AppError,
+    markup, repo,
+};
 
 pub const TOP_LIMIT: u64 = 10;
 
 const MAX_NICKNAME_CHARS: usize = 24;
 const MAX_DURATION_MS: i32 = 86_400_000;
+const MAX_GUIDE_SOURCE_CHARS: usize = 20_000;
+const MAX_BATCH_DELETE_SCORES: usize = 200;
 
 /// 插件单局成绩校验后的标准化载荷（向数据库落库使用）。
 #[derive(Clone, Debug, PartialEq)]
@@ -99,11 +107,129 @@ pub struct ArcadeGameCatalogItem {
     pub variants: &'static [&'static str],
     pub score_label: &'static str,
     pub score_unit: &'static str,
+    pub sort_order: i32,
+    pub guide_html: String,
     pub total_entries: u64,
     pub top_score: Option<i32>,
     pub top_nickname: Option<String>,
     pub top_variant: Option<&'static str>,
     pub variant_stats: Vec<ArcadeVariantSummary>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminArcadeVariantOption {
+    pub id: &'static str,
+    pub label: &'static str,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminArcadeGameItem {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub subtitle: &'static str,
+    pub tag: &'static str,
+    pub default_variant: &'static str,
+    pub variants: Vec<AdminArcadeVariantOption>,
+    pub score_label: &'static str,
+    pub score_unit: &'static str,
+    pub enabled: bool,
+    pub sort_order: i32,
+    pub guide_source: String,
+    pub guide_html: String,
+    pub updated_at: Option<DateTime<FixedOffset>>,
+    pub total_entries: u64,
+    pub top_score: Option<i32>,
+    pub top_nickname: Option<String>,
+    pub top_variant: Option<&'static str>,
+    pub latest_score_at: Option<DateTime<FixedOffset>>,
+    pub variant_stats: Vec<ArcadeVariantSummary>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminArcadeOverviewResponse {
+    pub total_games: usize,
+    pub enabled_games: usize,
+    pub total_entries: u64,
+    pub unique_players: u64,
+    pub games: Vec<AdminArcadeGameItem>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateArcadeGameConfigInput {
+    pub enabled: bool,
+    #[serde(default)]
+    pub sort_order: Option<i32>,
+    #[serde(default)]
+    pub guide_source: String,
+}
+
+#[derive(Debug, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminArcadeScoresQuery {
+    #[serde(default)]
+    pub game: Option<String>,
+    #[serde(default)]
+    pub variant: Option<String>,
+    #[serde(default)]
+    pub q: Option<String>,
+    #[serde(default)]
+    pub sort: Option<String>,
+    #[serde(default)]
+    pub page: Option<u64>,
+    #[serde(default, alias = "page_size")]
+    pub page_size: Option<u64>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminArcadeScoreItem {
+    pub id: Uuid,
+    pub game: String,
+    pub game_name: String,
+    pub variant: String,
+    pub variant_label: String,
+    pub nickname: String,
+    pub score: i32,
+    pub score_label: &'static str,
+    pub score_unit: &'static str,
+    pub duration_ms: Option<i32>,
+    pub meta: serde_json::Value,
+    pub ip_hash_short: String,
+    pub created_at: DateTime<FixedOffset>,
+    pub rank: u64,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminArcadeScoresResponse {
+    pub items: Vec<AdminArcadeScoreItem>,
+    pub total: u64,
+    pub page: u64,
+    pub page_size: u64,
+    pub total_pages: u64,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BatchDeleteArcadeScoresInput {
+    pub ids: Vec<Uuid>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ClearArcadeScoresInput {
+    #[serde(default)]
+    pub variant: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeleteArcadeScoresResult {
+    pub deleted: u64,
 }
 
 #[derive(Debug, Serialize)]
@@ -320,73 +446,127 @@ pub fn resolve_query_variant(
     resolve_variant(plugin, variant, board_size)
 }
 
-/// 列出所有已注册电玩游戏及其全模式大厅统计数据（含分模式榜首与总记录数）。
-pub async fn list_games(db: &DatabaseConnection) -> Result<ArcadeCatalogResponse, AppError> {
-    let mut games = Vec::with_capacity(PLUGINS.len());
-    for plugin in PLUGINS {
-        let default_variant = plugin.default_variant();
-        let variants = plugin.variants();
-        let mut variant_stats = Vec::with_capacity(variants.len());
-        let mut total_entries: u64 = 0;
+async fn load_config_map(
+    db: &DatabaseConnection,
+) -> Result<HashMap<String, arcade_game_configs::Model>, AppError> {
+    let rows = repo::arcade::list_game_configs(db).await?;
+    Ok(rows.into_iter().map(|row| (row.game.clone(), row)).collect())
+}
 
-        for &variant in variants {
-            let count = repo::arcade::count_scores(db, plugin.id(), variant).await?;
-            let top = repo::arcade::find_top_score(db, plugin.id(), variant).await?;
-            total_entries = total_entries.saturating_add(count);
-            let (top_score, top_nickname, top_created_at) = match top {
-                Some(row) => (Some(row.score), Some(row.nickname), Some(row.created_at)),
-                None => (None, None, None),
-            };
-            variant_stats.push(ArcadeVariantSummary {
-                variant,
-                label: plugin.variant_label(variant),
-                total_entries: count,
-                top_score,
-                top_nickname,
-                top_created_at,
-            });
+async fn ensure_game_enabled(db: &DatabaseConnection, game: &str) -> Result<(), AppError> {
+    if let Some(cfg) = repo::arcade::find_game_config(db, game).await? {
+        if !cfg.enabled {
+            return Err(AppError::NotFound);
         }
+    }
+    Ok(())
+}
 
-        // 兼容顶层 topScore/topNickname：优先取默认模式榜首，默认模式暂无记录时回退至最新有成绩的模式
-        let headline = variant_stats
-            .iter()
-            .find(|stat| stat.variant == default_variant && stat.top_score.is_some())
-            .or_else(|| {
-                variant_stats
-                    .iter()
-                    .filter(|stat| stat.top_score.is_some())
-                    .max_by_key(|stat| stat.top_created_at)
-            });
-        let (top_score, top_nickname, top_variant) = match headline {
-            Some(stat) => (stat.top_score, stat.top_nickname.clone(), Some(stat.variant)),
+fn default_sort_order_for_plugin(game: &str) -> i32 {
+    PLUGINS
+        .iter()
+        .position(|plugin| plugin.id() == game)
+        .unwrap_or(0) as i32
+}
+
+async fn build_variant_stats(
+    db: &DatabaseConnection,
+    plugin: &dyn ArcadeGamePlugin,
+) -> Result<(Vec<ArcadeVariantSummary>, u64, Option<i32>, Option<String>, Option<&'static str>), AppError> {
+    let default_variant = plugin.default_variant();
+    let variants = plugin.variants();
+    let mut variant_stats = Vec::with_capacity(variants.len());
+    let mut total_entries: u64 = 0;
+
+    for &variant in variants {
+        let count = repo::arcade::count_scores(db, plugin.id(), variant).await?;
+        let top = repo::arcade::find_top_score(db, plugin.id(), variant).await?;
+        total_entries = total_entries.saturating_add(count);
+        let (top_score, top_nickname, top_created_at) = match top {
+            Some(row) => (Some(row.score), Some(row.nickname), Some(row.created_at)),
             None => (None, None, None),
         };
-
-        games.push(ArcadeGameCatalogItem {
-            id: plugin.id(),
-            name: plugin.name(),
-            subtitle: plugin.subtitle(),
-            tag: plugin.tag(),
-            default_variant,
-            variants,
-            score_label: plugin.score_label(),
-            score_unit: plugin.score_unit(),
-            total_entries,
+        variant_stats.push(ArcadeVariantSummary {
+            variant,
+            label: plugin.variant_label(variant),
+            total_entries: count,
             top_score,
             top_nickname,
-            top_variant,
-            variant_stats,
+            top_created_at,
         });
     }
+
+    // 兼容顶层 topScore/topNickname：优先取默认模式榜首，默认模式暂无记录时回退至最新有成绩的模式
+    let headline = variant_stats
+        .iter()
+        .find(|stat| stat.variant == default_variant && stat.top_score.is_some())
+        .or_else(|| {
+            variant_stats
+                .iter()
+                .filter(|stat| stat.top_score.is_some())
+                .max_by_key(|stat| stat.top_created_at)
+        });
+    let (top_score, top_nickname, top_variant) = match headline {
+        Some(stat) => (stat.top_score, stat.top_nickname.clone(), Some(stat.variant)),
+        None => (None, None, None),
+    };
+    Ok((variant_stats, total_entries, top_score, top_nickname, top_variant))
+}
+
+/// 列出所有已上架电玩游戏及其全模式大厅统计数据（含排序、说明 HTML、分模式榜首与总记录数）。
+pub async fn list_games(db: &DatabaseConnection) -> Result<ArcadeCatalogResponse, AppError> {
+    let configs = load_config_map(db).await?;
+    let mut games_with_idx = Vec::with_capacity(PLUGINS.len());
+
+    for (idx, plugin) in PLUGINS.iter().enumerate() {
+        let cfg = configs.get(plugin.id());
+        let enabled = cfg.map(|c| c.enabled).unwrap_or(true);
+        if !enabled {
+            continue;
+        }
+        let sort_order = cfg.map(|c| c.sort_order).unwrap_or(idx as i32);
+        let guide_html = cfg.map(|c| c.guide_html.clone()).unwrap_or_default();
+        let (variant_stats, total_entries, top_score, top_nickname, top_variant) =
+            build_variant_stats(db, *plugin).await?;
+
+        games_with_idx.push((
+            sort_order,
+            idx,
+            ArcadeGameCatalogItem {
+                id: plugin.id(),
+                name: plugin.name(),
+                subtitle: plugin.subtitle(),
+                tag: plugin.tag(),
+                default_variant: plugin.default_variant(),
+                variants: plugin.variants(),
+                score_label: plugin.score_label(),
+                score_unit: plugin.score_unit(),
+                sort_order,
+                guide_html,
+                total_entries,
+                top_score,
+                top_nickname,
+                top_variant,
+                variant_stats,
+            },
+        ));
+    }
+
+    games_with_idx.sort_by_key(|(order, idx, _)| (*order, *idx));
+    let games = games_with_idx.into_iter().map(|(_, _, item)| item).collect();
     Ok(ArcadeCatalogResponse { games })
 }
 
-/// 列出全部已注册电玩游戏各模式的当前榜首（第 #1 名）纪录；无成绩的模式不输出。
+/// 列出全部已上架电玩游戏各模式的当前榜首（第 #1 名）纪录；已下架或无成绩的模式不输出。
 pub async fn list_top_champions(
     db: &DatabaseConnection,
 ) -> Result<Vec<ArcadeChampionRecord>, AppError> {
+    let configs = load_config_map(db).await?;
     let mut champions = Vec::new();
     for plugin in PLUGINS {
+        if configs.get(plugin.id()).is_some_and(|c| !c.enabled) {
+            continue;
+        }
         let variants = plugin.variants();
         let multi_variant = variants.len() > 1;
         for &variant in variants {
@@ -454,7 +634,7 @@ pub fn validate_submission(
     })
 }
 
-/// 获取指定游戏及模式变体的排行榜。
+/// 获取指定游戏及模式变体的排行榜（下架游戏返回 404）。
 pub async fn leaderboard(
     db: &DatabaseConnection,
     game: &str,
@@ -462,6 +642,7 @@ pub async fn leaderboard(
     limit: u64,
 ) -> Result<ArcadeLeaderboardResponse, AppError> {
     let plugin = find_plugin(game)?;
+    ensure_game_enabled(db, plugin.id()).await?;
     let variant = resolve_variant(plugin, variant, None)?;
     let rows = repo::arcade::list_top_scores(db, plugin.id(), variant, limit).await?;
     let total_entries = repo::arcade::count_scores(db, plugin.id(), variant).await?;
@@ -489,6 +670,7 @@ pub async fn submit_score(
     ip_hash: String,
 ) -> Result<SubmitArcadeScoreResponse, AppError> {
     let validated = validate_submission(game, &input)?;
+    ensure_game_enabled(db, validated.game).await?;
     let tx = db.begin().await?;
 
     let mut existing = repo::arcade::find_player_scores(
@@ -566,6 +748,278 @@ pub async fn submit_score(
         record_status,
         previous_best_score,
     })
+}
+
+/* ==================== 管理后台电玩厅配置与榜单管理 ==================== */
+
+fn validate_config_input(
+    game: &str,
+    input: &UpdateArcadeGameConfigInput,
+) -> Result<(i32, String, String), AppError> {
+    let sort_order = input
+        .sort_order
+        .unwrap_or_else(|| default_sort_order_for_plugin(game));
+    if !(-999..=999).contains(&sort_order) {
+        return Err(AppError::BadRequest("排序权重需在 -999 至 999 之间"));
+    }
+    let trimmed = input.guide_source.trim();
+    if trimmed.chars().count() > MAX_GUIDE_SOURCE_CHARS {
+        return Err(AppError::BadRequest("游戏说明内容不能超过 20000 字"));
+    }
+    let guide_source = if trimmed.is_empty() {
+        String::new()
+    } else {
+        input.guide_source.clone()
+    };
+    let guide_html = if guide_source.trim().is_empty() {
+        String::new()
+    } else {
+        markup::render(&guide_source).html
+    };
+    Ok((sort_order, guide_source, guide_html))
+}
+
+async fn build_admin_game_item(
+    db: &DatabaseConnection,
+    plugin: &dyn ArcadeGamePlugin,
+    default_idx: usize,
+    cfg: Option<&arcade_game_configs::Model>,
+) -> Result<AdminArcadeGameItem, AppError> {
+    let (variant_stats, total_entries, top_score, top_nickname, top_variant) =
+        build_variant_stats(db, plugin).await?;
+    let latest_score_at = repo::arcade::latest_score_at_for_game(db, plugin.id()).await?;
+    let variants = plugin
+        .variants()
+        .iter()
+        .map(|&v| AdminArcadeVariantOption {
+            id: v,
+            label: plugin.variant_label(v),
+        })
+        .collect();
+
+    Ok(AdminArcadeGameItem {
+        id: plugin.id(),
+        name: plugin.name(),
+        subtitle: plugin.subtitle(),
+        tag: plugin.tag(),
+        default_variant: plugin.default_variant(),
+        variants,
+        score_label: plugin.score_label(),
+        score_unit: plugin.score_unit(),
+        enabled: cfg.map(|c| c.enabled).unwrap_or(true),
+        sort_order: cfg.map(|c| c.sort_order).unwrap_or(default_idx as i32),
+        guide_source: cfg.map(|c| c.guide_source.clone()).unwrap_or_default(),
+        guide_html: cfg.map(|c| c.guide_html.clone()).unwrap_or_default(),
+        updated_at: cfg.map(|c| c.updated_at),
+        total_entries,
+        top_score,
+        top_nickname,
+        top_variant,
+        latest_score_at,
+        variant_stats,
+    })
+}
+
+/// 管理端：列出全部已注册游戏（含已下架项）的配置、玩法说明源码与统计摘要。
+pub async fn admin_list_games(
+    db: &DatabaseConnection,
+) -> Result<AdminArcadeOverviewResponse, AppError> {
+    let configs = load_config_map(db).await?;
+    let mut rows = Vec::with_capacity(PLUGINS.len());
+    let mut enabled_games: usize = 0;
+    let mut total_entries: u64 = 0;
+
+    for (idx, plugin) in PLUGINS.iter().enumerate() {
+        let cfg = configs.get(plugin.id());
+        let item = build_admin_game_item(db, *plugin, idx, cfg).await?;
+        if item.enabled {
+            enabled_games += 1;
+        }
+        total_entries = total_entries.saturating_add(item.total_entries);
+        rows.push((item.sort_order, idx, item));
+    }
+
+    rows.sort_by_key(|(order, idx, _)| (*order, *idx));
+    let games = rows.into_iter().map(|(_, _, item)| item).collect();
+    let unique_players = repo::arcade::count_distinct_players(db).await?;
+
+    Ok(AdminArcadeOverviewResponse {
+        total_games: PLUGINS.len(),
+        enabled_games,
+        total_entries,
+        unique_players,
+        games,
+    })
+}
+
+/// 管理端：更新指定游戏的上架状态、排序权重与 LianMarkup 玩法/制作说明。
+pub async fn admin_update_game_config(
+    db: &DatabaseConnection,
+    game: &str,
+    input: UpdateArcadeGameConfigInput,
+) -> Result<AdminArcadeGameItem, AppError> {
+    let plugin = find_plugin(game)?;
+    let (sort_order, guide_source, guide_html) = validate_config_input(plugin.id(), &input)?;
+    let saved = repo::arcade::upsert_game_config(
+        db,
+        repo::arcade::UpsertArcadeGameConfig {
+            game: plugin.id().to_owned(),
+            enabled: input.enabled,
+            sort_order,
+            guide_source,
+            guide_html,
+        },
+    )
+    .await?;
+    let default_idx = PLUGINS
+        .iter()
+        .position(|p| p.id() == plugin.id())
+        .unwrap_or(0);
+    build_admin_game_item(db, plugin, default_idx, Some(&saved)).await
+}
+
+/// 管理端：分页查询电玩厅游玩/上榜记录（支持按游戏、模式、玩家昵称搜索与多维排序）。
+pub async fn admin_list_scores(
+    db: &DatabaseConnection,
+    query: AdminArcadeScoresQuery,
+) -> Result<AdminArcadeScoresResponse, AppError> {
+    let game_filter = query
+        .game
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && *s != "all")
+        .map(str::to_owned);
+    if let Some(ref g) = game_filter {
+        find_plugin(g)?;
+    }
+
+    let variant_filter = query
+        .variant
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && *s != "all")
+        .map(str::to_owned);
+    if let (Some(g), Some(v)) = (&game_filter, &variant_filter) {
+        let plugin = find_plugin(g)?;
+        if !plugin.variants().contains(&v.as_str()) {
+            return Err(AppError::BadRequest("不支持的游戏模式"));
+        }
+    }
+
+    let sort = match query.sort.as_deref().unwrap_or("newest") {
+        "score_desc" => repo::arcade::AdminScoreSort::ScoreDesc,
+        "oldest" => repo::arcade::AdminScoreSort::Oldest,
+        _ => repo::arcade::AdminScoreSort::Newest,
+    };
+    let page = query.page.unwrap_or(1).max(1);
+    let page_size = query.page_size.unwrap_or(20).clamp(5, 100);
+
+    let filter = repo::arcade::AdminScoreFilter {
+        game: game_filter,
+        variant: variant_filter,
+        query: query.q,
+        sort: Some(sort),
+        page,
+        page_size,
+    };
+
+    let (rows, total) = repo::arcade::list_admin_scores(db, &filter).await?;
+    let mut items = Vec::with_capacity(rows.len());
+    for row in rows {
+        let plugin = find_plugin(&row.game).ok();
+        let rank =
+            repo::arcade::rank_of_score(db, &row.game, &row.variant, row.score, row.created_at)
+                .await?;
+        let game_name = plugin
+            .map(|p| p.name().to_owned())
+            .unwrap_or_else(|| row.game.clone());
+        let variant_label = plugin
+            .map(|p| {
+                let lbl = p.variant_label(&row.variant);
+                if lbl.is_empty() {
+                    row.variant.clone()
+                } else {
+                    lbl.to_owned()
+                }
+            })
+            .unwrap_or_else(|| row.variant.clone());
+        let ip_hash_short: String = row.ip_hash.chars().take(8).collect();
+
+        items.push(AdminArcadeScoreItem {
+            id: row.id,
+            game: row.game,
+            game_name,
+            variant: row.variant,
+            variant_label,
+            nickname: row.nickname,
+            score: row.score,
+            score_label: plugin.map(|p| p.score_label()).unwrap_or("得分"),
+            score_unit: plugin.map(|p| p.score_unit()).unwrap_or("分"),
+            duration_ms: row.duration_ms,
+            meta: row.meta,
+            ip_hash_short,
+            created_at: row.created_at,
+            rank,
+        });
+    }
+
+    let total_pages = if total == 0 {
+        1
+    } else {
+        total.div_ceil(page_size)
+    };
+
+    Ok(AdminArcadeScoresResponse {
+        items,
+        total,
+        page,
+        page_size,
+        total_pages,
+    })
+}
+
+/// 管理端：删除单条上榜成绩。
+pub async fn admin_delete_score(db: &DatabaseConnection, id: Uuid) -> Result<(), AppError> {
+    let deleted = repo::arcade::delete_score_by_id(db, id).await?;
+    if deleted == 0 {
+        return Err(AppError::NotFound);
+    }
+    Ok(())
+}
+
+/// 管理端：批量删除选中的上榜成绩。
+pub async fn admin_batch_delete_scores(
+    db: &DatabaseConnection,
+    input: BatchDeleteArcadeScoresInput,
+) -> Result<DeleteArcadeScoresResult, AppError> {
+    if input.ids.is_empty() {
+        return Err(AppError::BadRequest("请至少选择一条记录"));
+    }
+    if input.ids.len() > MAX_BATCH_DELETE_SCORES {
+        return Err(AppError::BadRequest("单次最多批量删除 200 条记录"));
+    }
+    let deleted = repo::arcade::delete_scores_by_ids(db, input.ids).await?;
+    Ok(DeleteArcadeScoresResult { deleted })
+}
+
+/// 管理端：清空指定游戏（或指定模式）的全部榜单记录。
+pub async fn admin_clear_scores(
+    db: &DatabaseConnection,
+    game: &str,
+    input: ClearArcadeScoresInput,
+) -> Result<DeleteArcadeScoresResult, AppError> {
+    let plugin = find_plugin(game)?;
+    let variant = match input
+        .variant
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && *s != "all")
+    {
+        Some(v) => Some(resolve_variant(plugin, Some(v), None)?),
+        None => None,
+    };
+    let deleted = repo::arcade::delete_scores_by_game(db, plugin.id(), variant).await?;
+    Ok(DeleteArcadeScoresResult { deleted })
 }
 
 #[cfg(test)]
@@ -942,6 +1396,8 @@ mod tests {
                 variants: &["8x8", "4x4"],
                 score_label: "得分",
                 score_unit: "分",
+                sort_order: 0,
+                guide_html: String::new(),
                 total_entries: 5,
                 top_score: Some(24860),
                 top_nickname: Some("Sakurine".to_owned()),
@@ -1047,5 +1503,48 @@ mod tests {
             serde_json::to_value(ScoreRecordStatus::KeptBest).unwrap(),
             "kept_best"
         );
+    }
+
+    #[test]
+    fn validates_and_renders_arcade_game_config_input() {
+        let valid = UpdateArcadeGameConfigInput {
+            enabled: true,
+            sort_order: Some(2),
+            guide_source: "## 玩法\n\n按 `Space` 推进一步。".to_owned(),
+        };
+        let (order, src, html) = validate_config_input("2067", &valid).unwrap();
+        assert_eq!(order, 2);
+        assert!(src.contains("Space"));
+        assert!(html.contains("<h2") && html.contains("<code>Space</code>"));
+
+        let blank = UpdateArcadeGameConfigInput {
+            enabled: false,
+            sort_order: None,
+            guide_source: "   \n  ".to_owned(),
+        };
+        let (def_order, empty_src, empty_html) = validate_config_input("2048", &blank).unwrap();
+        assert_eq!(def_order, 0);
+        assert!(empty_src.is_empty());
+        assert!(empty_html.is_empty());
+
+        let bad_order = UpdateArcadeGameConfigInput {
+            enabled: true,
+            sort_order: Some(1200),
+            guide_source: String::new(),
+        };
+        assert!(matches!(
+            validate_config_input("2048", &bad_order),
+            Err(AppError::BadRequest("排序权重需在 -999 至 999 之间"))
+        ));
+
+        let too_long = UpdateArcadeGameConfigInput {
+            enabled: true,
+            sort_order: Some(0),
+            guide_source: "测".repeat(MAX_GUIDE_SOURCE_CHARS + 1),
+        };
+        assert!(matches!(
+            validate_config_input("2048", &too_long),
+            Err(AppError::BadRequest("游戏说明内容不能超过 20000 字"))
+        ));
     }
 }

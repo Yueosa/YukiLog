@@ -6,6 +6,7 @@ pub mod prelude;
 pub mod admin_accounts;
 pub mod admin_notifications;
 pub mod admin_sessions;
+pub mod arcade_game_configs;
 pub mod arcade_scores;
 pub mod article_likes;
 pub mod article_metrics;

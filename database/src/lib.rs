@@ -132,6 +132,11 @@ pub const MIGRATIONS: &[MigrationSpec] = &[
         name: "017_arcade_best_score_per_player",
         sql: include_str!("../migrations/017_arcade_best_score_per_player.sql"),
     },
+    MigrationSpec {
+        version: "018",
+        name: "018_arcade_game_configs",
+        sql: include_str!("../migrations/018_arcade_game_configs.sql"),
+    },
 ];
 
 #[derive(Clone, Debug)]
@@ -699,6 +704,23 @@ mod tests {
         assert!(sql.contains("ORDER BY score DESC, created_at ASC, id ASC"));
         assert!(sql.contains("CREATE UNIQUE INDEX IF NOT EXISTS idx_arcade_scores_player_best"));
         assert!(sql.contains("ON arcade_scores (game, variant, lower(nickname))"));
+        assert!(!sql.contains("BEGIN;"));
+        assert!(!sql.contains("COMMIT;"));
+    }
+
+    #[test]
+    fn arcade_game_configs_migration_creates_table_constraints_and_trigger() {
+        let sql = MIGRATIONS[18].sql;
+        assert_eq!(MIGRATIONS[18].version, "018");
+        assert_eq!(MIGRATIONS[18].name, "018_arcade_game_configs");
+        assert!(sql.contains("CREATE TABLE IF NOT EXISTS arcade_game_configs ("));
+        assert!(sql.contains("enabled      boolean NOT NULL DEFAULT true"));
+        assert!(sql.contains("sort_order   integer NOT NULL DEFAULT 0"));
+        assert!(sql.contains("guide_source text NOT NULL DEFAULT ''"));
+        assert!(sql.contains("guide_html   text NOT NULL DEFAULT ''"));
+        assert!(sql.contains("CHECK (char_length(guide_source) <= 20000)"));
+        assert!(sql.contains("CREATE TRIGGER arcade_game_configs_set_updated_at"));
+        assert!(sql.contains("EXECUTE FUNCTION yukilog_set_updated_at();"));
         assert!(!sql.contains("BEGIN;"));
         assert!(!sql.contains("COMMIT;"));
     }

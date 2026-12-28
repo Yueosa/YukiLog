@@ -9,8 +9,8 @@ use axum::{
 use crate::{
     AppState,
     http::admin::{
-        articles, auth, comments, dispatches, dynamics, events, friend_links, media, notifications,
-        overview, series, settings, subscriptions, system, taxonomy,
+        arcade, articles, auth, comments, dispatches, dynamics, events, friend_links, media,
+        notifications, overview, series, settings, subscriptions, system, taxonomy,
     },
 };
 
@@ -135,6 +135,22 @@ pub(super) fn routes() -> Router<AppState> {
         .route(
             "/api/admin/friend-links/{id}/reject",
             post(friend_links::reject_friend_link),
+        )
+        // 游戏厅管理（游戏上下架、玩法说明与排行榜记录清理）
+        .route("/api/admin/arcade/games", get(arcade::list_games))
+        .route("/api/admin/arcade/games/{game}", put(arcade::update_game))
+        .route(
+            "/api/admin/arcade/games/{game}/clear-scores",
+            post(arcade::clear_game_scores),
+        )
+        .route("/api/admin/arcade/scores", get(arcade::list_scores))
+        .route(
+            "/api/admin/arcade/scores/batch-delete",
+            post(arcade::batch_delete_scores),
+        )
+        .route(
+            "/api/admin/arcade/scores/{id}",
+            delete(arcade::delete_score),
         )
         // 媒体
         .route(
