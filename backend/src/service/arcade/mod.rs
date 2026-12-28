@@ -35,6 +35,9 @@ pub trait ArcadeGamePlugin: Send + Sync {
     fn tag(&self) -> &'static str;
     fn default_variant(&self) -> &'static str;
     fn variants(&self) -> &'static [&'static str];
+    fn variant_label(&self, _variant: &str) -> &'static str {
+        ""
+    }
     fn score_label(&self) -> &'static str;
 
     /// 将历史兼容查询参数（如 `board_size`）映射到规范 `variant`；新游戏保持默认 `Ok(None)` 即可。
@@ -71,6 +74,17 @@ pub fn find_plugin(game: &str) -> Result<&'static dyn ArcadeGamePlugin, AppError
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ArcadeVariantSummary {
+    pub variant: &'static str,
+    pub label: &'static str,
+    pub total_entries: u64,
+    pub top_score: Option<i32>,
+    pub top_nickname: Option<String>,
+    pub top_created_at: Option<DateTime<FixedOffset>>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ArcadeGameCatalogItem {
     pub id: &'static str,
     pub name: &'static str,
@@ -82,6 +96,8 @@ pub struct ArcadeGameCatalogItem {
     pub total_entries: u64,
     pub top_score: Option<i32>,
     pub top_nickname: Option<String>,
+    pub top_variant: Option<&'static str>,
+    pub variant_stats: Vec<ArcadeVariantSummary>,
 }
 
 #[derive(Debug, Serialize)]
@@ -90,14 +106,37 @@ pub struct ArcadeCatalogResponse {
     pub games: Vec<ArcadeGameCatalogItem>,
 }
 
-/// 各游戏当前全站第 #1 名纪录（供首页「站点脉搏」展示，每款游戏最多 1 条防刷屏）。
+/// 各游戏各模式当前全站第 #1 名纪录（供首页「站点脉搏」展示，每个游戏/模式至多 1 条防刷屏）。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ArcadeChampionRecord {
     pub game_id: &'static str,
     pub game_name: &'static str,
+    pub variant: &'static str,
+    pub variant_label: &'static str,
+    pub multi_variant: bool,
     pub nickname: String,
     pub score: i32,
     pub created_at: DateTime<FixedOffset>,
+}
+
+impl ArcadeChampionRecord {
+    /// 脉搏展示标题：多模式游戏附带模式短名（如 `夜樱 2048 · 4×4`），单模式游戏保持原名。
+    pub fn display_title(&self) -> String {
+        if self.multi_variant && !self.variant_label.is_empty() {
+            format!("{} · {}", self.game_name, self.variant_label)
+        } else {
+            self.game_name.to_owned()
+        }
+    }
+
+    /// 脉搏点击直达链接：多模式游戏附带 `variant` 参数，自动落入对应模式机台。
+    pub fn target_url(&self) -> String {
+        if self.multi_variant {
+            format!("/arcade?game={}&variant={}", self.game_id, self.variant)
+        } else {
+            format!("/arcade?game={}", self.game_id)
+        }
+    }
 }
 
 /// 将正整数分数格式化为千分位字符串（如 `12480` → `12,480`），供 SSR 与日志复用。
@@ -273,47 +312,87 @@ pub fn resolve_query_variant(
     resolve_variant(plugin, variant, board_size)
 }
 
-/// 列出所有已注册电玩游戏及其默认模式下的大厅统计数据。
+/// 列出所有已注册电玩游戏及其全模式大厅统计数据（含分模式榜首与总记录数）。
 pub async fn list_games(db: &DatabaseConnection) -> Result<ArcadeCatalogResponse, AppError> {
     let mut games = Vec::with_capacity(PLUGINS.len());
     for plugin in PLUGINS {
         let default_variant = plugin.default_variant();
-        let total_entries = repo::arcade::count_scores(db, plugin.id(), default_variant).await?;
-        let top = repo::arcade::find_top_score(db, plugin.id(), default_variant).await?;
-        let (top_score, top_nickname) = match top {
-            Some(row) => (Some(row.score), Some(row.nickname)),
-            None => (None, None),
+        let variants = plugin.variants();
+        let mut variant_stats = Vec::with_capacity(variants.len());
+        let mut total_entries: u64 = 0;
+
+        for &variant in variants {
+            let count = repo::arcade::count_scores(db, plugin.id(), variant).await?;
+            let top = repo::arcade::find_top_score(db, plugin.id(), variant).await?;
+            total_entries = total_entries.saturating_add(count);
+            let (top_score, top_nickname, top_created_at) = match top {
+                Some(row) => (Some(row.score), Some(row.nickname), Some(row.created_at)),
+                None => (None, None, None),
+            };
+            variant_stats.push(ArcadeVariantSummary {
+                variant,
+                label: plugin.variant_label(variant),
+                total_entries: count,
+                top_score,
+                top_nickname,
+                top_created_at,
+            });
+        }
+
+        // 兼容顶层 topScore/topNickname：优先取默认模式榜首，默认模式暂无记录时回退至最新有成绩的模式
+        let headline = variant_stats
+            .iter()
+            .find(|stat| stat.variant == default_variant && stat.top_score.is_some())
+            .or_else(|| {
+                variant_stats
+                    .iter()
+                    .filter(|stat| stat.top_score.is_some())
+                    .max_by_key(|stat| stat.top_created_at)
+            });
+        let (top_score, top_nickname, top_variant) = match headline {
+            Some(stat) => (stat.top_score, stat.top_nickname.clone(), Some(stat.variant)),
+            None => (None, None, None),
         };
+
         games.push(ArcadeGameCatalogItem {
             id: plugin.id(),
             name: plugin.name(),
             subtitle: plugin.subtitle(),
             tag: plugin.tag(),
             default_variant,
-            variants: plugin.variants(),
+            variants,
             score_label: plugin.score_label(),
             total_entries,
             top_score,
             top_nickname,
+            top_variant,
+            variant_stats,
         });
     }
     Ok(ArcadeCatalogResponse { games })
 }
 
-/// 列出全部已注册电玩游戏当前默认模式的榜首（第 #1 名）纪录；无成绩的游戏不输出。
+/// 列出全部已注册电玩游戏各模式的当前榜首（第 #1 名）纪录；无成绩的模式不输出。
 pub async fn list_top_champions(
     db: &DatabaseConnection,
 ) -> Result<Vec<ArcadeChampionRecord>, AppError> {
-    let mut champions = Vec::with_capacity(PLUGINS.len());
+    let mut champions = Vec::new();
     for plugin in PLUGINS {
-        if let Some(top) = repo::arcade::find_top_score(db, plugin.id(), plugin.default_variant()).await? {
-            champions.push(ArcadeChampionRecord {
-                game_id: plugin.id(),
-                game_name: plugin.name(),
-                nickname: top.nickname,
-                score: top.score,
-                created_at: top.created_at,
-            });
+        let variants = plugin.variants();
+        let multi_variant = variants.len() > 1;
+        for &variant in variants {
+            if let Some(top) = repo::arcade::find_top_score(db, plugin.id(), variant).await? {
+                champions.push(ArcadeChampionRecord {
+                    game_id: plugin.id(),
+                    game_name: plugin.name(),
+                    variant,
+                    variant_label: plugin.variant_label(variant),
+                    multi_variant,
+                    nickname: top.nickname,
+                    score: top.score,
+                    created_at: top.created_at,
+                });
+            }
         }
     }
     Ok(champions)
@@ -829,6 +908,7 @@ mod tests {
         assert_eq!(json["items"][0]["boardSize"], 8);
         assert_eq!(json["items"][0]["rank"], 1);
 
+        let now = chrono::Utc::now().fixed_offset();
         let catalog = ArcadeCatalogResponse {
             games: vec![ArcadeGameCatalogItem {
                 id: "2048",
@@ -838,17 +918,66 @@ mod tests {
                 default_variant: "8x8",
                 variants: &["8x8", "4x4"],
                 score_label: "得分",
-                total_entries: 3,
+                total_entries: 5,
                 top_score: Some(24860),
                 top_nickname: Some("Sakurine".to_owned()),
+                top_variant: Some("8x8"),
+                variant_stats: vec![
+                    ArcadeVariantSummary {
+                        variant: "8x8",
+                        label: "8×8",
+                        total_entries: 3,
+                        top_score: Some(24860),
+                        top_nickname: Some("Sakurine".to_owned()),
+                        top_created_at: Some(now),
+                    },
+                    ArcadeVariantSummary {
+                        variant: "4x4",
+                        label: "4×4",
+                        total_entries: 2,
+                        top_score: Some(12400),
+                        top_nickname: Some("夜樱".to_owned()),
+                        top_created_at: Some(now),
+                    },
+                ],
             }],
         };
         let catalog_json = serde_json::to_value(&catalog).unwrap();
         assert_eq!(catalog_json["games"][0]["defaultVariant"], "8x8");
         assert_eq!(catalog_json["games"][0]["scoreLabel"], "得分");
-        assert_eq!(catalog_json["games"][0]["totalEntries"], 3);
+        assert_eq!(catalog_json["games"][0]["totalEntries"], 5);
         assert_eq!(catalog_json["games"][0]["topScore"], 24860);
         assert_eq!(catalog_json["games"][0]["topNickname"], "Sakurine");
+        assert_eq!(catalog_json["games"][0]["topVariant"], "8x8");
+        assert_eq!(catalog_json["games"][0]["variantStats"][1]["variant"], "4x4");
+        assert_eq!(catalog_json["games"][0]["variantStats"][1]["label"], "4×4");
+        assert_eq!(catalog_json["games"][0]["variantStats"][1]["topScore"], 12400);
+
+        let champ_4x4 = ArcadeChampionRecord {
+            game_id: "2048",
+            game_name: "夜樱 2048",
+            variant: "4x4",
+            variant_label: "4×4",
+            multi_variant: true,
+            nickname: "Sakurine".to_owned(),
+            score: 12400,
+            created_at: now,
+        };
+        assert_eq!(champ_4x4.display_title(), "夜樱 2048 · 4×4");
+        assert_eq!(champ_4x4.target_url(), "/arcade?game=2048&variant=4x4");
+
+        let champ_2099 = ArcadeChampionRecord {
+            game_id: "2099",
+            game_name: "夜樱 2099",
+            variant: "endless",
+            variant_label: "闯关升级",
+            multi_variant: false,
+            nickname: "Sakurine".to_owned(),
+            score: 85159,
+            created_at: now,
+        };
+        assert_eq!(champ_2099.display_title(), "夜樱 2099");
+        assert_eq!(champ_2099.target_url(), "/arcade?game=2099");
     }
 
     #[test]

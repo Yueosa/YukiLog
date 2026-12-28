@@ -61,12 +61,19 @@ export const ARCADE_GAMES = Object.freeze([
       8, 4, 2, 0,
     ]),
     defaultVariant: '8x8',
+    variants: Object.freeze([
+      Object.freeze({ value: '8x8', label: copy2048.variant8x8Label, shortLabel: copy2048.variant8x8Short }),
+      Object.freeze({ value: '4x4', label: copy2048.variant4x4Label, shortLabel: copy2048.variant4x4Short }),
+    ]),
     variantLabel: copy2048.variantLabel,
     elementTag: 'yukilog-game-2048',
     supportsUndo: true,
     loader: () => import('./games/sakura-2048.js'),
     variantDisplayName(variant) {
-      return variant === '4x4' ? '4×4 经典' : '8×8 巨盘';
+      return variant === '4x4' ? copy2048.variant4x4Label : copy2048.variant8x8Label;
+    },
+    variantShortName(variant) {
+      return variant === '4x4' ? copy2048.variant4x4Short : copy2048.variant8x8Short;
     },
     formatSaveSlot(slot) {
       if (!slot) return '';
@@ -103,11 +110,17 @@ export const ARCADE_GAMES = Object.freeze([
     coverUrl: '/static/public/arcade/art/2099.webp',
     coverKind: 'sakura-2099',
     defaultVariant: 'endless',
+    variants: Object.freeze([
+      Object.freeze({ value: 'endless', label: copy2099.variantLabel, shortLabel: copy2099.variantLabel }),
+    ]),
     variantLabel: copy2099.variantLabel,
     elementTag: 'yukilog-game-2099',
     supportsUndo: false,
     loader: () => import('./games/sakura-2099/sakura-2099.js'),
     variantDisplayName() {
+      return copy2099.variantLabel;
+    },
+    variantShortName() {
       return copy2099.variantLabel;
     },
     formatSaveSlot(slot) {
@@ -150,13 +163,25 @@ export const ARCADE_GAMES = Object.freeze([
     coverUrl: '/static/public/arcade/art/1999.webp',
     coverKind: 'sakura-1999',
     defaultVariant: 'classic',
-    variantLabel: copy1999.modes[0].label,
+    variants: Object.freeze(
+      copy1999.modes.map((m) =>
+        Object.freeze({
+          value: m.value,
+          label: m.label,
+          shortLabel: m.value === 'expert' ? '深渊' : '标准',
+        }),
+      ),
+    ),
+    variantLabel: copy1999.modes.map((m) => (m.value === 'expert' ? '深渊' : '标准')).join(' / '),
     elementTag: 'yukilog-game-1999',
     supportsUndo: false,
     loader: () => import('./games/sakura-1999/sakura-1999.js'),
     variantDisplayName(variant) {
       const m = copy1999.modes.find((item) => item.value === variant);
       return m ? m.label : copy1999.modes[0].label;
+    },
+    variantShortName(variant) {
+      return variant === 'expert' ? '深渊' : '标准';
     },
     formatSaveSlot(slot) {
       if (!slot) return '';
@@ -200,12 +225,19 @@ export const ARCADE_GAMES = Object.freeze([
     coverUrl: '/static/public/arcade/art/2002.webp',
     coverKind: 'sakura-2002',
     defaultVariant: 'geek',
-    variantLabel: copy2002.variants.geek.label,
+    variants: Object.freeze([
+      Object.freeze({ value: 'geek', label: copy2002.variants.geek.label, shortLabel: '极客' }),
+      Object.freeze({ value: 'starlight', label: copy2002.variants.starlight.label, shortLabel: '星夜' }),
+    ]),
+    variantLabel: '极客 / 星夜',
     elementTag: 'yukilog-game-2002',
     supportsUndo: false,
     loader: () => import('./games/sakura-2002/sakura-2002.js'),
     variantDisplayName(variant) {
       return copy2002.variants[variant]?.label || copy2002.variants.geek.label;
+    },
+    variantShortName(variant) {
+      return variant === 'starlight' ? '星夜' : '极客';
     },
     formatSaveSlot(slot) {
       if (!slot) return '';

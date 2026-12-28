@@ -939,6 +939,16 @@
   gap: var(--yk-space-4);
 }
 
+.lb-variant-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.lb-variant-bar[hidden] {
+  display: none;
+}
+
 .submit-box {
   padding: var(--yk-space-3-5);
   border: 1px solid color-mix(in srgb, var(--yk-color-primary) 24%, var(--yk-color-border));

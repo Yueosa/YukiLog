@@ -227,6 +227,7 @@ export const publicApi = Object.freeze({
     });
     invalidatePrefix(`/api/public/arcade/${encodeURIComponent(game)}/scores`);
     invalidatePrefix('/api/public/arcade/games');
+    invalidatePrefix('/api/public/pulse');
     return res;
   },
 });

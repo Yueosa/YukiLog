@@ -82,6 +82,14 @@ impl ArcadeGamePlugin for Sakura2002Plugin {
         VARIANTS
     }
 
+    fn variant_label(&self, variant: &str) -> &'static str {
+        match variant {
+            "geek" => "极客",
+            "starlight" => "星夜",
+            _ => "",
+        }
+    }
+
     fn score_label(&self) -> &'static str {
         "得分"
     }

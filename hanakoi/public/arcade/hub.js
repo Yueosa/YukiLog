@@ -27,6 +27,7 @@ import { publicApi } from '../api/client.js';
 import { ARCADE_GAMES, findArcadeGame, formatArcadeNumber } from './registry.js';
 import {
   getArcadePrefs,
+  getLastVariant,
   getPreferredGameSave,
   listAllSavedSlots,
   patchArcadePrefs,
@@ -259,6 +260,9 @@ export class YukilogArcadeHub extends YukilogElement {
     } finally {
       this.#catalogLoading = false;
       this.#renderPlayableGrid();
+      if (this.$('#arcade-lb-drawer')?.open && this.#lbGame) {
+        this.#syncLeaderboardVariants();
+      }
     }
   }
 
@@ -336,6 +340,46 @@ export class YukilogArcadeHub extends YukilogElement {
     `;
   }
 
+  #resolveCardRecord(game, stats) {
+    const isMulti = (game.variants?.length || 1) > 1;
+    const preferred = getLastVariant(game.id, game.defaultVariant);
+    const variantStats = Array.isArray(stats?.variantStats) ? stats.variantStats : [];
+
+    let picked = null;
+    if (variantStats.length) {
+      picked =
+        variantStats.find((s) => s.variant === preferred && s.topScore != null && s.topNickname) ||
+        variantStats.find((s) => s.variant === game.defaultVariant && s.topScore != null && s.topNickname) ||
+        variantStats
+          .filter((s) => s.topScore != null && s.topNickname)
+          .sort((a, b) => Date.parse(b.topCreatedAt || 0) - Date.parse(a.topCreatedAt || 0))[0] ||
+        null;
+    }
+
+    if (picked) {
+      return {
+        hasTop: true,
+        topScore: picked.topScore,
+        topNickname: picked.topNickname,
+        topVariant: picked.variant,
+        topVariantLabel: isMulti
+          ? picked.label || game.variantShortName?.(picked.variant) || ''
+          : '',
+      };
+    }
+
+    const fallbackHas = stats?.topScore !== null && stats?.topScore !== undefined && Boolean(stats?.topNickname);
+    const fallbackVariant = stats?.topVariant || preferred || game.defaultVariant;
+    return {
+      hasTop: fallbackHas,
+      topScore: stats?.topScore ?? null,
+      topNickname: stats?.topNickname || '',
+      topVariant: fallbackVariant,
+      topVariantLabel:
+        fallbackHas && isMulti ? game.variantShortName?.(fallbackVariant) || '' : '',
+    };
+  }
+
   #renderPlayableGrid() {
     const host = this.$('#playable-grid');
     if (!host) return;
@@ -352,7 +396,8 @@ export class YukilogArcadeHub extends YukilogElement {
         ${pageGames.map((game) => {
           const stats = this.#catalogById.get(game.id) || null;
           const totalEntries = Number(stats?.totalEntries || 0);
-          const hasTop = stats?.topScore !== null && stats?.topScore !== undefined && stats?.topNickname;
+          const rec = this.#resolveCardRecord(game, stats);
+          const hasTop = rec.hasTop;
           const savedSlot = getPreferredGameSave(game.id);
           const saveSummary = savedSlot && game.formatSaveSlot ? game.formatSaveSlot(savedSlot.data) : '';
           return html`
@@ -386,7 +431,13 @@ export class YukilogArcadeHub extends YukilogElement {
                           </span>
                           <span class="record-main">
                             ${hasTop
-                              ? c.topRecord(stats.topNickname, formatArcadeNumber(stats.topScore))
+                              ? rec.topVariantLabel
+                                ? c.topRecordWithVariant(
+                                    rec.topVariantLabel,
+                                    rec.topNickname,
+                                    formatArcadeNumber(rec.topScore),
+                                  )
+                                : c.topRecord(rec.topNickname, formatArcadeNumber(rec.topScore))
                               : c.topRecordEmpty}
                           </span>
                           ${totalEntries > 0
@@ -443,7 +494,12 @@ export class YukilogArcadeHub extends YukilogElement {
         (event) => {
           event.stopPropagation();
           const game = findArcadeGame(btn.dataset.lbGame);
-          if (game) this.#openLeaderboard(game);
+          if (!game) return;
+          const stats = this.#catalogById.get(game.id) || null;
+          const rec = this.#resolveCardRecord(game, stats);
+          this.#openLeaderboard(game, {
+            initialVariant: rec.hasTop ? rec.topVariant : getLastVariant(game.id, game.defaultVariant),
+          });
         },
         { signal: this.signal },
       );
@@ -732,12 +788,58 @@ export class YukilogArcadeHub extends YukilogElement {
     }
   }
 
-  #openLeaderboard(game, { focusInput = false } = {}) {
+  #runKey(gameId, variant) {
+    return `${gameId}:${variant || ''}`;
+  }
+
+  #syncLeaderboardVariants() {
+    const bar = this.$('#lb-variant-bar');
+    const seg = this.$('#lb-variant-seg');
+    if (!bar || !seg) return;
+
+    const variants = this.#lbGame?.variants || [];
+    if (variants.length <= 1) {
+      bar.hidden = true;
+      return;
+    }
+
+    const catalog = this.#catalogById.get(this.#lbGame.id) || null;
+    const statMap = new Map(
+      (catalog?.variantStats || []).map((item) => [item.variant, item]),
+    );
+    seg.options = variants.map((v) => {
+      const st = statMap.get(v.value);
+      const count =
+        v.value === this.#lbVariant && !this.#lbLoading && !this.#lbError
+          ? this.#lbTotalEntries
+          : st
+            ? Number(st.totalEntries || 0)
+            : undefined;
+      return {
+        value: v.value,
+        label: v.label,
+        count,
+      };
+    });
+    seg.value = this.#lbVariant;
+    bar.hidden = false;
+  }
+
+  #openLeaderboard(game, { focusInput = false, initialVariant = '' } = {}) {
     if (!game) return;
-    const variant =
+    const validVariant = (v) =>
+      Boolean(v) && (game.variants?.some((item) => item.value === v) || v === game.defaultVariant);
+    const activeVariant =
       this.#cinemaActive && this.#activeGame?.id === game.id
         ? this.#activeState?.variant || game.defaultVariant
-        : game.defaultVariant;
+        : '';
+    const variant = validVariant(initialVariant)
+      ? initialVariant
+      : validVariant(activeVariant)
+        ? activeVariant
+        : validVariant(getLastVariant(game.id, game.defaultVariant))
+          ? getLastVariant(game.id, game.defaultVariant)
+          : game.defaultVariant;
 
     this.#lbGame = game;
     this.#lbVariant = variant;
@@ -754,7 +856,7 @@ export class YukilogArcadeHub extends YukilogElement {
     }
 
     this.#syncPausedState();
-
+    this.#syncLeaderboardVariants();
     this.#syncSubmitControls();
     void this.#loadLeaderboard();
 
@@ -784,6 +886,7 @@ export class YukilogArcadeHub extends YukilogElement {
       if (reqId === this.#lbReqSeq && this.isConnected) {
         this.#lbLoading = false;
         this.#syncLeaderboardBadge();
+        this.#syncLeaderboardVariants();
         this.#renderLeaderboardList();
       }
     }
@@ -820,7 +923,8 @@ export class YukilogArcadeHub extends YukilogElement {
 
     const helper = this.$('#lb-helper');
     if (helper) {
-      const submitted = this.#submittedRuns.get(this.#lbGame.id) || null;
+      const activeVariant = state?.variant || this.#lbGame.defaultVariant;
+      const submitted = this.#submittedRuns.get(this.#runKey(this.#lbGame.id, activeVariant)) || null;
       const matchesCurrent =
         submitted &&
         submitted.submittedScore === score &&
@@ -844,6 +948,9 @@ export class YukilogArcadeHub extends YukilogElement {
             formatArcadeNumber(submitted.entry.score),
           );
         }
+      } else if (activeVariant !== this.#lbVariant && (this.#lbGame.variants?.length || 1) > 1) {
+        const modeLabel = this.#lbGame.variantDisplayName?.(activeVariant) || activeVariant;
+        helper.textContent = c.submitVariantNote(modeLabel);
       } else if (typeof this.#lbGame.formatRunSummary === 'function') {
         helper.textContent = this.#lbGame.formatRunSummary(state);
       } else {
@@ -892,8 +999,9 @@ export class YukilogArcadeHub extends YukilogElement {
       const entry = res?.entry || null;
       const recordStatus = res?.recordStatus || 'created';
       const previousBestScore = res?.previousBestScore ?? null;
+      this.#lbVariant = payload.variant;
       if (entry) {
-        this.#submittedRuns.set(this.#lbGame.id, {
+        this.#submittedRuns.set(this.#runKey(this.#lbGame.id, payload.variant), {
           entry,
           recordStatus,
           previousBestScore,
@@ -911,8 +1019,10 @@ export class YukilogArcadeHub extends YukilogElement {
       }
       this.#lbError = false;
       this.#syncLeaderboardBadge();
+      this.#syncLeaderboardVariants();
       this.#syncSubmitControls();
       this.#renderLeaderboardList();
+      void this.#loadCatalog();
       if (entry?.rank) {
         if (recordStatus === 'improved' && previousBestScore != null) {
           toast.success(c.submittedImprovedToast(entry.rank, formatArcadeNumber(previousBestScore)));
@@ -1002,7 +1112,9 @@ export class YukilogArcadeHub extends YukilogElement {
       return;
     }
 
-    const mineRecord = this.#lbGame ? this.#submittedRuns.get(this.#lbGame.id) || null : null;
+    const mineRecord = this.#lbGame
+      ? this.#submittedRuns.get(this.#runKey(this.#lbGame.id, this.#lbVariant)) || null
+      : null;
     const mineEntry = mineRecord?.entry || null;
     const mineId = mineEntry?.id || '';
     const mineInTop = mineId ? this.#lbItems.some((item) => item.id === mineId) : false;
@@ -1197,6 +1309,15 @@ export class YukilogArcadeHub extends YukilogElement {
         </div>
 
         <div class="lb-drawer-content">
+          <div class="lb-variant-bar" id="lb-variant-bar" hidden>
+            <yukilog-segmented
+              id="lb-variant-seg"
+              tone="ink"
+              memory-key="arcade-lb-variant"
+              aria-label="${c.leaderboardVariantAria}"
+            ></yukilog-segmented>
+          </div>
+
           <div class="submit-box" id="lb-submit-card">
             <form class="submit-form" id="lb-form" hidden>
               <div class="submit-row">
@@ -1300,12 +1421,29 @@ export class YukilogArcadeHub extends YukilogElement {
     );
 
     this.$('#btn-lb-refresh')?.addEventListener('click', () => void this.#loadLeaderboard(), opts);
+    this.$('#lb-variant-seg')?.addEventListener(
+      'change',
+      (event) => {
+        const next = String(event.detail?.value || '');
+        if (!next || next === this.#lbVariant) return;
+        this.#lbVariant = next;
+        this.#syncSubmitControls();
+        void this.#loadLeaderboard();
+      },
+      opts,
+    );
     this.$('#btn-lb-play-now')?.addEventListener(
       'click',
       () => {
         const target = this.#lbGame;
+        const targetVariant = this.#lbVariant;
         drawer?.close();
-        if (target) void this.#enterCinema(target);
+        if (target) {
+          if (targetVariant && target.variants?.some((v) => v.value === targetVariant)) {
+            setLastVariant(target.id, targetVariant);
+          }
+          void this.#enterCinema(target);
+        }
       },
       opts,
     );
@@ -1324,9 +1462,14 @@ export class YukilogArcadeHub extends YukilogElement {
 
     this.$('#lb-form')?.addEventListener('submit', (event) => void this.#submitScore(event), opts);
 
-    // 若通过 /arcade?game=2048 直达，自动进入对应机台全屏沉浸舞台
-    const requestedGame = findArcadeGame(parseQuery().get('game') || '');
+    // 若通过 /arcade?game=2048&variant=4x4 直达，优先锁定指定模式并自动进入对应机台全屏沉浸舞台
+    const query = parseQuery();
+    const requestedGame = findArcadeGame(query.get('game') || '');
+    const requestedVariant = query.get('variant') || '';
     if (requestedGame && !this.#cinemaActive) {
+      if (requestedVariant && requestedGame.variants?.some((v) => v.value === requestedVariant)) {
+        setLastVariant(requestedGame.id, requestedVariant);
+      }
       void this.#enterCinema(requestedGame, { immediate: true });
     }
   }

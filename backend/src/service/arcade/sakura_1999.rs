@@ -91,6 +91,14 @@ impl ArcadeGamePlugin for Sakura1999Plugin {
         VARIANTS
     }
 
+    fn variant_label(&self, variant: &str) -> &'static str {
+        match variant {
+            "classic" => "标准",
+            "expert" => "深渊",
+            _ => "",
+        }
+    }
+
     fn score_label(&self) -> &'static str {
         "得分"
     }

@@ -92,6 +92,14 @@ impl ArcadeGamePlugin for Sakura2048Plugin {
         VARIANTS
     }
 
+    fn variant_label(&self, variant: &str) -> &'static str {
+        match variant {
+            "4x4" => "4×4",
+            "8x8" => "8×8",
+            _ => "",
+        }
+    }
+
     fn score_label(&self) -> &'static str {
         "得分"
     }
