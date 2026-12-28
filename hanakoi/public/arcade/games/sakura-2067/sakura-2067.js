@@ -8,7 +8,7 @@
 
 import { toast } from '../../../../shared/components/toast.js';
 import { YukilogElement, defineElement, loadStyleSheet } from '../../../../shared/core/element.js';
-import { html } from '../../../../shared/core/html.js';
+import { html, renderInto } from '../../../../shared/core/html.js';
 import { ARCADE_2067_COPY } from '../../../../shared/copy/arcade-2067.js';
 import { formatArcadeNumber } from '../../registry.js';
 import {
@@ -697,7 +697,7 @@ export class YukilogGame2067 extends YukilogElement {
       this.#triggerMeteorShower({ quiet: true });
       this.#showWhisper(
         mapped?.text || ARCADE_2067_COPY.bubbles.haltedDefault(this.#steps),
-        6.0,
+        0,
         { highlight: true },
       );
     } else if (
@@ -1007,6 +1007,17 @@ export class YukilogGame2067 extends YukilogElement {
     this.#canvas.width = Math.round(w * dpr);
     this.#canvas.height = Math.round(h * dpr);
     this.#bakeNightSkyBackdrop(w, h, dpr);
+
+    // 仅在窗口尺寸变化时更新小恋头顶对话框与纸带下方指针的静态定位基准（零逐帧 DOM 写入，绝不抖动）
+    const layout = this.#computeLayout();
+    const wrap = this.$('.stage-wrap');
+    if (wrap) {
+      const lyaFootY = layout.tapeY - layout.tileH * 0.5 + 2;
+      const bubbleBottom = Math.round(layout.h - (lyaFootY - layout.lyaSize * 0.92 - 14));
+      const headPtrTop = Math.round(layout.tapeY + layout.tileH * 0.5 + 32);
+      wrap.style.setProperty('--yk-2067-bubble-bottom', `${bubbleBottom}px`);
+      wrap.style.setProperty('--yk-2067-head-top', `${headPtrTop}px`);
+    }
   }
 
   #bakeNightSkyBackdrop(w, h, dpr) {
@@ -1017,7 +1028,7 @@ export class YukilogGame2067 extends YukilogElement {
     if (!g) return;
     g.scale(dpr, dpr);
 
-    const horizonY = Math.round(h * 0.63);
+    const horizonY = Math.round(h * 0.58);
 
     const skyGrad = g.createLinearGradient(0, 0, 0, horizonY);
     skyGrad.addColorStop(0, '#090E22');
@@ -1138,11 +1149,11 @@ export class YukilogGame2067 extends YukilogElement {
   #computeLayout() {
     const w = this.#width || 960;
     const h = this.#height || 540;
-    const tapeY = Math.round(h * 0.67);
+    const tapeY = Math.round(h * 0.62);
     const tileStep = clamp(w / 14.2, 54, 76);
     const tileW = Math.round(tileStep * 0.86);
     const tileH = Math.round(clamp(tileStep * 0.48, 26, 36));
-    const lyaSize = Math.round(clamp(Math.min(tileStep * 2.15, h * 0.27), 112, 174));
+    const lyaSize = Math.round(clamp(Math.min(tileStep * 2.15, h * 0.25), 108, 168));
     const catSize = Math.round(lyaSize * 0.45);
     return { w, h, tapeY, tileStep, tileW, tileH, lyaSize, catSize, centerX: w * 0.5 };
   }
@@ -1235,7 +1246,7 @@ export class YukilogGame2067 extends YukilogElement {
 
     // 7. 角色舞动 / 眨眼 / 休息更新
     this.#actor.update(dt, { isDashing, autoActive: this.#autoplay });
-    if (this.#actor.mood === 'sleepy' && !this.#sleepyWhisperShown && this.#whisperRemaining <= 0) {
+    if (this.#actor.mood === 'sleepy' && !this.#halted && !this.#sleepyWhisperShown && this.#whisperRemaining <= 0) {
       this.#sleepyWhisperShown = true;
       this.#showWhisper(ARCADE_2067_COPY.bubbles.sleepy, 4.2);
     }
@@ -1600,6 +1611,7 @@ export class YukilogGame2067 extends YukilogElement {
 
   #syncAllChrome() {
     this.#syncToolbar();
+    this.#syncHeadPointer();
     this.#syncOutputStrip();
     this.#syncKeycapHint();
   }
@@ -1670,18 +1682,13 @@ export class YukilogGame2067 extends YukilogElement {
 
     if (tapeVal) tapeVal.textContent = out.rawSlice || c.outputEmptyText;
 
-    const finalOut = out.matchedMapping?.text || out.decodedText || '';
+    // 底部只呈现原生纸带与统计 7（停机贺词由小恋在头顶对话框说出，不混入 0/1 映射）
+    const extraVal = this.#program.outputMode === 'unary7' ? out.decodedText : '';
     if (resWrap && resVal) {
-      const showRes = Boolean(finalOut && finalOut !== out.rawSlice);
+      const showRes = Boolean(extraVal && extraVal !== out.rawSlice);
       resWrap.hidden = !showRes;
-      if (resLabel) {
-        const label =
-          !out.matchedMapping && this.#program.outputMode === 'binary67'
-            ? c.outputBinaryLabel
-            : c.outputResultLabel;
-        resLabel.textContent = `→ ${label}`;
-      }
-      resVal.textContent = finalOut;
+      if (resLabel) resLabel.textContent = `· ${c.outputResultLabel}`;
+      resVal.textContent = extraVal;
     }
 
     if (haltBadge) {
@@ -1690,14 +1697,94 @@ export class YukilogGame2067 extends YukilogElement {
     }
   }
 
+  #symChipClass(sym) {
+    if (sym === '6') return 'is-six';
+    if (sym === '7') return 'is-seven';
+    if (sym === '_') return 'is-blank';
+    return 'is-mark';
+  }
+
+  /** 同步纸带正下方带 ▲ 箭头的读写头提示：直白告知当前脚下符号与下一步操作。 */
+  #syncHeadPointer() {
+    const el = this.$('#head-pointer');
+    if (!el) return;
+    const c = ARCADE_2067_COPY;
+
+    if (this.#editMap) {
+      el.classList.remove('is-halted');
+      renderInto(el, html`<span class="hp-muted">${c.headEditMapHint}</span>`);
+      return;
+    }
+
+    if (this.#halted) {
+      el.classList.add('is-halted');
+      const text =
+        this.#haltReason === 'no_rule'
+          ? c.bubbles.haltedNoRule(this.#tmState, this.#getCellSymbol(this.#pos))
+          : c.headHaltedText(this.#steps);
+      renderInto(el, html`<span class="hp-halt">${text}</span>`);
+      return;
+    }
+
+    el.classList.remove('is-halted');
+    const sym = this.#getCellSymbol(this.#pos);
+    const symLabel = sym === '_' ? '·' : sym;
+    const rule = lookupTransition(this.#program, this.#tmState, sym);
+    const showState = !this.#program.isOfficial;
+
+    if (!rule) {
+      renderInto(
+        el,
+        html`
+          ${showState ? html`<span class="hp-state">${this.#tmState}</span>` : ''}
+          <span class="hp-muted">${c.headFootLabel}</span>
+          <span class="hp-sym ${this.#symChipClass(sym)}">${symLabel}</span>
+          <span class="hp-arrow" aria-hidden="true">→</span>
+          <span class="hp-halt">${c.headNoRuleAction}</span>
+        `,
+      );
+      return;
+    }
+
+    const writeSym = rule.write;
+    const writeLabel = writeSym === '_' ? '·' : writeSym;
+    const writeVerb = writeSym === sym ? c.headWriteKeep : c.headWriteSet;
+    const moveText =
+      rule.dir === 'R'
+        ? c.headMoveRight(rule.stride || 1)
+        : rule.dir === 'L'
+          ? c.headMoveLeft(rule.stride || 1)
+          : c.headMoveStay;
+    const stateChanged = rule.nextState !== this.#tmState;
+    const willHalt = rule.nextState === HALT_STATE;
+
+    renderInto(
+      el,
+      html`
+        ${showState ? html`<span class="hp-state">${this.#tmState}</span>` : ''}
+        <span class="hp-muted">${c.headFootLabel}</span>
+        <span class="hp-sym ${this.#symChipClass(sym)}">${symLabel}</span>
+        <span class="hp-arrow" aria-hidden="true">→</span>
+        <span class="hp-muted">${writeVerb}</span>
+        <span class="hp-sym ${this.#symChipClass(writeSym)}">${writeLabel}</span>
+        <span class="hp-sep" aria-hidden="true">·</span>
+        <span class="hp-move ${rule.dir === 'L' ? 'is-left' : rule.dir === 'R' ? 'is-right' : ''}">${moveText}</span>
+        ${stateChanged
+          ? html`
+              <span class="hp-sep" aria-hidden="true">·</span>
+              <span class="${willHalt ? 'hp-halt' : 'hp-next'}">
+                ${willHalt ? c.headNextHalt : c.headNextState(rule.nextState)}
+              </span>
+            `
+          : ''}
+      `,
+    );
+  }
+
   #syncKeycapHint() {
     const c = ARCADE_2067_COPY;
     const keycap = this.$('#btn-space-key');
     const mainLabel = this.$('#space-main-label');
-    const dirEl = this.$('#space-dir-pill');
-
-    const sym = this.#getCellSymbol(this.#pos);
-    const rule = lookupTransition(this.#program, this.#tmState, sym);
 
     if (keycap) {
       keycap.classList.toggle('is-auto', this.#autoplay);
@@ -1705,20 +1792,6 @@ export class YukilogGame2067 extends YukilogElement {
     }
     if (mainLabel) {
       mainLabel.textContent = this.#halted ? c.spaceHaltedLabel : c.spaceKeyLabel;
-    }
-    if (dirEl) {
-      if (this.#halted) {
-        dirEl.hidden = true;
-      } else if (rule) {
-        dirEl.hidden = false;
-        const moveText = rule.dir === 'R' ? `+${rule.stride}` : rule.dir === 'L' ? `-${rule.stride}` : '停';
-        dirEl.textContent = `${sym === '_' ? '·' : sym} → ${moveText}`;
-        dirEl.classList.toggle('is-left', rule.dir === 'L');
-      } else {
-        dirEl.hidden = false;
-        dirEl.textContent = `${sym === '_' ? '·' : sym} → HALT`;
-        dirEl.classList.remove('is-left');
-      }
     }
   }
 
@@ -1783,9 +1856,13 @@ export class YukilogGame2067 extends YukilogElement {
             </div>
             <p class="sky-clock-date" id="clock-date"></p>
           </div>
-
-          <div class="fixed-whisper" id="fixed-whisper" aria-live="polite"></div>
         </div>
+
+        <!-- 小恋头顶稳定对话气泡（不随动画跳动，带向下小尖角指向小恋） -->
+        <div class="lya-bubble" id="fixed-whisper" aria-live="polite"></div>
+
+        <!-- 纸带正下方读写头指针（带向上 ▲ 箭头直指当前脚下砖块，展示将要执行的操作） -->
+        <div class="head-pointer" id="head-pointer" aria-live="polite"></div>
 
         <div class="stage-bottom">
           <div class="output-strip" id="output-strip" hidden>
@@ -1794,7 +1871,7 @@ export class YukilogGame2067 extends YukilogElement {
               <span class="output-v" id="out-tape-val"></span>
             </span>
             <span class="output-seg" id="out-res-wrap" hidden>
-              <span class="output-k" id="out-res-label">→ ${c.outputResultLabel}</span>
+              <span class="output-k" id="out-res-label">· ${c.outputResultLabel}</span>
               <span class="output-v is-accent" id="out-res-val"></span>
             </span>
             <yukilog-badge id="out-halt-badge" size="xs" tone="warn" hidden>${c.outputHaltedBadge}</yukilog-badge>
@@ -1806,7 +1883,6 @@ export class YukilogGame2067 extends YukilogElement {
 
           <button type="button" class="space-keycap" id="btn-space-key">
             <span id="space-main-label">${c.spaceKeyLabel}</span>
-            <span class="space-keycap-dir" id="space-dir-pill">6 → +4</span>
           </button>
         </div>
       </div>
