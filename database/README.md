@@ -25,6 +25,7 @@ database/
     015_comment_reply_to.sql           # 楼中楼评论精准回复目标关联列
     016_arcade_game_manager.sql        # 可插拔多游戏变体与 JSONB 扩展成绩结构
     017_arcade_best_score_per_player.sql # 单玩家同游戏同模式最高分去重唯一约束
+    018_arcade_game_configs.sql        # 电玩厅游戏上下架开关、排序权重与 LianMarkup 玩法说明配置表
   scripts/
     migrate.sh                     # 纯 psql 按序执行脚本（无需 Rust 也可直接运行）
   src/

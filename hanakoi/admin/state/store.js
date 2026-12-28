@@ -475,6 +475,7 @@ class AdminStore extends EventTarget {
       else if (scope === 'comments') this.#queueScopes(['comments', 'overview', 'system']);
       else if (scope === 'media') this.#queueScopes(['media', 'overview', 'system']);
       else if (scope === 'notifications') this.#queueScopes(['notifications', 'overview']);
+      else if (scope === 'arcade') this.#queueScopes(['arcade']);
       else if (scope === 'system') this.#queueScopes(['system']);
       else this.#queueScopes([scope, 'overview']);
     }
@@ -532,7 +533,7 @@ class AdminStore extends EventTarget {
       tasks.push(this.loadPublicIdentity());
     }
 
-    const hasSignalScope = need('deliveries') || need('system');
+    const hasSignalScope = need('deliveries') || need('system') || need('arcade');
     if (!tasks.length && !hasSignalScope) return;
     if (tasks.length) await Promise.allSettled(tasks);
     this.notify({ kind: 'sse-sync', scopes: [...scopes] });

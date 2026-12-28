@@ -1,11 +1,40 @@
 use sea_orm::{
-    ActiveModelTrait, ActiveValue::NotSet, ColumnTrait, Condition, ConnectionTrait, EntityTrait,
-    PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, Set,
+    ActiveModelTrait, ActiveValue::NotSet, ColumnTrait, Condition, ConnectionTrait,
+    DatabaseBackend, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, Set,
+    Statement,
     prelude::{DateTimeWithTimeZone, Expr, Uuid},
     sea_query::Func,
 };
 
-use crate::{entities::arcade_scores, error::AppError};
+use crate::{
+    entities::{arcade_game_configs, arcade_scores},
+    error::AppError,
+};
+
+pub struct UpsertArcadeGameConfig {
+    pub game: String,
+    pub enabled: bool,
+    pub sort_order: i32,
+    pub guide_source: String,
+    pub guide_html: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AdminScoreSort {
+    ScoreDesc,
+    Newest,
+    Oldest,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct AdminScoreFilter {
+    pub game: Option<String>,
+    pub variant: Option<String>,
+    pub query: Option<String>,
+    pub sort: Option<AdminScoreSort>,
+    pub page: u64,
+    pub page_size: u64,
+}
 
 pub struct CreateArcadeScore {
     pub game: String,
@@ -155,15 +184,163 @@ pub async fn update_score(
 pub async fn delete_scores_by_ids(
     db: &impl ConnectionTrait,
     ids: Vec<Uuid>,
-) -> Result<(), AppError> {
+) -> Result<u64, AppError> {
     if ids.is_empty() {
-        return Ok(());
+        return Ok(0);
     }
-    arcade_scores::Entity::delete_many()
+    let res = arcade_scores::Entity::delete_many()
         .filter(arcade_scores::Column::Id.is_in(ids))
         .exec(db)
         .await?;
-    Ok(())
+    Ok(res.rows_affected)
+}
+
+pub async fn find_score_by_id(
+    db: &impl ConnectionTrait,
+    id: Uuid,
+) -> Result<Option<arcade_scores::Model>, AppError> {
+    Ok(arcade_scores::Entity::find_by_id(id).one(db).await?)
+}
+
+pub async fn delete_score_by_id(
+    db: &impl ConnectionTrait,
+    id: Uuid,
+) -> Result<u64, AppError> {
+    let res = arcade_scores::Entity::delete_by_id(id).exec(db).await?;
+    Ok(res.rows_affected)
+}
+
+pub async fn delete_scores_by_game(
+    db: &impl ConnectionTrait,
+    game: &str,
+    variant: Option<&str>,
+) -> Result<u64, AppError> {
+    let mut query =
+        arcade_scores::Entity::delete_many().filter(arcade_scores::Column::Game.eq(game));
+    if let Some(v) = variant {
+        query = query.filter(arcade_scores::Column::Variant.eq(v));
+    }
+    let res = query.exec(db).await?;
+    Ok(res.rows_affected)
+}
+
+pub async fn latest_score_at_for_game(
+    db: &impl ConnectionTrait,
+    game: &str,
+) -> Result<Option<DateTimeWithTimeZone>, AppError> {
+    let latest = arcade_scores::Entity::find()
+        .filter(arcade_scores::Column::Game.eq(game))
+        .order_by_desc(arcade_scores::Column::CreatedAt)
+        .limit(1)
+        .one(db)
+        .await?;
+    Ok(latest.map(|row| row.created_at))
+}
+
+pub async fn count_distinct_players(db: &impl ConnectionTrait) -> Result<u64, AppError> {
+    let row = db
+        .query_one(Statement::from_string(
+            DatabaseBackend::Postgres,
+            "SELECT COUNT(DISTINCT lower(nickname)) AS cnt FROM arcade_scores",
+        ))
+        .await?;
+    let count = row
+        .map(|r| r.try_get::<i64>("", "cnt"))
+        .transpose()?
+        .unwrap_or(0);
+    Ok(count.max(0) as u64)
+}
+
+fn build_admin_scores_query(filter: &AdminScoreFilter) -> sea_orm::Select<arcade_scores::Entity> {
+    let mut select = arcade_scores::Entity::find();
+    if let Some(game) = filter.game.as_deref().filter(|s| !s.is_empty()) {
+        select = select.filter(arcade_scores::Column::Game.eq(game));
+    }
+    if let Some(variant) = filter.variant.as_deref().filter(|s| !s.is_empty()) {
+        select = select.filter(arcade_scores::Column::Variant.eq(variant));
+    }
+    if let Some(raw_q) = filter.query.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        let lower = raw_q.to_lowercase();
+        let escaped = lower
+            .replace('\\', "\\\\")
+            .replace('%', "\\%")
+            .replace('_', "\\_");
+        let pattern = format!("%{escaped}%");
+        let cond = Condition::any()
+            .add(
+                Expr::expr(Func::lower(Expr::col(arcade_scores::Column::Nickname)))
+                    .like(pattern.clone()),
+            )
+            .add(
+                Expr::expr(Func::lower(Expr::col(arcade_scores::Column::IpHash))).like(pattern),
+            );
+        select = select.filter(cond);
+    }
+
+    match filter.sort.unwrap_or(AdminScoreSort::Newest) {
+        AdminScoreSort::ScoreDesc => select
+            .order_by_desc(arcade_scores::Column::Score)
+            .order_by_asc(arcade_scores::Column::CreatedAt),
+        AdminScoreSort::Newest => select
+            .order_by_desc(arcade_scores::Column::CreatedAt)
+            .order_by_desc(arcade_scores::Column::Score),
+        AdminScoreSort::Oldest => select
+            .order_by_asc(arcade_scores::Column::CreatedAt)
+            .order_by_desc(arcade_scores::Column::Score),
+    }
+}
+
+pub async fn list_admin_scores(
+    db: &impl ConnectionTrait,
+    filter: &AdminScoreFilter,
+) -> Result<(Vec<arcade_scores::Model>, u64), AppError> {
+    let base = build_admin_scores_query(filter);
+    let total = base.clone().count(db).await?;
+    let page = filter.page.max(1);
+    let page_size = filter.page_size.clamp(1, 100);
+    let offset = (page - 1).saturating_mul(page_size);
+    let items = base.offset(offset).limit(page_size).all(db).await?;
+    Ok((items, total))
+}
+
+pub async fn list_game_configs(
+    db: &impl ConnectionTrait,
+) -> Result<Vec<arcade_game_configs::Model>, AppError> {
+    Ok(arcade_game_configs::Entity::find().all(db).await?)
+}
+
+pub async fn find_game_config(
+    db: &impl ConnectionTrait,
+    game: &str,
+) -> Result<Option<arcade_game_configs::Model>, AppError> {
+    Ok(arcade_game_configs::Entity::find_by_id(game.to_owned())
+        .one(db)
+        .await?)
+}
+
+pub async fn upsert_game_config(
+    db: &impl ConnectionTrait,
+    input: UpsertArcadeGameConfig,
+) -> Result<arcade_game_configs::Model, AppError> {
+    if let Some(existing) = find_game_config(db, &input.game).await? {
+        let mut active: arcade_game_configs::ActiveModel = existing.into();
+        active.enabled = Set(input.enabled);
+        active.sort_order = Set(input.sort_order);
+        active.guide_source = Set(input.guide_source);
+        active.guide_html = Set(input.guide_html);
+        Ok(active.update(db).await?)
+    } else {
+        Ok(arcade_game_configs::ActiveModel {
+            game: Set(input.game),
+            enabled: Set(input.enabled),
+            sort_order: Set(input.sort_order),
+            guide_source: Set(input.guide_source),
+            guide_html: Set(input.guide_html),
+            updated_at: NotSet,
+        }
+        .insert(db)
+        .await?)
+    }
 }
 
 pub async fn rank_of_score(
@@ -234,6 +411,30 @@ mod tests {
         assert!(sql.contains(r#""arcade_scores"."game" = '2099'"#), "{sql}");
         assert!(sql.contains(r#""arcade_scores"."variant" = 'endless'"#), "{sql}");
         assert!(sql.contains(r#"LOWER("nickname") = 'sakurine'"#), "{sql}");
+        assert!(
+            sql.contains(
+                r#"ORDER BY "arcade_scores"."score" DESC, "arcade_scores"."created_at" ASC"#
+            ),
+            "{sql}"
+        );
+    }
+
+    #[test]
+    fn admin_scores_query_applies_filters_search_and_sort_order() {
+        let filter = AdminScoreFilter {
+            game: Some("2048".to_owned()),
+            variant: Some("4x4".to_owned()),
+            query: Some("Sakurine".to_owned()),
+            sort: Some(AdminScoreSort::ScoreDesc),
+            page: 1,
+            page_size: 20,
+        };
+        let sql = build_admin_scores_query(&filter)
+            .build(DatabaseBackend::Postgres)
+            .to_string();
+        assert!(sql.contains(r#""arcade_scores"."game" = '2048'"#), "{sql}");
+        assert!(sql.contains(r#""arcade_scores"."variant" = '4x4'"#), "{sql}");
+        assert!(sql.contains(r#"LOWER("nickname") LIKE '%sakurine%'"#), "{sql}");
         assert!(
             sql.contains(
                 r#"ORDER BY "arcade_scores"."score" DESC, "arcade_scores"."created_at" ASC"#

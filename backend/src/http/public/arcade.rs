@@ -14,6 +14,7 @@ use crate::{
     AppState,
     error::AppError,
     http::{guard, rate_limit::client_ip},
+    ops::events::AdminEvent,
     service::arcade::{
         self, ArcadeCatalogResponse, ArcadeLeaderboardResponse, SubmitArcadeScoreInput,
         SubmitArcadeScoreResponse, TOP_LIMIT,
@@ -94,5 +95,6 @@ pub async fn submit_score(
         .subscriptions
         .salted_sha256_hex("arcade-score-ip", &ip.to_string());
     let response = arcade::submit_score(&state.database, &game, input, ip_hash).await?;
+    state.events.publish(AdminEvent::content_changed("arcade"));
     Ok((StatusCode::CREATED, Json(response)))
 }

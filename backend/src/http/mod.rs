@@ -162,6 +162,51 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn admin_arcade_routes_are_registered_and_require_auth() {
+        let app = router(test_state());
+        let id = "00000000-0000-0000-0000-000000000001";
+
+        for (method, uri, body) in [
+            ("GET", "/api/admin/arcade/games".to_owned(), None),
+            ("GET", "/api/admin/arcade/scores".to_owned(), None),
+            (
+                "PUT",
+                "/api/admin/arcade/games/2048".to_owned(),
+                Some(r#"{"enabled":true,"guideSource":""}"#.to_owned()),
+            ),
+            (
+                "POST",
+                "/api/admin/arcade/games/2048/clear-scores".to_owned(),
+                Some(r#"{}"#.to_owned()),
+            ),
+            (
+                "POST",
+                "/api/admin/arcade/scores/batch-delete".to_owned(),
+                Some(format!(r#"{{"ids":["{id}"]}}"#)),
+            ),
+            ("DELETE", format!("/api/admin/arcade/scores/{id}"), None),
+        ] {
+            let mut builder = Request::builder().method(method).uri(&uri);
+            let payload = if let Some(json) = body {
+                builder = builder.header(header::CONTENT_TYPE, "application/json");
+                Body::from(json)
+            } else {
+                Body::empty()
+            };
+            let response = app
+                .clone()
+                .oneshot(builder.body(payload).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(
+                response.status(),
+                StatusCode::UNAUTHORIZED,
+                "expected 401 for {method} {uri}"
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn milestone2_admin_action_routes_are_registered_and_require_auth() {
         let app = router(test_state());
         let id = "00000000-0000-0000-0000-000000000001";

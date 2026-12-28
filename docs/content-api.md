@@ -89,7 +89,12 @@
 - `POST /api/admin/notifications/{id}/email-retry|email-cancel`：人工处理通知邮件；
 - `GET /api/admin/system/status`：系统运行状态实时快照（宿主机 CPU/负载/内存/Swap/磁盘、应用主进程 RSS/峰值/线程/句柄/运行时长、近 15 分钟流量/429 分类/登录失败/5xx 哨兵统计、核心进程状态、`media_assets`/`comment_media`/数据库/暂存区存储明细、邮件队列健康度、当前预警列表与生效阈值）；
 - `POST /api/admin/system/check-alerts`：手动触发一次系统预警巡检并将命中项写入站内通知与邮件队列（同项 24h 冷却去重）；
-- `PUT /api/admin/system/thresholds`：保存并持久化 8 项预警阈值配置（`mem_warn_percent`、`app_rss_warn_mb`、`disk_warn_percent`、`pending_cm_images_warn`、`pending_cm_mb_warn`、`rate_limit_15m_warn`、`login_fail_15m_warn`、`server_5xx_15m_warn`，填 `0` 关闭对应告警）。
+- `PUT /api/admin/system/thresholds`：保存并持久化 8 项预警阈值配置（`mem_warn_percent`、`app_rss_warn_mb`、`disk_warn_percent`、`pending_cm_images_warn`、`pending_cm_mb_warn`、`rate_limit_15m_warn`、`login_fail_15m_warn`、`server_5xx_15m_warn`，填 `0` 关闭对应告警）；
+- `GET /api/admin/arcade/games`：返回全部已注册电玩游戏（含已下架项）的配置、排序权重、LianMarkup 玩法说明源码/渲染 HTML、分模式榜首统计以及全站总记录数与独立玩家数；
+- `PUT /api/admin/arcade/games/{game}`：更新指定游戏的上下架状态 `enabled`、排序权重 `sortOrder`（`-999..=999`）与 LianMarkup 玩法说明 `guideSource`（≤ 20000 字，服务端自动安全渲染消毒写入 `guide_html`），并广播 `arcade` SSE 作用域；
+- `POST /api/admin/arcade/games/{game}/clear-scores`：清空指定游戏（或可选 `{ variant }` 模式）的全部榜单记录；
+- `GET /api/admin/arcade/scores?game=...&variant=...&q=...&sort=newest|score_desc|oldest&page=1&pageSize=15`：分页查询全站游玩/上榜记录（支持按游戏、模式、昵称或 IP 哈希前缀检索，返回真实排名、结构化 `meta` 遥测与脱敏 8 位来源哈希）；
+- `DELETE /api/admin/arcade/scores/{id}` 与 `POST /api/admin/arcade/scores/batch-delete`：删除单条或批量删除最多 200 条上榜记录。
 
 文章保存会在事务中锁定文章行并整体替换标签。首次发布内容时，同一事务为符合
 偏好的活跃订阅者建立 `email_deliveries`；编辑已发布内容不会再次通知。撤回会
@@ -164,8 +169,8 @@ UUID 必须存在于媒体库，数组顺序即 `position` 展示顺序，传 `[
   images?: [{ url, thumbUrl, mediaType, width, height }], createdAt }`，`contentHtml` 是转义后的纯文本（纯图评论可为空串）；`isOwner` 仅由服务端校验管理员会话写入，
   前端不通过昵称字符串判断站长身份，且沉浸版响应不返回 UA；列表保持平铺，前端按 `parentId` 自行组树（两层树形，同时通过 `replyToCommentId` / `replyToName` 精确标识楼中楼被回复对象）；
 - `GET /api/public/viewer`：静默检测当前访客是否携带有效管理员会话（恒返回 HTTP 200 与 `Cache-Control: private, no-store`，绝不返回 401 污染控制台），返回 `{ isOwner, displayName, email, website, avatarUrl }` 供公开评论表单自动预填站长身份；
-- `GET /api/public/arcade/games`（每 IP 300ms 冷却）→ `{ games: [{ id, name, subtitle, tag, defaultVariant, variants, scoreLabel, scoreUnit, totalEntries, topScore, topNickname, topVariant, variantStats: [{ variant, label, totalEntries, topScore, topNickname, topCreatedAt }] }] }`：返回后端插件注册表中全部已上架小游戏的元数据、全模式汇总记录数与分模式实时榜首统计（兼容旧版顶层 `topScore` / `topNickname`，默认模式无纪录时自动回退至最新有成绩的模式）；
-- `GET /api/public/arcade/{game}/scores?variant=...`（每 IP 300ms 冷却）→ `{ game, variant, scoreLabel, scoreUnit, items: [{ id, game, variant, nickname, score, durationMs, meta, maxTile?, moves?, boardSize?, createdAt, rank }], totalEntries }`：按游戏插件与规格实时查询全站 Top 10 排行榜（未知游戏返回 `404`，自动兼容 2048 旧参数 `boardSize`）；
+- `GET /api/public/arcade/games`（每 IP 300ms 冷却）→ `{ games: [{ id, name, subtitle, tag, defaultVariant, variants, scoreLabel, scoreUnit, sortOrder, guideHtml, totalEntries, topScore, topNickname, topVariant, variantStats: [{ variant, label, totalEntries, topScore, topNickname, topCreatedAt }] }] }`：返回后端插件注册表中全部**已上架**小游戏的元数据（自动过滤已下架游戏并按后台 `sortOrder` 排序，附带服务端安全渲染的 `guideHtml` 玩法说明）、全模式汇总记录数与分模式实时榜首统计（兼容旧版顶层 `topScore` / `topNickname`，默认模式无纪录时自动回退至最新有成绩的模式）；
+- `GET /api/public/arcade/{game}/scores?variant=...`（每 IP 300ms 冷却）→ `{ game, variant, scoreLabel, scoreUnit, items: [{ id, game, variant, nickname, score, durationMs, meta, maxTile?, moves?, boardSize?, createdAt, rank }], totalEntries }`：按游戏插件与规格实时查询全站 Top 10 排行榜（未知或已下架游戏返回 `404`，自动兼容 2048 旧参数 `boardSize`）；
 - `POST /api/public/arcade/{game}/scores`（同源 `Origin` 校验 + 先走插件反作弊校验不消耗冷却 + 每 IP 10s 冷却）→ `201 Created` `{ entry, leaderboard, totalEntries, recordStatus: "created" | "improved" | "kept_best", previousBestScore }`：按 `{game}` 自动派发 `ArcadeGamePlugin` 校验器（`2048` 校验 2 的幂方块/步数/得分数学合法性，`2099` 校验无尽波次/击杀/主武器枚举/遗物与强化卡上限及战绩分合理性，`1999` 校验星图规格 `classic`/`expert`、星阶 1–5、收服数与通关星盾逻辑，`2002` 校验词库 `geek`/`starlight`、波次/词条数/WPM/准确率/最高连击及战绩合理性，`2067` 校验无限纸带模式 `infinite`、6/7 翻面总数守恒、最远探索距离上界、自动步数与时长合理性，统一落库 `meta` JSONB）；并按 `(game, variant, lower(nickname))` 执行事务级择优去重（首次直接入榜 `created`、高分原地覆盖旧纪录 `improved`、未破个人历史最高分保留原纪录 `kept_best`），彻底防止单人刷占榜单；
 - `GET /api/public/avatar`：公开站点头像同源二进制流（本地媒体直读磁盘，外链头像走 SSRF 防护下载器并带 5 分钟进程内缓存，无头像返回 204），专供公开站与管理端纯前端海报导出绘制头像零 Canvas 跨域污染；
 - `GET /api/public/dynamics?page=N&pageSize=M&focus=<key>`（分页规则同上；`focus` 支持 8 位短 ID 或完整 UUID）→ `{ items: [{ id,

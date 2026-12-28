@@ -1,5 +1,6 @@
 //! 管理端 HTTP Handler 集合：全部严格仅做鉴权、参数提取、调用 Service 与推送 SSE 信号。
 
+pub mod arcade;
 pub mod articles;
 pub mod auth;
 pub mod comments;

@@ -19,6 +19,7 @@ import './pages/tags.js';
 import './pages/comments.js';
 import './pages/media.js';
 import './pages/friends.js';
+import './pages/arcade.js';
 import './pages/notifications.js';
 import './pages/subscriptions.js';
 import './pages/status.js';
@@ -48,6 +49,7 @@ const NAV_ITEMS = Object.freeze([
   { key: 'comments', label: ADMIN_COPY.navShort.comments, fullLabel: ADMIN_COPY.nav.comments, href: '#/comments', icon: 'comment' },
   { key: 'media', label: ADMIN_COPY.navShort.media, fullLabel: ADMIN_COPY.nav.media, href: '#/media', icon: 'media' },
   { key: 'friends', label: ADMIN_COPY.navShort.friends, fullLabel: ADMIN_COPY.nav.friends, href: '#/friends', icon: 'link' },
+  { key: 'arcade', label: ADMIN_COPY.navShort.arcade, fullLabel: ADMIN_COPY.nav.arcade, href: '#/arcade', icon: 'gamepad' },
   { key: 'notifications', label: ADMIN_COPY.navShort.notifications, fullLabel: ADMIN_COPY.nav.notifications, href: '#/notifications', icon: 'bell' },
   { key: 'subscriptions', label: ADMIN_COPY.navShort.subscriptions, fullLabel: ADMIN_COPY.nav.subscriptions, href: '#/subscriptions', icon: 'mail' },
   { key: 'status', label: ADMIN_COPY.navShort.status, fullLabel: ADMIN_COPY.nav.status, href: '#/status', icon: 'activity' },
@@ -90,6 +92,8 @@ function parseHash(rawHash = location.hash) {
       return { name: 'media', tab: params.get('tab') || '', query: queryPart };
     case 'friends':
       return { name: 'friends', query: queryPart };
+    case 'arcade':
+      return { name: 'arcade', tab: params.get('tab') || '', query: queryPart };
     case 'notifications':
       return { name: 'notifications', tab: params.get('tab') || '', query: queryPart };
     case 'subscriptions':
@@ -404,6 +408,7 @@ export class YukilogAdmin extends YukilogElement {
       case 'comments': return ['yukilog-admin-comments', null];
       case 'media': return ['yukilog-admin-media', { attr: 'tab', val: this.#route.tab || 'library' }];
       case 'friends': return ['yukilog-admin-friends', null];
+      case 'arcade': return ['yukilog-admin-arcade', null];
       case 'notifications': return ['yukilog-admin-notifications', null];
       case 'subscriptions': return ['yukilog-admin-subscriptions', null];
       case 'status': return ['yukilog-admin-status', null];
@@ -438,6 +443,7 @@ export class YukilogAdmin extends YukilogElement {
         this.#route.name === 'tags' ||
         this.#route.name === 'comments' ||
         this.#route.name === 'friends' ||
+        this.#route.name === 'arcade' ||
         this.#route.name === 'notifications' ||
         this.#route.name === 'subscriptions' ||
         this.#route.name === 'status' ||

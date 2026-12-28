@@ -594,14 +594,14 @@ a.login-pill:hover {
 }
 
 /* ===== 响应式自适应 ===== */
-@media (max-width: 1360px) {
+@media (max-width: 1460px) {
   .admin-pill-center .nav-item {
     padding: 0 var(--yk-space-2-5);
     font-size: var(--yk-text-sm);
   }
 }
 
-@media (max-width: 1180px) {
+@media (max-width: 1240px) {
   .admin-nav-bar {
     width: calc(100% - 28px);
     gap: var(--yk-space-2);
