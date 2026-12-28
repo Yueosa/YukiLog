@@ -18,6 +18,7 @@ import {
   cloneProgram,
   encodeProgramCode,
   encodeProgramJson,
+  evaluateTapeOutput,
   findPreset,
   isOfficialProgramSpec,
   parseProgramInput,
@@ -56,6 +57,28 @@ function symToneClass(sym) {
   if (sym === '7') return 'is-seven';
   if (sym === '_') return 'is-blank';
   return '';
+}
+
+function createBlankCustomProgram() {
+  return {
+    id: 'custom',
+    isOfficial: false,
+    name: '自定义图灵机',
+    author: '',
+    description: '',
+    initialState: 'q0',
+    tapeMode: 'custom',
+    defaultBlank: '_',
+    inputTape: '67',
+    startPos: 0,
+    outputMode: 'tape',
+    transitions: [
+      { state: 'q0', read: '6', write: '7', dir: 'R', stride: 1, nextState: 'q0' },
+      { state: 'q0', read: '7', write: '6', dir: 'R', stride: 1, nextState: 'q0' },
+      { state: 'q0', read: '_', write: '_', dir: 'S', stride: 0, nextState: HALT_STATE },
+    ],
+    outputMappings: [],
+  };
 }
 
 export class YukilogTuringWorkshop extends YukilogElement {
@@ -144,6 +167,14 @@ export class YukilogTuringWorkshop extends YukilogElement {
     }
   }
 
+  #markCustom() {
+    if (this.#draft.id !== 'custom') {
+      this.#draft.id = 'custom';
+      this.#renderPresets();
+    }
+    this.#syncStatusBadge();
+  }
+
   #syncAll() {
     const d = this.#draft;
     const setVal = (sel, val) => {
@@ -167,6 +198,7 @@ export class YukilogTuringWorkshop extends YukilogElement {
 
     this.#renderPresets();
     this.#renderRuleRows();
+    this.#renderTapePreview();
     this.#renderMappings();
     this.#renderError();
     this.#syncStatusBadge();
@@ -175,6 +207,7 @@ export class YukilogTuringWorkshop extends YukilogElement {
   #renderPresets() {
     const host = this.$('#ws-presets-host');
     if (!host) return;
+    const c = ARCADE_2067_COPY.workshop;
     renderInto(
       host,
       html`
@@ -192,6 +225,15 @@ export class YukilogTuringWorkshop extends YukilogElement {
               </yukilog-button>
             `;
           })}
+          <yukilog-button
+            size="xs"
+            pill
+            tone="${this.#draft.id === 'custom' ? 'primary' : 'ghost'}"
+            id="btn-new-custom"
+          >
+            <yukilog-icon name="plus" size="11"></yukilog-icon>
+            <span>${c.newCustomBtn}</span>
+          </yukilog-button>
         </div>
       `,
     );
@@ -203,6 +245,104 @@ export class YukilogTuringWorkshop extends YukilogElement {
         () => {
           const preset = findPreset(btn.dataset.presetId);
           if (preset) this.#loadDraft(preset);
+        },
+        opts,
+      );
+    }
+    host.querySelector('#btn-new-custom')?.addEventListener(
+      'click',
+      () => {
+        this.#loadDraft(createBlankCustomProgram());
+        this.#activeTab = 'rules';
+        this.#syncTabs();
+      },
+      opts,
+    );
+  }
+
+  #renderTapePreview() {
+    const host = this.$('#ws-tape-preview-host');
+    if (!host) return;
+    const d = this.#draft;
+    if (d.tapeMode === 'random67') {
+      host.replaceChildren();
+      return;
+    }
+
+    const c = ARCADE_2067_COPY.workshop;
+    const blank = d.defaultBlank || '_';
+    const raw = String(d.inputTape || '');
+    const startPos = Number.isInteger(d.startPos) ? d.startPos : 0;
+
+    // 预览窗口围绕 0..raw.length 与 startPos 展开，保证总能看到左右未填格的默认填充效果
+    const lo = Math.min(-1, startPos - 1);
+    const hi = Math.max(raw.length + 1, startPos + 1, 6);
+    const coords = [];
+    for (let x = lo; x <= Math.min(hi, lo + 11); x += 1) {
+      coords.push(x);
+    }
+
+    // 计算当前初始纸带对应的实时解码预览
+    const simMap = new Map();
+    for (let i = 0; i < raw.length; i += 1) {
+      const ch = raw[i];
+      if (ALLOWED_SYMBOLS.includes(ch) && ch !== blank) simMap.set(i, ch);
+    }
+    let decodeSummary = '';
+    if (d.outputMode !== 'none') {
+      const ev = evaluateTapeOutput(d, simMap);
+      const rawTxt = ev.rawSlice || '_';
+      if (d.outputMode === 'binary67' && ev.rawSlice && /^[67]+$/.test(ev.rawSlice)) {
+        const bin = ev.rawSlice.replace(/6/g, '0').replace(/7/g, '1');
+        decodeSummary = `${rawTxt} (${bin}₂) → ${ev.decodedText}`;
+      } else if (ev.decodedText && ev.decodedText !== rawTxt) {
+        decodeSummary = `${rawTxt} → ${ev.decodedText}`;
+      } else {
+        decodeSummary = rawTxt;
+      }
+    }
+
+    renderInto(
+      host,
+      html`
+        <div class="ws-tape-preview">
+          <div class="ws-row-head">
+            <span class="ws-label">${c.fieldTapePreview}</span>
+            <div class="ws-preview-badges">
+              <yukilog-badge size="xs" tone="primary">${c.startPosBadge(startPos)}</yukilog-badge>
+              ${decodeSummary ? html`<yukilog-badge size="xs" tone="secondary">${decodeSummary}</yukilog-badge>` : ''}
+            </div>
+          </div>
+          <div class="ws-mini-strip">
+            ${coords.map((coord) => {
+              const ch = coord >= 0 && coord < raw.length && ALLOWED_SYMBOLS.includes(raw[coord]) ? raw[coord] : blank;
+              const isStart = coord === startPos;
+              const isInput = coord >= 0 && coord < raw.length;
+              return html`
+                <button
+                  type="button"
+                  class="ws-mini-cell ${symToneClass(ch)} ${isStart ? 'is-start' : ''} ${isInput ? 'is-input' : ''}"
+                  data-start-coord="${coord}"
+                >
+                  <span class="ws-mini-ptr" aria-hidden="true">${isStart ? '▼' : ''}</span>
+                  <span class="ws-mini-sym">${ch === '_' ? '·' : ch}</span>
+                  <span class="ws-mini-idx">${coord > 0 ? `+${coord}` : coord}</span>
+                </button>
+              `;
+            })}
+          </div>
+        </div>
+      `,
+    );
+
+    const opts = { signal: this.signal };
+    for (const btn of host.querySelectorAll('[data-start-coord]')) {
+      btn.addEventListener(
+        'click',
+        () => {
+          this.#draft.startPos = Number(btn.dataset.startCoord);
+          this.#markCustom();
+          this.#renderTapePreview();
         },
         opts,
       );
@@ -308,11 +448,10 @@ export class YukilogTuringWorkshop extends YukilogElement {
           const field = inp.dataset.rField;
           const val = String(event.detail?.value ?? inp.value ?? '');
           if (this.#draft.transitions[idx]) {
-            this.#draft.transitions[idx][field] = val;
-            this.#draft.id = 'custom';
+            this.#draft.transitions[idx][field] = val.slice(0, 12);
             this.#errorMsg = '';
             this.#renderError();
-            this.#syncStatusBadge();
+            this.#markCustom();
           }
         },
         opts,
@@ -329,11 +468,10 @@ export class YukilogTuringWorkshop extends YukilogElement {
           if (!row) return;
           const next = (ALLOWED_SYMBOLS.indexOf(row[field]) + 1) % ALLOWED_SYMBOLS.length;
           row[field] = ALLOWED_SYMBOLS[next];
-          this.#draft.id = 'custom';
           this.#errorMsg = '';
           this.#renderRuleRows();
           this.#renderError();
-          this.#syncStatusBadge();
+          this.#markCustom();
         },
         opts,
       );
@@ -349,9 +487,8 @@ export class YukilogTuringWorkshop extends YukilogElement {
           const order = ['R', 'L', 'S'];
           row.dir = order[(order.indexOf(row.dir) + 1) % order.length];
           row.stride = row.dir === 'S' ? 0 : Math.max(1, row.stride || 1);
-          this.#draft.id = 'custom';
           this.#renderRuleRows();
-          this.#syncStatusBadge();
+          this.#markCustom();
         },
         opts,
       );
@@ -365,9 +502,8 @@ export class YukilogTuringWorkshop extends YukilogElement {
           const row = this.#draft.transitions[idx];
           if (!row || row.dir === 'S') return;
           row.stride = (row.stride % 4) + 1;
-          this.#draft.id = 'custom';
           this.#renderRuleRows();
-          this.#syncStatusBadge();
+          this.#markCustom();
         },
         opts,
       );
@@ -380,9 +516,8 @@ export class YukilogTuringWorkshop extends YukilogElement {
           const idx = Number(btn.dataset.rDel);
           if (this.#draft.transitions.length <= 1) return;
           this.#draft.transitions.splice(idx, 1);
-          this.#draft.id = 'custom';
           this.#renderRuleRows();
-          this.#syncStatusBadge();
+          this.#markCustom();
         },
         opts,
       );
@@ -406,6 +541,7 @@ export class YukilogTuringWorkshop extends YukilogElement {
           ${list.map(
             (m, idx) => html`
               <div class="ws-mapping-row">
+                <span class="ws-map-tag">${c.mappingWhenLabel}</span>
                 <yukilog-input
                   size="sm"
                   data-m-field="match"
@@ -413,6 +549,7 @@ export class YukilogTuringWorkshop extends YukilogElement {
                   value="${m.match}"
                   placeholder="${c.mappingMatchPlaceholder}"
                 ></yukilog-input>
+                <span class="ws-arrow" aria-hidden="true">→</span>
                 <yukilog-input
                   size="sm"
                   data-m-field="text"
@@ -575,21 +712,24 @@ export class YukilogTuringWorkshop extends YukilogElement {
                 </div>
               </div>
 
-              <div class="ws-grid-2 ws-custom-fields" id="ws-custom-fields">
-                <div class="ws-field">
-                  <span class="ws-label">${c.fieldInput}</span>
-                  <yukilog-input id="ws-input-tape" size="sm" maxlength="64" placeholder="${c.placeholderInput}"></yukilog-input>
+              <div class="ws-custom-fields" id="ws-custom-fields">
+                <div class="ws-grid-2">
+                  <div class="ws-field">
+                    <span class="ws-label">${c.fieldInput}</span>
+                    <yukilog-input id="ws-input-tape" size="sm" placeholder="${c.placeholderInput}"></yukilog-input>
+                  </div>
+                  <div class="ws-field">
+                    <span class="ws-label ws-label-tip" data-tip="${c.fieldBlankTip}">${c.fieldBlank}</span>
+                    <yukilog-segmented id="ws-seg-blank" tone="ink" value="_"></yukilog-segmented>
+                  </div>
                 </div>
-                <div class="ws-field">
-                  <span class="ws-label">${c.fieldBlank}</span>
-                  <yukilog-segmented id="ws-seg-blank" tone="ink" value="_"></yukilog-segmented>
-                </div>
+                <div id="ws-tape-preview-host"></div>
               </div>
             </div>
 
             <div class="ws-card">
               <div class="ws-row-head">
-                <span class="ws-label">${c.mappingsHeading}</span>
+                <span class="ws-label ws-label-tip" data-tip="${c.mappingsTip}">${c.mappingsHeading}</span>
                 <yukilog-button id="btn-add-mapping" size="xs" tone="secondary" pill>
                   <yukilog-icon name="plus" size="12"></yukilog-icon>
                   <span>${c.addMappingBtn}</span>
@@ -605,11 +745,11 @@ export class YukilogTuringWorkshop extends YukilogElement {
               <div class="ws-grid-2">
                 <div class="ws-field">
                   <span class="ws-label">${c.fieldName}</span>
-                  <yukilog-input id="ws-name" size="sm" maxlength="32" placeholder="${c.placeholderName}"></yukilog-input>
+                  <yukilog-input id="ws-name" size="sm" placeholder="${c.placeholderName}"></yukilog-input>
                 </div>
                 <div class="ws-field">
                   <span class="ws-label">${c.fieldAuthor}</span>
-                  <yukilog-input id="ws-author" size="sm" maxlength="24" placeholder="${c.placeholderAuthor}"></yukilog-input>
+                  <yukilog-input id="ws-author" size="sm" placeholder="${c.placeholderAuthor}"></yukilog-input>
                 </div>
               </div>
               <div class="ws-actions-row">
@@ -685,22 +825,22 @@ export class YukilogTuringWorkshop extends YukilogElement {
       );
     }
 
-    const bindInput = (sel, field) => {
+    const bindInput = (sel, field, maxLen) => {
       const el = this.$(sel);
       el?.addEventListener(
         'input',
         (event) => {
-          this.#draft[field] = String(event.detail?.value ?? el.value ?? '');
-          this.#draft.id = 'custom';
-          if (field === 'initialState') this.#syncStatusBadge();
+          this.#draft[field] = String(event.detail?.value ?? el.value ?? '').slice(0, maxLen);
+          this.#markCustom();
+          if (field === 'inputTape') this.#renderTapePreview();
         },
         opts,
       );
     };
-    bindInput('#ws-start-state', 'initialState');
-    bindInput('#ws-input-tape', 'inputTape');
-    bindInput('#ws-name', 'name');
-    bindInput('#ws-author', 'author');
+    bindInput('#ws-start-state', 'initialState', 12);
+    bindInput('#ws-input-tape', 'inputTape', 64);
+    bindInput('#ws-name', 'name', 32);
+    bindInput('#ws-author', 'author', 24);
 
     this.$('#btn-add-rule')?.addEventListener(
       'click',
@@ -718,9 +858,8 @@ export class YukilogTuringWorkshop extends YukilogElement {
           stride: 1,
           nextState: pickRead === '_' ? HALT_STATE : nextState,
         });
-        this.#draft.id = 'custom';
         this.#renderRuleRows();
-        this.#syncStatusBadge();
+        this.#markCustom();
       },
       opts,
     );
@@ -735,10 +874,10 @@ export class YukilogTuringWorkshop extends YukilogElement {
         'change',
         (event) => {
           this.#draft.tapeMode = event.detail?.value === 'random67' ? 'random67' : 'custom';
-          this.#draft.id = 'custom';
           const customWrap = this.$('#ws-custom-fields');
           if (customWrap) customWrap.hidden = this.#draft.tapeMode === 'random67';
-          this.#syncStatusBadge();
+          this.#markCustom();
+          this.#renderTapePreview();
         },
         opts,
       );
@@ -755,7 +894,8 @@ export class YukilogTuringWorkshop extends YukilogElement {
         'change',
         (event) => {
           this.#draft.defaultBlank = String(event.detail?.value || '_');
-          this.#draft.id = 'custom';
+          this.#markCustom();
+          this.#renderTapePreview();
         },
         opts,
       );
@@ -773,7 +913,8 @@ export class YukilogTuringWorkshop extends YukilogElement {
         'change',
         (event) => {
           this.#draft.outputMode = String(event.detail?.value || 'tape');
-          this.#draft.id = 'custom';
+          this.#markCustom();
+          this.#renderTapePreview();
         },
         opts,
       );
@@ -784,7 +925,7 @@ export class YukilogTuringWorkshop extends YukilogElement {
       () => {
         if ((this.#draft.outputMappings || []).length >= 12) return;
         this.#draft.outputMappings.push({ match: '', text: '', expr: 'happy' });
-        this.#draft.id = 'custom';
+        this.#markCustom();
         this.#renderMappings();
       },
       opts,
