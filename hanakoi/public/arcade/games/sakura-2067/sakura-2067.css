@@ -1,0 +1,381 @@
+/* 《夜樱 2067》星空时钟 + 无限纸带 Q 版小恋图灵机舞台样式（100% --yk-* Token，零原始色值与 backdrop-filter） */
+
+:host {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  color: var(--yk-color-ink-inverse);
+}
+
+.stage-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  width: min(var(--yk-container-wide), 100%);
+  height: 100%;
+  min-height: 0;
+  margin: 0 auto;
+  border-radius: var(--yk-radius-lg);
+  border: 1px solid color-mix(in srgb, var(--yk-color-primary) 30%, var(--yk-color-border));
+  background: var(--yk-color-hero-bg-bottom);
+  box-shadow: var(--yk-shadow-md);
+  overflow: hidden;
+  contain: layout paint style;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.stage-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: manipulation;
+  cursor: pointer;
+}
+
+.stage-canvas.is-edit-map {
+  cursor: crosshair;
+}
+
+/* ===== 顶部极简控制带（左：规则/状态胶囊 · 右：编辑地图 / 工坊 / Autoplay / 4x / 静音） ===== */
+.stage-top {
+  position: absolute;
+  top: var(--yk-space-3);
+  left: var(--yk-space-4);
+  right: var(--yk-space-4);
+  z-index: calc(var(--yk-z-base) + 2);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--yk-space-3);
+  flex-wrap: wrap;
+  pointer-events: none;
+}
+
+.stage-top [hidden],
+.output-strip [hidden],
+.stage-bottom [hidden] {
+  display: none;
+}
+
+.top-left,
+.top-right {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--yk-space-2);
+  flex-wrap: wrap;
+  pointer-events: auto;
+}
+
+.rule-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--yk-space-2);
+  padding: var(--yk-space-1-5) var(--yk-space-3-5);
+  border-radius: var(--yk-radius-pill);
+  border: 1px solid color-mix(in srgb, var(--yk-color-white) 16%, transparent);
+  background: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 78%, transparent);
+  color: color-mix(in srgb, var(--yk-color-ink-inverse) 90%, transparent);
+  font-family: var(--yk-font-mono);
+  font-size: var(--yk-text-xs);
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+
+.rule-pill.is-sandbox {
+  border-color: color-mix(in srgb, var(--yk-color-primary) 46%, transparent);
+  color: var(--yk-color-primary-soft);
+}
+
+.rule-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--yk-radius-pill);
+  flex: none;
+}
+
+.rule-dot.is-six {
+  background: var(--yk-color-secondary);
+}
+
+.rule-dot.is-seven {
+  background: var(--yk-color-primary);
+}
+
+.auto-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--yk-radius-pill);
+  background: color-mix(in srgb, var(--yk-color-ink-inverse) 48%, transparent);
+  transition: background var(--yk-dur-fast) var(--yk-ease-out);
+}
+
+.btn-autoplay.is-active .auto-dot {
+  background: var(--yk-color-white);
+  animation: auto-pulse 1.2s var(--yk-ease-in-out) infinite;
+}
+
+@keyframes auto-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.75);
+  }
+}
+
+/* ===== 星空中央本地实时时钟 + 正下方绝对固定的小恋轻语区 ===== */
+.sky-center {
+  position: absolute;
+  top: clamp(54px, 10%, 88px);
+  left: var(--yk-space-4);
+  right: var(--yk-space-4);
+  z-index: calc(var(--yk-z-base) + 1);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--yk-space-2-5);
+  pointer-events: none;
+}
+
+.sky-clock {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--yk-space-1);
+  text-align: center;
+}
+
+.sky-clock-time {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--yk-space-0-5);
+  font-family: var(--yk-font-mono);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  color: color-mix(in srgb, var(--yk-color-white) 94%, var(--yk-color-primary-soft));
+  text-shadow:
+    0 2px 24px color-mix(in srgb, var(--yk-color-primary) 45%, transparent),
+    0 0 42px color-mix(in srgb, var(--yk-color-secondary) 24%, transparent);
+}
+
+.sky-clock-hm {
+  font-size: var(--yk-text-hero);
+  font-weight: 300;
+  letter-spacing: 0.06em;
+}
+
+.sky-clock-sec {
+  font-size: var(--yk-text-xl);
+  font-weight: 400;
+  letter-spacing: 0.04em;
+  color: color-mix(in srgb, var(--yk-color-primary-soft) 76%, transparent);
+}
+
+.sky-clock-date {
+  margin: 0;
+  font-family: var(--yk-font-mono);
+  font-size: var(--yk-text-xs);
+  letter-spacing: 0.14em;
+  color: color-mix(in srgb, var(--yk-color-ink-inverse) 64%, transparent);
+}
+
+/* 绝不跳动的固定轻语胶囊（时钟正下方稳稳淡入淡出） */
+.fixed-whisper {
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  max-width: min(540px, 90vw);
+  padding: var(--yk-space-1-5) var(--yk-space-4);
+  border-radius: var(--yk-radius-pill);
+  border: 1px solid color-mix(in srgb, var(--yk-color-secondary) 32%, var(--yk-color-border));
+  background: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 84%, transparent);
+  color: var(--yk-color-white);
+  font-size: var(--yk-text-sm);
+  line-height: var(--yk-leading-normal);
+  text-align: center;
+  opacity: 0;
+  transform: translateY(-4px);
+  transition:
+    opacity var(--yk-dur-normal) var(--yk-ease-out),
+    transform var(--yk-dur-normal) var(--yk-ease-out);
+}
+
+.fixed-whisper.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.fixed-whisper.is-highlight {
+  border-color: color-mix(in srgb, var(--yk-color-highlight) 58%, transparent);
+  color: var(--yk-color-highlight);
+}
+
+/* ===== 底部极简输出条（工坊模式显示） + 单键 SPACE 键帽浮坞 ===== */
+.stage-bottom {
+  position: absolute;
+  left: var(--yk-space-4);
+  right: var(--yk-space-4);
+  bottom: var(--yk-space-3-5);
+  z-index: calc(var(--yk-z-base) + 2);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--yk-space-2);
+  pointer-events: none;
+}
+
+.output-strip {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: var(--yk-space-2-5);
+  max-width: min(760px, 94vw);
+  padding: var(--yk-space-1-5) var(--yk-space-3-5);
+  border-radius: var(--yk-radius-pill);
+  border: 1px solid color-mix(in srgb, var(--yk-color-primary) 34%, var(--yk-color-border));
+  background: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 86%, transparent);
+  font-family: var(--yk-font-mono);
+  font-size: var(--yk-text-xs);
+  color: var(--yk-color-ink-inverse);
+}
+
+.output-strip[hidden] {
+  display: none;
+}
+
+.output-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--yk-space-1-5);
+  min-width: 0;
+}
+
+.output-k {
+  color: color-mix(in srgb, var(--yk-color-ink-inverse) 56%, transparent);
+}
+
+.output-v {
+  color: var(--yk-color-white);
+  font-weight: 700;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.output-v.is-accent {
+  color: var(--yk-color-highlight);
+}
+
+.space-keycap {
+  pointer-events: auto;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--yk-space-3);
+  min-width: clamp(208px, 28vw, 290px);
+  padding: var(--yk-space-2-5) var(--yk-space-6);
+  border-radius: var(--yk-radius-md);
+  border: 1px solid color-mix(in srgb, var(--yk-color-primary) 42%, var(--yk-color-border-strong));
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--yk-color-primary) 22%, var(--yk-color-hero-bg-top)) 0%,
+    color-mix(in srgb, var(--yk-color-hero-bg-bottom) 88%, var(--yk-color-hero-bg-top)) 100%
+  );
+  color: var(--yk-color-white);
+  font-family: var(--yk-font-mono);
+  font-size: var(--yk-text-sm);
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  box-shadow:
+    0 5px 0 color-mix(in srgb, var(--yk-color-hero-bg-bottom) 96%, var(--yk-color-primary)),
+    0 10px 26px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 72%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 22%, transparent);
+  cursor: pointer;
+  transition:
+    transform var(--yk-dur-instant) var(--yk-ease-out),
+    box-shadow var(--yk-dur-instant) var(--yk-ease-out),
+    border-color var(--yk-dur-fast) var(--yk-ease-out);
+}
+
+.space-keycap:hover {
+  border-color: color-mix(in srgb, var(--yk-color-secondary) 64%, var(--yk-color-white));
+}
+
+.space-keycap:focus-visible {
+  outline: 2px solid var(--yk-color-secondary);
+  outline-offset: 3px;
+}
+
+.space-keycap.is-pressed,
+.space-keycap:active {
+  transform: translateY(4px);
+  border-color: var(--yk-color-secondary);
+  box-shadow:
+    0 1px 0 color-mix(in srgb, var(--yk-color-hero-bg-bottom) 96%, var(--yk-color-secondary)),
+    0 4px 12px color-mix(in srgb, var(--yk-color-secondary) 32%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 24%, transparent);
+}
+
+.space-keycap.is-auto {
+  border-color: color-mix(in srgb, var(--yk-color-secondary) 54%, var(--yk-color-primary));
+}
+
+.space-keycap.is-halted {
+  border-color: color-mix(in srgb, var(--yk-color-highlight) 68%, transparent);
+  letter-spacing: 0.08em;
+}
+
+.space-keycap-dir {
+  font-size: var(--yk-text-xs);
+  letter-spacing: 0.05em;
+  padding: var(--yk-space-0-5) var(--yk-space-2);
+  border-radius: var(--yk-radius-pill);
+  background: color-mix(in srgb, var(--yk-color-secondary) 26%, transparent);
+  color: var(--yk-color-hero-accent-glow);
+}
+
+.space-keycap-dir.is-left {
+  background: color-mix(in srgb, var(--yk-color-primary) 28%, transparent);
+  color: var(--yk-color-primary-soft);
+}
+
+.stage-hint {
+  margin: 0;
+  padding: var(--yk-space-1) var(--yk-space-3);
+  border-radius: var(--yk-radius-pill);
+  background: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 72%, transparent);
+  color: color-mix(in srgb, var(--yk-color-ink-inverse) 74%, transparent);
+  font-size: var(--yk-text-xs);
+  letter-spacing: 0.02em;
+  text-align: center;
+}
+
+@media (max-width: 820px) {
+  .stage-top {
+    top: var(--yk-space-2);
+    left: var(--yk-space-2-5);
+    right: var(--yk-space-2-5);
+  }
+
+  .sky-center {
+    top: 94px;
+  }
+
+  .stage-bottom {
+    bottom: var(--yk-space-2-5);
+    left: var(--yk-space-2-5);
+    right: var(--yk-space-2-5);
+  }
+}

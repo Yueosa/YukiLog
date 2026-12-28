@@ -59,6 +59,7 @@ pub(super) struct PulseCard {
     pub(super) target_title: String,
     pub(super) target_url: String,
     pub(super) score: Option<i32>,
+    pub(super) score_unit: &'static str,
     pub(super) rel_time: String,
 }
 

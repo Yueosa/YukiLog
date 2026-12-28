@@ -436,8 +436,13 @@ export class YukilogArcadeHub extends YukilogElement {
                                     rec.topVariantLabel,
                                     rec.topNickname,
                                     formatArcadeNumber(rec.topScore),
+                                    game.scoreUnit,
                                   )
-                                : c.topRecord(rec.topNickname, formatArcadeNumber(rec.topScore))
+                                : c.topRecord(
+                                    rec.topNickname,
+                                    formatArcadeNumber(rec.topScore),
+                                    game.scoreUnit,
+                                  )
                               : c.topRecordEmpty}
                           </span>
                           ${totalEntries > 0
@@ -931,21 +936,25 @@ export class YukilogArcadeHub extends YukilogElement {
         JSON.stringify(submitted.submittedMeta || {}) === JSON.stringify(state?.meta || {});
       helper.classList.toggle('is-success', Boolean(matchesCurrent && submitted.recordStatus !== 'kept_best'));
       if (matchesCurrent) {
+        const unit = this.#lbGame?.scoreUnit;
         if (submitted.recordStatus === 'improved' && submitted.previousBestScore != null) {
           helper.textContent = c.submittedImprovedFeedback(
             submitted.entry.rank,
             formatArcadeNumber(submitted.entry.score),
             formatArcadeNumber(submitted.previousBestScore),
+            unit,
           );
         } else if (submitted.recordStatus === 'kept_best') {
           helper.textContent = c.submittedKeptBestFeedback(
             submitted.entry.rank,
             formatArcadeNumber(submitted.entry.score),
+            unit,
           );
         } else {
           helper.textContent = c.submittedFeedback(
             submitted.entry.rank,
             formatArcadeNumber(submitted.entry.score),
+            unit,
           );
         }
       } else if (activeVariant !== this.#lbVariant && (this.#lbGame.variants?.length || 1) > 1) {
@@ -1024,10 +1033,11 @@ export class YukilogArcadeHub extends YukilogElement {
       this.#renderLeaderboardList();
       void this.#loadCatalog();
       if (entry?.rank) {
+        const unit = this.#lbGame?.scoreUnit;
         if (recordStatus === 'improved' && previousBestScore != null) {
-          toast.success(c.submittedImprovedToast(entry.rank, formatArcadeNumber(previousBestScore)));
+          toast.success(c.submittedImprovedToast(entry.rank, formatArcadeNumber(previousBestScore), unit));
         } else if (recordStatus === 'kept_best') {
-          toast.info(c.submittedKeptBestToast(entry.rank, formatArcadeNumber(entry.score)));
+          toast.info(c.submittedKeptBestToast(entry.rank, formatArcadeNumber(entry.score), unit));
         } else {
           toast.success(c.submittedToast(entry.rank));
         }

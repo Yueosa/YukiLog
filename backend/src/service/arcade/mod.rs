@@ -3,6 +3,7 @@
 pub mod sakura_1999;
 pub mod sakura_2002;
 pub mod sakura_2048;
+pub mod sakura_2067;
 pub mod sakura_2099;
 
 use chrono::{DateTime, FixedOffset, Utc};
@@ -39,6 +40,9 @@ pub trait ArcadeGamePlugin: Send + Sync {
         ""
     }
     fn score_label(&self) -> &'static str;
+    fn score_unit(&self) -> &'static str {
+        "分"
+    }
 
     /// 将历史兼容查询参数（如 `board_size`）映射到规范 `variant`；新游戏保持默认 `Ok(None)` 即可。
     fn resolve_legacy_variant(
@@ -61,6 +65,7 @@ pub static PLUGINS: &[&dyn ArcadeGamePlugin] = &[
     &sakura_2099::SAKURA_2099_PLUGIN,
     &sakura_1999::SAKURA_1999_PLUGIN,
     &sakura_2002::SAKURA_2002_PLUGIN,
+    &sakura_2067::SAKURA_2067_PLUGIN,
 ];
 
 /// 按游戏 ID 查找已注册插件；未知游戏返回 `404 NotFound`。
@@ -93,6 +98,7 @@ pub struct ArcadeGameCatalogItem {
     pub default_variant: &'static str,
     pub variants: &'static [&'static str],
     pub score_label: &'static str,
+    pub score_unit: &'static str,
     pub total_entries: u64,
     pub top_score: Option<i32>,
     pub top_nickname: Option<String>,
@@ -116,6 +122,7 @@ pub struct ArcadeChampionRecord {
     pub multi_variant: bool,
     pub nickname: String,
     pub score: i32,
+    pub score_unit: &'static str,
     pub created_at: DateTime<FixedOffset>,
 }
 
@@ -198,6 +205,7 @@ pub struct ArcadeLeaderboardResponse {
     pub game: String,
     pub variant: String,
     pub score_label: &'static str,
+    pub score_unit: &'static str,
     pub items: Vec<ArcadeScoreEntry>,
     pub total_entries: u64,
 }
@@ -362,6 +370,7 @@ pub async fn list_games(db: &DatabaseConnection) -> Result<ArcadeCatalogResponse
             default_variant,
             variants,
             score_label: plugin.score_label(),
+            score_unit: plugin.score_unit(),
             total_entries,
             top_score,
             top_nickname,
@@ -390,6 +399,7 @@ pub async fn list_top_champions(
                     multi_variant,
                     nickname: top.nickname,
                     score: top.score,
+                    score_unit: plugin.score_unit(),
                     created_at: top.created_at,
                 });
             }
@@ -464,6 +474,7 @@ pub async fn leaderboard(
         game: plugin.id().to_owned(),
         variant: variant.to_owned(),
         score_label: plugin.score_label(),
+        score_unit: plugin.score_unit(),
         items,
         total_entries,
     })
@@ -637,6 +648,17 @@ mod tests {
         assert_eq!(plugin_2002.default_variant(), "geek");
         assert_eq!(plugin_2002.variants(), &["geek", "starlight"]);
         assert_eq!(plugin_2002.score_label(), "得分");
+        assert_eq!(plugin_2002.score_unit(), "分");
+
+        let plugin_2067 = find_plugin(sakura_2067::GAME_2067).expect("2067 plugin must be registered");
+        assert_eq!(plugin_2067.id(), "2067");
+        assert_eq!(plugin_2067.name(), "夜樱 2067");
+        assert_eq!(plugin_2067.tag(), "图灵机");
+        assert_eq!(plugin_2067.default_variant(), "infinite");
+        assert_eq!(plugin_2067.variants(), &["infinite"]);
+        assert_eq!(plugin_2067.variant_label("infinite"), "无限纸带");
+        assert_eq!(plugin_2067.score_label(), "步数");
+        assert_eq!(plugin_2067.score_unit(), "步");
 
         let err = find_plugin("unknown-game").err().expect("unknown game must fail");
         assert!(matches!(err, AppError::NotFound));
@@ -882,6 +904,7 @@ mod tests {
             game: GAME_2048.to_owned(),
             variant: "8x8".to_owned(),
             score_label: "得分",
+            score_unit: "分",
             items: vec![ArcadeScoreEntry {
                 id: Uuid::nil(),
                 game: GAME_2048.to_owned(),
@@ -918,6 +941,7 @@ mod tests {
                 default_variant: "8x8",
                 variants: &["8x8", "4x4"],
                 score_label: "得分",
+                score_unit: "分",
                 total_entries: 5,
                 top_score: Some(24860),
                 top_nickname: Some("Sakurine".to_owned()),
@@ -961,6 +985,7 @@ mod tests {
             multi_variant: true,
             nickname: "Sakurine".to_owned(),
             score: 12400,
+            score_unit: "分",
             created_at: now,
         };
         assert_eq!(champ_4x4.display_title(), "夜樱 2048 · 4×4");
@@ -974,6 +999,7 @@ mod tests {
             multi_variant: false,
             nickname: "Sakurine".to_owned(),
             score: 85159,
+            score_unit: "分",
             created_at: now,
         };
         assert_eq!(champ_2099.display_title(), "夜樱 2099");

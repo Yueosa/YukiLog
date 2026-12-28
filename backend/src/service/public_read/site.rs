@@ -193,6 +193,7 @@ pub async fn pulse(db: &DatabaseConnection) -> Result<PulseResponse, AppError> {
             target_title: title,
             target_url: url,
             score: None,
+            score_unit: None,
             created_at: comment.created_at,
         });
     }
@@ -219,6 +220,7 @@ pub async fn pulse(db: &DatabaseConnection) -> Result<PulseResponse, AppError> {
             target_title: String::new(),
             target_url: friend.url,
             score: None,
+            score_unit: None,
             created_at: friend.created_at,
         });
     }
@@ -234,6 +236,7 @@ pub async fn pulse(db: &DatabaseConnection) -> Result<PulseResponse, AppError> {
             target_title,
             target_url,
             score: Some(champ.score),
+            score_unit: Some(champ.score_unit),
             created_at: champ.created_at,
         });
     }
