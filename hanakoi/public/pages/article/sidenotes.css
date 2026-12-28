@@ -186,10 +186,11 @@
   color: inherit;
 }
 
-/* ===== 原生 Top-Layer 多级叠层旁注栈（零滚动条零抖动，留出柔和阴影缓冲避免 overflow 裁切黑框） ===== */
+/* ===== 统一 Token 层级多级叠层旁注栈（低于灯箱 400 / Toast 500 / 光标特效 900，零滚动条零抖动） ===== */
 .note-pop-stack {
   position: fixed;
   inset: auto;
+  z-index: calc(var(--yk-z-modal) + 40);
   box-sizing: border-box;
   margin: 0;
   padding: var(--yk-space-3);
@@ -201,20 +202,17 @@
   overflow-x: hidden;
   overscroll-behavior: contain;
   scrollbar-width: none;
+  display: none;
 }
 
 .note-pop-stack::-webkit-scrollbar {
   display: none;
 }
 
-.note-pop-stack:popover-open {
+.note-pop-stack[open] {
   display: flex;
   flex-direction: column;
   gap: var(--yk-space-2-5);
-}
-
-.note-pop-stack:not(:popover-open) {
-  display: none;
 }
 
 .note-pop-card {
