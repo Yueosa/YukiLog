@@ -1,10 +1,9 @@
 /**
- * 《夜樱 2067》星空时钟 · 真 Q 版手绘小恋 & 白粉猫 · 无限纸带真图灵机插件：<yukilog-game-2067>
- * - 纯无限纸带单模式：支持官方计榜《夜樱 6/7 漫游》规则（6→7 右跑4 / 7→6 左跑3），以及一键开启「图灵工坊」编写多状态图灵机
- * - 真二次元 Q 版手绘精灵（4 帧流畅地面奔跑 + 站立眨眼 + 害羞摸头 + 打盹 + 白粉猫坐/跑/睡与连撸转圈彩蛋）
- * - 天空正中悬浮柔和星光本地时钟（HH:MM:SS + 日期星期），小恋轻语固定在时钟正下方安静淡入淡出绝不晃眼
- * - 严格限速手打上限 2.5 步/秒（400ms，长按空格按固定上限匀速触发绝不乱闪），Autoplay 0.5×（800ms），工坊沙盒支持 4× 快进（200ms）
- * - 支持「编辑地图」开关直接点击水晶砖修改纸带字符、底部输出解码与字符串映射条、以及 YKTM1Z 程序分享码导入导出
+ * 《夜樱 2067》星空时钟 · 流星雨 · 青春活力 Pose/舞蹈（书记摇/萝莉摇/比耶/叉腰/耍帅）· 真图灵机插件：<yukilog-game-2067>
+ * - 纯无限纸带单模式：支持官方计榜《6/7 漫游》与「图灵工坊」可视化多状态图灵机；
+ * - 移动采用「动态残影拖尾 + 速度线瞬移 + 落点果冻弹跳切新 Pose/舞蹈」，告别僵硬跑步；
+ * - 背景支持随机流星与概率触发浪漫夜樱流星雨；
+ * - 零 AI 描述性废话，工坊弹窗挂载在 `.stage-wrap` 外层彻底解决裁剪溢出，底部输出栏自适应永不截断。
  */
 
 import { toast } from '../../../../shared/components/toast.js';
@@ -39,9 +38,9 @@ const arcadeDarkSheet = await loadStyleSheet(new URL('../../arcade-dark.css', im
 const sheet = await loadStyleSheet(new URL('./sakura-2067.css', import.meta.url));
 
 const TAU = Math.PI * 2;
-const MANUAL_STEP_MS = 400;       // 手打上限：2.5 步/秒（长按空格严格锁此匀速，杜绝抽风闪烁）
-const AUTOPLAY_NORMAL_MS = 800;   // Autoplay 默认：手打上限 0.5×（1.25 步/秒）
-const AUTOPLAY_FAST_MS = 200;     // 工坊沙盒专属 4× 快进（5 步/秒）
+const MANUAL_STEP_MS = 400;       // 手打上限：2.5 步/秒（长按空格锁此匀速，绝不抽风闪烁）
+const AUTOPLAY_NORMAL_MS = 800;   // Autoplay 0.5×（1.25 步/秒）
+const AUTOPLAY_FAST_MS = 200;     // 沙盒 4× 快进（5 步/秒）
 const MAX_DURATION_MS = 86_400_000;
 const MILESTONES = Object.freeze([67, 206, 670, 2067, 6700]);
 const DPR_CAP = 1.5;
@@ -55,9 +54,9 @@ function lerp(a, b, t) {
   return a + (b - a) * t;
 }
 
-function easeInOutSine(t) {
-  const x = clamp(t, 0, 1);
-  return -(Math.cos(Math.PI * x) - 1) / 2;
+function easeOutQuart(t) {
+  const u = 1 - clamp(t, 0, 1);
+  return 1 - u * u * u * u;
 }
 
 function pad2(n) {
@@ -101,11 +100,10 @@ function persistProgram(program) {
       globalThis.localStorage?.setItem(PROGRAM_STORAGE_KEY, JSON.stringify(program));
     }
   } catch {
-    // 无痕模式忽略
+    // 忽略无痕限制
   }
 }
 
-/** 根据纸带符号决定水晶玻璃砖配色（6 樱粉 / 7 冰蓝 / _ 暗透星格 / * 星金 / # 薰衣草 / X 翡翠）。 */
 function tileStyleForSymbol(sym, isActive) {
   if (sym === '6') {
     return {
@@ -157,7 +155,6 @@ function tileStyleForSymbol(sym, isActive) {
       text: isActive ? '#12222B' : '#F4FFFC',
     };
   }
-  // 空白星格 '_'
   return {
     side: isActive ? 'rgba(96, 118, 168, 0.52)' : 'rgba(38, 52, 92, 0.42)',
     topA: isActive ? 'rgba(138, 164, 218, 0.42)' : 'rgba(62, 82, 132, 0.28)',
@@ -177,15 +174,15 @@ export class YukilogGame2067 extends YukilogElement {
   #workshopOpen = false;
   #docHidden = false;
 
-  // 当前加载的图灵机程序与运行态
+  // 图灵机状态
   #program = getOfficialProgram();
   #seed = randomSeed32();
-  #cells = new Map(); // coord -> symbol ('_' | '6' | '7' | '*' | '#' | 'X')
+  #cells = new Map();
   #pos = 0;
   #facing = 1;
   #tmState = 'q0';
   #halted = false;
-  #haltReason = ''; // 'halt' | 'no_rule' | ''
+  #haltReason = '';
   #steps = 0;
   #maxDistance = 0;
   #sixCount = 0;
@@ -195,7 +192,7 @@ export class YukilogGame2067 extends YukilogElement {
   #lastActivityAt = 0;
   #unlockedMilestones = new Set();
 
-  // 手打限速、长按空格与 Autoplay / 4x 快进
+  // 手打限速、长按、Autoplay 与 4× 快进
   #spaceHeld = false;
   #lastManualStepAt = 0;
   #manualBufferUntil = 0;
@@ -203,38 +200,41 @@ export class YukilogGame2067 extends YukilogElement {
   #fastForward = false;
   #autoAccumMs = 0;
 
-  // 地图编辑模式
+  // 地图编辑开关
   #editMap = false;
   #hoverCoord = null;
 
-  // 角色、猫猫与镜头平滑跑步状态（不跳跃！）
+  // 角色残影冲刺 + 活力 Pose/舞蹈 + 哈基米跟随
   #actor = new LyaSpriteActor2067();
   #audio = new SynthAudio2067();
-  #runAnim = null; // { fromPos, toPos, dir, stride, elapsed, duration, speedTilesPerSec }
+  #dash = null; // { fromPos, toPos, dir, elapsed, duration, switchedPose }
   #visualPos = 0;
   #cameraPos = 0;
   #catPos = -1.25;
   #catFacing = 1;
-  #catIsRunning = false;
+  #catIsMoving = false;
 
-  // 翻砖特效与粒子
+  // 翻砖、粒子、流星与流星雨
   #tileFlips = new Map();
   #sparks = [];
   #petals = [];
   #twinkleStars = [];
+  #meteors = [];
+  #nextMeteorIn = 1.6;
+  #showerRemaining = 0;
+  #showerSpawnTimer = 0;
+  #nextShowerCheck = 16;
 
-  // 固定位置轻语（稳稳显示在天空时钟下方，绝不跳动）
+  // 固定轻语与天空时钟
   #whisperText = '';
   #whisperRemaining = 0;
   #whisperHighlight = false;
   #petLyaIdx = 0;
   #petCatIdx = 0;
   #sleepyWhisperShown = false;
-
-  // 天空本地时钟节拍
   #lastClockSec = -1;
 
-  // 画布与 rAF
+  // 画布与循环
   #canvas = null;
   #ctx = null;
   #bgCanvas = null;
@@ -264,12 +264,10 @@ export class YukilogGame2067 extends YukilogElement {
     this.#audio.setMuted(getGameMuted('2067'));
     this.#docHidden = Boolean(document.hidden);
 
-    // 优先恢复自定义工坊程序或官方本地存档
     const savedCustom = loadSavedProgram();
     if (savedCustom && !savedCustom.isOfficial) {
       this.#program = savedCustom;
       this.#resetRunState({ clearSave: false, announce: false });
-      this.#showWhisper(ARCADE_2067_COPY.bubbles.programLoaded(savedCustom.name), 4.2);
     } else {
       this.#program = getOfficialProgram();
       const saved = getGameSaveSlot('2067', 'infinite');
@@ -330,7 +328,7 @@ export class YukilogGame2067 extends YukilogElement {
       canSubmit: isOfficial && this.#steps > 0,
       canUndo: false,
       variant: 'infinite',
-      variantLabel: isOfficial ? c.variantLabel : `${c.workshop.sandboxTag}`,
+      variantLabel: isOfficial ? c.variantLabel : c.workshop.sandboxTag,
       durationMs: Math.min(MAX_DURATION_MS, Math.round(this.#durationMs)),
       meta: {
         flips: this.#steps,
@@ -382,33 +380,23 @@ export class YukilogGame2067 extends YukilogElement {
     return true;
   }
 
-  /* ==================== 纸带读写与图灵机执行 ==================== */
+  /* ==================== 纸带与图灵机步进 ==================== */
 
   #getCellSymbol(coord) {
-    if (this.#cells.has(coord)) {
-      return this.#cells.get(coord);
-    }
-    if (this.#program.tapeMode === 'random67') {
-      return hashCoordDigit(this.#seed, coord);
-    }
+    if (this.#cells.has(coord)) return this.#cells.get(coord);
+    if (this.#program.tapeMode === 'random67') return hashCoordDigit(this.#seed, coord);
     return this.#program.defaultBlank || '_';
   }
 
   #setCellSymbol(coord, sym) {
     if (this.#program.tapeMode === 'random67') {
-      if (sym === hashCoordDigit(this.#seed, coord)) {
-        this.#cells.delete(coord);
-      } else {
-        this.#cells.set(coord, sym);
-      }
+      if (sym === hashCoordDigit(this.#seed, coord)) this.#cells.delete(coord);
+      else this.#cells.set(coord, sym);
       return;
     }
     const blank = this.#program.defaultBlank || '_';
-    if (sym === blank) {
-      this.#cells.delete(coord);
-    } else {
-      this.#cells.set(coord, sym);
-    }
+    if (sym === blank) this.#cells.delete(coord);
+    else this.#cells.set(coord, sym);
   }
 
   #resetRunState({ clearSave = false, announce = false } = {}) {
@@ -435,25 +423,21 @@ export class YukilogGame2067 extends YukilogElement {
     this.#durationMs = 0;
     this.#lastActivityAt = 0;
     this.#unlockedMilestones.clear();
-    this.#runAnim = null;
+    this.#dash = null;
     this.#visualPos = this.#pos;
     this.#cameraPos = this.#pos;
     this.#catPos = this.#pos - 1.25;
     this.#catFacing = 1;
-    this.#catIsRunning = false;
+    this.#catIsMoving = false;
     this.#tileFlips.clear();
     this.#sparks.length = 0;
     this.#sleepyWhisperShown = false;
     this.#actor.setFacing(1);
     this.#actor.wakeUp();
-
     if (announce) {
-      this.#showWhisper(
-        this.#program.isOfficial
-          ? ARCADE_2067_COPY.bubbles.greet
-          : ARCADE_2067_COPY.bubbles.programLoaded(this.#program.name),
-        4.4,
-      );
+      this.#showWhisper(ARCADE_2067_COPY.bubbles.greet, 3.8);
+    } else {
+      this.#hideWhisper();
     }
   }
 
@@ -482,7 +466,7 @@ export class YukilogGame2067 extends YukilogElement {
     this.#durationMs = slot.durationMs || 0;
     this.#lastActivityAt = 0;
     this.#unlockedMilestones = new Set(slot.milestones || []);
-    this.#runAnim = null;
+    this.#dash = null;
     this.#visualPos = this.#pos;
     this.#cameraPos = this.#pos;
     this.#catPos = this.#pos - this.#facing * 1.25;
@@ -491,6 +475,7 @@ export class YukilogGame2067 extends YukilogElement {
     this.#sparks.length = 0;
     this.#actor.setFacing(this.#facing);
     this.#actor.wakeUp();
+    this.#hideWhisper();
   }
 
   #applyProgram(nextProgram) {
@@ -504,28 +489,24 @@ export class YukilogGame2067 extends YukilogElement {
       this.#fastForward = false;
       this.#editMap = false;
       const saved = getGameSaveSlot('2067', 'infinite');
-      if (saved) {
-        this.#hydrateOfficialSlot(saved);
-      } else {
-        this.#resetRunState({ clearSave: false, announce: true });
-      }
+      if (saved) this.#hydrateOfficialSlot(saved);
+      else this.#resetRunState({ clearSave: false, announce: false });
       toast.info(ARCADE_2067_COPY.workshop.appliedOfficialToast);
     } else {
-      this.#resetRunState({ clearSave: false, announce: true });
+      this.#resetRunState({ clearSave: false, announce: false });
       toast.success(ARCADE_2067_COPY.workshop.appliedSandboxToast(clean.name));
     }
     this.#emitState();
     this.#syncAllChrome();
   }
 
-  /** 将官方地图副本切换为沙盒，以便直接点选地面编辑砖块且绝不污染排行榜。 */
   #ensureEditableSandbox() {
     if (!this.#program.isOfficial) return;
     this.#flushSaveNow();
     const copy = cloneProgram(this.#program);
     copy.id = 'custom';
     copy.isOfficial = false;
-    copy.name = `${copy.name} · 编辑版`;
+    copy.name = `${copy.name} · 编辑`;
     copy.outputMode = 'tape';
     this.#program = copy;
     persistProgram(copy);
@@ -547,8 +528,7 @@ export class YukilogGame2067 extends YukilogElement {
 
   #cycleTileAt(coord) {
     const cur = this.#getCellSymbol(coord);
-    const nextIdx = (ALLOWED_SYMBOLS.indexOf(cur) + 1) % ALLOWED_SYMBOLS.length;
-    const nextSym = ALLOWED_SYMBOLS[nextIdx];
+    const nextSym = ALLOWED_SYMBOLS[(ALLOWED_SYMBOLS.indexOf(cur) + 1) % ALLOWED_SYMBOLS.length];
     this.#setCellSymbol(coord, nextSym);
     this.#tileFlips.set(coord, { progress: 0, oldSym: cur, newSym: nextSym });
     this.#audio.playTileEdit();
@@ -567,18 +547,15 @@ export class YukilogGame2067 extends YukilogElement {
     if (enabled === this.#autoplay) return;
     if (enabled) {
       this.#editMap = false;
-      if (this.#halted) {
-        this.#resetRunState({ clearSave: false, announce: false });
-      }
+      if (this.#halted) this.#resetRunState({ clearSave: false, announce: false });
     }
     this.#autoplay = enabled;
-    const stepMs = this.#currentAutoIntervalMs();
-    this.#autoAccumMs = enabled ? stepMs * 0.72 : 0;
+    this.#autoAccumMs = enabled ? this.#currentAutoIntervalMs() * 0.72 : 0;
     if (!silent) {
       this.#audio.playToggle(enabled);
       this.#showWhisper(
         enabled ? ARCADE_2067_COPY.bubbles.autoplayOn : ARCADE_2067_COPY.bubbles.autoplayOff,
-        3.6,
+        3.2,
       );
     }
     this.#syncAllChrome();
@@ -608,7 +585,6 @@ export class YukilogGame2067 extends YukilogElement {
     return !this.#paused && !this.#transitionPaused && !this.#workshopOpen && !this.#editMap;
   }
 
-  /** 带严格冷却上限的手动步进（保证手打 ≤ 2.5 步/秒，绝不抽风闪烁）。 */
   #tryManualStep(now = performance.now()) {
     if (!this.#canStepNow()) return false;
     if (this.#halted) {
@@ -619,7 +595,6 @@ export class YukilogGame2067 extends YukilogElement {
       return true;
     }
     if (now - this.#lastManualStepAt < MANUAL_STEP_MS) {
-      // 允许 110ms 轻微提前按键缓冲，手感干脆不丢键
       if (MANUAL_STEP_MS - (now - this.#lastManualStepAt) <= 110) {
         this.#manualBufferUntil = now + 130;
       }
@@ -627,27 +602,24 @@ export class YukilogGame2067 extends YukilogElement {
     }
     this.#lastManualStepAt = now;
     this.#manualBufferUntil = 0;
-    if (this.#autoplay) {
-      this.#autoAccumMs = 0;
-    }
+    if (this.#autoplay) this.#autoAccumMs = 0;
     this.#performStep({ isAuto: false });
     return true;
   }
 
-  /** 执行单步图灵机状态转移，并驱动小恋平稳地面奔跑！ */
   #performStep({ isAuto = false } = {}) {
     if (this.#halted || !this.#canStepNow()) return;
 
-    if (this.#runAnim) {
-      this.#visualPos = this.#runAnim.toPos;
-      this.#runAnim = null;
+    if (this.#dash) {
+      this.#visualPos = this.#dash.toPos;
+      if (!this.#dash.switchedPose) this.#actor.switchToNextPose();
+      this.#dash = null;
     }
 
-    const wasSleepy = this.#actor.mood === 'sleepy';
-    if (wasSleepy) {
+    if (this.#actor.mood === 'sleepy') {
       this.#sleepyWhisperShown = false;
       this.#actor.wakeUp();
-      this.#showWhisper(ARCADE_2067_COPY.bubbles.wake, 3.0);
+      this.#showWhisper(ARCADE_2067_COPY.bubbles.wake, 2.8);
     }
 
     const fromPos = this.#pos;
@@ -659,7 +631,7 @@ export class YukilogGame2067 extends YukilogElement {
       this.#haltReason = 'no_rule';
       this.#setAutoplay(false, { silent: true });
       this.#actor.triggerCelebrate('shy');
-      this.#showWhisper(ARCADE_2067_COPY.bubbles.haltedNoRule(this.#tmState, sym), 5.2);
+      this.#showWhisper(ARCADE_2067_COPY.bubbles.haltedNoRule(this.#tmState, sym), 5.0);
       this.#emitState();
       this.#syncAllChrome();
       return;
@@ -674,7 +646,6 @@ export class YukilogGame2067 extends YukilogElement {
     }
     this.#lastActivityAt = now;
 
-    // 写入新符号并触发 3D 翻砖动画
     if (rule.write !== sym) {
       this.#setCellSymbol(fromPos, rule.write);
       this.#tileFlips.set(fromPos, { progress: 0, oldSym: sym, newSym: rule.write });
@@ -694,30 +665,26 @@ export class YukilogGame2067 extends YukilogElement {
     else if (sym === '7') this.#sevenCount += 1;
     if (isAuto) this.#autoSteps += 1;
 
-    // 启动地面平滑跑步（绝不往天上乱跳！）
+    // 启动残影速度线瞬移，落地瞬间切新活力 Pose / 舞蹈！
     const fast = isAuto && !this.#program.isOfficial && this.#fastForward;
     if (stride > 0) {
-      const runDuration = fast
-        ? clamp(stride * 52, 110, 175)
-        : clamp(190 + stride * 46, 230, 370);
-      this.#runAnim = {
+      this.#dash = {
         fromPos,
         toPos,
         dir,
-        stride,
         elapsed: 0,
-        duration: runDuration,
-        speedTilesPerSec: (stride * 1000) / runDuration,
+        duration: fast ? 110 : 185,
+        switchedPose: false,
       };
       this.#actor.setFacing(dir);
+    } else {
+      this.#actor.switchToNextPose();
     }
 
-    // 柔和音效与地面星尘
     this.#audio.playStep(sym, { isAuto, fast });
-    this.#spawnStepSparks(fromPos, sym === '6' ? 'sakura' : sym === '7' ? 'ice' : 'gold', fast ? 4 : 7);
+    this.#spawnStepSparks(fromPos, sym === '6' ? 'sakura' : sym === '7' ? 'ice' : 'gold', fast ? 4 : 8);
     this.#pulseKeycap();
 
-    // 检查是否进入停机态 HALT
     if (this.#tmState === HALT_STATE) {
       this.#halted = true;
       this.#haltReason = 'halt';
@@ -727,9 +694,10 @@ export class YukilogGame2067 extends YukilogElement {
       this.#audio.playMilestone();
       this.#actor.triggerCelebrate(mapped?.expr || 'happy');
       this.#spawnStepSparks(toPos, 'gold', 16);
+      this.#triggerMeteorShower({ quiet: true });
       this.#showWhisper(
         mapped?.text || ARCADE_2067_COPY.bubbles.haltedDefault(this.#steps),
-        6.2,
+        6.0,
         { highlight: true },
       );
     } else if (
@@ -741,17 +709,16 @@ export class YukilogGame2067 extends YukilogElement {
       this.#audio.playMilestone();
       this.#actor.triggerCelebrate('happy');
       this.#spawnStepSparks(toPos, 'gold', 16);
+      this.#triggerMeteorShower({ quiet: true });
       this.#showWhisper(ARCADE_2067_COPY.bubbles.milestones[this.#steps], 5.2, { highlight: true });
     }
 
     this.#emitState();
     this.#syncAllChrome();
-    if (this.#program.isOfficial) {
-      this.#scheduleSave();
-    }
+    if (this.#program.isOfficial) this.#scheduleSave();
   }
 
-  #showWhisper(text, duration = 4.4, { highlight = false } = {}) {
+  #showWhisper(text, duration = 4.2, { highlight = false } = {}) {
     if (!text) return;
     this.#whisperText = text;
     this.#whisperRemaining = duration;
@@ -767,9 +734,7 @@ export class YukilogGame2067 extends YukilogElement {
   #hideWhisper() {
     this.#whisperRemaining = 0;
     const el = this.$('#fixed-whisper');
-    if (el) {
-      el.classList.remove('is-visible', 'is-highlight');
-    }
+    if (el) el.classList.remove('is-visible', 'is-highlight');
   }
 
   #pulseKeycap() {
@@ -792,13 +757,49 @@ export class YukilogGame2067 extends YukilogElement {
 
   #flushSaveNow() {
     const snap = this.exportSave();
-    if (snap) {
-      setGameSaveSlot('2067', 'infinite', snap);
-    }
+    if (snap) setGameSaveSlot('2067', 'infinite', snap);
   }
 
   #emitState() {
     this.emit('arcade-state', this.getState());
+  }
+
+  /* ==================== 流星 & 概率流星雨系统 ==================== */
+
+  #spawnMeteor(isShower = false) {
+    if (!this.#width || !this.#height || this.#meteors.length >= 22) return;
+    const horizonY = this.#height * 0.62;
+    const fromRight = Math.random() < 0.72;
+    const startX = fromRight
+      ? this.#width * (0.28 + Math.random() * 0.76)
+      : this.#width * (0.04 + Math.random() * 0.62);
+    const startY = this.#height * (0.02 + Math.random() * 0.3);
+    const angle = fromRight
+      ? Math.PI * (0.68 + Math.random() * 0.14) // 右上向左下优雅斜划
+      : Math.PI * (0.18 + Math.random() * 0.14);
+    const speed = (isShower ? 480 : 420) + Math.random() * 340;
+    const tones = ['#FFFFFF', '#CBE4FF', '#FFC8E2', '#FFF0B8'];
+    this.#meteors.push({
+      x: startX,
+      y: startY,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      length: (isShower ? 95 : 85) + Math.random() * 95,
+      width: isShower ? 1.5 + Math.random() * 1.4 : 1.7 + Math.random() * 1.1,
+      life: 0,
+      maxLife: 0.65 + Math.random() * 0.55,
+      maxY: horizonY - 6,
+      color: tones[Math.floor(Math.random() * tones.length)],
+    });
+  }
+
+  #triggerMeteorShower({ quiet = false } = {}) {
+    this.#showerRemaining = 6.5;
+    this.#showerSpawnTimer = 0.05;
+    for (let i = 0; i < 4; i += 1) this.#spawnMeteor(true);
+    if (!quiet && this.#whisperRemaining <= 0) {
+      this.#showWhisper(ARCADE_2067_COPY.bubbles.meteorShower, 3.8, { highlight: true });
+    }
   }
 
   /* ==================== 输入与弹窗事件 ==================== */
@@ -820,7 +821,6 @@ export class YukilogGame2067 extends YukilogElement {
 
     if (event.code === 'Space' || event.key === ' ') {
       event.preventDefault();
-      // 彻底屏蔽操作系统 30Hz repeat，长按改为 #updateSimulation 严格 400ms 匀速节拍！
       if (event.repeat) return;
       this.#spaceHeld = true;
       this.$('#btn-space-key')?.classList.add('is-pressed');
@@ -892,17 +892,14 @@ export class YukilogGame2067 extends YukilogElement {
     const cx = event.clientX - rect.left;
     const cy = event.clientY - rect.top;
 
-    // 1. 地图编辑模式：点到地面水晶砖直接循环切换符号
     if (this.#editMap && this.#lastLayout) {
       const { tapeY, tileH, tileStep, centerX } = this.#lastLayout;
       if (Math.abs(cy - tapeY) <= tileH * 1.25) {
-        const coord = Math.round(this.#cameraPos + (cx - centerX) / tileStep);
-        this.#cycleTileAt(coord);
+        this.#cycleTileAt(Math.round(this.#cameraPos + (cx - centerX) / tileStep));
       }
       return;
     }
 
-    // 2. 优先检测点击小恋（摸摸头）与白粉猫（撸哈基米！）
     if (this.#lastLayout) {
       const { lyaX, lyaY, lyaSize, catX, catY, catSize } = this.#lastLayout;
       const catHit = this.#actor.getCatHitBounds(catX, catY, catSize);
@@ -911,10 +908,10 @@ export class YukilogGame2067 extends YukilogElement {
         this.#audio.playCatMeow(superPet);
         this.#spawnPointSparks(catX, catY - catSize * 0.5, superPet ? 'gold' : 'sakura', superPet ? 14 : 8);
         if (superPet) {
-          this.#showWhisper(ARCADE_2067_COPY.bubbles.petCatSuper, 4.2, { highlight: true });
+          this.#showWhisper(ARCADE_2067_COPY.bubbles.petCatSuper, 4.0, { highlight: true });
         } else {
           const lines = ARCADE_2067_COPY.bubbles.petCatLines;
-          this.#showWhisper(lines[this.#petCatIdx % lines.length], 3.8);
+          this.#showWhisper(lines[this.#petCatIdx % lines.length], 3.4);
           this.#petCatIdx += 1;
         }
         return;
@@ -925,18 +922,17 @@ export class YukilogGame2067 extends YukilogElement {
         this.#actor.triggerLyaPet();
         this.#audio.playPet();
         const lines = ARCADE_2067_COPY.bubbles.petLyaLines;
-        this.#showWhisper(lines[this.#petLyaIdx % lines.length], 3.8);
+        this.#showWhisper(lines[this.#petLyaIdx % lines.length], 3.6);
         this.#petLyaIdx += 1;
         this.#spawnPointSparks(lyaX, lyaY - lyaSize * 0.72, 'sakura', 10);
         return;
       }
     }
 
-    // 3. 点击其余舞台区域等效轻按一次空格（遵守 400ms 上限）
     this.#tryManualStep(performance.now());
   };
 
-  /* ==================== 渲染循环、天空时钟与离屏星夜舞台 ==================== */
+  /* ==================== 渲染循环与离屏夜空 ==================== */
 
   #syncLoopState() {
     const shouldRun =
@@ -976,7 +972,7 @@ export class YukilogGame2067 extends YukilogElement {
   }
 
   #initAmbientPools() {
-    this.#twinkleStars = Array.from({ length: 34 }, () => ({
+    this.#twinkleStars = Array.from({ length: 36 }, () => ({
       nx: Math.random(),
       ny: 0.04 + Math.random() * 0.56,
       r: 0.9 + Math.random() * 1.6,
@@ -1031,7 +1027,6 @@ export class YukilogGame2067 extends YukilogElement {
     g.fillStyle = skyGrad;
     g.fillRect(0, 0, w, horizonY);
 
-    // 银河斜向星带
     g.save();
     g.translate(w * 0.5, horizonY * 0.45);
     g.rotate(-0.32);
@@ -1143,24 +1138,13 @@ export class YukilogGame2067 extends YukilogElement {
   #computeLayout() {
     const w = this.#width || 960;
     const h = this.#height || 540;
-    const tapeY = Math.round(h * 0.68);
+    const tapeY = Math.round(h * 0.67);
     const tileStep = clamp(w / 14.2, 54, 76);
     const tileW = Math.round(tileStep * 0.86);
     const tileH = Math.round(clamp(tileStep * 0.48, 26, 36));
     const lyaSize = Math.round(clamp(Math.min(tileStep * 2.15, h * 0.27), 112, 174));
     const catSize = Math.round(lyaSize * 0.45);
-
-    return {
-      w,
-      h,
-      tapeY,
-      tileStep,
-      tileW,
-      tileH,
-      lyaSize,
-      catSize,
-      centerX: w * 0.5,
-    };
+    return { w, h, tapeY, tileStep, tileW, tileH, lyaSize, catSize, centerX: w * 0.5 };
   }
 
   #coordToScreenX(coord, layout) {
@@ -1185,7 +1169,7 @@ export class YukilogGame2067 extends YukilogElement {
   };
 
   #updateSimulation(dt, now) {
-    // 1. 长按空格匀速触发（严格锁死 MANUAL_STEP_MS = 400ms，零闪烁！）或提前按键缓冲释放
+    // 1. 长按空格匀速触发（400ms）与轻触缓冲
     if (this.#canStepNow() && !this.#halted) {
       if (this.#spaceHeld && now - this.#lastManualStepAt >= MANUAL_STEP_MS) {
         this.#tryManualStep(now);
@@ -1196,7 +1180,7 @@ export class YukilogGame2067 extends YukilogElement {
       }
     }
 
-    // 2. Autoplay 定时步进（0.5× = 800ms，工坊 4× = 200ms）
+    // 2. Autoplay 节拍（0.5× = 800ms，沙盒 4× = 200ms）
     if (this.#autoplay && this.#canStepNow() && !this.#halted) {
       this.#autoAccumMs += dt * 1000;
       const interval = this.#currentAutoIntervalMs();
@@ -1206,61 +1190,90 @@ export class YukilogGame2067 extends YukilogElement {
       }
     }
 
-    // 3. 地面平滑奔跑动画（绝不跳飞！）
-    let isRunning = false;
-    let runSpeed = 0;
-    if (this.#runAnim) {
-      const r = this.#runAnim;
-      r.elapsed += dt * 1000;
-      const p = clamp(r.elapsed / r.duration, 0, 1);
-      this.#visualPos = lerp(r.fromPos, r.toPos, easeInOutSine(p));
-      isRunning = true;
-      runSpeed = r.speedTilesPerSec;
+    // 3. 残影速度线瞬移（到位切新 Pose / 舞蹈）
+    let isDashing = false;
+    if (this.#dash) {
+      const d = this.#dash;
+      d.elapsed += dt * 1000;
+      const p = clamp(d.elapsed / d.duration, 0, 1);
+      this.#visualPos = lerp(d.fromPos, d.toPos, easeOutQuart(p));
+      isDashing = true;
+      if (p >= 0.72 && !d.switchedPose) {
+        d.switchedPose = true;
+        this.#actor.switchToNextPose();
+      }
       if (p >= 1) {
-        this.#visualPos = r.toPos;
-        this.#runAnim = null;
-        isRunning = false;
+        this.#visualPos = d.toPos;
+        this.#dash = null;
+        isDashing = false;
       }
     } else {
       this.#visualPos = lerp(this.#visualPos, this.#pos, Math.min(1, dt * 14));
     }
 
-    // 4. 柔和镜头居中跟随小恋（让人物始终清晰位于视野中央）
-    this.#cameraPos = lerp(this.#cameraPos, this.#visualPos, Math.min(1, dt * 5.8));
+    // 4. 镜头柔和追踪
+    this.#cameraPos = lerp(this.#cameraPos, this.#visualPos, Math.min(1, dt * 6.2));
 
-    // 5. 白粉猫猫沿地面欢快跟跑
+    // 5. 哈基米猫猫欢快跟上
     const targetCatPos = this.#pos - this.#facing * 1.28;
     const catDiff = targetCatPos - this.#catPos;
     if (Math.abs(catDiff) > 0.06) {
-      this.#catIsRunning = true;
+      this.#catIsMoving = true;
       this.#catFacing = catDiff >= 0 ? 1 : -1;
-      const move = Math.sign(catDiff) * Math.min(Math.abs(catDiff), (2.6 + Math.abs(catDiff) * 2.2) * dt);
+      const move = Math.sign(catDiff) * Math.min(Math.abs(catDiff), (2.8 + Math.abs(catDiff) * 2.4) * dt);
       this.#catPos += move;
     } else {
-      this.#catIsRunning = false;
+      this.#catIsMoving = false;
       this.#catFacing = this.#facing;
     }
 
-    // 6. 格面 3D 翻转更新
+    // 6. 翻砖进度
     for (const [coord, anim] of this.#tileFlips.entries()) {
-      anim.progress += dt * 4.4;
+      anim.progress += dt * 4.5;
       if (anim.progress >= 1) this.#tileFlips.delete(coord);
     }
 
-    // 7. 更新手绘精灵动画（眨眼 / 4 帧跑步 / 呼吸 / 打盹）
-    this.#actor.update(dt, {
-      isRunning,
-      runSpeedTilesPerSec: runSpeed,
-      dir: this.#facing,
-      autoActive: this.#autoplay,
-    });
-
+    // 7. 角色舞动 / 眨眼 / 休息更新
+    this.#actor.update(dt, { isDashing, autoActive: this.#autoplay });
     if (this.#actor.mood === 'sleepy' && !this.#sleepyWhisperShown && this.#whisperRemaining <= 0) {
       this.#sleepyWhisperShown = true;
-      this.#showWhisper(ARCADE_2067_COPY.bubbles.sleepy, 4.5);
+      this.#showWhisper(ARCADE_2067_COPY.bubbles.sleepy, 4.2);
     }
 
-    // 8. 樱瓣、粒子与固定轻语淡出倒计时
+    // 8. 星空流星 & 概率流星雨更新
+    if (this.#showerRemaining > 0) {
+      this.#showerRemaining -= dt;
+      this.#showerSpawnTimer -= dt;
+      if (this.#showerSpawnTimer <= 0) {
+        this.#spawnMeteor(true);
+        this.#showerSpawnTimer = 0.22 + Math.random() * 0.28;
+      }
+    } else {
+      this.#nextMeteorIn -= dt;
+      if (this.#nextMeteorIn <= 0) {
+        this.#spawnMeteor(false);
+        this.#nextMeteorIn = 2.4 + Math.random() * 4.2;
+      }
+      this.#nextShowerCheck -= dt;
+      if (this.#nextShowerCheck <= 0) {
+        this.#nextShowerCheck = 20 + Math.random() * 18;
+        if (Math.random() < 0.26) {
+          this.#triggerMeteorShower({ quiet: false });
+        }
+      }
+    }
+
+    for (let i = this.#meteors.length - 1; i >= 0; i -= 1) {
+      const m = this.#meteors[i];
+      m.life += dt;
+      m.x += m.vx * dt;
+      m.y += m.vy * dt;
+      if (m.life >= m.maxLife || m.y > m.maxY) {
+        this.#meteors.splice(i, 1);
+      }
+    }
+
+    // 9. 樱瓣、星尘与固定轻语倒计时
     for (const p of this.#petals) {
       p.nx += p.vx * dt;
       p.ny += p.vy * dt;
@@ -1285,9 +1298,7 @@ export class YukilogGame2067 extends YukilogElement {
 
     if (this.#whisperRemaining > 0) {
       this.#whisperRemaining -= dt;
-      if (this.#whisperRemaining <= 0) {
-        this.#hideWhisper();
-      }
+      if (this.#whisperRemaining <= 0) this.#hideWhisper();
     }
   }
 
@@ -1301,11 +1312,10 @@ export class YukilogGame2067 extends YukilogElement {
     ctx.save();
     ctx.setTransform(this.#dpr, 0, 0, this.#dpr, 0, 0);
 
-    if (this.#bgCanvas) {
-      ctx.drawImage(this.#bgCanvas, 0, 0, w, h);
-    }
+    if (this.#bgCanvas) ctx.drawImage(this.#bgCanvas, 0, 0, w, h);
 
     this.#drawTwinklesAndPetals(ctx, w, h, tSec);
+    this.#drawMeteors(ctx);
 
     const halfCols = Math.ceil(w / (2 * layout.tileStep)) + 2;
     const centerCol = Math.round(this.#cameraPos);
@@ -1317,11 +1327,25 @@ export class YukilogGame2067 extends YukilogElement {
     const catX = this.#coordToScreenX(this.#catPos, layout);
     const catY = groundY + 2;
 
+    // 组装残影位置队列
+    let dashRender = null;
+    if (this.#dash) {
+      const d = this.#dash;
+      const p = clamp(d.elapsed / d.duration, 0, 1);
+      const trailXs = [];
+      for (let i = 4; i >= 1; i -= 1) {
+        const tp = Math.max(0, p - i * 0.1);
+        const posAt = lerp(d.fromPos, d.toPos, easeOutQuart(tp));
+        trailXs.push(this.#coordToScreenX(posAt, layout));
+      }
+      dashRender = { active: true, dir: d.dir, progress: p, trailXs };
+    }
+
     // 1. 镜海倒影层
     this.#drawTapeReflections(ctx, startCoord, endCoord, layout);
     this.#actor.drawCat(ctx, catX, tapeY + tileH * 0.72, catSize, {
       facing: this.#catFacing,
-      isRunning: this.#catIsRunning,
+      isMoving: this.#catIsMoving,
       sleepy: this.#actor.mood === 'sleepy',
       alpha: 0.2,
       isReflection: true,
@@ -1331,28 +1355,62 @@ export class YukilogGame2067 extends YukilogElement {
       isReflection: true,
     });
 
-    // 2. 无限水晶纸带与坐标标尺
+    // 2. 无限水晶纸带
     this.#drawTuringTape(ctx, startCoord, endCoord, layout);
 
-    // 3. 读/写头焦框 + 地图编辑悬停高亮
+    // 3. 读/写头焦框 + 编辑悬停框
     this.#drawReadHeadFrame(ctx, this.#coordToScreenX(this.#pos, layout), tapeY, tileW, tileH, tSec);
     if (this.#editMap && this.#hoverCoord !== null) {
       this.#drawEditHoverFrame(ctx, this.#coordToScreenX(this.#hoverCoord, layout), tapeY, tileW, tileH);
     }
 
-    // 4. 手绘白粉猫 + 手绘小恋本体（稳稳站在地面上跑！）
+    // 4. 白粉猫猫 + 小恋本体（带动态残影 + 速度线 + 青春活力 Pose/舞蹈！）
     this.#actor.drawCat(ctx, catX, catY, catSize, {
       facing: this.#catFacing,
-      isRunning: this.#catIsRunning,
+      isMoving: this.#catIsMoving,
       sleepy: this.#actor.mood === 'sleepy',
       alpha: 1,
     });
-    this.#actor.drawLya(ctx, lyaX, groundY, lyaSize, { alpha: 1 });
+    this.#actor.drawLya(ctx, lyaX, groundY, lyaSize, { alpha: 1, dash: dashRender });
 
     // 5. 星尘粒子
     this.#drawSparks(ctx);
 
     this.#lastLayout = { ...layout, lyaX, lyaY: groundY, catX, catY };
+    ctx.restore();
+  }
+
+  #drawMeteors(ctx) {
+    if (!this.#meteors.length) return;
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (const m of this.#meteors) {
+      const p = clamp(m.life / m.maxLife, 0, 1);
+      const fade = p < 0.16 ? p / 0.16 : 1 - (p - 0.16) / 0.84;
+      const spd = Math.hypot(m.vx, m.vy) || 1;
+      const nx = m.vx / spd;
+      const ny = m.vy / spd;
+      const tailX = m.x - nx * m.length;
+      const tailY = m.y - ny * m.length;
+
+      ctx.globalAlpha = clamp(fade, 0, 1) * 0.92;
+      const grad = ctx.createLinearGradient(m.x, m.y, tailX, tailY);
+      grad.addColorStop(0, '#FFFFFF');
+      grad.addColorStop(0.24, m.color);
+      grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = m.width;
+      ctx.beginPath();
+      ctx.moveTo(m.x, m.y);
+      ctx.lineTo(tailX, tailY);
+      ctx.stroke();
+
+      // 流星亮核微星芒
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, m.width * 0.85, 0, TAU);
+      ctx.fill();
+    }
     ctx.restore();
   }
 
@@ -1401,8 +1459,7 @@ export class YukilogGame2067 extends YukilogElement {
     for (let c = startCoord; c <= endCoord; c += 1) {
       const x = this.#coordToScreenX(c, layout);
       if (x < -tileW || x > layout.w + tileW) continue;
-      const sym = this.#getCellSymbol(c);
-      const st = tileStyleForSymbol(sym, c === this.#pos);
+      const st = tileStyleForSymbol(this.#getCellSymbol(c), c === this.#pos);
       ctx.fillStyle = st.refl;
       ctx.beginPath();
       ctx.roundRect(x - tileW * 0.48, tapeY + tileH * 0.62, tileW * 0.96, tileH * 0.65, 6);
@@ -1412,7 +1469,6 @@ export class YukilogGame2067 extends YukilogElement {
 
   #drawTuringTape(ctx, startCoord, endCoord, layout) {
     const { tapeY, tileW, tileH } = layout;
-
     for (let c = startCoord; c <= endCoord; c += 1) {
       const x = this.#coordToScreenX(c, layout);
       if (x < -tileW || x > layout.w + tileW) continue;
@@ -1430,11 +1486,10 @@ export class YukilogGame2067 extends YukilogElement {
 
       const halfW = tileW * 0.5;
       const halfH = tileH * 0.5;
-      const thickness = 6;
 
       ctx.fillStyle = st.side;
       ctx.beginPath();
-      ctx.roundRect(-halfW, -halfH + thickness, tileW, tileH, 7);
+      ctx.roundRect(-halfW, -halfH + 6, tileW, tileH, 7);
       ctx.fill();
 
       const topGrad = ctx.createLinearGradient(0, -halfH, 0, halfH);
@@ -1459,7 +1514,6 @@ export class YukilogGame2067 extends YukilogElement {
       ctx.fillText(displaySym === '_' ? '·' : displaySym, 0, 1);
       ctx.restore();
 
-      // 坐标标尺（起点 0 特别点亮星标）
       if (c === 0 || c % 4 === 0 || c === this.#pos || (this.#editMap && c === this.#hoverCoord)) {
         ctx.save();
         ctx.font = '600 10px "JetBrains Mono", monospace';
@@ -1470,8 +1524,7 @@ export class YukilogGame2067 extends YukilogElement {
           : c === this.#pos
             ? '#EEF5FF'
             : 'rgba(186, 206, 242, 0.48)';
-        const label = c === 0 ? '✦ 0' : c > 0 ? `+${c}` : String(c);
-        ctx.fillText(label, x, tapeY + tileH * 0.5 + 11);
+        ctx.fillText(c === 0 ? '✦ 0' : c > 0 ? `+${c}` : String(c), x, tapeY + tileH * 0.5 + 11);
         ctx.restore();
       }
     }
@@ -1559,7 +1612,6 @@ export class YukilogGame2067 extends YukilogElement {
     const ruleText = this.$('#rule-text');
     if (rulePill && ruleText) {
       rulePill.classList.toggle('is-sandbox', !isOfficial);
-      rulePill.setAttribute('data-tip', isOfficial ? c.officialRuleTip : c.sandboxRuleTip);
       ruleText.textContent = isOfficial
         ? c.officialRuleReadout
         : c.sandboxRuleReadout(this.#program.name, this.#halted ? HALT_STATE : this.#tmState);
@@ -1598,9 +1650,7 @@ export class YukilogGame2067 extends YukilogElement {
       muteBtn.setAttribute('aria-label', this.#audio.muted ? c.soundOffTip : c.soundOnTip);
       muteBtn.setAttribute('tone', this.#audio.muted ? 'ghost' : 'secondary');
     }
-    if (muteIcon) {
-      muteIcon.setAttribute('name', this.#audio.muted ? 'close' : 'music');
-    }
+    if (muteIcon) muteIcon.setAttribute('name', this.#audio.muted ? 'close' : 'music');
   }
 
   #syncOutputStrip() {
@@ -1637,7 +1687,6 @@ export class YukilogGame2067 extends YukilogElement {
     const keycap = this.$('#btn-space-key');
     const mainLabel = this.$('#space-main-label');
     const dirEl = this.$('#space-dir-pill');
-    const hintEl = this.$('#stage-hint');
 
     const sym = this.#getCellSymbol(this.#pos);
     const rule = lookupTransition(this.#program, this.#tmState, sym);
@@ -1655,25 +1704,12 @@ export class YukilogGame2067 extends YukilogElement {
       } else if (rule) {
         dirEl.hidden = false;
         const moveText = rule.dir === 'R' ? `+${rule.stride}` : rule.dir === 'L' ? `-${rule.stride}` : '停';
-        dirEl.textContent = `${sym} → ${moveText}`;
+        dirEl.textContent = `${sym === '_' ? '·' : sym} → ${moveText}`;
         dirEl.classList.toggle('is-left', rule.dir === 'L');
       } else {
         dirEl.hidden = false;
-        dirEl.textContent = `${sym} → HALT`;
+        dirEl.textContent = `${sym === '_' ? '·' : sym} → HALT`;
         dirEl.classList.remove('is-left');
-      }
-    }
-    if (hintEl) {
-      if (this.#editMap) {
-        hintEl.textContent = c.editMapHint;
-      } else if (this.#halted) {
-        hintEl.textContent = c.spaceHaltedHint;
-      } else if (this.#autoplay && this.#fastForward && !this.#program.isOfficial) {
-        hintEl.textContent = c.spaceFastHint;
-      } else if (this.#autoplay) {
-        hintEl.textContent = c.spaceAutoHint;
-      } else {
-        hintEl.textContent = c.spaceActionHint;
       }
     }
   }
@@ -1689,7 +1725,7 @@ export class YukilogGame2067 extends YukilogElement {
 
         <div class="stage-top">
           <div class="top-left">
-            <span class="rule-pill" id="rule-pill" data-tip="${c.officialRuleTip}" data-tip-pos="bottom">
+            <span class="rule-pill" id="rule-pill">
               <span class="rule-dot is-six" aria-hidden="true"></span>
               <span id="rule-text">${c.officialRuleReadout}</span>
               <span class="rule-dot is-seven" aria-hidden="true"></span>
@@ -1697,52 +1733,22 @@ export class YukilogGame2067 extends YukilogElement {
           </div>
 
           <div class="top-right">
-            <yukilog-button
-              id="btn-edit-map"
-              size="sm"
-              tone="secondary"
-              pill
-              data-tip="${c.editMapTip}"
-              data-tip-pos="bottom"
-            >
+            <yukilog-button id="btn-edit-map" size="sm" tone="secondary" pill>
               <yukilog-icon name="edit" size="13"></yukilog-icon>
               <span id="btn-edit-map-label">${c.editMapBtn}</span>
             </yukilog-button>
 
-            <yukilog-button
-              id="btn-workshop"
-              size="sm"
-              tone="secondary"
-              pill
-              data-tip="${c.workshopTip}"
-              data-tip-pos="bottom"
-            >
+            <yukilog-button id="btn-workshop" size="sm" tone="secondary" pill>
               <yukilog-icon name="sliders" size="13"></yukilog-icon>
               <span>${c.workshopBtn}</span>
             </yukilog-button>
 
-            <yukilog-button
-              id="btn-autoplay"
-              class="btn-autoplay"
-              size="sm"
-              tone="secondary"
-              pill
-              data-tip="${c.autoplayTip}"
-              data-tip-pos="bottom"
-            >
+            <yukilog-button id="btn-autoplay" class="btn-autoplay" size="sm" tone="secondary" pill>
               <span class="auto-dot" aria-hidden="true"></span>
               <span id="btn-autoplay-label">${c.autoplayStart}</span>
             </yukilog-button>
 
-            <yukilog-button
-              id="btn-fast-4x"
-              size="sm"
-              tone="secondary"
-              pill
-              hidden
-              data-tip="${c.fastForwardTip}"
-              data-tip-pos="bottom"
-            >
+            <yukilog-button id="btn-fast-4x" size="sm" tone="secondary" pill hidden>
               <span>${c.fastForwardBtn}</span>
             </yukilog-button>
 
@@ -1761,7 +1767,7 @@ export class YukilogGame2067 extends YukilogElement {
           </div>
         </div>
 
-        <div class="sky-center" aria-hidden="false">
+        <div class="sky-center">
           <div class="sky-clock" aria-label="${c.skyClockAria}">
             <div class="sky-clock-time">
               <span class="sky-clock-hm" id="clock-hm">--:--</span>
@@ -1794,11 +1800,11 @@ export class YukilogGame2067 extends YukilogElement {
             <span id="space-main-label">${c.spaceKeyLabel}</span>
             <span class="space-keycap-dir" id="space-dir-pill">6 → +4</span>
           </button>
-          <p class="stage-hint" id="stage-hint">${c.spaceActionHint}</p>
         </div>
-
-        <yukilog-turing-workshop id="workshop-modal"></yukilog-turing-workshop>
       </div>
+
+      <!-- 挂载于 .stage-wrap 外层，彻底摆脱 contain: layout paint 裁剪，完整居中覆盖全视口 -->
+      <yukilog-turing-workshop id="workshop-modal"></yukilog-turing-workshop>
     `;
   }
 
@@ -1851,9 +1857,7 @@ export class YukilogGame2067 extends YukilogElement {
     wsModal?.addEventListener(
       'workshop-apply',
       (event) => {
-        if (event.detail?.program) {
-          this.#applyProgram(event.detail.program);
-        }
+        if (event.detail?.program) this.#applyProgram(event.detail.program);
       },
       opts,
     );

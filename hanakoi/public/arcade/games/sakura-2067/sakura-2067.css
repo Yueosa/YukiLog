@@ -1,4 +1,4 @@
-/* 《夜樱 2067》星空时钟 + 无限纸带 Q 版小恋图灵机舞台样式（100% --yk-* Token，零原始色值与 backdrop-filter） */
+/* 《夜樱 2067》星空时钟 · 流星雨 · 无限纸带小恋图灵机舞台样式（100% --yk-* Token，零原始色值与 backdrop-filter） */
 
 :host {
   display: flex;
@@ -39,7 +39,7 @@
   cursor: crosshair;
 }
 
-/* ===== 顶部极简控制带（左：规则/状态胶囊 · 右：编辑地图 / 工坊 / Autoplay / 4x / 静音） ===== */
+/* ===== 顶部极简控制带 ===== */
 .stage-top {
   position: absolute;
   top: var(--yk-space-3);
@@ -115,7 +115,7 @@
 
 .btn-autoplay.is-active .auto-dot {
   background: var(--yk-color-white);
-  animation: auto-pulse 1.2s var(--yk-ease-in-out) infinite;
+  animation: auto-pulse 1.2s var(--yk-ease-out) infinite;
 }
 
 @keyframes auto-pulse {
@@ -130,7 +130,7 @@
   }
 }
 
-/* ===== 星空中央本地实时时钟 + 正下方绝对固定的小恋轻语区 ===== */
+/* ===== 星空中央本地实时时钟 + 正下方绝对固定的小恋轻语 ===== */
 .sky-center {
   position: absolute;
   top: clamp(54px, 10%, 88px);
@@ -155,7 +155,7 @@
 .sky-clock-time {
   display: inline-flex;
   align-items: baseline;
-  gap: var(--yk-space-0-5);
+  gap: var(--yk-space-1);
   font-family: var(--yk-font-mono);
   font-variant-numeric: tabular-nums;
   line-height: 1;
@@ -186,13 +186,12 @@
   color: color-mix(in srgb, var(--yk-color-ink-inverse) 64%, transparent);
 }
 
-/* 绝不跳动的固定轻语胶囊（时钟正下方稳稳淡入淡出） */
 .fixed-whisper {
   min-height: 36px;
   display: flex;
   align-items: center;
   justify-content: center;
-  max-width: min(540px, 90vw);
+  max-width: min(560px, 90vw);
   padding: var(--yk-space-1-5) var(--yk-space-4);
   border-radius: var(--yk-radius-pill);
   border: 1px solid color-mix(in srgb, var(--yk-color-secondary) 32%, var(--yk-color-border));
@@ -218,17 +217,17 @@
   color: var(--yk-color-highlight);
 }
 
-/* ===== 底部极简输出条（工坊模式显示） + 单键 SPACE 键帽浮坞 ===== */
+/* ===== 底部宽敞自适应输出条（绝不截断！）+ 单键 SPACE 键帽 ===== */
 .stage-bottom {
   position: absolute;
   left: var(--yk-space-4);
   right: var(--yk-space-4);
-  bottom: var(--yk-space-3-5);
+  bottom: var(--yk-space-4);
   z-index: calc(var(--yk-z-base) + 2);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--yk-space-2);
+  gap: var(--yk-space-2-5);
   pointer-events: none;
 }
 
@@ -238,39 +237,34 @@
   align-items: center;
   justify-content: center;
   flex-wrap: wrap;
-  gap: var(--yk-space-2-5);
-  max-width: min(760px, 94vw);
-  padding: var(--yk-space-1-5) var(--yk-space-3-5);
-  border-radius: var(--yk-radius-pill);
+  gap: var(--yk-space-2) var(--yk-space-3);
+  max-width: min(860px, 94vw);
+  padding: var(--yk-space-2) var(--yk-space-4);
+  border-radius: var(--yk-radius-md);
   border: 1px solid color-mix(in srgb, var(--yk-color-primary) 34%, var(--yk-color-border));
-  background: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 86%, transparent);
+  background: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 88%, transparent);
   font-family: var(--yk-font-mono);
   font-size: var(--yk-text-xs);
+  line-height: var(--yk-leading-normal);
   color: var(--yk-color-ink-inverse);
-}
-
-.output-strip[hidden] {
-  display: none;
 }
 
 .output-seg {
   display: inline-flex;
-  align-items: center;
+  align-items: baseline;
   gap: var(--yk-space-1-5);
   min-width: 0;
 }
 
 .output-k {
+  flex: none;
   color: color-mix(in srgb, var(--yk-color-ink-inverse) 56%, transparent);
 }
 
 .output-v {
   color: var(--yk-color-white);
   font-weight: 700;
-  max-width: 240px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  word-break: break-word;
 }
 
 .output-v.is-accent {
@@ -304,8 +298,8 @@
     inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 22%, transparent);
   cursor: pointer;
   transition:
-    transform var(--yk-dur-instant) var(--yk-ease-out),
-    box-shadow var(--yk-dur-instant) var(--yk-ease-out),
+    transform var(--yk-dur-fast) var(--yk-ease-out),
+    box-shadow var(--yk-dur-fast) var(--yk-ease-out),
     border-color var(--yk-dur-fast) var(--yk-ease-out);
 }
 
@@ -339,8 +333,8 @@
 
 .space-keycap-dir {
   font-size: var(--yk-text-xs);
-  letter-spacing: 0.05em;
-  padding: var(--yk-space-0-5) var(--yk-space-2);
+  letter-spacing: 0.04em;
+  padding: calc(var(--yk-space-1) / 2) var(--yk-space-2-5);
   border-radius: var(--yk-radius-pill);
   background: color-mix(in srgb, var(--yk-color-secondary) 26%, transparent);
   color: var(--yk-color-hero-accent-glow);
@@ -351,17 +345,6 @@
   color: var(--yk-color-primary-soft);
 }
 
-.stage-hint {
-  margin: 0;
-  padding: var(--yk-space-1) var(--yk-space-3);
-  border-radius: var(--yk-radius-pill);
-  background: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 72%, transparent);
-  color: color-mix(in srgb, var(--yk-color-ink-inverse) 74%, transparent);
-  font-size: var(--yk-text-xs);
-  letter-spacing: 0.02em;
-  text-align: center;
-}
-
 @media (max-width: 820px) {
   .stage-top {
     top: var(--yk-space-2);
@@ -370,11 +353,11 @@
   }
 
   .sky-center {
-    top: 94px;
+    top: 90px;
   }
 
   .stage-bottom {
-    bottom: var(--yk-space-2-5);
+    bottom: var(--yk-space-3);
     left: var(--yk-space-2-5);
     right: var(--yk-space-2-5);
   }
