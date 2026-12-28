@@ -1,8 +1,8 @@
 /**
- * 《夜樱 2067》真·图灵工坊配置与程序码分享弹窗：<yukilog-turing-workshop>
- * - 内置 4 套开箱即玩预设（夜樱 6/7 漫游 [官方计榜]、二进制 +1、6/7 回文检测、BB-3 忙碌海狸）
- * - 支持编写/校验多状态转移规则、自定义初始纸带、选择结果解码与小恋停机映射文案
- * - 支持复制/下载与导入 `YKTM1Z.` 压缩签名程序码或 `.json` 文件，方便评论区互相分享程序
+ * 《夜樱 2067》紧凑 3-Tab 可视化图灵工坊：<yukilog-turing-workshop>
+ * - 零 AI 废话，纯暗夜星光配色，3 个标签页（规则 / 纸带与输出 / 分享码）单屏不溢出；
+ * - 规则采用一键点击切换的可视化积木行，不用背代码语法；
+ * - 支持 YKTM1Z 短程序码与 .json 文件跨人分享。
  */
 
 import '../../../../shared/components/modal.js';
@@ -12,18 +12,19 @@ import { YukilogElement, defineElement, loadStyleSheet } from '../../../../share
 import { html, renderInto } from '../../../../shared/core/html.js';
 import { ARCADE_2067_COPY } from '../../../../shared/copy/arcade-2067.js';
 import {
+  ALLOWED_SYMBOLS,
+  HALT_STATE,
   TURING_PRESETS,
   cloneProgram,
   encodeProgramCode,
   encodeProgramJson,
   findPreset,
-  formatRulesText,
   isOfficialProgramSpec,
   parseProgramInput,
-  parseRulesText,
   validateTuringProgram,
 } from './turing-engine.js';
 
+const arcadeDarkSheet = await loadStyleSheet(new URL('../../arcade-dark.css', import.meta.url));
 const sheet = await loadStyleSheet(new URL('./workshop-modal.css', import.meta.url));
 
 function downloadJson(filename, text) {
@@ -44,19 +45,26 @@ async function copyText(text) {
       await navigator.clipboard.writeText(text);
       return true;
     } catch {
-      // 回落只读文本框手动复制
+      // 回落只读框
     }
   }
   return false;
 }
 
+function symToneClass(sym) {
+  if (sym === '6') return 'is-six';
+  if (sym === '7') return 'is-seven';
+  if (sym === '_') return 'is-blank';
+  return '';
+}
+
 export class YukilogTuringWorkshop extends YukilogElement {
-  static styles = [sheet];
+  static styles = [arcadeDarkSheet, sheet];
 
   #shellMounted = false;
+  #activeTab = 'rules'; // 'rules' | 'tape' | 'share'
   #draft = cloneProgram(TURING_PRESETS[0]);
-  #rulesText = formatRulesText(TURING_PRESETS[0].transitions);
-  #rulesError = '';
+  #errorMsg = '';
   #importText = '';
 
   get open() {
@@ -64,11 +72,13 @@ export class YukilogTuringWorkshop extends YukilogElement {
   }
 
   openWithProgram(program) {
+    this.#activeTab = 'rules';
     this.#loadDraft(program || TURING_PRESETS[0]);
     this.#importText = '';
     const impTa = this.$('#ws-import-text');
     if (impTa) impTa.value = '';
     this.#hideCodeFallback();
+    this.#syncTabs();
     const modal = this.$('#ws-modal');
     if (modal) modal.open = true;
   }
@@ -80,9 +90,8 @@ export class YukilogTuringWorkshop extends YukilogElement {
 
   #loadDraft(program) {
     this.#draft = cloneProgram(program);
-    this.#rulesText = formatRulesText(this.#draft.transitions);
-    this.#rulesError = '';
-    this.#syncFormFields();
+    this.#errorMsg = '';
+    this.#syncAll();
   }
 
   #hideCodeFallback() {
@@ -99,62 +108,52 @@ export class YukilogTuringWorkshop extends YukilogElement {
     if (box) box.hidden = false;
   }
 
-  #buildCandidateProgram() {
-    const parsed = parseRulesText(this.#rulesText);
-    if (!parsed.ok) {
-      this.#rulesError = parsed.errorMsg;
-      this.#renderRulesError();
-      return null;
-    }
-    this.#rulesError = '';
-    this.#renderRulesError();
-
-    const candidate = validateTuringProgram({
-      ...this.#draft,
-      transitions: parsed.rules,
-    });
+  #buildCandidate() {
+    const candidate = validateTuringProgram(this.#draft);
     if (!candidate) {
-      this.#rulesError = ARCADE_2067_COPY.workshop.invalidProgramError;
-      this.#renderRulesError();
+      this.#errorMsg = ARCADE_2067_COPY.workshop.invalidProgramError;
+      this.#renderError();
       return null;
     }
+    this.#errorMsg = '';
+    this.#renderError();
     return candidate;
   }
 
-  #renderRulesError() {
+  #renderError() {
     const el = this.$('#ws-rules-error');
     if (!el) return;
-    el.hidden = !this.#rulesError;
-    el.textContent = this.#rulesError;
+    el.hidden = !this.#errorMsg;
+    el.textContent = this.#errorMsg;
   }
 
   #syncStatusBadge() {
     const badge = this.$('#ws-status-badge');
     if (!badge) return;
     const c = ARCADE_2067_COPY.workshop;
-    const parsed = parseRulesText(this.#rulesText);
-    const official =
-      parsed.ok &&
-      isOfficialProgramSpec({
-        ...this.#draft,
-        transitions: parsed.rules,
-      });
+    const official = isOfficialProgramSpec(this.#draft);
     badge.textContent = official ? c.officialTag : c.sandboxTag;
     badge.setAttribute('tone', official ? 'secondary' : 'primary');
   }
 
-  #syncFormFields() {
+  #syncTabs() {
+    const seg = this.$('#ws-seg-tab');
+    if (seg && seg.value !== this.#activeTab) seg.value = this.#activeTab;
+    for (const pane of this.$$('[data-ws-pane]')) {
+      pane.hidden = pane.dataset.wsPane !== this.#activeTab;
+    }
+  }
+
+  #syncAll() {
     const d = this.#draft;
     const setVal = (sel, val) => {
       const el = this.$(sel);
       if (el) el.value = val ?? '';
     };
+    setVal('#ws-start-state', d.initialState);
+    setVal('#ws-input-tape', d.inputTape);
     setVal('#ws-name', d.name);
     setVal('#ws-author', d.author);
-    setVal('#ws-desc', d.description);
-    setVal('#ws-input-tape', d.inputTape);
-    setVal('#ws-start-state', d.initialState);
-    setVal('#ws-rules-text', this.#rulesText);
 
     const segTape = this.$('#ws-seg-tape-mode');
     if (segTape) segTape.value = d.tapeMode;
@@ -163,22 +162,19 @@ export class YukilogTuringWorkshop extends YukilogElement {
     const segOut = this.$('#ws-seg-output-mode');
     if (segOut) segOut.value = d.outputMode;
 
-    const customWrap = this.$('#ws-custom-tape-fields');
+    const customWrap = this.$('#ws-custom-fields');
     if (customWrap) customWrap.hidden = d.tapeMode === 'random67';
 
-    const descHint = this.$('#ws-preset-desc');
-    if (descHint) descHint.textContent = d.description || '';
-
     this.#renderPresets();
+    this.#renderRuleRows();
     this.#renderMappings();
-    this.#renderRulesError();
+    this.#renderError();
     this.#syncStatusBadge();
   }
 
   #renderPresets() {
     const host = this.$('#ws-presets-host');
     if (!host) return;
-    const c = ARCADE_2067_COPY.workshop;
     renderInto(
       host,
       html`
@@ -186,14 +182,14 @@ export class YukilogTuringWorkshop extends YukilogElement {
           ${TURING_PRESETS.map((p) => {
             const active = this.#draft.id === p.id;
             return html`
-              <yukilog-chip
-                size="sm"
-                tone="${p.isOfficial ? 'secondary' : 'primary'}"
-                ${active ? 'active' : ''}
+              <yukilog-button
+                size="xs"
+                pill
+                tone="${active ? 'primary' : 'secondary'}"
                 data-preset-id="${p.id}"
               >
-                ${p.name}${p.isOfficial ? ` · ${c.officialTag}` : ''}
-              </yukilog-chip>
+                <span>${p.name}</span>
+              </yukilog-button>
             `;
           })}
         </div>
@@ -201,12 +197,192 @@ export class YukilogTuringWorkshop extends YukilogElement {
     );
 
     const opts = { signal: this.signal };
-    for (const chip of host.querySelectorAll('[data-preset-id]')) {
-      chip.addEventListener(
+    for (const btn of host.querySelectorAll('[data-preset-id]')) {
+      btn.addEventListener(
         'click',
         () => {
-          const preset = findPreset(chip.dataset.presetId);
+          const preset = findPreset(btn.dataset.presetId);
           if (preset) this.#loadDraft(preset);
+        },
+        opts,
+      );
+    }
+  }
+
+  #renderRuleRows() {
+    const host = this.$('#ws-rules-host');
+    if (!host) return;
+    const c = ARCADE_2067_COPY.workshop;
+    const rows = this.#draft.transitions || [];
+
+    renderInto(
+      host,
+      html`
+        <div class="ws-rule-grid-head">
+          <span>${c.colState}</span>
+          <span>${c.colRead}</span>
+          <span></span>
+          <span>${c.colWrite}</span>
+          <span>${c.colMove}</span>
+          <span>${c.colNext}</span>
+          <span></span>
+        </div>
+        ${rows.map((r, idx) => {
+          const dirLabel = r.dir === 'R' ? c.dirRight : r.dir === 'L' ? c.dirLeft : c.dirStay;
+          return html`
+            <div class="ws-rule-row">
+              <yukilog-input
+                size="sm"
+                data-r-field="state"
+                data-r-idx="${idx}"
+                value="${r.state}"
+              ></yukilog-input>
+
+              <button
+                type="button"
+                class="ws-sym-pill ${symToneClass(r.read)}"
+                data-r-cycle="read"
+                data-r-idx="${idx}"
+              >
+                ${r.read === '_' ? '·' : r.read}
+              </button>
+
+              <span class="ws-arrow" aria-hidden="true">→</span>
+
+              <button
+                type="button"
+                class="ws-sym-pill ${symToneClass(r.write)}"
+                data-r-cycle="write"
+                data-r-idx="${idx}"
+              >
+                ${r.write === '_' ? '·' : r.write}
+              </button>
+
+              <div class="ws-move-group">
+                <button
+                  type="button"
+                  class="ws-move-btn"
+                  data-r-dir="${idx}"
+                >
+                  ${dirLabel}
+                </button>
+                <button
+                  type="button"
+                  class="ws-move-btn"
+                  data-r-stride="${idx}"
+                  ${r.dir === 'S' ? 'disabled' : ''}
+                >
+                  ${r.dir === 'S' ? '-' : `${r.stride || 1}${c.strideUnit}`}
+                </button>
+              </div>
+
+              <yukilog-input
+                size="sm"
+                data-r-field="nextState"
+                data-r-idx="${idx}"
+                value="${r.nextState}"
+              ></yukilog-input>
+
+              <yukilog-button
+                size="xs"
+                tone="ghost"
+                icon
+                pill
+                data-r-del="${idx}"
+                aria-label="${c.removeRuleAria}"
+              >
+                <yukilog-icon name="trash" size="13"></yukilog-icon>
+              </yukilog-button>
+            </div>
+          `;
+        })}
+      `,
+    );
+
+    const opts = { signal: this.signal };
+    for (const inp of host.querySelectorAll('[data-r-field]')) {
+      inp.addEventListener(
+        'input',
+        (event) => {
+          const idx = Number(inp.dataset.rIdx);
+          const field = inp.dataset.rField;
+          const val = String(event.detail?.value ?? inp.value ?? '');
+          if (this.#draft.transitions[idx]) {
+            this.#draft.transitions[idx][field] = val;
+            this.#draft.id = 'custom';
+            this.#errorMsg = '';
+            this.#renderError();
+            this.#syncStatusBadge();
+          }
+        },
+        opts,
+      );
+    }
+
+    for (const btn of host.querySelectorAll('[data-r-cycle]')) {
+      btn.addEventListener(
+        'click',
+        () => {
+          const idx = Number(btn.dataset.rIdx);
+          const field = btn.dataset.rCycle;
+          const row = this.#draft.transitions[idx];
+          if (!row) return;
+          const next = (ALLOWED_SYMBOLS.indexOf(row[field]) + 1) % ALLOWED_SYMBOLS.length;
+          row[field] = ALLOWED_SYMBOLS[next];
+          this.#draft.id = 'custom';
+          this.#errorMsg = '';
+          this.#renderRuleRows();
+          this.#renderError();
+          this.#syncStatusBadge();
+        },
+        opts,
+      );
+    }
+
+    for (const btn of host.querySelectorAll('[data-r-dir]')) {
+      btn.addEventListener(
+        'click',
+        () => {
+          const idx = Number(btn.dataset.rDir);
+          const row = this.#draft.transitions[idx];
+          if (!row) return;
+          const order = ['R', 'L', 'S'];
+          row.dir = order[(order.indexOf(row.dir) + 1) % order.length];
+          row.stride = row.dir === 'S' ? 0 : Math.max(1, row.stride || 1);
+          this.#draft.id = 'custom';
+          this.#renderRuleRows();
+          this.#syncStatusBadge();
+        },
+        opts,
+      );
+    }
+
+    for (const btn of host.querySelectorAll('[data-r-stride]')) {
+      btn.addEventListener(
+        'click',
+        () => {
+          const idx = Number(btn.dataset.rStride);
+          const row = this.#draft.transitions[idx];
+          if (!row || row.dir === 'S') return;
+          row.stride = (row.stride % 4) + 1;
+          this.#draft.id = 'custom';
+          this.#renderRuleRows();
+          this.#syncStatusBadge();
+        },
+        opts,
+      );
+    }
+
+    for (const btn of host.querySelectorAll('[data-r-del]')) {
+      btn.addEventListener(
+        'click',
+        () => {
+          const idx = Number(btn.dataset.rDel);
+          if (this.#draft.transitions.length <= 1) return;
+          this.#draft.transitions.splice(idx, 1);
+          this.#draft.id = 'custom';
+          this.#renderRuleRows();
+          this.#syncStatusBadge();
         },
         opts,
       );
@@ -218,7 +394,6 @@ export class YukilogTuringWorkshop extends YukilogElement {
     if (!host) return;
     const c = ARCADE_2067_COPY.workshop;
     const list = this.#draft.outputMappings || [];
-
     if (list.length === 0) {
       host.replaceChildren();
       return;
@@ -230,27 +405,22 @@ export class YukilogTuringWorkshop extends YukilogElement {
         <div class="ws-mappings-list">
           ${list.map(
             (m, idx) => html`
-              <div class="ws-mapping-row" data-map-idx="${idx}">
+              <div class="ws-mapping-row">
                 <yukilog-input
                   size="sm"
-                  data-map-field="match"
-                  data-idx="${idx}"
+                  data-m-field="match"
+                  data-m-idx="${idx}"
                   value="${m.match}"
                   placeholder="${c.mappingMatchPlaceholder}"
                 ></yukilog-input>
                 <yukilog-input
                   size="sm"
-                  data-map-field="text"
-                  data-idx="${idx}"
+                  data-m-field="text"
+                  data-m-idx="${idx}"
                   value="${m.text}"
                   placeholder="${c.mappingTextPlaceholder}"
                 ></yukilog-input>
-                <yukilog-button
-                  size="xs"
-                  tone="secondary"
-                  pill
-                  data-map-expr="${idx}"
-                >
+                <yukilog-button size="xs" tone="secondary" pill data-m-expr="${idx}">
                   <span>${m.expr === 'shy' ? c.mappingExprShy : m.expr === 'sleepy' ? c.mappingExprSleepy : c.mappingExprHappy}</span>
                 </yukilog-button>
                 <yukilog-button
@@ -258,7 +428,7 @@ export class YukilogTuringWorkshop extends YukilogElement {
                   tone="ghost"
                   icon
                   pill
-                  data-map-del="${idx}"
+                  data-m-del="${idx}"
                   aria-label="${c.removeMappingAria}"
                 >
                   <yukilog-icon name="trash" size="13"></yukilog-icon>
@@ -271,27 +441,25 @@ export class YukilogTuringWorkshop extends YukilogElement {
     );
 
     const opts = { signal: this.signal };
-    for (const inp of host.querySelectorAll('[data-map-field]')) {
+    for (const inp of host.querySelectorAll('[data-m-field]')) {
       inp.addEventListener(
         'input',
         (event) => {
-          const idx = Number(inp.dataset.idx);
-          const field = inp.dataset.mapField;
-          const val = String(event.detail?.value ?? inp.value ?? '');
+          const idx = Number(inp.dataset.mIdx);
+          const field = inp.dataset.mField;
           if (this.#draft.outputMappings[idx]) {
-            this.#draft.outputMappings[idx][field] = val;
+            this.#draft.outputMappings[idx][field] = String(event.detail?.value ?? inp.value ?? '');
             this.#draft.id = 'custom';
           }
         },
         opts,
       );
     }
-
-    for (const btn of host.querySelectorAll('[data-map-expr]')) {
+    for (const btn of host.querySelectorAll('[data-m-expr]')) {
       btn.addEventListener(
         'click',
         () => {
-          const idx = Number(btn.dataset.mapExpr);
+          const idx = Number(btn.dataset.mExpr);
           const item = this.#draft.outputMappings[idx];
           if (!item) return;
           const order = ['happy', 'shy', 'sleepy'];
@@ -302,13 +470,11 @@ export class YukilogTuringWorkshop extends YukilogElement {
         opts,
       );
     }
-
-    for (const btn of host.querySelectorAll('[data-map-del]')) {
+    for (const btn of host.querySelectorAll('[data-m-del]')) {
       btn.addEventListener(
         'click',
         () => {
-          const idx = Number(btn.dataset.mapDel);
-          this.#draft.outputMappings.splice(idx, 1);
+          this.#draft.outputMappings.splice(Number(btn.dataset.mDel), 1);
           this.#draft.id = 'custom';
           this.#renderMappings();
         },
@@ -319,12 +485,11 @@ export class YukilogTuringWorkshop extends YukilogElement {
 
   async #handleCopyCode() {
     const c = ARCADE_2067_COPY.workshop;
-    const candidate = this.#buildCandidateProgram();
+    const candidate = this.#buildCandidate();
     if (!candidate) return;
     const code = await encodeProgramCode(candidate);
     if (!code) return;
-    const copied = await copyText(code);
-    if (copied) {
+    if (await copyText(code)) {
       this.#hideCodeFallback();
       toast.success(c.codeCopiedToast);
     } else {
@@ -334,11 +499,11 @@ export class YukilogTuringWorkshop extends YukilogElement {
 
   #handleDownloadJson() {
     const c = ARCADE_2067_COPY.workshop;
-    const candidate = this.#buildCandidateProgram();
+    const candidate = this.#buildCandidate();
     if (!candidate) return;
     const text = encodeProgramJson(candidate);
     if (!text) return;
-    const slug = candidate.name.replace(/[^\w\u4e00-\u9fa5-]+/g, '-').slice(0, 24) || 'program';
+    const slug = candidate.name.replace(/[^\w\u4e00-\u9fa5-]+/g, '-').slice(0, 20) || 'program';
     downloadJson(`yukilog-2067-${slug}.json`, text);
     toast.success(c.jsonDownloadedToast);
   }
@@ -351,11 +516,13 @@ export class YukilogTuringWorkshop extends YukilogElement {
       return;
     }
     this.#loadDraft(res.program);
+    this.#activeTab = 'rules';
+    this.#syncTabs();
     toast.success(c.importLoadedToast(res.program.name));
   }
 
   #handleApply() {
-    const candidate = this.#buildCandidateProgram();
+    const candidate = this.#buildCandidate();
     if (!candidate) return;
     this.emit('workshop-apply', { program: candidate });
     this.close();
@@ -367,127 +534,110 @@ export class YukilogTuringWorkshop extends YukilogElement {
     const c = ARCADE_2067_COPY.workshop;
 
     return html`
-      <yukilog-modal id="ws-modal" layer="overlay" size="lg" heading="${c.modalTitle}">
+      <yukilog-modal id="ws-modal" class="arcade-dark-scope" layer="overlay" size="lg" heading="${c.modalTitle}">
         <div class="ws-shell">
-          <p class="ws-lead">${c.modalLead}</p>
-
-          <section class="ws-section">
-            <div class="ws-sec-head">
-              <h4 class="ws-sec-title">${c.presetsHeading}</h4>
-              <yukilog-badge id="ws-status-badge" size="xs" tone="secondary">${c.officialTag}</yukilog-badge>
-            </div>
+          <div class="ws-top-bar">
             <div id="ws-presets-host"></div>
-            <p class="ws-preset-desc" id="ws-preset-desc"></p>
-          </section>
+            <yukilog-badge id="ws-status-badge" size="xs" tone="secondary">${c.officialTag}</yukilog-badge>
+          </div>
 
-          <section class="ws-section">
-            <div class="ws-sec-head">
-              <h4 class="ws-sec-title">${c.metaHeading}</h4>
-            </div>
-            <div class="ws-grid-2">
-              <div class="ws-field">
-                <span class="ws-label">${c.fieldName}</span>
-                <yukilog-input id="ws-name" size="sm" maxlength="32" placeholder="${c.placeholderName}"></yukilog-input>
-              </div>
-              <div class="ws-field">
-                <span class="ws-label">${c.fieldAuthor}</span>
-                <yukilog-input id="ws-author" size="sm" maxlength="24" placeholder="${c.placeholderAuthor}"></yukilog-input>
-              </div>
-            </div>
-            <div class="ws-field">
-              <span class="ws-label">${c.fieldDesc}</span>
-              <yukilog-input id="ws-desc" size="sm" maxlength="140" placeholder="${c.placeholderDesc}"></yukilog-input>
-            </div>
-            <div class="ws-grid-2">
-              <div class="ws-field">
-                <span class="ws-label">${c.fieldTapeMode}</span>
-                <yukilog-segmented id="ws-seg-tape-mode" value="random67"></yukilog-segmented>
-              </div>
-              <div class="ws-field">
-                <span class="ws-label">${c.fieldStartState}</span>
-                <yukilog-input id="ws-start-state" size="sm" maxlength="16" placeholder="${c.placeholderStartState}"></yukilog-input>
-              </div>
-            </div>
-            <div class="ws-grid-2" id="ws-custom-tape-fields">
-              <div class="ws-field">
-                <span class="ws-label">${c.fieldInput}</span>
-                <yukilog-input id="ws-input-tape" size="sm" maxlength="64" placeholder="${c.placeholderInput}"></yukilog-input>
-              </div>
-              <div class="ws-field">
-                <span class="ws-label">${c.fieldBlank}</span>
-                <yukilog-segmented id="ws-seg-blank" value="_"></yukilog-segmented>
-              </div>
-            </div>
-          </section>
+          <div class="ws-tab-bar">
+            <yukilog-segmented id="ws-seg-tab" tone="ink" value="rules"></yukilog-segmented>
+          </div>
 
-          <section class="ws-section">
-            <div class="ws-sec-head">
-              <h4 class="ws-sec-title">${c.rulesHeading}</h4>
+          <!-- Tab 1：可视化规则 -->
+          <section class="ws-pane" data-ws-pane="rules">
+            <div class="ws-row-head">
+              <div class="ws-inline-field">
+                <span class="ws-label">${c.startStateLabel}</span>
+                <yukilog-input class="ws-start-input" id="ws-start-state" size="sm"></yukilog-input>
+              </div>
+              <yukilog-button id="btn-add-rule" size="xs" tone="secondary" pill>
+                <yukilog-icon name="plus" size="12"></yukilog-icon>
+                <span>${c.addRuleBtn}</span>
+              </yukilog-button>
             </div>
-            <p class="ws-rules-tip">${c.rulesSyntaxTip}</p>
-            <yukilog-textarea
-              id="ws-rules-text"
-              rows="6"
-              placeholder="${c.rulesPlaceholder}"
-            ></yukilog-textarea>
+            <div class="ws-rules-wrap" id="ws-rules-host"></div>
             <p class="ws-rules-error" id="ws-rules-error" hidden></p>
           </section>
 
-          <section class="ws-section">
-            <div class="ws-sec-head">
-              <h4 class="ws-sec-title">${c.outputHeading}</h4>
+          <!-- Tab 2：纸带与输出 -->
+          <section class="ws-pane" data-ws-pane="tape" hidden>
+            <div class="ws-card">
+              <div class="ws-grid-2">
+                <div class="ws-field">
+                  <span class="ws-label">${c.fieldTapeMode}</span>
+                  <yukilog-segmented id="ws-seg-tape-mode" tone="ink" value="random67"></yukilog-segmented>
+                </div>
+                <div class="ws-field">
+                  <span class="ws-label">${c.fieldOutputMode}</span>
+                  <yukilog-segmented id="ws-seg-output-mode" tone="ink" value="none"></yukilog-segmented>
+                </div>
+              </div>
+
+              <div class="ws-grid-2 ws-custom-fields" id="ws-custom-fields">
+                <div class="ws-field">
+                  <span class="ws-label">${c.fieldInput}</span>
+                  <yukilog-input id="ws-input-tape" size="sm" maxlength="64" placeholder="${c.placeholderInput}"></yukilog-input>
+                </div>
+                <div class="ws-field">
+                  <span class="ws-label">${c.fieldBlank}</span>
+                  <yukilog-segmented id="ws-seg-blank" tone="ink" value="_"></yukilog-segmented>
+                </div>
+              </div>
             </div>
-            <div class="ws-field">
-              <span class="ws-label">${c.fieldOutputMode}</span>
-              <yukilog-segmented id="ws-seg-output-mode" value="none"></yukilog-segmented>
+
+            <div class="ws-card">
+              <div class="ws-row-head">
+                <span class="ws-label">${c.mappingsHeading}</span>
+                <yukilog-button id="btn-add-mapping" size="xs" tone="secondary" pill>
+                  <yukilog-icon name="plus" size="12"></yukilog-icon>
+                  <span>${c.addMappingBtn}</span>
+                </yukilog-button>
+              </div>
+              <div id="ws-mappings-host"></div>
             </div>
-            <div class="ws-sec-head">
-              <span class="ws-label">${c.mappingsHeading}</span>
-              <yukilog-button id="btn-add-mapping" size="xs" tone="secondary" pill>
-                <yukilog-icon name="plus" size="12"></yukilog-icon>
-                <span>${c.addMappingBtn}</span>
-              </yukilog-button>
-            </div>
-            <div id="ws-mappings-host"></div>
           </section>
 
-          <section class="ws-section">
-            <div class="ws-sec-head">
-              <h4 class="ws-sec-title">${c.shareHeading}</h4>
+          <!-- Tab 3：分享码 -->
+          <section class="ws-pane" data-ws-pane="share" hidden>
+            <div class="ws-card">
+              <div class="ws-grid-2">
+                <div class="ws-field">
+                  <span class="ws-label">${c.fieldName}</span>
+                  <yukilog-input id="ws-name" size="sm" maxlength="32" placeholder="${c.placeholderName}"></yukilog-input>
+                </div>
+                <div class="ws-field">
+                  <span class="ws-label">${c.fieldAuthor}</span>
+                  <yukilog-input id="ws-author" size="sm" maxlength="24" placeholder="${c.placeholderAuthor}"></yukilog-input>
+                </div>
+              </div>
+              <div class="ws-actions-row">
+                <yukilog-button id="btn-ws-copy-code" size="sm" tone="primary" pill>
+                  <yukilog-icon name="copy" size="13"></yukilog-icon>
+                  <span>${c.copyCodeBtn}</span>
+                </yukilog-button>
+                <yukilog-button id="btn-ws-download-json" size="sm" tone="secondary" pill>
+                  <yukilog-icon name="download" size="13"></yukilog-icon>
+                  <span>${c.downloadJsonBtn}</span>
+                </yukilog-button>
+              </div>
+              <div class="ws-field ws-fallback" id="ws-fallback" hidden>
+                <span class="ws-label">${c.codeFallbackLabel}</span>
+                <yukilog-textarea id="ws-fallback-code" rows="2" readonly></yukilog-textarea>
+              </div>
             </div>
-            <div class="ws-share-actions">
-              <yukilog-button id="btn-ws-copy-code" size="sm" tone="secondary" pill>
-                <yukilog-icon name="copy" size="14"></yukilog-icon>
-                <span>${c.copyCodeBtn}</span>
-              </yukilog-button>
-              <yukilog-button id="btn-ws-download-json" size="sm" tone="secondary" pill>
-                <yukilog-icon name="download" size="14"></yukilog-icon>
-                <span>${c.downloadJsonBtn}</span>
-              </yukilog-button>
-            </div>
-            <div class="ws-fallback" id="ws-fallback" hidden>
-              <span class="ws-label">${c.codeFallbackLabel}</span>
-              <yukilog-textarea id="ws-fallback-code" rows="2" readonly></yukilog-textarea>
-            </div>
-            <div class="ws-import-row">
-              <input
-                class="ws-file-input"
-                id="ws-file-input"
-                type="file"
-                accept=".json,.txt,application/json,text/plain"
-              />
-              <yukilog-textarea
-                id="ws-import-text"
-                rows="2"
-                placeholder="${c.importCodePlaceholder}"
-              ></yukilog-textarea>
-              <div class="ws-share-actions">
+
+            <div class="ws-card">
+              <input class="ws-file-input" id="ws-file-input" type="file" accept=".json,.txt,application/json,text/plain" />
+              <yukilog-textarea id="ws-import-text" rows="2" placeholder="${c.importCodePlaceholder}"></yukilog-textarea>
+              <div class="ws-actions-row">
                 <yukilog-button id="btn-ws-import-file" size="sm" tone="secondary" pill>
-                  <yukilog-icon name="upload" size="14"></yukilog-icon>
+                  <yukilog-icon name="upload" size="13"></yukilog-icon>
                   <span>${c.importFileBtn}</span>
                 </yukilog-button>
                 <yukilog-button id="btn-ws-import-load" size="sm" tone="primary" pill>
-                  <yukilog-icon name="check" size="14"></yukilog-icon>
+                  <yukilog-icon name="check" size="13"></yukilog-icon>
                   <span>${c.importLoadBtn}</span>
                 </yukilog-button>
               </div>
@@ -516,6 +666,25 @@ export class YukilogTuringWorkshop extends YukilogElement {
     this.$('#btn-ws-close')?.addEventListener('click', () => this.close(), opts);
     this.$('#btn-ws-apply')?.addEventListener('click', () => this.#handleApply(), opts);
 
+    const segTab = this.$('#ws-seg-tab');
+    if (segTab) {
+      segTab.options = [
+        { value: 'rules', label: c.tabRules },
+        { value: 'tape', label: c.tabTape },
+        { value: 'share', label: c.tabShare },
+      ];
+      segTab.value = this.#activeTab;
+      segTab.addEventListener(
+        'change',
+        (event) => {
+          const val = String(event.detail?.value || 'rules');
+          this.#activeTab = val;
+          this.#syncTabs();
+        },
+        opts,
+      );
+    }
+
     const bindInput = (sel, field) => {
       const el = this.$(sel);
       el?.addEventListener(
@@ -528,20 +697,29 @@ export class YukilogTuringWorkshop extends YukilogElement {
         opts,
       );
     };
+    bindInput('#ws-start-state', 'initialState');
+    bindInput('#ws-input-tape', 'inputTape');
     bindInput('#ws-name', 'name');
     bindInput('#ws-author', 'author');
-    bindInput('#ws-desc', 'description');
-    bindInput('#ws-input-tape', 'inputTape');
-    bindInput('#ws-start-state', 'initialState');
 
-    const rulesTa = this.$('#ws-rules-text');
-    rulesTa?.addEventListener(
-      'input',
-      (event) => {
-        this.#rulesText = String(event.detail?.value ?? rulesTa.value ?? '');
+    this.$('#btn-add-rule')?.addEventListener(
+      'click',
+      () => {
+        if ((this.#draft.transitions || []).length >= 80) return;
+        const last = this.#draft.transitions[this.#draft.transitions.length - 1];
+        const nextState = last?.state || this.#draft.initialState || 'q0';
+        const usedRead = new Set(this.#draft.transitions.filter((r) => r.state === nextState).map((r) => r.read));
+        const pickRead = ALLOWED_SYMBOLS.find((s) => !usedRead.has(s)) || '_';
+        this.#draft.transitions.push({
+          state: nextState,
+          read: pickRead,
+          write: pickRead === '6' ? '7' : '6',
+          dir: 'R',
+          stride: 1,
+          nextState: pickRead === '_' ? HALT_STATE : nextState,
+        });
         this.#draft.id = 'custom';
-        this.#rulesError = '';
-        this.#renderRulesError();
+        this.#renderRuleRows();
         this.#syncStatusBadge();
       },
       opts,
@@ -556,10 +734,9 @@ export class YukilogTuringWorkshop extends YukilogElement {
       segTape.addEventListener(
         'change',
         (event) => {
-          const val = String(event.detail?.value || 'custom');
-          this.#draft.tapeMode = val === 'random67' ? 'random67' : 'custom';
+          this.#draft.tapeMode = event.detail?.value === 'random67' ? 'random67' : 'custom';
           this.#draft.id = 'custom';
-          const customWrap = this.$('#ws-custom-tape-fields');
+          const customWrap = this.$('#ws-custom-fields');
           if (customWrap) customWrap.hidden = this.#draft.tapeMode === 'random67';
           this.#syncStatusBadge();
         },
@@ -570,15 +747,14 @@ export class YukilogTuringWorkshop extends YukilogElement {
     const segBlank = this.$('#ws-seg-blank');
     if (segBlank) {
       segBlank.options = [
-        { value: '_', label: c.blankOptionEmpty },
+        { value: '_', label: '_' },
         { value: '6', label: '6' },
         { value: '7', label: '7' },
       ];
       segBlank.addEventListener(
         'change',
         (event) => {
-          const val = String(event.detail?.value || '_');
-          this.#draft.defaultBlank = val;
+          this.#draft.defaultBlank = String(event.detail?.value || '_');
           this.#draft.id = 'custom';
         },
         opts,
@@ -596,8 +772,7 @@ export class YukilogTuringWorkshop extends YukilogElement {
       segOut.addEventListener(
         'change',
         (event) => {
-          const val = String(event.detail?.value || 'tape');
-          this.#draft.outputMode = val;
+          this.#draft.outputMode = String(event.detail?.value || 'tape');
           this.#draft.id = 'custom';
         },
         opts,
@@ -647,13 +822,10 @@ export class YukilogTuringWorkshop extends YukilogElement {
       opts,
     );
 
-    this.$('#btn-ws-import-load')?.addEventListener(
-      'click',
-      () => void this.#handleImportText(this.#importText),
-      opts,
-    );
+    this.$('#btn-ws-import-load')?.addEventListener('click', () => void this.#handleImportText(this.#importText), opts);
 
-    this.#syncFormFields();
+    this.#syncTabs();
+    this.#syncAll();
   }
 }
 
