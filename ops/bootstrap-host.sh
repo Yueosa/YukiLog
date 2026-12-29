@@ -163,6 +163,7 @@ install -m 644 "$OPS_DIR/systemd/yukilog-mailer.service" \
 install -m 755 "$OPS_DIR/yukilog-deploy" /usr/local/sbin/yukilog-deploy
 install -m 755 "$OPS_DIR/yukilog-backup" /usr/local/sbin/yukilog-backup
 install -m 755 "$OPS_DIR/yukilog-restore" /usr/local/sbin/yukilog-restore
+install -m 755 "$OPS_DIR/yukilog-admin" /usr/local/sbin/yukilog-admin
 install -m 755 "$OPS_DIR/enable-https.sh" /usr/local/sbin/yukilog-enable-https
 install -m 755 "$OPS_DIR/certbot-reload-nginx" \
     /etc/letsencrypt/renewal-hooks/deploy/reload-nginx

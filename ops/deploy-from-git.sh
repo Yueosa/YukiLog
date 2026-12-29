@@ -167,6 +167,7 @@ install_update_shortcut() {
     printf '%s\n' "$ROOT" > /etc/yukilog/repo-path
     chmod 644 /etc/yukilog/repo-path
     install -m 755 "$OPS_DIR/yukilog-update" /usr/local/sbin/yukilog-update
+    install -m 755 "$OPS_DIR/yukilog-admin" /usr/local/sbin/yukilog-admin
 }
 
 resolve_domain() {
@@ -305,8 +306,7 @@ main() {
 ${C_GREEN}${C_BOLD}YukiLog 首次安装与上线已完成！${C_NC}
 后续仅需两步收尾：
   1. 创建首个管理员账号：
-     sudo bash -c 'set -a; source /etc/yukilog/yukilog.env; set +a; \\
-       exec /var/www/yukilog/current/bin/yukilog-admin create-admin <username> <display-name>'
+     sudo yukilog-admin create-admin <username> <display-name>
   2. 签发并启用 HTTPS（若尚未配置证书）：
      sudo yukilog-enable-https
 以后日常更新在服务器任意目录只需一行：sudo yukilog-update

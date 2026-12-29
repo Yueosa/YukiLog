@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# 全局运维命令入口（由 deploy-from-git.sh / bootstrap-host.sh 安装至 /usr/local/sbin/yukilog-admin）
+# 自动加载 /etc/yukilog/yukilog.env（若可读）并转交给当前运行版本的 yukilog-admin 二进制。
+
+set -Eeuo pipefail
+
+readonly ENV_FILE="/etc/yukilog/yukilog.env"
+readonly ADMIN_BIN="/var/www/yukilog/current/bin/yukilog-admin"
+
+if [[ ! -x "$ADMIN_BIN" ]]; then
+    echo "[x] 未找到可执行文件：$ADMIN_BIN（请先完成一次部署）" >&2
+    exit 1
+fi
+
+if [[ -r "$ENV_FILE" ]]; then
+    # shellcheck disable=SC1090
+    set -a
+    source "$ENV_FILE"
+    set +a
+fi
+
+exec "$ADMIN_BIN" "$@"

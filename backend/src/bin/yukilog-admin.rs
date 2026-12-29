@@ -2,13 +2,17 @@ use std::{env, io, path::PathBuf};
 
 use sea_orm::{ActiveModelTrait, ActiveValue::NotSet, ColumnTrait, EntityTrait, QueryFilter, Set};
 use yukilog_server::{
-    service::auth::{hash_password, validate_password},
     database,
     entities::{admin_accounts, media_assets},
-    ops::media::{self, MediaStorage},
+    ops::{
+        media::{self, MediaStorage},
+        storage_cleanup::{self, StorageCleanupOptions},
+    },
+    service::auth::{hash_password, validate_password},
 };
 
 enum Command {
+    Help,
     CreateAdmin {
         username: String,
         display_name: String,
@@ -16,16 +20,37 @@ enum Command {
     BackfillVariants {
         force: bool,
     },
+    CleanupStorage(StorageCleanupOptions),
 }
+
+const USAGE: &str = "\
+用法：
+  yukilog-admin create-admin <username> <display-name>
+  yukilog-admin media-backfill-variants [--force]
+  yukilog-admin cleanup-storage [--apply] [--keep-backups N] [--keep-releases N]
+                                [--keep-incoming] [--keep-staging]
+                                [--include-build-cache]
+                                [--journal-size 200M | --no-journal]
+                                [--backups-dir PATH] [--www-dir PATH]
+
+说明：
+  cleanup-storage 默认仅做只读预览（dry-run），加 --apply 后执行实际清理；
+  默认保留最近 3 份备份、最近 2 个发布（并强制保护 current 指向版本）、清理 incoming 与 24h 前孤立 staging、
+  保留 build-cache 以加速编译，并将 journalctl 日志压至 200M。";
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     match parse_args()? {
+        Command::Help => {
+            println!("{USAGE}");
+            Ok(())
+        }
         Command::CreateAdmin {
             username,
             display_name,
         } => create_admin(username, display_name).await,
         Command::BackfillVariants { force } => backfill_variants(force).await,
+        Command::CleanupStorage(options) => cleanup_storage(options),
     }
 }
 
@@ -151,10 +176,79 @@ async fn backfill_variants(force: bool) -> Result<(), Box<dyn std::error::Error>
     Ok(())
 }
 
+fn cleanup_storage(options: StorageCleanupOptions) -> Result<(), Box<dyn std::error::Error>> {
+    let report = storage_cleanup::run_storage_cleanup(&options)?;
+    print!("{}", storage_cleanup::format_cleanup_report(&report));
+    Ok(())
+}
+
+fn next_flag_value(args: &mut impl Iterator<Item = String>, flag: &str) -> Result<String, io::Error> {
+    args.next()
+        .filter(|v| !v.is_empty())
+        .ok_or_else(|| io::Error::other(format!("参数 {flag} 缺少取值\n\n{USAGE}")))
+}
+
+fn parse_positive_usize(raw: &str, flag: &str) -> Result<usize, io::Error> {
+    let value = raw
+        .parse::<usize>()
+        .map_err(|_| io::Error::other(format!("参数 {flag} 需要正整数，收到：{raw}")))?;
+    if value == 0 {
+        return Err(io::Error::other(format!("参数 {flag} 至少保留 1 份，避免清空回滚兜底")));
+    }
+    Ok(value)
+}
+
+fn parse_cleanup_args(mut args: impl Iterator<Item = String>) -> Result<Command, io::Error> {
+    let mut opts = StorageCleanupOptions::default();
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "-h" | "--help" => return Ok(Command::Help),
+            "--apply" => opts.apply = true,
+            "--dry-run" => opts.apply = false,
+            "--keep-backups" => {
+                let raw = next_flag_value(&mut args, "--keep-backups")?;
+                opts.keep_backups = parse_positive_usize(&raw, "--keep-backups")?;
+            }
+            "--keep-releases" => {
+                let raw = next_flag_value(&mut args, "--keep-releases")?;
+                opts.keep_releases = parse_positive_usize(&raw, "--keep-releases")?;
+            }
+            "--keep-incoming" => opts.clean_incoming = false,
+            "--keep-staging" => opts.clean_staging = false,
+            "--include-build-cache" => opts.clean_build_cache = true,
+            "--no-journal" => opts.journal_max_size = None,
+            "--journal-size" => {
+                let raw = next_flag_value(&mut args, "--journal-size")?;
+                if raw.eq_ignore_ascii_case("skip") || raw.eq_ignore_ascii_case("none") {
+                    opts.journal_max_size = None;
+                } else {
+                    opts.journal_max_size = Some(raw);
+                }
+            }
+            "--backups-dir" => {
+                opts.backups_dir = PathBuf::from(next_flag_value(&mut args, "--backups-dir")?);
+            }
+            "--www-dir" => {
+                opts.www_dir = PathBuf::from(next_flag_value(&mut args, "--www-dir")?);
+            }
+            "--media-staging-dir" => {
+                opts.media_staging_dir =
+                    Some(PathBuf::from(next_flag_value(&mut args, "--media-staging-dir")?));
+            }
+            other => {
+                return Err(io::Error::other(format!(
+                    "cleanup-storage 不支持的参数：{other}\n\n{USAGE}"
+                )));
+            }
+        }
+    }
+    Ok(Command::CleanupStorage(opts))
+}
+
 fn parse_args() -> Result<Command, io::Error> {
     let mut args = env::args().skip(1);
-    let usage = "用法：yukilog-admin create-admin <username> <display-name>\n       yukilog-admin media-backfill-variants [--force]";
     match args.next().as_deref() {
+        Some("-h" | "--help" | "help") => Ok(Command::Help),
         Some("create-admin") => {
             let username = args.next();
             let display_name = args.next();
@@ -162,7 +256,7 @@ fn parse_args() -> Result<Command, io::Error> {
                 || display_name.as_deref().is_none_or(str::is_empty)
                 || args.next().is_some()
             {
-                return Err(io::Error::other(usage));
+                return Err(io::Error::other(USAGE));
             }
             Ok(Command::CreateAdmin {
                 username: username.unwrap(),
@@ -172,8 +266,9 @@ fn parse_args() -> Result<Command, io::Error> {
         Some("media-backfill-variants") => match args.next().as_deref() {
             None => Ok(Command::BackfillVariants { force: false }),
             Some("--force") if args.next().is_none() => Ok(Command::BackfillVariants { force: true }),
-            _ => Err(io::Error::other(usage)),
+            _ => Err(io::Error::other(USAGE)),
         },
-        _ => Err(io::Error::other(usage)),
+        Some("cleanup-storage") => parse_cleanup_args(args),
+        _ => Err(io::Error::other(USAGE)),
     }
 }

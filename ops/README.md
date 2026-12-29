@@ -68,11 +68,20 @@ sudo yukilog-deploy /var/www/yukilog/incoming/yukilog-"$VERSION".tar.gz
 ./ops/dev-local.sh stop            # 自动停止所有进程、关闭临时 PG 并清空临时运行目录
 ```
 
-## 备份与恢复
+## 备份、恢复与空间清理
 
 ```bash
 sudo yukilog-backup
 sudo yukilog-restore 20261004T150000Z --confirm-restore
+
+# 宿主机空间清理（默认只读预览 dry-run，绝不触碰线上媒体与 current 指向版本）
+sudo yukilog-admin cleanup-storage
+# 确认预览清单后执行实际清理（默认保留最新 3 份备份与 2 个发布，清空 incoming 与 24h 前孤立 staging，journalctl 压至 200M，保留 build-cache）
+sudo yukilog-admin cleanup-storage --apply
+# 按需自定义保留份数或顺带清理编译缓存：
+sudo yukilog-admin cleanup-storage --apply --keep-backups 2 --keep-releases 2 --include-build-cache
 ```
+
+`deploy-from-git.sh` / `bootstrap-host.sh` 会同步注册全局入口 `/usr/local/sbin/yukilog-admin`（自动加载 `/etc/yukilog/yukilog.env` 并转交 `current/bin/yukilog-admin`），无需手工 `source` 或拼写完整二进制路径。
 
 备份目录包含 PostgreSQL custom dump、媒体压缩包、环境文件副本、release 路径与校验清单；恢复会先导入临时数据库校验成功后才原子交换，旧库与旧媒体均保留不删。
