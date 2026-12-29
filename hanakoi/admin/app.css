@@ -274,6 +274,18 @@
   padding-bottom: var(--yk-space-5);
 }
 
+/* 沉浸写作模式：收起顶部三胶囊导航栏，让 <yuki-editor> 独占 100vw × 100dvh */
+.admin-shell.is-immersive .admin-nav-bar {
+  display: none;
+}
+
+.admin-shell.is-immersive .admin-main {
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  padding: 0;
+}
+
 .admin-stage {
   flex: 1 1 auto;
   min-height: 0;

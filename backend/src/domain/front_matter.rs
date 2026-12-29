@@ -15,6 +15,7 @@ pub struct FrontMatter {
     pub category: Option<String>,
     pub series: Option<String>,
     pub tags: Vec<String>,
+    pub has_tags: bool,
 }
 
 /// 从 LianMarkup 源码顶部提取 Front Matter；无有效闭合块或无任何受支持字段时返回 `None`。
@@ -73,6 +74,8 @@ pub fn extract(source: &str) -> Option<FrontMatter> {
             "category" => matter.category = non_empty(unquote(value)),
             "series" => matter.series = non_empty(unquote(value)),
             "tags" => {
+                matter.has_tags = true;
+                matter.tags.clear();
                 if value.is_empty() {
                     in_tags_list = true;
                 } else if value.starts_with('[') && value.ends_with(']') {
@@ -98,6 +101,7 @@ pub fn extract(source: &str) -> Option<FrontMatter> {
         || matter.summary.is_some()
         || matter.category.is_some()
         || matter.series.is_some()
+        || matter.has_tags
         || !matter.tags.is_empty();
     has_any.then_some(matter)
 }

@@ -123,6 +123,7 @@ export class YukilogAdmin extends YukilogElement {
   #renderedMode = '';
   #currentRouteKey = '';
   #mobileOpen = false;
+  #immersive = false;
   #guardingNav = false;
   #loginUser = '';
   #loginPass = '';
@@ -139,6 +140,13 @@ export class YukilogAdmin extends YukilogElement {
     const pill = this.$('#admin-dirty-pill');
     if (!pill) return;
     pill.classList.toggle('is-hidden', !this.#activePageHasUnsaved());
+  }
+
+  #syncImmersiveShell() {
+    const shell = this.$('.admin-shell');
+    if (!shell) return;
+    const active = this.#immersive && this.#route.name === 'article-edit';
+    shell.classList.toggle('is-immersive', active);
   }
 
   async #confirmLeaveIfDirty() {
@@ -222,6 +230,18 @@ export class YukilogAdmin extends YukilogElement {
     window.addEventListener(
       'yukilog:dirty-change',
       () => this.#syncDirtyIndicator(),
+      { signal: this.signal },
+    );
+
+    window.addEventListener(
+      'yukilog:admin-immersive',
+      (e) => {
+        this.#immersive = Boolean(e.detail?.active);
+        this.#syncImmersiveShell();
+        if (!this.#immersive && this.#renderedMode === 'shell') {
+          requestAnimationFrame(() => this.#syncNavThumb());
+        }
+      },
       { signal: this.signal },
     );
 
@@ -418,6 +438,11 @@ export class YukilogAdmin extends YukilogElement {
   }
 
   #syncRouteView(direction = 0, animate = true) {
+    if (this.#route.name !== 'article-edit' && this.#immersive) {
+      this.#immersive = false;
+    }
+    this.#syncImmersiveShell();
+
     const active = this.#activeNavKey();
     for (const el of this.$$('[data-nav-key]')) {
       const isCurrent = el.dataset.navKey === active;

@@ -1,3 +1,5 @@
+/* ===== 管理端文章编辑页：普通模式还原原版 7:3 经典双栏 · 沉浸模式独占 100vw × 100dvh + 右侧抽屉 ===== */
+
 :host {
   display: flex;
   flex-direction: column;
@@ -6,7 +8,21 @@
   min-height: 540px;
 }
 
-/* ===== 顶操作栏 ===== */
+:host([immersive]) {
+  gap: 0;
+  height: 100dvh;
+  min-height: 100dvh;
+}
+
+.is-hidden {
+  display: none !important;
+}
+
+/* ===== 普通模式原版顶操作栏（沉浸模式下隐藏） ===== */
+:host([immersive]) .normal-topbar {
+  display: none;
+}
+
 .topbar {
   position: relative;
   z-index: var(--yk-z-sticky);
@@ -43,7 +59,7 @@
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--yk-space-2);
+  gap: var(--yk-space-1-5);
 }
 
 .topbar-public-link {
@@ -74,7 +90,81 @@
   color: var(--yk-color-primary-strong);
 }
 
-/* 本地未保存草稿恢复横幅 */
+/* ===== 沉浸模式 <yuki-editor> 顶栏插槽与 26px 状态栏 Front Matter 胶囊 ===== */
+.art-toolbar-left {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--yk-space-2);
+  min-width: 0;
+}
+
+.art-toolbar-tools,
+.art-toolbar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--yk-space-1-5);
+}
+
+yuki-editor[data-width-tier='md'] .art-btn-label,
+yuki-editor[data-width-tier='sm'] .art-btn-label {
+  display: none;
+}
+
+.meta-btn-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--yk-color-primary-strong);
+  flex: none;
+}
+
+.meta-btn-dot.tone-danger {
+  background: var(--yk-color-danger);
+}
+
+.meta-btn-dot.tone-warn {
+  background: var(--yk-color-warn);
+}
+
+.meta-btn-dot.tone-primary {
+  background: var(--yk-color-primary-strong);
+}
+
+.status-matter-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--yk-space-1);
+  height: 20px;
+  padding: 0 var(--yk-space-2);
+  border: 1px solid color-mix(in srgb, var(--yk-color-primary-strong) 28%, transparent);
+  border-radius: var(--yk-radius-pill);
+  background: var(--yk-color-primary-soft);
+  color: var(--yk-color-primary-strong);
+  font: inherit;
+  font-size: var(--yk-text-2xs);
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background var(--yk-dur-fast) var(--yk-ease-out),
+    border-color var(--yk-dur-fast) var(--yk-ease-out);
+}
+
+.status-matter-btn:hover {
+  border-color: var(--yk-color-primary-strong);
+  background: color-mix(in srgb, var(--yk-color-primary) 22%, var(--yk-color-primary-soft));
+}
+
+.status-matter-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--yk-color-primary-strong);
+  flex: none;
+}
+
+/* ===== 本地未保存草稿恢复横幅 ===== */
 #local-draft-host:empty {
   display: none;
 }
@@ -95,6 +185,12 @@
   font-weight: 600;
 }
 
+:host([immersive]) .local-draft-banner {
+  border-inline: 0;
+  border-top: 0;
+  border-radius: 0;
+}
+
 .local-draft-text {
   min-width: 0;
   line-height: var(--yk-leading-normal);
@@ -107,7 +203,7 @@
   gap: var(--yk-space-1-5);
 }
 
-/* ===== 7:3 沉浸双栏工作台 ===== */
+/* ===== 主工作台：普通模式 7:3 经典双栏 · 沉浸模式单网格全屏 ===== */
 .workspace {
   flex: 1;
   min-height: 0;
@@ -124,6 +220,11 @@
   display: none;
 }
 
+:host([immersive]) .workspace {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+}
+
 .editor-col {
   position: relative;
   min-width: 0;
@@ -132,58 +233,12 @@
   flex-direction: column;
 }
 
-/* 桌面端以 visibility + inert 叠放非活跃面板，彻底避免 display:none 冲掉 CodeMirror 滚动位置与后台预排版几何 */
-.editor-col > .pane-inactive {
-  position: absolute;
-  inset: 0;
-  visibility: hidden;
-  pointer-events: none;
-}
-
-.editor-pane {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  border-radius: var(--yk-radius-card);
-  outline: 2px dashed transparent;
-  outline-offset: -2px;
-  transition:
-    outline-color var(--yk-dur-fast) var(--yk-ease-out),
-    box-shadow var(--yk-dur-fast) var(--yk-ease-out);
-}
-
-.editor-pane.is-dragover {
-  outline-color: var(--yk-color-primary-strong);
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--yk-color-primary) 22%, transparent);
-}
-
-.editor-pane yukilog-editor {
-  flex: 1;
+.editor-col yuki-editor {
+  flex: 1 1 auto;
   min-height: 0;
 }
 
-.preview-box {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: var(--yk-space-6);
-  border: 1px solid var(--yk-color-border);
-  border-radius: var(--yk-radius-card);
-  background: var(--yk-color-surface);
-  scrollbar-width: none;
-}
-
-.preview-box::-webkit-scrollbar {
-  display: none;
-}
-
-.preview-box.is-syncing .preview-stage {
-  opacity: 0;
-}
-
-/* 预览刊头（封面图 + 标题 + 摘要） */
+/* 预览刊头 */
 .preview-masthead {
   margin-bottom: var(--yk-space-6);
   padding-bottom: var(--yk-space-5);
@@ -217,11 +272,20 @@
   word-break: break-word;
 }
 
-.is-hidden {
+/* ===== 元信息栏：普通模式下为原版 30% 常驻栏，沉浸模式下切换为右侧滑入抽屉 ===== */
+.meta-backdrop,
+.meta-drawer-head {
+  display: none;
+}
+
+.meta-drawer-body {
+  display: contents;
+}
+
+:host(:not([immersive])) .drawer-published-ops {
   display: none !important;
 }
 
-/* ===== 右栏：一屏零裁切紧凑元数据栈 ===== */
 .meta-col {
   min-width: 0;
   min-height: 0;
@@ -230,7 +294,106 @@
   gap: var(--yk-space-2-5);
 }
 
-/* 紧凑封面横条卡（替代原 280px 臃肿预览大卡，省出 170px+ 高度） */
+/* 沉浸模式右侧抽屉形态（与 <yukilog-drawer placement="right"> 同源动画与层级） */
+:host([immersive]) .meta-backdrop {
+  display: block;
+  position: fixed;
+  z-index: var(--yk-z-drawer);
+  inset: 0;
+  background: color-mix(in srgb, var(--yk-color-backdrop) 66%, transparent);
+  backdrop-filter: blur(6px);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity var(--yk-dur-normal) var(--yk-ease-out),
+    visibility var(--yk-dur-normal) linear;
+}
+
+:host([immersive]) .meta-backdrop.is-open {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+
+:host([immersive]) .meta-col {
+  position: fixed;
+  z-index: calc(var(--yk-z-drawer) + 1);
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(460px, 100vw);
+  max-height: 100dvh;
+  gap: 0;
+  border-left: 1px solid var(--yk-color-border);
+  border-radius: var(--yk-radius-lg) 0 0 var(--yk-radius-lg);
+  background: var(--yk-color-surface);
+  box-shadow: var(--yk-shadow-lg);
+  overflow: hidden;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translate3d(100%, 0, 0);
+  transition:
+    transform var(--yk-dur-normal) var(--yk-ease-out),
+    opacity var(--yk-dur-normal) var(--yk-ease-out),
+    visibility var(--yk-dur-normal) linear;
+}
+
+:host([immersive]) .meta-col.is-drawer-open {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translate3d(0, 0, 0);
+}
+
+:host([immersive]) .meta-drawer-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--yk-space-3);
+  padding: var(--yk-space-4) var(--yk-space-5) var(--yk-space-3-5);
+  border-bottom: 1px solid var(--yk-color-border);
+}
+
+.meta-drawer-title {
+  margin: 0;
+  font-family: var(--yk-font-serif);
+  font-size: var(--yk-text-base);
+  font-weight: 700;
+  color: var(--yk-color-ink);
+}
+
+:host([immersive]) .meta-drawer-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--yk-space-3);
+  padding: var(--yk-space-4) var(--yk-space-5);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+:host([immersive]) .meta-panel {
+  flex: none;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+}
+
+.drawer-published-ops {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--yk-space-2);
+}
+
+/* 紧凑封面横条卡 */
 .cover-strip {
   flex: none;
   display: grid;
@@ -242,6 +405,11 @@
   border-radius: var(--yk-radius-card);
   background: var(--yk-color-surface-glass);
   box-shadow: var(--yk-shadow-xs);
+}
+
+:host([immersive]) .cover-strip {
+  background: var(--yk-color-surface-subtle);
+  box-shadow: none;
 }
 
 .cover-thumb {
@@ -276,7 +444,6 @@
   color: var(--yk-color-ink-inverse);
   font-size: var(--yk-text-xs);
   font-weight: 600;
-  text-shadow: 0 2px 8px var(--yk-color-backdrop);
   pointer-events: none;
 }
 
@@ -331,7 +498,11 @@
   gap: var(--yk-space-1-5);
 }
 
-/* Front Matter 提示条 */
+/* Front Matter 提示条与差异确认弹窗 */
+#matter-host:empty {
+  display: none;
+}
+
 .matter-banner {
   flex: none;
   display: flex;
@@ -359,7 +530,6 @@
   gap: var(--yk-space-1);
 }
 
-/* Front Matter 二次确认差异弹窗 */
 .matter-modal-hint {
   margin: 0 0 var(--yk-space-3);
   color: var(--yk-color-ink-muted);
@@ -480,7 +650,7 @@
   width: 100%;
 }
 
-/* 主元数据面板：自动贴合剩余高度，字段与检查共用单一滚动容器 */
+/* 原版主元数据面板 */
 .meta-panel {
   flex: 1;
   min-height: 0;
@@ -514,7 +684,6 @@
   flex-direction: column;
 }
 
-/* 发布时间（选填）字段，与 <yukilog-input> 共享视觉规范 */
 .datetime-field {
   display: flex;
   flex-direction: column;
@@ -547,9 +716,7 @@
   font-family: var(--yk-font-mono);
   font-size: var(--yk-text-sm);
   outline: none;
-  transition:
-    border-color var(--yk-dur-fast) var(--yk-ease-out),
-    box-shadow var(--yk-dur-fast) var(--yk-ease-out);
+  transition: border-color var(--yk-dur-fast) var(--yk-ease-out);
 }
 
 .datetime-control:hover:not(:disabled) {
@@ -558,7 +725,6 @@
 
 .datetime-control:focus {
   border-color: var(--yk-color-primary-strong);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--yk-color-primary) 24%, transparent);
 }
 
 .datetime-hint {
@@ -577,66 +743,7 @@
   border-top: 1px dashed var(--yk-color-border);
 }
 
-@media (max-width: 1080px) {
-  :host {
-    height: auto;
-  }
-  #preview-wide-btn {
-    display: none !important;
-  }
-  .workspace {
-    grid-template-columns: 1fr;
-  }
-  .workspace.is-preview-wide .meta-col {
-    display: flex;
-  }
-  /* 移动端将封面与元数据置于上方，正文编辑器放到底部，避免手指划动被编辑器内部滚轴吞掉 */
-  .meta-col {
-    order: -1;
-  }
-  .editor-pane yukilog-editor {
-    height: 60dvh;
-    min-height: 360px;
-    max-height: 520px;
-  }
-  .preview-box {
-    min-height: 360px;
-  }
-  .editor-col > .pane-inactive {
-    display: none !important;
-  }
-  .meta-panel {
-    overflow: visible;
-  }
-}
-
-@media (max-width: 680px) {
-  .preview-box {
-    padding: var(--yk-space-4);
-  }
-  .topbar-left {
-    width: 100%;
-    justify-content: space-between;
-  }
-  .topbar-right {
-    width: 100%;
-    justify-content: space-between;
-  }
-}
-
-@media (max-width: 560px) {
-  .cover-strip {
-    grid-template-columns: 1fr;
-  }
-  .cover-thumb {
-    height: 140px;
-  }
-  .meta-pair {
-    grid-template-columns: 1fr;
-  }
-}
-
-/* 写作检查只更新自身内容，不重建左侧编辑器。窄屏由面板自然滚动。 */
+/* 文章检查列表 */
 .article-checks {
   display: flex;
   flex-direction: column;
@@ -691,4 +798,51 @@
 
 .check-item[data-severity='error'] {
   background: var(--yk-color-danger-soft);
+}
+
+/* 普通模式窄屏自适应（沉浸模式不受此堆叠影响，保持 100dvh 上下分栏 + 右侧抽屉） */
+@media (max-width: 1080px) {
+  :host(:not([immersive])) {
+    height: auto;
+  }
+  :host(:not([immersive])) #preview-wide-btn {
+    display: none !important;
+  }
+  :host(:not([immersive])) .workspace {
+    grid-template-columns: 1fr;
+  }
+  :host(:not([immersive])) .workspace.is-preview-wide .meta-col {
+    display: flex;
+  }
+  :host(:not([immersive])) .meta-col {
+    order: -1;
+  }
+  :host(:not([immersive])) .editor-col yuki-editor {
+    height: 60dvh;
+    min-height: 360px;
+    max-height: 520px;
+  }
+  :host(:not([immersive])) .meta-panel {
+    overflow: visible;
+  }
+}
+
+@media (max-width: 680px) {
+  :host(:not([immersive])) .topbar-left,
+  :host(:not([immersive])) .topbar-right {
+    width: 100%;
+    justify-content: space-between;
+  }
+}
+
+@media (max-width: 560px) {
+  .cover-strip {
+    grid-template-columns: 1fr;
+  }
+  .cover-thumb {
+    height: 140px;
+  }
+  .meta-pair {
+    grid-template-columns: 1fr;
+  }
 }

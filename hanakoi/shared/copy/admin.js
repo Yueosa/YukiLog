@@ -183,6 +183,14 @@ export const ADMIN_COPY = Object.freeze({
     editorTabPreview: '预览',
     editorModeToggleTip: (shortcut) => `切换写作 / 预览（${shortcut}）`,
     metaSection: '文章元数据',
+    metaDrawerBtn: '元信息',
+    metaDrawerTitle: '文章元信息',
+    metaDrawerTip: (shortcut) => `打开或收起右侧文章元信息与检查抽屉（${shortcut}）`,
+    metaDrawerShortcutLabel: '打开 / 收起文章元信息抽屉',
+    statusFrontMatterReady: (count) => `识别到 ${count} 项 Front Matter 可导入`,
+    statusFrontMatterUnmatched: 'Front Matter 含未匹配分类或系列',
+    statusFrontMatterTip: '点击查看差异并导入至文章元信息',
+    unsavedShort: '未保存',
     checksTitle: '文章检查',
     checksSummary: (errors, warnings) => `${errors} 个错误 · ${warnings} 个警告`,
     checksPending: '正文检查中…',
@@ -230,10 +238,23 @@ export const ADMIN_COPY = Object.freeze({
     previewNotesTitle: '旁注',
     previewCloseNoteAria: (no) => `关闭旁注 ${no}`,
     importMatter: '识别到 Front Matter，点击查看差异并导入',
-    matterBannerSummary: (actionable, newTags, unmatched) => {
+    matterBannerSummary: (
+      actionable,
+      newTags,
+      unmatched,
+      removedTags = 0,
+      orphanTags = 0,
+    ) => {
       const parts = [];
       if (actionable > 0) parts.push(`${actionable} 项可导入`);
       if (newTags > 0) parts.push(`含 ${newTags} 个待新建标签`);
+      if (removedTags > 0) {
+        parts.push(
+          orphanTags > 0
+            ? `移除 ${removedTags} 个标签并清理 ${orphanTags} 个孤立标签`
+            : `移除 ${removedTags} 个标签`,
+        );
+      }
       if (unmatched > 0) parts.push(`${unmatched} 项未匹配`);
       return parts.length ? `识别到 Front Matter（${parts.join(' · ')}）` : '识别到 Front Matter';
     },
@@ -247,15 +268,39 @@ export const ADMIN_COPY = Object.freeze({
     matterStatusUnmatched: '未匹配 · 跳过',
     matterTagAttach: '关联已有',
     matterTagCreate: '自动新建',
+    matterTagRemove: '移除关联',
+    matterTagRemoveOrphan: '移除并删除孤立标签',
+    matterTagSyncBadge: (addCount, removeCount, orphanCount) => {
+      const parts = [];
+      if (addCount > 0) parts.push(`+${addCount}`);
+      if (removeCount > 0) parts.push(`-${removeCount}`);
+      if (orphanCount > 0) parts.push(`删孤立 ${orphanCount}`);
+      return parts.join(' · ') || '同步标签';
+    },
     matterUnmatchedCategory: (name) => `分类库中暂无「${name}」，不会自动创建，请先到分类页新建。`,
     matterUnmatchedSeries: (name) => `系列库中暂无「${name}」，不会自动创建，请先到系列页新建。`,
     matterConfirmBtn: (count) => (count > 0 ? `确认导入（${count} 项）` : '确认导入'),
     matterNoActionableHint: '当前没有可直接导入的字段；请先创建缺失的分类或系列后再试。',
     matterSyncedToast: '已导入 Front Matter 元数据',
-    matterSyncedDetail: (applied, createdTags) =>
-      createdTags > 0
-        ? `已导入 ${applied} 项元数据，并自动新建 ${createdTags} 个标签`
-        : `已导入 ${applied} 项元数据`,
+    matterSyncedDetail: (
+      applied,
+      createdTags,
+      removedTags = 0,
+      deletedOrphans = 0,
+      deferredOrphans = 0,
+    ) => {
+      const extras = [];
+      if (createdTags > 0) extras.push(`自动新建 ${createdTags} 个标签`);
+      if (removedTags > 0) extras.push(`移除 ${removedTags} 个标签`);
+      if (deletedOrphans > 0) extras.push(`删除 ${deletedOrphans} 个孤立标签`);
+      if (deferredOrphans > 0) extras.push(`${deferredOrphans} 个孤立标签将在保存文章时自动清理`);
+      return extras.length
+        ? `已同步 ${applied} 项元数据（${extras.join('，')}）`
+        : `已导入 ${applied} 项元数据`;
+    },
+    orphanTagsCleanedToast: (n) => `已自动清理 ${n} 个孤立标签`,
+    enterImmersiveBtn: '沉浸模式',
+    enterImmersiveTip: (shortcut) => `进入 YukiEditor 全屏双栏沉浸写作模式（${shortcut}）`,
     savedAndPublishedToast: '文章已保存并发布',
     unsavedHint: '尚未保存',
     wordCount: (n) => `${n.toLocaleString('zh-CN')} 字`,
