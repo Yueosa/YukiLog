@@ -507,6 +507,8 @@ export const PUBLIC_COPY = Object.freeze({
     guidePlayBtn: '开始游玩',
     gameDisabledToast: '这款游戏暂时下架休息啦',
     lobbyEmpty: '游戏厅暂时休息中，过会儿再来看看吧。',
+    mobileDesktopOnlyNote: (count) => `另有 ${count} 款桌面端游戏，欢迎在电脑浏览器体验`,
+    mobileDesktopOnlyToast: (title) => `《${title}》更适合键盘与宽屏操作，请在电脑端游玩`,
     coverPlayAria: (title) => `全屏开始游玩《${title}》`,
     exitLobbyBtn: '返回大厅',
     exitFullscreenTip: '退出全屏 (ESC)',
@@ -517,6 +519,13 @@ export const PUBLIC_COPY = Object.freeze({
     undoEmptyTip: '当前没有可撤回的步骤（最多撤回 1 步）',
     restartLabel: '重开',
     restartTip: '重新开始本局游戏',
+    restartConfirmTitle: '重新开始本局？',
+    restartConfirmMessage: (title, summary) =>
+      summary
+        ? `确定要清空《${title}》当前进度（${summary}）并重新开始吗？`
+        : `确定要清空《${title}》当前进度并重新开始吗？`,
+    restartConfirmDetail: '已提交到全站排行榜的成绩不受影响，当前进行中的本地存档将会重置。',
+    restartConfirmBtn: '确认重开',
     leaderboardOpenLabel: '排行榜',
     leaderboardDrawerTitle: (title) => `${title} · 排行榜`,
     leaderboardRefreshTip: '刷新排行榜',

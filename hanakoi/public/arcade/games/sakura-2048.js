@@ -45,6 +45,18 @@ const MAX_EDGE_ARCS = 12;
 const AMBIENT_STAR_COUNT = 44;
 const AMBIENT_PETAL_COUNT = 10;
 
+const MOBILE_MAX_PETALS = 36;
+const MOBILE_MAX_SPARKS = 44;
+const MOBILE_MAX_RINGS = 10;
+const MOBILE_MAX_FLOATERS = 8;
+const MOBILE_MAX_EDGE_ARCS = 4;
+const MOBILE_STAR_COUNT = 22;
+
+function isCompactPerfViewport() {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+  return window.matchMedia('(max-width: 760px), (pointer: coarse)').matches;
+}
+
 function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
 }
@@ -372,6 +384,7 @@ class Sakura2048Vfx {
   #vfxCanvas;
   #vfxCtx;
   #palette;
+  #compact = isCompactPerfViewport();
 
   #w = 0;
   #h = 0;
@@ -416,13 +429,33 @@ class Sakura2048Vfx {
     window.addEventListener('yukilog:transition-state', this.#onTransition);
   }
 
+  get compact() {
+    return this.#compact;
+  }
+
   setPaused(paused) {
     this.#paused = Boolean(paused);
     this.#syncLoopState();
   }
 
+  #hasActiveVfx() {
+    return (
+      this.#vfxDirty ||
+      this.#edgeArcs.length > 0 ||
+      this.#rings.length > 0 ||
+      this.#petals.length > 0 ||
+      this.#sparks.length > 0 ||
+      this.#floaters.length > 0
+    );
+  }
+
   #shouldRun() {
-    return this.#started && !this.#destroyed && !this.#paused && !this.#transitionPaused && !document.hidden;
+    if (!this.#started || this.#destroyed || this.#paused || this.#transitionPaused || document.hidden) {
+      return false;
+    }
+    // 移动端静止态零 rAF：仅在存在碰撞/合并粒子时按需唤醒动画循环
+    if (this.#compact) return this.#hasActiveVfx();
+    return true;
   }
 
   #syncLoopState() {
@@ -436,8 +469,9 @@ class Sakura2048Vfx {
 
   resize(width, height) {
     if (width <= 0 || height <= 0) return;
-    // 封顶 DPR 1.5（与全站樱雪氛围层一致），高分屏填充量直降 44%
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    this.#compact = isCompactPerfViewport();
+    // 移动端 DPR 锁 1（GPU 填充直降 56%）；桌面端封顶 DPR 1.5
+    const dpr = this.#compact ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
     if (Math.abs(width - this.#w) < 1 && Math.abs(height - this.#h) < 1 && dpr === this.#dpr) {
       return;
     }
@@ -451,35 +485,39 @@ class Sakura2048Vfx {
     }
     this.#seedAmbient();
     this.#stepAndDrawAmbient(0.016);
+    this.#syncLoopState();
   }
 
   #seedAmbient() {
     const p = this.#palette;
     const starTints = [p.white, p.primarySoft, p.glow, p.highlight, p.primary];
-    this.#stars = Array.from({ length: AMBIENT_STAR_COUNT }, () => ({
+    const starCount = this.#compact ? MOBILE_STAR_COUNT : AMBIENT_STAR_COUNT;
+    this.#stars = Array.from({ length: starCount }, () => ({
       x: Math.random() * this.#w,
       y: Math.random() * this.#h,
       r: rand(0.65, 1.85),
       phase: rand(0, TAU),
       speed: rand(0.8, 2.3),
-      baseAlpha: rand(0.18, 0.62),
+      baseAlpha: rand(0.18, 0.56),
       color: starTints[Math.floor(Math.random() * starTints.length)],
     }));
 
-    this.#ambientPetals = Array.from({ length: AMBIENT_PETAL_COUNT }, () => ({
-      x: Math.random() * this.#w,
-      y: Math.random() * this.#h,
-      size: rand(5.2, 9.2),
-      vx: rand(-14, -5),
-      vy: rand(12, 24),
-      rot: rand(0, TAU),
-      vRot: rand(-0.9, 0.9),
-      swayPhase: rand(0, TAU),
-      swayFreq: rand(0.8, 1.6),
-      tumblePhase: rand(0, TAU),
-      alpha: rand(0.18, 0.36),
-      color: Math.random() < 0.65 ? p.glow : p.secondary,
-    }));
+    this.#ambientPetals = this.#compact
+      ? []
+      : Array.from({ length: AMBIENT_PETAL_COUNT }, () => ({
+          x: Math.random() * this.#w,
+          y: Math.random() * this.#h,
+          size: rand(5.2, 9.2),
+          vx: rand(-14, -5),
+          vy: rand(12, 24),
+          rot: rand(0, TAU),
+          vRot: rand(-0.9, 0.9),
+          swayPhase: rand(0, TAU),
+          swayFreq: rand(0.8, 1.6),
+          tumblePhase: rand(0, TAU),
+          alpha: rand(0.18, 0.36),
+          color: Math.random() < 0.65 ? p.glow : p.secondary,
+        }));
   }
 
   start() {
@@ -494,32 +532,32 @@ class Sakura2048Vfx {
     const tick = (now) => {
       this.#rafId = 0;
       if (!this.#shouldRun()) return;
-      this.#rafId = requestAnimationFrame(tick);
 
-      const hasVfx =
-        this.#vfxDirty ||
-        this.#edgeArcs.length > 0 ||
-        this.#rings.length > 0 ||
-        this.#petals.length > 0 ||
-        this.#sparks.length > 0 ||
-        this.#floaters.length > 0;
+      const hasVfx = this.#hasActiveVfx();
 
-      // 静止无粒子特效时远景星海自动降频至 ~24fps，减少 60% GPU 填充；有交互粒子即刻满帧 60fps
-      if (!hasVfx && this.#lastAmbientDrawTs > 0 && now - this.#lastAmbientDrawTs < 40) {
-        return;
+      // 静止无粒子特效时远景星海自动降频至 ~24fps；移动端无粒子时直接停帧零功耗
+      if (!hasVfx) {
+        if (this.#compact) return;
+        if (this.#lastAmbientDrawTs > 0 && now - this.#lastAmbientDrawTs < 40) {
+          this.#rafId = requestAnimationFrame(tick);
+          return;
+        }
       }
 
       const dt = Math.min(0.05, Math.max(0.001, (now - this.#lastTs) / 1000));
       this.#lastTs = now;
       this.#time += dt;
 
-      if (now - this.#lastAmbientDrawTs >= 36) {
+      if (!this.#compact && now - this.#lastAmbientDrawTs >= 36) {
         const ambDt = this.#lastAmbientDrawTs > 0 ? Math.min(0.08, (now - this.#lastAmbientDrawTs) / 1000) : dt;
         this.#lastAmbientDrawTs = now;
         this.#stepAndDrawAmbient(ambDt);
       }
       if (hasVfx) {
         this.#stepAndDrawVfx(dt);
+      }
+      if (this.#shouldRun()) {
+        this.#rafId = requestAnimationFrame(tick);
       }
     };
     this.#rafId = requestAnimationFrame(tick);
@@ -568,19 +606,20 @@ class Sakura2048Vfx {
       spanEnd = clamp(hi + pad, isHorizontal ? boardBox.y : boardBox.x, isHorizontal ? boardBox.y + boardBox.h : boardBox.x + boardBox.w);
     }
 
-    if (this.#edgeArcs.length >= MAX_EDGE_ARCS) this.#edgeArcs.shift();
+    const maxEdgeArcs = this.#compact ? MOBILE_MAX_EDGE_ARCS : MAX_EDGE_ARCS;
+    if (this.#edgeArcs.length >= maxEdgeArcs) this.#edgeArcs.shift();
     this.#edgeArcs.push({
       direction,
       edgePos,
       spanStart,
       spanEnd,
       age: 0,
-      life: isBlocked ? 0.34 : 0.38,
+      life: isBlocked ? 0.28 : 0.32,
       color: isBlocked ? p.glow : p.primary,
       coreColor: isBlocked ? p.highlight : p.white,
     });
 
-    // 向棋盘内部方向迸溅 6~10 颗回弹星屑火花
+    // 向棋盘内部方向迸溅回弹星屑火花（移动端收紧预算防多消掉帧）
     const inwardAngle =
       direction === 'left'
         ? 0
@@ -590,14 +629,17 @@ class Sakura2048Vfx {
             ? Math.PI * 0.5
             : -Math.PI * 0.5;
 
-    const totalSparks = clamp(isBlocked ? 8 : 6 + Math.min(4, hitPoints.length * 2), 6, 12);
+    const maxSparks = this.#compact ? MOBILE_MAX_SPARKS : MAX_SPARKS;
+    const totalSparks = this.#compact
+      ? (isBlocked ? 4 : 3)
+      : clamp(isBlocked ? 8 : 6 + Math.min(4, hitPoints.length * 2), 6, 12);
     const anchors =
       hitPoints.length > 0
         ? hitPoints
         : [{ cx: boardBox.x + boardBox.w * 0.5, cy: boardBox.y + boardBox.h * 0.5 }];
 
     for (let i = 0; i < totalSparks; i += 1) {
-      if (this.#sparks.length >= MAX_SPARKS) this.#sparks.shift();
+      if (this.#sparks.length >= maxSparks) this.#sparks.shift();
       const anchor = anchors[i % anchors.length];
       const sx =
         direction === 'left'
@@ -621,42 +663,50 @@ class Sakura2048Vfx {
         vy: Math.sin(angle) * speed,
         size: rand(2.2, 4.4),
         age: 0,
-        life: rand(0.3, 0.52),
+        life: rand(0.28, 0.46),
         drag: 0.91,
         gravity: 34,
-        star: i % 2 === 0,
+        star: !this.#compact && i % 2 === 0,
         color: i % 3 === 0 ? p.glow : i % 3 === 1 ? p.primary : p.white,
       });
     }
     this.#vfxDirty = true;
+    this.#syncLoopState();
   }
 
   /** 方块合并碰撞爆破：樱花花瓣 + 星光火花 + 发光冲击波环 + 原地分级飘分。 */
-  spawnMergeBurst(cx, cy, value, cellSize, comboStreak = 1) {
+  spawnMergeBurst(cx, cy, value, cellSize, comboStreak = 1, simultaneousMerges = 1) {
     if (this.#w <= 0) return;
     const p = this.#palette;
     const colors = paletteForTileValue(value, p);
     const tier = Math.max(1, Math.round(Math.log2(Math.max(4, value))) - 1);
     const isHigh = value >= 256;
     const isMythic = value >= 2048;
+    const compact = this.#compact;
+    const maxRings = compact ? MOBILE_MAX_RINGS : MAX_RINGS;
+    const maxPetals = compact ? MOBILE_MAX_PETALS : MAX_PETALS;
+    const maxSparks = compact ? MOBILE_MAX_SPARKS : MAX_SPARKS;
+    const maxFloaters = compact ? MOBILE_MAX_FLOATERS : MAX_FLOATERS;
+    // 8×8 单步多消时按并发合并数平摊单点粒子密度，避免移动端 GPU 峰值掉帧
+    const densityScale = compact && simultaneousMerges > 2 ? Math.max(0.42, 2.2 / simultaneousMerges) : 1;
 
-    // 1. 发光能量冲击波环（256+ 双层星辉，2048+ 三层爆发）
-    if (this.#rings.length >= MAX_RINGS) this.#rings.shift();
+    // 1. 发光能量冲击波环（移动端跳过高耗径向渐变 bloom）
+    if (this.#rings.length >= maxRings) this.#rings.shift();
     this.#rings.push({
       x: cx,
       y: cy,
       rStart: cellSize * 0.24,
-      rEnd: cellSize * (isMythic ? 1.85 : isHigh ? 1.48 : 1.15),
+      rEnd: cellSize * (isMythic ? 1.7 : isHigh ? 1.4 : 1.1),
       age: 0,
-      life: isHigh ? 0.48 : 0.38,
-      lineWidth: isMythic ? 4.4 : isHigh ? 3.4 : 2.5,
+      life: isHigh ? 0.42 : 0.34,
+      lineWidth: isMythic ? 3.8 : isHigh ? 3 : 2.2,
       color: colors[0],
-      starburst: value >= 128,
-      bloom: isHigh,
+      starburst: !compact && value >= 128,
+      bloom: !compact && isHigh,
     });
 
-    if (isHigh) {
-      if (this.#rings.length >= MAX_RINGS) this.#rings.shift();
+    if (isHigh && !compact) {
+      if (this.#rings.length >= maxRings) this.#rings.shift();
       this.#rings.push({
         x: cx,
         y: cy,
@@ -672,23 +722,26 @@ class Sakura2048Vfx {
     }
 
     // 2. 发光樱花花瓣粒子
-    const petalCount = isMythic ? 18 : isHigh ? 12 : value >= 32 ? 8 : 5;
+    const rawPetals = compact
+      ? (isMythic ? 8 : isHigh ? 5 : value >= 32 ? 4 : 2)
+      : (isMythic ? 18 : isHigh ? 12 : value >= 32 ? 8 : 5);
+    const petalCount = Math.max(1, Math.round(rawPetals * densityScale));
     for (let i = 0; i < petalCount; i += 1) {
-      if (this.#petals.length >= MAX_PETALS) this.#petals.shift();
+      if (this.#petals.length >= maxPetals) this.#petals.shift();
       const angle = (TAU * i) / petalCount + rand(-0.34, 0.34);
-      const speed = rand(64, isHigh ? 255 : 175) * (0.9 + Math.min(0.4, tier * 0.04));
+      const speed = rand(64, isHigh ? 230 : 165) * (0.9 + Math.min(0.4, tier * 0.04));
       this.#petals.push({
         x: cx + rand(-4, 4),
         y: cy + rand(-4, 4),
         vx: Math.cos(angle) * speed,
-        vy: Math.sin(angle) * speed - rand(14, 42),
-        size: rand(isHigh ? 6.5 : 5, isHigh ? 11.5 : 8.5),
+        vy: Math.sin(angle) * speed - rand(14, 40),
+        size: rand(isHigh ? 6 : 4.8, isHigh ? 10.5 : 8),
         rot: rand(0, TAU),
         vRot: rand(-5.4, 5.4),
         tumble: rand(0, TAU),
         vTumble: rand(3.5, 7.5),
         age: 0,
-        life: rand(0.55, isHigh ? 1.05 : 0.8),
+        life: rand(0.45, compact ? 0.68 : isHigh ? 1.05 : 0.8),
         drag: 0.935,
         gravity: 96,
         color: colors[i % colors.length],
@@ -696,28 +749,31 @@ class Sakura2048Vfx {
     }
 
     // 3. 星光火花粒子
-    const sparkCount = isMythic ? 22 : isHigh ? 15 : value >= 32 ? 10 : 7;
+    const rawSparks = compact
+      ? (isMythic ? 9 : isHigh ? 6 : value >= 32 ? 4 : 3)
+      : (isMythic ? 22 : isHigh ? 15 : value >= 32 ? 10 : 7);
+    const sparkCount = Math.max(2, Math.round(rawSparks * densityScale));
     for (let i = 0; i < sparkCount; i += 1) {
-      if (this.#sparks.length >= MAX_SPARKS) this.#sparks.shift();
+      if (this.#sparks.length >= maxSparks) this.#sparks.shift();
       const angle = rand(0, TAU);
-      const speed = rand(85, isHigh ? 310 : 215);
+      const speed = rand(80, isHigh ? 270 : 195);
       this.#sparks.push({
         x: cx,
         y: cy,
         vx: Math.cos(angle) * speed,
         vy: Math.sin(angle) * speed,
-        size: rand(2.2, isHigh ? 5.2 : 3.8),
+        size: rand(2.2, isHigh ? 4.8 : 3.5),
         age: 0,
-        life: rand(0.32, isHigh ? 0.68 : 0.5),
+        life: rand(0.28, compact ? 0.48 : isHigh ? 0.68 : 0.5),
         drag: 0.915,
         gravity: 54,
-        star: i % 2 === 0 || isHigh,
+        star: !compact && (i % 2 === 0 || isHigh),
         color: colors[i % colors.length],
       });
     }
 
     // 4. 原地分级飘分
-    if (this.#floaters.length >= MAX_FLOATERS) this.#floaters.shift();
+    if (this.#floaters.length >= maxFloaters) this.#floaters.shift();
     const label = isMythic
       ? `+${formatArcadeNumber(value)}✦`
       : isHigh
@@ -725,22 +781,23 @@ class Sakura2048Vfx {
         : `+${formatArcadeNumber(value)}`;
     const fontSize = clamp(
       Math.round(cellSize * (isMythic ? 0.34 : isHigh ? 0.3 : 0.26)),
-      isHigh ? 15 : 12,
-      isMythic ? 28 : isHigh ? 24 : 18,
+      isHigh ? 14 : 11,
+      isMythic ? 26 : isHigh ? 22 : 17,
     );
     this.#floaters.push({
       x: cx,
       y: cy - cellSize * 0.16,
-      vy: isHigh ? -62 : -48,
+      vy: isHigh ? -58 : -44,
       text: label,
       fontSize: fontSize + Math.min(3, Math.max(0, comboStreak - 2)),
       age: 0,
-      life: isHigh ? 0.86 : 0.68,
+      life: compact ? 0.56 : isHigh ? 0.86 : 0.68,
       color: isHigh ? p.highlight : value >= 32 ? p.glow : p.primarySoft,
       isHigh,
     });
 
     this.#vfxDirty = true;
+    this.#syncLoopState();
   }
 
   /** 首次突破里程碑：全盘樱花星辉庆贺喷涌。 */
@@ -750,48 +807,54 @@ class Sakura2048Vfx {
     const colors = paletteForTileValue(value, p);
     const cx = boardBox.x + boardBox.w * 0.5;
     const cy = boardBox.y + boardBox.h * 0.36;
+    const compact = this.#compact;
+    const maxPetals = compact ? MOBILE_MAX_PETALS : MAX_PETALS;
+    const maxSparks = compact ? MOBILE_MAX_SPARKS : MAX_SPARKS;
+    const pCount = compact ? 14 : 34;
+    const sCount = compact ? 10 : 24;
 
-    for (let i = 0; i < 34; i += 1) {
-      if (this.#petals.length >= MAX_PETALS) this.#petals.shift();
+    for (let i = 0; i < pCount; i += 1) {
+      if (this.#petals.length >= maxPetals) this.#petals.shift();
       const angle = rand(-Math.PI * 0.92, -Math.PI * 0.08);
-      const speed = rand(110, 320);
+      const speed = rand(110, 290);
       this.#petals.push({
         x: cx + rand(-boardBox.w * 0.38, boardBox.w * 0.38),
         y: cy + rand(-boardBox.h * 0.18, boardBox.h * 0.18),
         vx: Math.cos(angle) * speed,
         vy: Math.sin(angle) * speed,
-        size: rand(7.5, 13),
+        size: rand(7, 12),
         rot: rand(0, TAU),
         vRot: rand(-4.2, 4.2),
         tumble: rand(0, TAU),
         vTumble: rand(3.2, 6.2),
         age: 0,
-        life: rand(1.1, 1.75),
+        life: rand(0.85, compact ? 1.25 : 1.75),
         drag: 0.955,
         gravity: 112,
         color: colors[i % colors.length],
       });
     }
 
-    for (let i = 0; i < 24; i += 1) {
-      if (this.#sparks.length >= MAX_SPARKS) this.#sparks.shift();
+    for (let i = 0; i < sCount; i += 1) {
+      if (this.#sparks.length >= maxSparks) this.#sparks.shift();
       const angle = rand(0, TAU);
-      const speed = rand(90, 290);
+      const speed = rand(90, 270);
       this.#sparks.push({
         x: cx + rand(-boardBox.w * 0.3, boardBox.w * 0.3),
         y: cy + rand(-boardBox.h * 0.25, boardBox.h * 0.25),
         vx: Math.cos(angle) * speed,
         vy: Math.sin(angle) * speed,
-        size: rand(3, 6),
+        size: rand(2.8, 5.5),
         age: 0,
-        life: rand(0.55, 1.0),
+        life: rand(0.45, compact ? 0.72 : 1.0),
         drag: 0.94,
         gravity: 40,
-        star: true,
+        star: !compact,
         color: i % 2 === 0 ? p.highlight : colors[i % colors.length],
       });
     }
     this.#vfxDirty = true;
+    this.#syncLoopState();
   }
 
   #stepAndDrawAmbient(dt) {
@@ -896,9 +959,11 @@ class Sakura2048Vfx {
 
     const frameScale = dt * 60;
 
-    // 1. 边缘撞击流动星光冲击弧（additive 发光）
+    // 1. 边缘撞击流动星光冲击弧（桌面端启用 lighter 叠加，移动端走普通混合零合成器回读）
     ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
+    if (!this.#compact) {
+      ctx.globalCompositeOperation = 'lighter';
+    }
     for (let i = this.#edgeArcs.length - 1; i >= 0; i -= 1) {
       const arc = this.#edgeArcs[i];
       arc.age += dt;
@@ -915,20 +980,22 @@ class Sakura2048Vfx {
       const isHoriz = arc.direction === 'left' || arc.direction === 'right';
       const inwardSign = arc.direction === 'left' || arc.direction === 'up' ? 1 : -1;
 
-      // 向棋盘内扩散的柔和琉璃冲击晕
-      const washDepth = 22 * (1 - t * 0.4);
-      const washGrad = isHoriz
-        ? ctx.createLinearGradient(arc.edgePos, 0, arc.edgePos + inwardSign * washDepth, 0)
-        : ctx.createLinearGradient(0, arc.edgePos, 0, arc.edgePos + inwardSign * washDepth);
-      washGrad.addColorStop(0, rgbaOf(arc.color, alpha * 0.42));
-      washGrad.addColorStop(1, rgbaOf(arc.color, 0));
-      ctx.fillStyle = washGrad;
-      if (isHoriz) {
-        const x0 = inwardSign > 0 ? arc.edgePos : arc.edgePos - washDepth;
-        ctx.fillRect(x0, a, washDepth, b - a);
-      } else {
-        const y0 = inwardSign > 0 ? arc.edgePos : arc.edgePos - washDepth;
-        ctx.fillRect(a, y0, b - a, washDepth);
+      if (!this.#compact) {
+        // 向棋盘内扩散的柔和琉璃冲击晕（移动端跳过额外线性渐变填充）
+        const washDepth = 22 * (1 - t * 0.4);
+        const washGrad = isHoriz
+          ? ctx.createLinearGradient(arc.edgePos, 0, arc.edgePos + inwardSign * washDepth, 0)
+          : ctx.createLinearGradient(0, arc.edgePos, 0, arc.edgePos + inwardSign * washDepth);
+        washGrad.addColorStop(0, rgbaOf(arc.color, alpha * 0.42));
+        washGrad.addColorStop(1, rgbaOf(arc.color, 0));
+        ctx.fillStyle = washGrad;
+        if (isHoriz) {
+          const x0 = inwardSign > 0 ? arc.edgePos : arc.edgePos - washDepth;
+          ctx.fillRect(x0, a, washDepth, b - a);
+        } else {
+          const y0 = inwardSign > 0 ? arc.edgePos : arc.edgePos - washDepth;
+          ctx.fillRect(a, y0, b - a, washDepth);
+        }
       }
 
       // 两端渐变消散的外层星辉光弧 + 内层高光细丝
@@ -1093,10 +1160,12 @@ class Sakura2048Vfx {
       ctx.translate(fl.x, fl.y);
       ctx.scale(pop, pop);
       ctx.font = `800 ${fl.fontSize}px ${this.#palette.fontMono}`;
-      ctx.lineWidth = fl.isHigh ? 4.2 : 3.2;
-      ctx.lineJoin = 'round';
-      ctx.strokeStyle = rgbaOf(this.#palette.bgBottom, alpha * 0.92);
-      ctx.strokeText(fl.text, 0, 0);
+      if (!this.#compact) {
+        ctx.lineWidth = fl.isHigh ? 4.2 : 3.2;
+        ctx.lineJoin = 'round';
+        ctx.strokeStyle = rgbaOf(this.#palette.bgBottom, alpha * 0.92);
+        ctx.strokeText(fl.text, 0, 0);
+      }
       ctx.fillStyle = rgbaOf(fl.color, alpha);
       ctx.fillText(fl.text, 0, 0);
       ctx.restore();
@@ -1154,11 +1223,17 @@ export class YukilogGame2048 extends YukilogElement {
 
   #milestoneTimer = 0;
   #calloutTimer = 0;
+  #saveDebounceTimer = 0;
+  #cachedBoardBox = null;
   #swipeStart = null;
   #resizeObserver = null;
 
   #audio = new SynthAudio2048();
   #vfx = null;
+
+  #onVisibilityFlush = () => {
+    if (document.hidden) this.#flushPersistSave();
+  };
 
   get paused() {
     return this.#paused || this.hasAttribute('paused');
@@ -1183,16 +1258,21 @@ export class YukilogGame2048 extends YukilogElement {
       this.#restoredFromSave = false;
     }
     window.addEventListener('keydown', this.#onKeyDown, { signal: this.signal });
+    document.addEventListener('visibilitychange', this.#onVisibilityFlush, { signal: this.signal });
   }
 
   onDisconnect() {
-    this.#persistSave();
+    this.#flushPersistSave();
     window.removeEventListener('keydown', this.#onKeyDown);
+    document.removeEventListener('visibilitychange', this.#onVisibilityFlush);
     this.#clearAnimTimers();
     clearTimeout(this.#milestoneTimer);
     clearTimeout(this.#calloutTimer);
+    clearTimeout(this.#saveDebounceTimer);
     this.#milestoneTimer = 0;
     this.#calloutTimer = 0;
+    this.#saveDebounceTimer = 0;
+    this.#cachedBoardBox = null;
     this.#swipeStart = null;
     this.#resizeObserver?.disconnect();
     this.#resizeObserver = null;
@@ -1338,6 +1418,20 @@ export class YukilogGame2048 extends YukilogElement {
   }
 
   #persistSave() {
+    this.#flushPersistSave();
+  }
+
+  #schedulePersistSave() {
+    clearTimeout(this.#saveDebounceTimer);
+    this.#saveDebounceTimer = setTimeout(() => {
+      this.#saveDebounceTimer = 0;
+      this.#flushPersistSave();
+    }, 450);
+  }
+
+  #flushPersistSave() {
+    clearTimeout(this.#saveDebounceTimer);
+    this.#saveDebounceTimer = 0;
     if (this.#gameOver || (this.#moves === 0 && this.#score === 0)) {
       clearGameSaveSlot('2048', this.#variant);
       return;
@@ -1496,10 +1590,6 @@ export class YukilogGame2048 extends YukilogElement {
     if (fireRemainingVfx) {
       for (const cb of callbacks) cb();
     }
-
-    // 强制提交一次几何布局，保证紧接的下一帧物理滑行从正确起点出发
-    const layer = this.$('#tile-layer');
-    if (layer) void layer.offsetWidth;
   }
 
   /* ==================== 核心移动、碰撞检测与特效调度 ==================== */
@@ -1572,21 +1662,24 @@ export class YukilogGame2048 extends YukilogElement {
     this.#gameOver = !hasLegalMoves(this.#tiles, this.#boardSize);
 
     // 1. 立即播放轻风滑动音；如有合并，短延迟触发五声音阶错峰琶音
+    const compactPerf = Boolean(this.#vfx?.compact || isCompactPerfViewport());
     this.#audio.playSlide(result.movedCount);
     if (mergeCount > 0) {
       this.#audio.playMerges(
         result.merges.map((m) => m.value),
         this.#comboStreak,
         0.042,
+        { compact: compactPerf },
       );
     }
 
     // 2. 更新持久化 Tile DOM 坐标触发 115ms 物理滑行
     this.#animateMoveInDom(direction, result, spawned, unlockedMilestone);
 
-    // 3. 同步遥测带、自动落盘与 HUD 状态
+    // 3. 同步遥测带、防抖自动落盘与 HUD 状态（终局立即落盘）
     this.#syncTelemetry();
-    this.#persistSave();
+    if (this.#gameOver) this.#flushPersistSave();
+    else this.#schedulePersistSave();
     this.#emitState();
 
     if (mergeCount >= 3) {
@@ -1686,6 +1779,7 @@ export class YukilogGame2048 extends YukilogElement {
 
       // 合并块果冻绽放 + 樱花爆破 + 冲击波环 + 原地飘分
       let maxMergedVal = 0;
+      const simultaneous = pendingMerges.length;
       for (const { el, merge } of pendingMerges) {
         this.#pendingRevealNodes.delete(el);
         el.classList.remove('is-pending-merge', 'is-instant');
@@ -1695,7 +1789,14 @@ export class YukilogGame2048 extends YukilogElement {
 
         if (boardBox && this.#vfx) {
           const center = this.#cellCenterInBoard(boardBox, merge.row, merge.col);
-          this.#vfx.spawnMergeBurst(center.cx, center.cy, merge.value, boardBox.cellSize, this.#comboStreak);
+          this.#vfx.spawnMergeBurst(
+            center.cx,
+            center.cy,
+            merge.value,
+            boardBox.cellSize,
+            this.#comboStreak,
+            simultaneous,
+          );
         }
       }
 
@@ -1743,19 +1844,25 @@ export class YukilogGame2048 extends YukilogElement {
 
   /* ==================== 棋盘几何坐标测量与微震动效（严禁 fill: 'both'） ==================== */
 
-  #measureBoardBox() {
+  #refreshBoardBoxCache() {
     const stage = this.$('#game-stage');
     const inner = this.$('#board-inner');
     const cells = this.$('#board-cells');
-    if (!stage || !inner || !cells) return null;
+    if (!stage || !inner || !cells) {
+      this.#cachedBoardBox = null;
+      return null;
+    }
 
     const stageRect = stage.getBoundingClientRect();
     const innerRect = inner.getBoundingClientRect();
-    if (innerRect.width <= 0 || innerRect.height <= 0) return null;
+    if (innerRect.width <= 0 || innerRect.height <= 0) {
+      this.#cachedBoardBox = null;
+      return null;
+    }
 
     const gap = parseFloat(getComputedStyle(cells).columnGap) || 8;
     const cellSize = (innerRect.width - (this.#boardSize - 1) * gap) / this.#boardSize;
-    return {
+    this.#cachedBoardBox = {
       x: innerRect.left - stageRect.left,
       y: innerRect.top - stageRect.top,
       w: innerRect.width,
@@ -1763,6 +1870,11 @@ export class YukilogGame2048 extends YukilogElement {
       gap,
       cellSize,
     };
+    return this.#cachedBoardBox;
+  }
+
+  #measureBoardBox() {
+    return this.#cachedBoardBox || this.#refreshBoardBoxCache();
   }
 
   #cellCenterInBoard(box, row, col) {
@@ -1781,6 +1893,8 @@ export class YukilogGame2048 extends YukilogElement {
   }
 
   #bumpBoard(direction, strength = 1) {
+    // 移动端禁用整盘 64 格大阴影外壳动画，改由轻量边界光弧反馈防掉帧
+    if (this.#vfx?.compact || isCompactPerfViewport()) return;
     const shell = this.$('#board-shell');
     if (!shell || typeof shell.animate !== 'function') return;
     const px = 4 * clamp(strength, 0.5, 1.3);
@@ -1798,6 +1912,7 @@ export class YukilogGame2048 extends YukilogElement {
   }
 
   #shakeBoard(intensity = 1) {
+    if (this.#vfx?.compact || isCompactPerfViewport()) return;
     const shell = this.$('#board-shell');
     if (!shell || typeof shell.animate !== 'function') return;
     const a = 2.5 * clamp(intensity, 0.8, 1.5);
@@ -1846,6 +1961,8 @@ export class YukilogGame2048 extends YukilogElement {
       }
       cellsEl.replaceChildren(frag);
     }
+    this.#cachedBoardBox = null;
+    requestAnimationFrame(() => this.#refreshBoardBoxCache());
   }
 
   #createTileDom(tile, { instant = false, pendingClass = '' } = {}) {
@@ -1971,6 +2088,17 @@ export class YukilogGame2048 extends YukilogElement {
       fillEl.style.width = `${pct.toFixed(1)}%`;
     }
 
+    const canUndo = Boolean(this.#undoSnapshot);
+    const mobileUndoBtn = this.$('#btn-mobile-undo');
+    const mobileUndoLabel = this.$('#btn-mobile-undo-label');
+    if (mobileUndoBtn) {
+      mobileUndoBtn.disabled = !canUndo;
+      mobileUndoBtn.setAttribute('aria-label', canUndo ? c.mobileUndoBtn : c.mobileUndoEmpty);
+    }
+    if (mobileUndoLabel) {
+      mobileUndoLabel.textContent = canUndo ? c.mobileUndoBtn : c.mobileUndoEmpty;
+    }
+
     // 连绽热度徽章
     const comboEl = this.$('#combo-badge');
     if (comboEl) {
@@ -2048,10 +2176,11 @@ export class YukilogGame2048 extends YukilogElement {
   #syncAudioButton() {
     const c = ARCADE_2048_COPY;
     const muted = this.#audio.muted;
-    const btn = this.$('#btn-audio');
-    if (btn) {
+    const tip = muted ? c.audioOffTip : c.audioOnTip;
+    for (const id of ['#btn-audio', '#btn-mobile-audio']) {
+      const btn = this.$(id);
+      if (!btn) continue;
       btn.classList.toggle('is-muted', muted);
-      const tip = muted ? c.audioOffTip : c.audioOnTip;
       btn.setAttribute('data-tip', tip);
       btn.setAttribute('aria-label', tip);
       btn.setAttribute('aria-pressed', muted ? 'true' : 'false');
@@ -2218,6 +2347,45 @@ export class YukilogGame2048 extends YukilogElement {
 
         <p class="board-legend">${c.controlsLegend}</p>
 
+        <div class="mobile-thumb-dock" id="mobile-thumb-dock" role="toolbar" aria-label="${c.mobileUndoBtn}">
+          <yukilog-button
+            id="btn-mobile-undo"
+            class="thumb-undo-btn"
+            tone="primary"
+            size="md"
+            pill
+            full
+            disabled
+          >
+            <yukilog-icon name="undo" size="16"></yukilog-icon>
+            <span id="btn-mobile-undo-label">${c.mobileUndoEmpty}</span>
+          </yukilog-button>
+
+          <div class="thumb-side-group">
+            <yukilog-button
+              id="btn-mobile-audio"
+              size="md"
+              tone="secondary"
+              icon
+              pill
+              aria-label="${c.audioOnTip}"
+              aria-pressed="false"
+            >
+              <yukilog-icon name="music" size="16"></yukilog-icon>
+            </yukilog-button>
+            <yukilog-button
+              id="btn-mobile-restart"
+              size="md"
+              tone="secondary"
+              icon
+              pill
+              aria-label="${c.mobileRestartLabel}"
+            >
+              <yukilog-icon name="refresh" size="16"></yukilog-icon>
+            </yukilog-button>
+          </div>
+        </div>
+
         <canvas class="vfx-canvas" id="vfx-canvas" aria-hidden="true"></canvas>
       </div>
     `;
@@ -2247,6 +2415,7 @@ export class YukilogGame2048 extends YukilogElement {
         const rect = stageEl.getBoundingClientRect();
         if (rect.width > 0 && rect.height > 0) {
           this.#vfx?.resize(rect.width, rect.height);
+          this.#refreshBoardBoxCache();
         }
       };
       syncSize();
@@ -2274,7 +2443,7 @@ export class YukilogGame2048 extends YukilogElement {
       );
     }
 
-    // 4. 绑定静音按钮与终局按钮
+    // 4. 绑定静音按钮、移动端单手拇指栏与终局按钮
     const audioBtn = this.$('#btn-audio');
     audioBtn?.addEventListener(
       'click',
@@ -2282,6 +2451,23 @@ export class YukilogGame2048 extends YukilogElement {
         this.#toggleMute();
         audioBtn.blur();
       },
+      opts,
+    );
+
+    const mobileAudioBtn = this.$('#btn-mobile-audio');
+    mobileAudioBtn?.addEventListener(
+      'click',
+      () => {
+        this.#toggleMute();
+        mobileAudioBtn.blur();
+      },
+      opts,
+    );
+
+    this.$('#btn-mobile-undo')?.addEventListener('click', () => this.undo(), opts);
+    this.$('#btn-mobile-restart')?.addEventListener(
+      'click',
+      () => this.emit('arcade-request-restart'),
       opts,
     );
 

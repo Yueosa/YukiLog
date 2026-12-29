@@ -23,6 +23,7 @@ import { parseQuery } from '../../shared/core/router.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
 import { toast } from '../../shared/components/toast.js';
+import { confirmModal } from '../../shared/components/confirm-modal.js';
 import { publicApi } from '../api/client.js';
 import { ARCADE_GAMES, findArcadeGame, formatArcadeNumber } from './registry.js';
 import {
@@ -80,6 +81,9 @@ export class YukilogArcadeHub extends YukilogElement {
   #activeGameEl = null;
   #activeState = null;
   #renderedMetricKeys = '';
+  #restartConfirmOpen = false;
+  #mobileQuery = null;
+  #isMobileDevice = false;
 
   #lbGame = null;
   #lbVariant = '';
@@ -104,6 +108,18 @@ export class YukilogArcadeHub extends YukilogElement {
 
   onConnect() {
     this.#nickname = getArcadePrefs().nickname || '';
+    if (typeof window.matchMedia === 'function') {
+      this.#mobileQuery = window.matchMedia('(max-width: 760px), (pointer: coarse)');
+      this.#isMobileDevice = this.#mobileQuery.matches;
+      this.#mobileQuery.addEventListener(
+        'change',
+        (event) => {
+          this.#isMobileDevice = event.matches;
+          this.#renderPlayableGrid();
+        },
+        { signal: this.signal },
+      );
+    }
     this.#syncDocumentTitle();
     window.addEventListener('keydown', this.#onKeyDown, { signal: this.signal });
     window.addEventListener('pagehide', this.#onPageHide, { signal: this.signal });
@@ -145,10 +161,10 @@ export class YukilogArcadeHub extends YukilogElement {
     const drawerOpen = Boolean(this.$('#arcade-lb-drawer')?.open);
     const guideOpen = Boolean(this.$('#arcade-guide-drawer')?.open);
     const saveOpen = Boolean(this.$('#arcade-save-modal')?.open);
-    this.#activeGameEl.paused = drawerOpen || guideOpen || saveOpen;
+    this.#activeGameEl.paused = drawerOpen || guideOpen || saveOpen || this.#restartConfirmOpen;
   }
 
-  #visibleGames() {
+  #allEnabledGames() {
     if (!this.#catalogLoaded) return ARCADE_GAMES;
     const list = [];
     for (const id of this.#catalogOrder) {
@@ -156,6 +172,59 @@ export class YukilogArcadeHub extends YukilogElement {
       if (spec) list.push(spec);
     }
     return list;
+  }
+
+  #visibleGames() {
+    const enabled = this.#allEnabledGames();
+    if (!this.#isMobileDevice) return enabled;
+    return enabled.filter((game) => game.mobileSupported !== false);
+  }
+
+  #hasActiveRunProgress() {
+    const st = this.#activeState;
+    if (!st) return false;
+    if (Number(st.score) > 0) return true;
+    if (Number(st.meta?.moves || 0) > 0) return true;
+    if (Number(st.meta?.steps || 0) > 0) return true;
+    if (Number(st.meta?.wave || 0) > 1) return true;
+    if (Number(st.meta?.defeated || 0) > 0) return true;
+    return false;
+  }
+
+  async #requestRestartGame() {
+    if (!this.#cinemaActive || !this.#activeGame || !this.#activeGameEl) return;
+    if (this.#restartConfirmOpen) return;
+
+    const game = this.#activeGame;
+    const hasProgress = this.#hasActiveRunProgress();
+    if (!hasProgress) {
+      this.#activeGameEl.restart?.();
+      return;
+    }
+
+    const c = PUBLIC_COPY.arcade;
+    const summary =
+      this.#activeState && typeof game.formatRunSummary === 'function'
+        ? game.formatRunSummary(this.#activeState)
+        : '';
+
+    this.#restartConfirmOpen = true;
+    this.#syncPausedState();
+    try {
+      const confirmed = await confirmModal({
+        title: c.restartConfirmTitle,
+        message: c.restartConfirmMessage(game.title, summary),
+        detail: c.restartConfirmDetail,
+        confirmText: c.restartConfirmBtn,
+        tone: 'danger',
+      });
+      if (confirmed && this.#cinemaActive && this.#activeGame?.id === game.id) {
+        this.#activeGameEl?.restart?.();
+      }
+    } finally {
+      this.#restartConfirmOpen = false;
+      this.#syncPausedState();
+    }
   }
 
   #syncCinemaGuideButton() {
@@ -257,6 +326,10 @@ export class YukilogArcadeHub extends YukilogElement {
       toast.info(PUBLIC_COPY.arcade.gameDisabledToast);
       return;
     }
+    if (this.#isMobileDevice && game.mobileSupported === false) {
+      toast.info(PUBLIC_COPY.arcade.mobileDesktopOnlyToast(game.title));
+      return;
+    }
     if (variant) setLastVariant(game.id, variant);
     if (this.#cinemaActive && this.#activeGame?.id === game.id) {
       const saved = getPreferredGameSave(game.id);
@@ -326,17 +399,19 @@ export class YukilogArcadeHub extends YukilogElement {
       if (this.$('#arcade-lb-drawer')?.open && this.#lbGame) {
         this.#syncLeaderboardVariants();
       }
-      // 处理 URL 直达深链（避免下架游戏被强制打开）
+      // 处理 URL 直达深链（避免下架游戏或移动端不支持的桌面游戏被强制打开）
       if (this.#pendingDeepLink && !this.#cinemaActive) {
         const { game, variant } = this.#pendingDeepLink;
         this.#pendingDeepLink = null;
-        if (!this.#catalogLoaded || this.#catalogById.has(game.id)) {
+        if (this.#catalogLoaded && !this.#catalogById.has(game.id)) {
+          toast.info(PUBLIC_COPY.arcade.gameDisabledToast);
+        } else if (this.#isMobileDevice && game.mobileSupported === false) {
+          toast.info(PUBLIC_COPY.arcade.mobileDesktopOnlyToast(game.title));
+        } else {
           if (variant && game.variants?.some((v) => v.value === variant)) {
             setLastVariant(game.id, variant);
           }
           void this.#enterCinema(game, { immediate: true });
-        } else {
-          toast.info(PUBLIC_COPY.arcade.gameDisabledToast);
         }
       }
     }
@@ -460,9 +535,18 @@ export class YukilogArcadeHub extends YukilogElement {
     const host = this.$('#playable-grid');
     if (!host) return;
     const c = PUBLIC_COPY.arcade;
+    const enabledGames = this.#allEnabledGames();
     const games = this.#visibleGames();
+    const hiddenDesktopCount = Math.max(0, enabledGames.length - games.length);
     const headStat = this.$('#head-games-stat');
     if (headStat) headStat.textContent = c.totalGamesStat(games.length);
+    const mobileNote = this.$('#arcade-mobile-note');
+    if (mobileNote) {
+      mobileNote.hidden = hiddenDesktopCount === 0;
+      if (hiddenDesktopCount > 0) {
+        mobileNote.textContent = c.mobileDesktopOnlyNote(hiddenDesktopCount);
+      }
+    }
 
     if (games.length === 0) {
       host.classList.add('is-single');
@@ -706,7 +790,10 @@ export class YukilogArcadeHub extends YukilogElement {
       const metricsHost = this.$('#cinema-metrics');
       metricsHost?.replaceChildren();
 
-      if (stage) stage.hidden = false;
+      if (stage) {
+        stage.dataset.mobileDock = game.hasMobileThumbDock ? 'true' : 'false';
+        stage.hidden = false;
+      }
       this.#syncCinemaGuideButton();
 
       await this.#mountGamePlugin(game, seq, moduleReady);
@@ -1352,6 +1439,7 @@ export class YukilogArcadeHub extends YukilogElement {
 
         <section class="arcade-stage">
           <div class="arcade-grid ${ARCADE_GAMES.length === 1 ? 'is-single' : ''}" id="playable-grid"></div>
+          <p class="arcade-mobile-note" id="arcade-mobile-note" hidden></p>
           <div class="arcade-pager-host" id="arcade-pager-host"></div>
         </section>
       </main>
@@ -1526,7 +1614,7 @@ export class YukilogArcadeHub extends YukilogElement {
     this.$('#btn-exit-cinema')?.addEventListener('click', () => this.#exitCinema(), opts);
     this.$('#btn-esc-cinema')?.addEventListener('click', () => this.#exitCinema(), opts);
     this.$('#btn-game-undo')?.addEventListener('click', () => this.#activeGameEl?.undo?.(), opts);
-    this.$('#btn-game-restart')?.addEventListener('click', () => this.#activeGameEl?.restart?.(), opts);
+    this.$('#btn-game-restart')?.addEventListener('click', () => void this.#requestRestartGame(), opts);
     this.$('#btn-open-lb')?.addEventListener('click', () => {
       if (this.#activeGame) this.#openLeaderboard(this.#activeGame);
     }, opts);
@@ -1564,6 +1652,11 @@ export class YukilogArcadeHub extends YukilogElement {
             });
           }
         },
+        opts,
+      );
+      cinemaBody.addEventListener(
+        'arcade-request-restart',
+        () => void this.#requestRestartGame(),
         opts,
       );
     }
@@ -1644,13 +1737,15 @@ export class YukilogArcadeHub extends YukilogElement {
     const requestedVariant = query.get('variant') || '';
     if (requestedGame && !this.#cinemaActive) {
       if (this.#catalogLoaded) {
-        if (this.#catalogById.has(requestedGame.id)) {
+        if (!this.#catalogById.has(requestedGame.id)) {
+          toast.info(PUBLIC_COPY.arcade.gameDisabledToast);
+        } else if (this.#isMobileDevice && requestedGame.mobileSupported === false) {
+          toast.info(PUBLIC_COPY.arcade.mobileDesktopOnlyToast(requestedGame.title));
+        } else {
           if (requestedVariant && requestedGame.variants?.some((v) => v.value === requestedVariant)) {
             setLastVariant(requestedGame.id, requestedVariant);
           }
           void this.#enterCinema(requestedGame, { immediate: true });
-        } else {
-          toast.info(PUBLIC_COPY.arcade.gameDisabledToast);
         }
       } else {
         this.#pendingDeepLink = { game: requestedGame, variant: requestedVariant };

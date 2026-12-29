@@ -69,6 +69,8 @@ export const ARCADE_GAMES = Object.freeze([
     variantLabel: copy2048.variantLabel,
     elementTag: 'yukilog-game-2048',
     supportsUndo: true,
+    mobileSupported: true,
+    hasMobileThumbDock: true,
     loader: () => import('./games/sakura-2048.js'),
     variantDisplayName(variant) {
       return variant === '4x4' ? copy2048.variant4x4Label : copy2048.variant8x8Label;
@@ -117,6 +119,7 @@ export const ARCADE_GAMES = Object.freeze([
     variantLabel: copy2099.variantLabel,
     elementTag: 'yukilog-game-2099',
     supportsUndo: false,
+    mobileSupported: false,
     loader: () => import('./games/sakura-2099/sakura-2099.js'),
     variantDisplayName() {
       return copy2099.variantLabel;
@@ -176,6 +179,7 @@ export const ARCADE_GAMES = Object.freeze([
     variantLabel: copy1999.modes.map((m) => (m.value === 'expert' ? '深渊' : '标准')).join(' / '),
     elementTag: 'yukilog-game-1999',
     supportsUndo: false,
+    mobileSupported: false,
     loader: () => import('./games/sakura-1999/sakura-1999.js'),
     variantDisplayName(variant) {
       const m = copy1999.modes.find((item) => item.value === variant);
@@ -233,6 +237,7 @@ export const ARCADE_GAMES = Object.freeze([
     variantLabel: '极客 / 星夜',
     elementTag: 'yukilog-game-2002',
     supportsUndo: false,
+    mobileSupported: false,
     loader: () => import('./games/sakura-2002/sakura-2002.js'),
     variantDisplayName(variant) {
       return copy2002.variants[variant]?.label || copy2002.variants.geek.label;
@@ -298,6 +303,7 @@ export const ARCADE_GAMES = Object.freeze([
     variantLabel: copy2067.variantLabel,
     elementTag: 'yukilog-game-2067',
     supportsUndo: false,
+    mobileSupported: true,
     loader: () => import('./games/sakura-2067/sakura-2067.js'),
     variantDisplayName() {
       return copy2067.variantLabel;

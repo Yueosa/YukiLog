@@ -212,11 +212,12 @@ export class SynthAudio2048 {
    * - 按合并后数值从低到高排序，单步多消严格 25ms 错峰逐音绽放；
    * - 随连绽次数（comboStreak）整体轻盈升调，高阶方块叠加八度晶铃泛音。
    */
-  playMerges(mergedValues, comboStreak = 1, baseDelaySec = 0.035) {
+  playMerges(mergedValues, comboStreak = 1, baseDelaySec = 0.035, { compact = false } = {}) {
     if (!Array.isArray(mergedValues) || !mergedValues.length) return;
-    if (!this.#canPlay('merge', 40)) return;
+    if (!this.#canPlay('merge', compact ? 55 : 40)) return;
 
-    const sorted = [...mergedValues].sort((a, b) => a - b).slice(0, MAX_ARPEGGIO_NOTES);
+    const maxNotes = compact ? 4 : MAX_ARPEGGIO_NOTES;
+    const sorted = [...mergedValues].sort((a, b) => a - b).slice(0, maxNotes);
     const comboLift = Math.min(4, Math.max(0, comboStreak - 1));
 
     sorted.forEach((val, idx) => {
@@ -228,7 +229,7 @@ export class SynthAudio2048 {
       const freq = PENTATONIC_HZ[scaleIdx];
       const delay = baseDelaySec + idx * ARPEGGIO_STEP_SEC;
       const isBig = val >= 256;
-      const dur = isBig ? 0.28 : val >= 64 ? 0.21 : 0.16;
+      const dur = isBig ? 0.26 : val >= 64 ? 0.2 : 0.15;
       const gain = isBig ? 0.052 : val >= 64 ? 0.044 : 0.036;
 
       // 主音：通透琉璃钟（sine）
@@ -242,7 +243,9 @@ export class SynthAudio2048 {
         delay,
       });
 
-      // 泛音：高八度清亮风铃（triangle）
+      if (compact) return;
+
+      // 泛音：高八度清亮风铃（triangle，桌面端保留完整和声层）
       this.#tone({
         type: 'triangle',
         freqStart: freq * 2,

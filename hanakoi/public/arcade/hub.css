@@ -77,6 +77,22 @@
   display: none;
 }
 
+.arcade-mobile-note {
+  margin: 0;
+  padding: var(--yk-space-2-5) var(--yk-space-4);
+  border: 1px dashed var(--yk-color-border-strong);
+  border-radius: var(--yk-radius-md);
+  background: var(--yk-color-surface-subtle);
+  color: var(--yk-color-ink-muted);
+  font-size: var(--yk-text-xs);
+  line-height: var(--yk-leading-normal);
+  text-align: center;
+}
+
+.arcade-mobile-note[hidden] {
+  display: none;
+}
+
 /* 宽屏与竖屏平板（2×2 双列态）统一锁定 100dvh 一屏展示，与 <=820px 单列断点无缝衔接 */
 @media (min-width: 821px) and (min-height: 680px) {
   .lobby-shell {
@@ -849,6 +865,7 @@
   border-radius: var(--yk-radius-pill);
   background: color-mix(in srgb, var(--yk-color-white) 7%, var(--yk-color-hero-bg-top));
   box-shadow: inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 10%, transparent);
+  white-space: nowrap;
 }
 
 .hud-metric.tone-primary {
@@ -865,6 +882,7 @@
   font-size: var(--yk-text-sm);
   font-weight: 600;
   color: color-mix(in srgb, var(--yk-color-ink-inverse) 76%, transparent);
+  white-space: nowrap;
 }
 
 .hud-metric-value {
@@ -874,6 +892,7 @@
   font-variant-numeric: tabular-nums;
   color: var(--yk-color-ink-inverse);
   line-height: 1;
+  white-space: nowrap;
 }
 
 .hud-metric.tone-primary .hud-metric-value {
@@ -1189,28 +1208,89 @@
 
 @media (max-width: 760px) {
   .lobby-shell {
-    width: calc(100% - var(--yk-space-8));
-    padding: calc(var(--yk-nav-height) + var(--yk-space-3)) 0 var(--yk-space-12);
-    gap: var(--yk-space-5);
+    width: calc(100% - var(--yk-space-6));
+    padding: calc(var(--yk-nav-height) + var(--yk-space-2)) 0 calc(var(--yk-space-12) + env(safe-area-inset-bottom));
+    gap: var(--yk-space-4);
+  }
+
+  .arcade-grid {
+    gap: var(--yk-space-3-5);
   }
 
   .arcade-poster {
-    min-height: 224px;
-    padding: var(--yk-space-3);
+    min-height: 236px;
+    padding: var(--yk-space-3-5);
+    gap: var(--yk-space-4);
+  }
+
+  .arcade-grid:not(.is-single) .arcade-poster,
+  .arcade-grid.is-single .arcade-poster {
+    aspect-ratio: auto;
   }
 
   .poster-top {
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: var(--yk-space-2);
+  }
+
+  /* 移动端顶栏精简为「类型 + 有存档」+ 右侧单行榜首，绝不折两行遮挡角色原画 */
+  .cover-chip.is-mono {
+    display: none;
+  }
+
+  .cover-chip {
+    padding: var(--yk-space-1) var(--yk-space-2-5);
+    font-size: var(--yk-text-2xs);
   }
 
   .poster-record {
-    max-width: 100%;
+    max-width: 64%;
+    padding: var(--yk-space-1) var(--yk-space-2-5);
+  }
+
+  .record-main {
+    font-size: var(--yk-text-xs);
+  }
+
+  .record-count {
+    display: none;
+  }
+
+  .game-icon-chip {
+    width: 30px;
+    height: 30px;
+  }
+
+  .game-title {
+    font-size: var(--yk-text-xl);
+  }
+
+  .game-subtitle {
+    font-size: var(--yk-text-sm);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .arcade-actions {
+    width: 100%;
+    justify-content: flex-end;
+    gap: var(--yk-space-2);
+  }
+
+  .arcade-actions .poster-btn-lb,
+  .arcade-actions .poster-btn-play {
+    flex: 1 1 0;
   }
 
   .cinema-bar {
     grid-template-columns: 1fr auto;
     grid-template-rows: auto auto;
+    min-height: 0;
     gap: var(--yk-space-1-5) var(--yk-space-2);
+    padding: calc(var(--yk-space-2) + env(safe-area-inset-top)) var(--yk-space-3) var(--yk-space-2);
   }
 
   .cinema-left {
@@ -1221,13 +1301,20 @@
   .cinema-right {
     grid-column: 2;
     grid-row: 1;
+    gap: var(--yk-space-1);
+  }
+
+  /* 拥有底部单手拇指栏的游戏（如 2048）隐藏顶栏撤回/重开，彻底消除顶部误触与双手指操作 */
+  .cinema-stage[data-mobile-dock='true'] #btn-game-undo,
+  .cinema-stage[data-mobile-dock='true'] #btn-game-restart {
+    display: none;
   }
 
   .cinema-metrics {
     grid-column: 1 / -1;
     grid-row: 2;
     width: 100%;
-    justify-content: center;
+    justify-content: space-between;
     gap: var(--yk-space-1-5);
   }
 
@@ -1237,11 +1324,23 @@
   }
 
   .hud-metric {
-    padding: var(--yk-space-1) var(--yk-space-2-5);
+    flex: 1 1 0;
+    min-width: 0;
+    justify-content: center;
+    padding: var(--yk-space-1) var(--yk-space-2);
+    gap: var(--yk-space-1);
+  }
+
+  .hud-metric-label {
+    font-size: var(--yk-text-2xs);
   }
 
   .hud-metric-value {
     font-size: var(--yk-text-sm);
+  }
+
+  .cinema-body {
+    padding: var(--yk-space-2);
   }
 
   .submit-row {

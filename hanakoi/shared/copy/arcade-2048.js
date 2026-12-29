@@ -38,6 +38,11 @@ export const ARCADE_2048_COPY = Object.freeze({
   milestoneBanner: (_tierName, val) => `合成 ${val}！`,
 
   controlsLegend: '方向键 / WASD / 触控滑动 · Z 撤回 · M 静音',
+  mobileUndoBtn: '撤回一步',
+  mobileUndoEmpty: '暂无撤回',
+  mobileRestartLabel: '重开',
+  mobileAudioOn: '音效',
+  mobileAudioOff: '静音',
 
   gameOverTitle: '没有可移动的格子了',
   gameOverSubtitle: (variantLabel, score) => `${variantLabel} 棋盘 · 得分 ${score}`,

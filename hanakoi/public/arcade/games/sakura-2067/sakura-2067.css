@@ -135,7 +135,7 @@
 /* ===== 星空中央本地实时时钟 ===== */
 .sky-center {
   position: absolute;
-  top: clamp(46px, 7.5%, 74px);
+  top: clamp(var(--yk-space-12), 7.5%, calc(var(--yk-space-16) + var(--yk-space-2-5)));
   left: var(--yk-space-4);
   right: var(--yk-space-4);
   z-index: calc(var(--yk-z-base) + 1);
@@ -474,15 +474,23 @@
     top: var(--yk-space-2);
     left: var(--yk-space-2-5);
     right: var(--yk-space-2-5);
+    flex-wrap: wrap;
+    gap: var(--yk-space-1-5);
   }
 
   .sky-center {
-    top: 90px;
+    top: calc(var(--yk-space-16) + var(--yk-space-6));
   }
 
   .stage-bottom {
-    bottom: var(--yk-space-3);
+    bottom: calc(var(--yk-space-3) + env(safe-area-inset-bottom));
     left: var(--yk-space-2-5);
     right: var(--yk-space-2-5);
+  }
+
+  .space-keycap {
+    width: min(100%, 300px);
+    min-width: 0;
+    min-height: 48px;
   }
 }
