@@ -55,6 +55,16 @@ export class YukilogEditor extends YukilogElement {
   #resizeObserver = null;
   #skipInitialCursorHead = null;
   #internalEdit = false;
+  #lastCursorLine = 1;
+  #lastCursorCol = 1;
+
+  get view() {
+    return this.#instance?.view || null;
+  }
+
+  get scrollDOM() {
+    return this.#instance?.view?.scrollDOM || null;
+  }
 
   get value() {
     return this.#instance ? this.#instance.value : this.#value;
@@ -231,6 +241,28 @@ export class YukilogEditor extends YukilogElement {
       focusFrac,
       ratio,
     };
+  }
+
+  /** 读取当前光标所在的 1-based 行号与列号。 */
+  getCursorPosition() {
+    const view = this.#instance?.view;
+    if (!view) return { line: 1, col: 1 };
+    const head = view.state.selection.main.head;
+    const lineObj = view.state.doc.lineAt(head);
+    return {
+      line: lineObj.number,
+      col: head - lineObj.from + 1,
+    };
+  }
+
+  #emitCursorIfChanged(force = false) {
+    const view = this.#instance?.view;
+    if (!view) return;
+    const pos = this.getCursorPosition();
+    if (!force && pos.line === this.#lastCursorLine && pos.col === this.#lastCursorCol) return;
+    this.#lastCursorLine = pos.line;
+    this.#lastCursorCol = pos.col;
+    this.emit('cursor-change', pos);
   }
 
   /** 读取当前编辑区纵向滚动比例（0–1），用于写作 → 预览滚动定位回退。 */
@@ -472,6 +504,7 @@ export class YukilogEditor extends YukilogElement {
         }
         this.emit('input', { value: next });
         this.emit('change', { value: next });
+        this.#emitCursorIfChanged();
         if (this.#marks.length) {
           this.#scheduleOverlayRender();
           requestAnimationFrame(() => this.#dismissMarksTouchedByCursor());
@@ -482,18 +515,25 @@ export class YukilogEditor extends YukilogElement {
     const view = this.#instance?.view;
     if (view) {
       const opts = { signal: this.signal };
-      view.scrollDOM.addEventListener('scroll', () => this.#scheduleOverlayRender(), {
-        passive: true,
-        signal: this.signal,
-      });
+      view.scrollDOM.addEventListener(
+        'scroll',
+        () => {
+          this.#scheduleOverlayRender();
+          this.emit('editor-scroll');
+        },
+        { passive: true, signal: this.signal },
+      );
       const checkCursorSoon = () => {
-        if (!this.#marks.length) return;
-        requestAnimationFrame(() => this.#dismissMarksTouchedByCursor());
+        requestAnimationFrame(() => {
+          if (this.#marks.length) this.#dismissMarksTouchedByCursor();
+          if (view.hasFocus) this.#emitCursorIfChanged();
+        });
       };
       view.dom.addEventListener('keyup', checkCursorSoon, opts);
       view.dom.addEventListener('pointerup', checkCursorSoon, opts);
       view.dom.addEventListener('click', checkCursorSoon, opts);
       document.addEventListener('selectionchange', checkCursorSoon, opts);
+      this.#emitCursorIfChanged(true);
 
       if (typeof ResizeObserver === 'function') {
         this.#resizeObserver = new ResizeObserver(() => {

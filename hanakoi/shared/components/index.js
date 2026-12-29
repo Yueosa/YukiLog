@@ -8,6 +8,7 @@ import './tag-input.js';
 import './tabs.js';
 import './prose.js';
 import './editor.js';
+import './punctuation-modal.js';
 import './media-picker.js';
 import './focal-picker.js';
 

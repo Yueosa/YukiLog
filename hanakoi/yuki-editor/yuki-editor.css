@@ -1,0 +1,514 @@
+/* ===== YukiEditor（<yuki-editor>）解耦双栏写作工作台样式（100% 消费 tokens.css） ===== */
+
+:host {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 440px;
+  color: var(--yk-color-ink);
+  background: var(--yk-color-surface);
+  border: 1px solid var(--yk-color-border);
+  border-radius: var(--yk-radius-card);
+  overflow: hidden;
+  box-shadow: var(--yk-shadow-xs);
+}
+
+:host([immersive]) {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* 普通模式内嵌画布（chromeless）：隐藏自身顶栏与底栏，还原原版 7:3 左栏圆角卡片质感 */
+:host([chromeless]) .ye-toolbar,
+:host([chromeless]) .ye-statusbar {
+  display: none;
+}
+
+:host([chromeless]) .ye-preview-pane {
+  padding: var(--yk-space-6);
+}
+
+.is-hidden {
+  display: none !important;
+}
+
+.ye-shell {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ===== 44px 紧凑顶栏 ===== */
+.ye-toolbar {
+  flex: none;
+  position: relative;
+  z-index: var(--yk-z-sticky);
+  min-height: 44px;
+  padding: var(--yk-space-1-5) var(--yk-space-3);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--yk-space-2);
+  border-bottom: 1px solid var(--yk-color-border);
+  background: color-mix(in srgb, var(--yk-color-surface) 92%, var(--yk-color-surface-subtle));
+}
+
+.ye-toolbar-left {
+  display: flex;
+  align-items: center;
+  gap: var(--yk-space-2);
+  min-width: 0;
+  justify-self: start;
+}
+
+.ye-toolbar-center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  justify-self: center;
+}
+
+.ye-toolbar-right {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--yk-space-1-5);
+  min-width: 0;
+  justify-self: end;
+}
+
+.ye-banner-slot {
+  flex: none;
+}
+
+/* ===== 双轴自适应工作区（横屏左右分栏 · 竖屏上下分栏 · 单栏无损叠放） ===== */
+.ye-workspace {
+  flex: 1 1 auto;
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  background: var(--yk-color-page);
+}
+
+.ye-workspace[data-mode='split'][data-split-axis='horizontal'] {
+  grid-template-columns: minmax(250px, var(--ye-split-h, 40%)) 10px minmax(280px, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.ye-workspace[data-mode='split'][data-split-axis='vertical'] {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(140px, var(--ye-split-v, 44%)) 10px minmax(150px, 1fr);
+}
+
+.ye-workspace:not([data-mode='split']) {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.ye-workspace:not([data-mode='split']) .ye-divider {
+  display: none;
+}
+
+/* 非活跃面板使用 visibility:hidden + inert 原位叠放，绝不 display:none 冲掉 CodeMirror 滚动与预览几何 */
+.ye-workspace > .pane-inactive {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* 左侧 / 上方源码编辑舱 */
+.ye-editor-pane {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--yk-color-surface);
+  outline: 2px dashed transparent;
+  outline-offset: -2px;
+  transition: outline-color var(--yk-dur-fast) var(--yk-ease-out);
+}
+
+.ye-editor-pane.is-dragover {
+  outline-color: var(--yk-color-primary-strong);
+  background: color-mix(in srgb, var(--yk-color-primary-soft) 35%, var(--yk-color-surface));
+}
+
+.ye-editor-pane yukilog-editor {
+  flex: 1 1 auto;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+/* 可拖拽分栏手柄 */
+.ye-divider {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+  user-select: none;
+  background: var(--yk-color-surface-subtle);
+  border-inline: 1px solid var(--yk-color-border);
+  cursor: col-resize;
+  transition:
+    background var(--yk-dur-fast) var(--yk-ease-out),
+    border-color var(--yk-dur-fast) var(--yk-ease-out);
+}
+
+.ye-workspace[data-split-axis='vertical'] .ye-divider {
+  border-inline: 0;
+  border-block: 1px solid var(--yk-color-border);
+  cursor: row-resize;
+}
+
+.ye-divider:hover,
+.ye-divider:focus-visible,
+.ye-divider.is-dragging {
+  background: var(--yk-color-primary-soft);
+  border-color: color-mix(in srgb, var(--yk-color-primary-strong) 45%, var(--yk-color-border));
+  outline: none;
+}
+
+.ye-divider-grip {
+  width: 3px;
+  height: 34px;
+  border-radius: var(--yk-radius-pill);
+  background: var(--yk-color-border-strong);
+  transition:
+    background var(--yk-dur-fast) var(--yk-ease-out),
+    transform var(--yk-dur-fast) var(--yk-ease-out);
+}
+
+.ye-workspace[data-split-axis='vertical'] .ye-divider-grip {
+  width: 34px;
+  height: 3px;
+}
+
+.ye-divider:hover .ye-divider-grip,
+.ye-divider.is-dragging .ye-divider-grip {
+  background: var(--yk-color-primary-strong);
+  transform: scale(1.08);
+}
+
+/* 右侧 / 下方实时三栏预览舱 */
+.ye-preview-pane {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--yk-color-border-strong) 72%, transparent) transparent;
+  padding: var(--yk-space-5) clamp(var(--yk-space-3), 1.4vw, var(--yk-space-6)) var(--yk-space-10);
+  background: var(--yk-color-surface);
+}
+
+.ye-preview-empty {
+  margin: var(--yk-space-8) 0;
+  color: var(--yk-color-ink-faint);
+  font-size: var(--yk-text-sm);
+  line-height: var(--yk-leading-normal);
+  text-align: center;
+}
+
+/* ===== 26px 底部精密状态栏 ===== */
+.ye-statusbar {
+  flex: none;
+  height: 26px;
+  min-height: 26px;
+  padding: 0 var(--yk-space-2-5);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--yk-space-2);
+  border-top: 1px solid var(--yk-color-border);
+  background: var(--yk-color-surface-subtle);
+  color: var(--yk-color-ink-muted);
+  font-size: var(--yk-text-2xs);
+  line-height: 1;
+  user-select: none;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.ye-statusbar::-webkit-scrollbar {
+  display: none;
+}
+
+.ye-status-left,
+.ye-status-right {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--yk-space-1-5);
+  white-space: nowrap;
+}
+
+.ye-mono {
+  font-family: var(--yk-font-mono);
+}
+
+.ye-status-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--yk-space-1);
+  padding: 0 var(--yk-space-1);
+  color: var(--yk-color-ink-muted);
+  white-space: nowrap;
+}
+
+.ye-status-sep {
+  width: 1px;
+  height: 11px;
+  background: var(--yk-color-border-strong);
+  flex: none;
+}
+
+.ye-status-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--yk-space-1);
+  height: 20px;
+  padding: 0 var(--yk-space-2);
+  border: 1px solid transparent;
+  border-radius: var(--yk-radius-pill);
+  background: transparent;
+  color: var(--yk-color-ink-muted);
+  font: inherit;
+  font-size: var(--yk-text-2xs);
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background var(--yk-dur-fast) var(--yk-ease-out),
+    color var(--yk-dur-fast) var(--yk-ease-out),
+    border-color var(--yk-dur-fast) var(--yk-ease-out);
+}
+
+.ye-status-btn:hover {
+  background: var(--yk-color-surface);
+  border-color: var(--yk-color-border);
+  color: var(--yk-color-ink);
+}
+
+.ye-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--yk-color-ink-faint);
+  flex: none;
+}
+
+/* 文章检查状态条摘要：无警告时常亮翡翠绿 */
+.ye-diag-btn.is-clean {
+  color: var(--yk-color-success);
+  background: color-mix(in srgb, var(--yk-color-success-soft) 72%, transparent);
+  border-color: color-mix(in srgb, var(--yk-color-success) 24%, transparent);
+}
+
+.ye-diag-btn.is-clean .ye-status-dot {
+  background: var(--yk-color-success);
+}
+
+.ye-diag-btn.is-clean:hover {
+  background: var(--yk-color-success-soft);
+  border-color: color-mix(in srgb, var(--yk-color-success) 42%, transparent);
+}
+
+.ye-diag-btn.is-warn {
+  color: var(--yk-color-warn);
+  background: color-mix(in srgb, var(--yk-color-warn-soft) 82%, transparent);
+  border-color: color-mix(in srgb, var(--yk-color-warn) 28%, transparent);
+}
+
+.ye-diag-btn.is-warn .ye-status-dot {
+  background: var(--yk-color-warn);
+}
+
+.ye-diag-btn.is-error {
+  color: var(--yk-color-danger);
+  background: color-mix(in srgb, var(--yk-color-danger-soft) 84%, transparent);
+  border-color: color-mix(in srgb, var(--yk-color-danger) 30%, transparent);
+}
+
+.ye-diag-btn.is-error .ye-status-dot {
+  background: var(--yk-color-danger);
+}
+
+.ye-diag-btn.is-pending {
+  color: var(--yk-color-ink-muted);
+}
+
+.ye-sync-btn.is-active {
+  color: var(--yk-color-primary-strong);
+}
+
+.ye-sync-btn.is-active .ye-status-dot {
+  background: var(--yk-color-primary-strong);
+}
+
+.ye-preview-state .ye-status-dot {
+  background: var(--yk-color-success);
+}
+
+.ye-preview-state.is-syncing {
+  color: var(--yk-color-primary-strong);
+}
+
+.ye-preview-state.is-syncing .ye-status-dot {
+  background: var(--yk-color-primary);
+}
+
+/* ===== 屏幕正中偏上快捷键速查浮窗（长按 Ctrl / ⌘ 或点状态栏呼出） ===== */
+.ye-shortcut-hud {
+  position: fixed;
+  z-index: calc(var(--yk-z-modal) + 12);
+  top: clamp(var(--yk-space-10), 13dvh, calc(var(--yk-space-16) * 2));
+  left: 50%;
+  translate: -50% 0;
+  width: min(440px, calc(100vw - var(--yk-space-6)));
+  padding: var(--yk-space-4) var(--yk-space-5);
+  border: 1px solid color-mix(in srgb, var(--yk-color-border-strong) 82%, transparent);
+  border-radius: var(--yk-radius-card);
+  background: color-mix(in srgb, var(--yk-color-surface) 94%, transparent);
+  backdrop-filter: blur(18px) saturate(1.25);
+  box-shadow: var(--yk-shadow-lg);
+  color: var(--yk-color-ink);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(-6px) scale(0.98);
+  transition:
+    opacity var(--yk-dur-fast) var(--yk-ease-out),
+    transform var(--yk-dur-fast) var(--yk-ease-out),
+    visibility var(--yk-dur-fast) linear;
+}
+
+.ye-shortcut-hud.is-open {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translateY(0) scale(1);
+}
+
+.ye-hud-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--yk-space-2);
+  padding-bottom: var(--yk-space-2-5);
+  margin-bottom: var(--yk-space-2-5);
+  border-bottom: 1px solid var(--yk-color-border);
+}
+
+.ye-hud-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--yk-space-2);
+  color: var(--yk-color-primary-strong);
+}
+
+.ye-hud-title {
+  font-family: var(--yk-font-serif);
+  font-size: var(--yk-text-md);
+  font-weight: 700;
+  color: var(--yk-color-ink);
+}
+
+.ye-hud-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--yk-space-1-5);
+}
+
+.ye-hud-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--yk-space-3);
+  padding: var(--yk-space-1-5) var(--yk-space-2);
+  border-radius: var(--yk-radius-sm);
+  background: var(--yk-color-surface-subtle);
+}
+
+.ye-hud-desc {
+  font-size: var(--yk-text-xs);
+  font-weight: 500;
+  color: var(--yk-color-ink);
+}
+
+.ye-hud-kbd {
+  flex: none;
+  padding: var(--yk-space-1) var(--yk-space-2);
+  border: 1px solid var(--yk-color-border-strong);
+  border-radius: var(--yk-radius-xs);
+  background: var(--yk-color-surface);
+  color: var(--yk-color-primary-strong);
+  font-family: var(--yk-font-mono);
+  font-size: var(--yk-text-2xs);
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  box-shadow: var(--yk-shadow-xs);
+}
+
+.ye-hud-hint {
+  margin: var(--yk-space-3) 0 0;
+  color: var(--yk-color-ink-faint);
+  font-size: var(--yk-text-2xs);
+  text-align: center;
+}
+
+/* ===== 响应式档位（基于容器实测宽度同步 data-width-tier，兼顾普通模式 1209px、竖屏平板与手机） ===== */
+.ye-shell[data-width-tier='md'] .ye-btn-text,
+.ye-shell[data-width-tier='sm'] .ye-btn-text {
+  display: none;
+}
+
+.ye-shell[data-width-tier='sm'] .ye-toolbar {
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: var(--yk-space-1-5) var(--yk-space-2-5);
+  row-gap: var(--yk-space-1-5);
+}
+
+.ye-shell[data-width-tier='sm'] .ye-toolbar-left {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.ye-shell[data-width-tier='sm'] .ye-toolbar-center {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: end;
+}
+
+.ye-shell[data-width-tier='sm'] .ye-toolbar-right {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  width: 100%;
+  justify-content: flex-end;
+  gap: var(--yk-space-1);
+}
+
+.ye-shell[data-width-tier='sm'] .ye-preview-pane {
+  padding: var(--yk-space-3-5) var(--yk-space-3-5) var(--yk-space-8);
+}
+
+.ye-shell[data-width-tier='sm'] #ye-cursor-pos,
+.ye-shell[data-width-tier='sm'] .ye-status-sep,
+.ye-shell[data-width-tier='sm'] #ye-preview-state,
+.ye-shell[data-width-tier='sm'] .ye-shortcuts-label {
+  display: none;
+}

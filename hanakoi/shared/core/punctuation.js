@@ -419,19 +419,32 @@ function isInSpans(spans, pos) {
   return false;
 }
 
+/** 预解析文档受保护语法区间与行首索引，供弹窗内切换方向/分组/空格开关时零重复开销复用。 */
+export function preparePunctuationDoc(text) {
+  const src = String(text ?? '');
+  if (!src) return { src: '', protectedSpans: [], lineStarts: [0] };
+  return {
+    src,
+    protectedSpans: findProtectedSpans(src),
+    lineStarts: buildLineIndex(src),
+  };
+}
+
 /** 扫描文档中符合条件的全角 ↔ 半角标点候选列表，供预览弹窗逐条勾选与批量应用。 */
 export function scanPunctuationConversions(
-  text,
+  textOrPrepared,
   { direction = 'to-full', enabledGroups = defaultEnabledGroups(direction), consumeSpaces = true } = {},
 ) {
-  const src = String(text ?? '');
+  const prepared =
+    textOrPrepared && typeof textOrPrepared === 'object' && typeof textOrPrepared.src === 'string'
+      ? textOrPrepared
+      : preparePunctuationDoc(textOrPrepared);
+  const { src, protectedSpans, lineStarts } = prepared;
   if (!src) return [];
 
   const groups = enabledGroups instanceof Set ? enabledGroups : new Set(enabledGroups || []);
   if (groups.size === 0) return [];
 
-  const protectedSpans = findProtectedSpans(src);
-  const lineStarts = buildLineIndex(src);
   const matches = [];
   let lastMatchEnd = 0;
 
@@ -454,12 +467,13 @@ export function scanPunctuationConversions(
     if (ch === '\n' && src[i + 1] === '\n') {
       doubleQuoteOpen = true;
       singleQuoteOpen = true;
+      continue;
     }
-    if (isInSpans(protectedSpans, i)) continue;
 
     if (direction === 'to-half') {
       const rule = FULL_TO_HALF_MAP[ch];
       if (!rule || !groups.has(rule.group)) continue;
+      if (isInSpans(protectedSpans, i)) continue;
       const loc = posToLineCol(lineStarts, i);
       const lineEnd = loc.lineEnd < 0 ? src.length : loc.lineEnd;
       matches.push({
@@ -477,7 +491,13 @@ export function scanPunctuationConversions(
       continue;
     }
 
-    // ===== 半角 → 全角（带中文上下文与技术符号保护） =====
+    // ===== 半角 → 全角：先 O(1) 过滤非候选字符，跳过 96%+ 普通文字的二分查找 =====
+    const isQuote = ch === '"' || ch === "'";
+    const staticRule = isQuote ? null : HALF_STATIC_MAP[ch];
+    if (!isQuote && !staticRule) continue;
+    if (isQuote ? !groups.has('quotes') : !groups.has(staticRule.group)) continue;
+    if (isInSpans(protectedSpans, i)) continue;
+
     const prev = i > 0 ? src[i - 1] : '';
     const next = i + 1 < src.length ? src[i + 1] : '';
     const loc = posToLineCol(lineStarts, i);

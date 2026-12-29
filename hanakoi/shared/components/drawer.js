@@ -8,6 +8,7 @@
 import { YukilogElement, defineElement, loadStyleSheet } from '../core/element.js';
 import { html } from '../core/html.js';
 import { COMMON_COPY } from '../copy/common.js';
+import { isImageViewerOpen } from './image-viewer.js';
 import './icon.js';
 
 const sheet = await loadStyleSheet(new URL('./drawer.css', import.meta.url));
@@ -52,6 +53,10 @@ export class YukilogDrawer extends YukilogElement {
     this.setAttribute('placement', normalized);
   }
 
+  get bodyElement() {
+    return this.$('.drawer-body');
+  }
+
   onConnect() {
     if (this.hasAttribute('heading')) {
       this.#title = this.getAttribute('heading') || '';
@@ -64,7 +69,15 @@ export class YukilogDrawer extends YukilogElement {
     window.addEventListener(
       'keydown',
       (event) => {
-        if (!this.open || event.key !== 'Escape') return;
+        if (!this.open || event.key !== 'Escape' || event.defaultPrevented) return;
+        if (
+          isImageViewerOpen() ||
+          document.querySelector(
+            'yukilog-modal[open], yukilog-confirm-modal[open], yukilog-dispatch-modal[open]',
+          )
+        ) {
+          return;
+        }
         event.preventDefault();
         this.close();
       },
