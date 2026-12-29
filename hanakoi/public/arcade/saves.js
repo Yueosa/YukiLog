@@ -83,6 +83,7 @@ function createEmptyStore() {
       nickname: '',
       muted: {},
       lastVariant: {},
+      powerSave: {},
     },
     games: {},
   };
@@ -572,7 +573,7 @@ export function validateGameSlot(gameId, raw) {
 }
 
 function sanitizePrefs(raw) {
-  const out = { nickname: '', muted: {}, lastVariant: {} };
+  const out = { nickname: '', muted: {}, lastVariant: {}, powerSave: {} };
   if (!isPlainObject(raw)) return out;
   if (typeof raw.nickname === 'string') {
     out.nickname = raw.nickname.trim().slice(0, 24);
@@ -588,6 +589,13 @@ function sanitizePrefs(raw) {
     for (const id of GAME_IDS) {
       if (typeof raw.lastVariant[id] === 'string' && raw.lastVariant[id].length <= 24) {
         out.lastVariant[id] = raw.lastVariant[id];
+      }
+    }
+  }
+  if (isPlainObject(raw.powerSave)) {
+    for (const id of GAME_IDS) {
+      if (typeof raw.powerSave[id] === 'boolean') {
+        out.powerSave[id] = raw.powerSave[id];
       }
     }
   }
@@ -698,6 +706,13 @@ export function patchArcadePrefs(patch) {
       }
     }
   }
+  if (isPlainObject(patch?.powerSave)) {
+    for (const [k, v] of Object.entries(patch.powerSave)) {
+      if (GAME_IDS.includes(k) && typeof v === 'boolean') {
+        store.prefs.powerSave[k] = v;
+      }
+    }
+  }
   saveArcadeStore(store);
   return store.prefs;
 }
@@ -708,6 +723,15 @@ export function getGameMuted(gameId) {
 
 export function setGameMuted(gameId, muted) {
   return patchArcadePrefs({ muted: { [gameId]: Boolean(muted) } });
+}
+
+export function getGamePowerSave(gameId, defaultValue = false) {
+  const saved = loadArcadeStore().prefs.powerSave?.[gameId];
+  return typeof saved === 'boolean' ? saved : Boolean(defaultValue);
+}
+
+export function setGamePowerSave(gameId, enabled) {
+  return patchArcadePrefs({ powerSave: { [gameId]: Boolean(enabled) } });
 }
 
 export function getLastVariant(gameId, fallback) {
@@ -933,7 +957,8 @@ export async function parseSaveInput(rawText) {
   const hasPrefs = Boolean(
     sanitized.prefs.nickname ||
       Object.keys(sanitized.prefs.muted).length > 0 ||
-      Object.keys(sanitized.prefs.lastVariant).length > 0,
+      Object.keys(sanitized.prefs.lastVariant).length > 0 ||
+      Object.keys(sanitized.prefs.powerSave).length > 0,
   );
 
   if (slots.length === 0 && !hasPrefs) {
@@ -1002,6 +1027,11 @@ export function applyImportedPayload(parsed, { mode = 'merge' } = {}) {
   for (const [gid, v] of Object.entries(incoming.prefs?.lastVariant || {})) {
     if (mode === 'replace' || !(gid in current.prefs.lastVariant)) {
       current.prefs.lastVariant[gid] = v;
+    }
+  }
+  for (const [gid, ps] of Object.entries(incoming.prefs?.powerSave || {})) {
+    if (mode === 'replace' || !(gid in current.prefs.powerSave)) {
+      current.prefs.powerSave[gid] = ps;
     }
   }
 

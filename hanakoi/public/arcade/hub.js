@@ -912,7 +912,10 @@ export class YukilogArcadeHub extends YukilogElement {
       body?.replaceChildren();
 
       const stage = this.$('#cinema-stage');
-      if (stage) stage.hidden = true;
+      if (stage) {
+        delete stage.dataset.powerSave;
+        stage.hidden = true;
+      }
 
       const lobby = this.$('.lobby-shell');
       if (lobby) {
@@ -960,6 +963,10 @@ export class YukilogArcadeHub extends YukilogElement {
 
   #syncCinemaHud(state) {
     const c = PUBLIC_COPY.arcade;
+    const stage = this.$('#cinema-stage');
+    if (stage) {
+      stage.dataset.powerSave = state.powerSave ? 'true' : 'false';
+    }
     const undoBtn = this.$('#btn-game-undo');
     if (undoBtn && this.#activeGame?.supportsUndo) {
       const canUndo = Boolean(state.canUndo);

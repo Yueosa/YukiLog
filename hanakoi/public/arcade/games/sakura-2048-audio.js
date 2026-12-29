@@ -27,29 +27,70 @@ const PENTATONIC_HZ = Object.freeze([
 
 const MAX_ARPEGGIO_NOTES = 8;
 const ARPEGGIO_STEP_SEC = 0.025;
+const IDLE_SUSPEND_MS = 1800;
 
 export class SynthAudio2048 {
   #ctx = null;
   #muted = false;
+  #powerSave = false;
   #lastPlay = new Map();
   #noiseBuffer = null;
+  #idleSuspendTimer = 0;
+
+  #onVisibility = () => {
+    if (document.hidden) this.#suspendNow();
+  };
+
+  constructor() {
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this.#onVisibility);
+    }
+  }
 
   get muted() {
     return this.#muted;
   }
 
+  get powerSave() {
+    return this.#powerSave;
+  }
+
   setMuted(next) {
     this.#muted = Boolean(next);
+    if (this.#muted) this.#suspendNow();
+  }
+
+  setPowerSave(next) {
+    this.#powerSave = Boolean(next);
+    if (this.#powerSave) this.#suspendNow();
   }
 
   toggleMuted() {
     this.#muted = !this.#muted;
-    if (!this.#muted) this.unlock();
+    if (this.#muted) this.#suspendNow();
+    else if (!this.#powerSave) this.unlock();
     return this.#muted;
   }
 
+  #suspendNow() {
+    clearTimeout(this.#idleSuspendTimer);
+    this.#idleSuspendTimer = 0;
+    if (this.#ctx && this.#ctx.state === 'running' && typeof this.#ctx.suspend === 'function') {
+      void this.#ctx.suspend().catch(() => {});
+    }
+  }
+
+  #scheduleIdleSuspend(tailMs = 0) {
+    clearTimeout(this.#idleSuspendTimer);
+    const delay = Math.max(IDLE_SUSPEND_MS, Math.round(tailMs) + IDLE_SUSPEND_MS);
+    this.#idleSuspendTimer = setTimeout(() => {
+      this.#idleSuspendTimer = 0;
+      this.#suspendNow();
+    }, delay);
+  }
+
   unlock() {
-    if (this.#muted || typeof window === 'undefined') return;
+    if (this.#muted || this.#powerSave || typeof window === 'undefined') return;
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return;
     if (!this.#ctx) {
@@ -58,10 +99,11 @@ export class SynthAudio2048 {
     if (this.#ctx.state === 'suspended') {
       void this.#ctx.resume().catch(() => {});
     }
+    this.#scheduleIdleSuspend(0);
   }
 
   #canPlay(key, minGapMs) {
-    if (this.#muted) return false;
+    if (this.#muted || this.#powerSave) return false;
     const now = performance.now();
     const prev = this.#lastPlay.get(key) || 0;
     if (now - prev < minGapMs) return false;
@@ -94,7 +136,7 @@ export class SynthAudio2048 {
     attack = 0.009,
     delay = 0,
   }) {
-    if (this.#muted) return;
+    if (this.#muted || this.#powerSave) return;
     this.unlock();
     const ctx = this.#ctx;
     if (!ctx || ctx.state !== 'running') return;
@@ -117,6 +159,7 @@ export class SynthAudio2048 {
     amp.connect(ctx.destination);
     osc.start(now);
     osc.stop(now + duration + 0.025);
+    this.#scheduleIdleSuspend((delay + duration) * 1000);
   }
 
   /** 轻风琉璃滑动音。 */
@@ -322,6 +365,11 @@ export class SynthAudio2048 {
   }
 
   destroy() {
+    clearTimeout(this.#idleSuspendTimer);
+    this.#idleSuspendTimer = 0;
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.#onVisibility);
+    }
     if (this.#ctx && typeof this.#ctx.close === 'function') {
       void this.#ctx.close().catch(() => {});
     }

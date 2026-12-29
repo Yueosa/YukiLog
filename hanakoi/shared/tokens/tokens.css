@@ -41,6 +41,8 @@
   --yk-color-hero-glass: rgb(6 12 22 / 56%);
   --yk-color-hero-glass-border: rgb(255 255 255 / 11%);
   --yk-color-hero-accent-glow: #f4b7c6;
+  --yk-color-oled-bg: #05080f;
+  --yk-color-oled-surface: #0c121c;
 
   --yk-color-success: #469661;
   --yk-color-success-soft: #eaf7ef;

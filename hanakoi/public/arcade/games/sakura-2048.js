@@ -16,9 +16,11 @@ import { formatArcadeNumber } from '../registry.js';
 import {
   clearGameSaveSlot,
   getGameMuted,
+  getGamePowerSave,
   getGameSaveSlot,
   getLastVariant,
   setGameMuted,
+  setGamePowerSave,
   setGameSaveSlot,
   setLastVariant,
   validateGameSlot,
@@ -33,6 +35,7 @@ const SWIPE_THRESHOLD_PX = 24;
 const MAX_DURATION_MS = 86_400_000;
 const SLIDE_IMPACT_MS = 92;
 const SPAWN_REVEAL_MS = 82;
+const POWER_SAVE_SLIDE_MS = 65;
 const DANGER_EMPTY_RATIO = 0.12;
 
 const MILESTONE_TIERS = Object.freeze([128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536]);
@@ -395,6 +398,7 @@ class Sakura2048Vfx {
   #time = 0;
   #vfxDirty = false;
   #paused = false;
+  #powerSave = false;
   #transitionPaused = false;
   #started = false;
   #destroyed = false;
@@ -438,6 +442,36 @@ class Sakura2048Vfx {
     this.#syncLoopState();
   }
 
+  /** 极简省电模式：彻底释放双画布显存与全部粒子并停帧，零 rAF、零 GPU 合成带宽。 */
+  setPowerSave(enabled) {
+    const next = Boolean(enabled);
+    if (this.#powerSave === next) return;
+    this.#powerSave = next;
+    if (next) {
+      if (this.#rafId) {
+        cancelAnimationFrame(this.#rafId);
+        this.#rafId = 0;
+      }
+      this.#petals.length = 0;
+      this.#sparks.length = 0;
+      this.#rings.length = 0;
+      this.#edgeArcs.length = 0;
+      this.#floaters.length = 0;
+      this.#stars.length = 0;
+      this.#ambientPetals.length = 0;
+      this.#shootingStar = null;
+      this.#vfxDirty = false;
+      this.#w = 0;
+      this.#h = 0;
+      this.#ambientCanvas.width = 0;
+      this.#ambientCanvas.height = 0;
+      this.#vfxCanvas.width = 0;
+      this.#vfxCanvas.height = 0;
+    } else {
+      this.#syncLoopState();
+    }
+  }
+
   #hasActiveVfx() {
     return (
       this.#vfxDirty ||
@@ -450,7 +484,14 @@ class Sakura2048Vfx {
   }
 
   #shouldRun() {
-    if (!this.#started || this.#destroyed || this.#paused || this.#transitionPaused || document.hidden) {
+    if (
+      this.#powerSave ||
+      !this.#started ||
+      this.#destroyed ||
+      this.#paused ||
+      this.#transitionPaused ||
+      document.hidden
+    ) {
       return false;
     }
     // 移动端静止态零 rAF：仅在存在碰撞/合并粒子时按需唤醒动画循环
@@ -468,7 +509,7 @@ class Sakura2048Vfx {
   }
 
   resize(width, height) {
-    if (width <= 0 || height <= 0) return;
+    if (this.#powerSave || width <= 0 || height <= 0) return;
     this.#compact = isCompactPerfViewport();
     // 移动端 DPR 锁 1（GPU 填充直降 56%）；桌面端封顶 DPR 1.5
     const dpr = this.#compact ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
@@ -578,7 +619,7 @@ class Sakura2048Vfx {
 
   /** 边缘撞击：在撞击边界亮起流动星光冲击弧，并向内迸溅 6~10 颗回弹星屑火花。 */
   spawnEdgeImpact(direction, boardBox, hitPoints, isBlocked = false) {
-    if (!boardBox || this.#w <= 0) return;
+    if (this.#powerSave || !boardBox || this.#w <= 0) return;
     const p = this.#palette;
     const isHorizontal = direction === 'left' || direction === 'right';
     const edgePos =
@@ -676,7 +717,7 @@ class Sakura2048Vfx {
 
   /** 方块合并碰撞爆破：樱花花瓣 + 星光火花 + 发光冲击波环 + 原地分级飘分。 */
   spawnMergeBurst(cx, cy, value, cellSize, comboStreak = 1, simultaneousMerges = 1) {
-    if (this.#w <= 0) return;
+    if (this.#powerSave || this.#w <= 0) return;
     const p = this.#palette;
     const colors = paletteForTileValue(value, p);
     const tier = Math.max(1, Math.round(Math.log2(Math.max(4, value))) - 1);
@@ -802,7 +843,7 @@ class Sakura2048Vfx {
 
   /** 首次突破里程碑：全盘樱花星辉庆贺喷涌。 */
   spawnMilestoneCelebration(boardBox, value) {
-    if (!boardBox || this.#w <= 0) return;
+    if (this.#powerSave || !boardBox || this.#w <= 0) return;
     const p = this.#palette;
     const colors = paletteForTileValue(value, p);
     const cx = boardBox.x + boardBox.w * 0.5;
@@ -1197,6 +1238,7 @@ export class YukilogGame2048 extends YukilogElement {
   #shellMounted = false;
   #controlsBound = false;
   #paused = false;
+  #powerSave = false;
 
   #variant = '8x8';
   #boardSize = 8;
@@ -1235,6 +1277,10 @@ export class YukilogGame2048 extends YukilogElement {
     if (document.hidden) this.#flushPersistSave();
   };
 
+  #onPageHideFlush = () => {
+    this.#flushPersistSave();
+  };
+
   get paused() {
     return this.#paused || this.hasAttribute('paused');
   }
@@ -1245,7 +1291,9 @@ export class YukilogGame2048 extends YukilogElement {
   }
 
   onConnect() {
+    this.#powerSave = getGamePowerSave('2048', isCompactPerfViewport());
     this.#audio.setMuted(getGameMuted('2048'));
+    this.#audio.setPowerSave(this.#powerSave);
     const savedVariant = getLastVariant('2048', '8x8');
     this.#variant = savedVariant === '4x4' ? '4x4' : '8x8';
     this.#boardSize = variantToSize(this.#variant);
@@ -1258,12 +1306,14 @@ export class YukilogGame2048 extends YukilogElement {
       this.#restoredFromSave = false;
     }
     window.addEventListener('keydown', this.#onKeyDown, { signal: this.signal });
+    window.addEventListener('pagehide', this.#onPageHideFlush, { signal: this.signal });
     document.addEventListener('visibilitychange', this.#onVisibilityFlush, { signal: this.signal });
   }
 
   onDisconnect() {
     this.#flushPersistSave();
     window.removeEventListener('keydown', this.#onKeyDown);
+    window.removeEventListener('pagehide', this.#onPageHideFlush);
     document.removeEventListener('visibilitychange', this.#onVisibilityFlush);
     this.#clearAnimTimers();
     clearTimeout(this.#milestoneTimer);
@@ -1298,6 +1348,7 @@ export class YukilogGame2048 extends YukilogElement {
       score: this.#score,
       canSubmit: this.#score > 0,
       canUndo: Boolean(this.#undoSnapshot),
+      powerSave: this.#powerSave,
       variant: this.#variant,
       variantLabel: variantToLabel(this.#variant),
       durationMs: this.#elapsedMs(),
@@ -1423,10 +1474,11 @@ export class YukilogGame2048 extends YukilogElement {
 
   #schedulePersistSave() {
     clearTimeout(this.#saveDebounceTimer);
+    const delayMs = this.#powerSave ? 2000 : 450;
     this.#saveDebounceTimer = setTimeout(() => {
       this.#saveDebounceTimer = 0;
       this.#flushPersistSave();
-    }, 450);
+    }, delayMs);
   }
 
   #flushPersistSave() {
@@ -1596,10 +1648,10 @@ export class YukilogGame2048 extends YukilogElement {
 
   #move(direction) {
     if (this.#gameOver || this.paused) return;
-    this.#audio.unlock();
+    if (!this.#powerSave) this.#audio.unlock();
 
     // 优雅收尾上一步未播完的动画，绝不吞键、绝不残留幽灵方块
-    this.#settlePendingAnimations(true);
+    this.#settlePendingAnimations(!this.#powerSave);
 
     const prevSnapshot = {
       variant: this.#variant,
@@ -1614,8 +1666,9 @@ export class YukilogGame2048 extends YukilogElement {
 
     const result = computeTileMove(this.#tiles, this.#boardSize, direction, this.#allocTileId);
 
-    // 死墙方向无效滑动：触发方向弹性微震 + 边缘冲击光弧 + 回弹星屑 + 轻闷壁音
+    // 死墙方向无效滑动：省电模式下静默零功耗；普通模式触发光弧与回弹反馈
     if (!result.changed) {
+      if (this.#powerSave) return;
       const blockedTiles = collectBlockedEdgeTiles(this.#tiles, this.#boardSize, direction);
       this.#bumpBoard(direction, 0.92);
       this.#audio.playEdgeBump(0.85, true);
@@ -1661,19 +1714,21 @@ export class YukilogGame2048 extends YukilogElement {
 
     this.#gameOver = !hasLegalMoves(this.#tiles, this.#boardSize);
 
-    // 1. 立即播放轻风滑动音；如有合并，短延迟触发五声音阶错峰琶音
-    const compactPerf = Boolean(this.#vfx?.compact || isCompactPerfViewport());
-    this.#audio.playSlide(result.movedCount);
-    if (mergeCount > 0) {
-      this.#audio.playMerges(
-        result.merges.map((m) => m.value),
-        this.#comboStreak,
-        0.042,
-        { compact: compactPerf },
-      );
+    // 1. 立即播放轻风滑动音；省电模式彻底跳过音频管线唤醒
+    if (!this.#powerSave) {
+      const compactPerf = Boolean(this.#vfx?.compact || isCompactPerfViewport());
+      this.#audio.playSlide(result.movedCount);
+      if (mergeCount > 0) {
+        this.#audio.playMerges(
+          result.merges.map((m) => m.value),
+          this.#comboStreak,
+          0.042,
+          { compact: compactPerf },
+        );
+      }
     }
 
-    // 2. 更新持久化 Tile DOM 坐标触发 115ms 物理滑行
+    // 2. 更新持久化 Tile DOM 坐标触发短时 GPU 滑行
     this.#animateMoveInDom(direction, result, spawned, unlockedMilestone);
 
     // 3. 同步遥测带、防抖自动落盘与 HUD 状态（终局立即落盘）
@@ -1682,7 +1737,7 @@ export class YukilogGame2048 extends YukilogElement {
     else this.#schedulePersistSave();
     this.#emitState();
 
-    if (mergeCount >= 3) {
+    if (mergeCount >= 3 && !this.#powerSave) {
       this.#showMultiMergeCallout(mergeCount);
     }
 
@@ -1763,7 +1818,34 @@ export class YukilogGame2048 extends YukilogElement {
       this.#pendingRevealNodes.add(spawnedEl);
     }
 
-    // E. 碰撞瞬间特效与果冻弹出（支持快速连按提前 flush，严格闭包绑定 direction 防错向）
+    // E. 省电模式单定时极速收束：65ms 滑完即停零关键帧、零画布唤醒、让 LTPO 屏瞬间回落低刷
+    if (this.#powerSave) {
+      let settled = false;
+      const settleLite = () => {
+        if (settled) return;
+        settled = true;
+        for (const node of retiringNodesThisMove) {
+          this.#retiringDomNodes.delete(node);
+          node.remove();
+        }
+        for (const { el } of pendingMerges) {
+          this.#pendingRevealNodes.delete(el);
+          el.classList.remove('is-pending-merge', 'is-instant');
+        }
+        if (spawnedEl) {
+          this.#pendingRevealNodes.delete(spawnedEl);
+          spawnedEl.classList.remove('is-pending-spawn', 'is-instant');
+        }
+        if (unlockedMilestone > 0) {
+          this.#showMilestoneBanner(unlockedMilestone);
+        }
+      };
+      this.#pendingFlushCallbacks.push(settleLite);
+      this.#scheduleAnim(settleLite, POWER_SAVE_SLIDE_MS);
+      return;
+    }
+
+    // F. 普通模式碰撞瞬间特效与果冻弹出（支持快速连按提前 flush，严格闭包绑定 direction 防错向）
     let impactFired = false;
     const fireImpact = () => {
       if (impactFired) return;
@@ -1981,6 +2063,7 @@ export class YukilogGame2048 extends YukilogElement {
   }
 
   #playTransientFaceAnim(face, className) {
+    if (this.#powerSave) return;
     face.classList.remove('is-new', 'is-merged');
     face.classList.add(className);
     const cleanup = () => face.classList.remove(className);
@@ -2085,7 +2168,7 @@ export class YukilogGame2048 extends YukilogElement {
         : c.goalNext(formatArcadeNumber(nextGoal));
     }
     if (fillEl) {
-      fillEl.style.width = `${pct.toFixed(1)}%`;
+      fillEl.style.transform = `scaleX(${(pct / 100).toFixed(4)})`;
     }
 
     const canUndo = Boolean(this.#undoSnapshot);
@@ -2107,10 +2190,12 @@ export class YukilogGame2048 extends YukilogElement {
       if (showCombo) {
         comboEl.textContent = c.comboBadge(this.#comboStreak);
         comboEl.classList.toggle('is-hot', this.#comboStreak >= 4);
-        comboEl.animate?.(
-          [{ transform: 'scale(0.86)' }, { transform: 'scale(1.12)' }, { transform: 'scale(1)' }],
-          { duration: 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'none' },
-        );
+        if (!this.#powerSave) {
+          comboEl.animate?.(
+            [{ transform: 'scale(0.86)' }, { transform: 'scale(1.12)' }, { transform: 'scale(1)' }],
+            { duration: 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'none' },
+          );
+        }
       }
     }
   }
@@ -2168,15 +2253,70 @@ export class YukilogGame2048 extends YukilogElement {
   }
 
   #toggleMute() {
+    if (this.#powerSave) {
+      toast.info(ARCADE_2048_COPY.powerSaveAudioLockedToast);
+      return;
+    }
     const nextMuted = this.#audio.toggleMuted();
     setGameMuted('2048', nextMuted);
     this.#syncAudioButton();
   }
 
+  #togglePowerSave() {
+    this.#powerSave = !this.#powerSave;
+    setGamePowerSave('2048', this.#powerSave);
+    this.#applyPowerSaveState({ notify: true });
+  }
+
+  #applyPowerSaveState({ notify = false } = {}) {
+    const c = ARCADE_2048_COPY;
+    const stageEl = this.$('#game-stage');
+    if (stageEl) {
+      stageEl.dataset.powerSave = this.#powerSave ? 'true' : 'false';
+    }
+    this.#audio.setPowerSave(this.#powerSave);
+    this.#vfx?.setPowerSave(this.#powerSave);
+
+    if (!this.#powerSave && stageEl && this.#vfx) {
+      const rect = stageEl.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        this.#vfx.resize(rect.width, rect.height);
+        this.#refreshBoardBoxCache();
+      }
+      this.#vfx.start();
+    } else if (this.#powerSave) {
+      this.#cachedBoardBox = null;
+    }
+
+    this.#syncPowerSaveButton();
+    this.#syncAudioButton();
+    this.#emitState();
+
+    if (notify) {
+      toast.info(this.#powerSave ? c.powerSaveEnabledToast : c.powerSaveDisabledToast);
+    }
+  }
+
+  #syncPowerSaveButton() {
+    const c = ARCADE_2048_COPY;
+    const btn = this.$('#btn-power-save');
+    const label = this.$('#btn-power-save-label');
+    if (btn) {
+      const on = this.#powerSave;
+      btn.classList.toggle('is-active', on);
+      btn.setAttribute('data-tip', on ? c.powerSaveOnTip : c.powerSaveOffTip);
+      btn.setAttribute('aria-label', on ? c.powerSaveOnTip : c.powerSaveOffTip);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+    if (label) {
+      label.textContent = this.#powerSave ? c.powerSaveOnLabel : c.powerSaveOffLabel;
+    }
+  }
+
   #syncAudioButton() {
     const c = ARCADE_2048_COPY;
-    const muted = this.#audio.muted;
-    const tip = muted ? c.audioOffTip : c.audioOnTip;
+    const muted = this.#audio.muted || this.#powerSave;
+    const tip = this.#powerSave ? c.audioPowerSaveTip : this.#audio.muted ? c.audioOffTip : c.audioOnTip;
     for (const id of ['#btn-audio', '#btn-mobile-audio']) {
       const btn = this.$(id);
       if (!btn) continue;
@@ -2199,6 +2339,14 @@ export class YukilogGame2048 extends YukilogElement {
       if (!event.repeat) {
         event.preventDefault();
         this.#toggleMute();
+      }
+      return;
+    }
+
+    if (key === 'p' || key === 'P') {
+      if (!event.repeat) {
+        event.preventDefault();
+        this.#togglePowerSave();
       }
       return;
     }
@@ -2232,7 +2380,12 @@ export class YukilogGame2048 extends YukilogElement {
     const c = ARCADE_2048_COPY;
 
     return html`
-      <div class="game-stage arcade-dark-scope" id="game-stage" data-variant="${this.#variant}">
+      <div
+        class="game-stage arcade-dark-scope"
+        id="game-stage"
+        data-variant="${this.#variant}"
+        data-power-save="${this.#powerSave ? 'true' : 'false'}"
+      >
         <canvas class="stage-ambient-canvas" id="ambient-canvas" aria-hidden="true"></canvas>
 
         <div class="milestone-banner" id="milestone-banner" role="status" aria-live="polite">
@@ -2275,6 +2428,20 @@ export class YukilogGame2048 extends YukilogElement {
               data-tip-pos="bottom"
               aria-label="${c.dangerTip}"
             >!</span>
+            <yukilog-button
+              id="btn-power-save"
+              class="power-save-btn"
+              size="sm"
+              tone="secondary"
+              pill
+              data-tip="${this.#powerSave ? c.powerSaveOnTip : c.powerSaveOffTip}"
+              data-tip-pos="bottom"
+              aria-label="${this.#powerSave ? c.powerSaveOnTip : c.powerSaveOffTip}"
+              aria-pressed="${this.#powerSave ? 'true' : 'false'}"
+            >
+              <yukilog-icon name="bolt" size="14"></yukilog-icon>
+              <span id="btn-power-save-label">${this.#powerSave ? c.powerSaveOnLabel : c.powerSaveOffLabel}</span>
+            </yukilog-button>
             <yukilog-button
               id="btn-audio"
               size="sm"
@@ -2399,19 +2566,22 @@ export class YukilogGame2048 extends YukilogElement {
 
     // 1. 初始化双层网格与首局/存档水晶方块
     this.#applyVariantLayout();
-    this.#rebuildTileLayer({ animateSpawn: !this.#restoredFromSave });
+    this.#rebuildTileLayer({ animateSpawn: !this.#restoredFromSave && !this.#powerSave });
     this.#syncTelemetry();
     this.#syncGameOverOverlay();
+    this.#syncPowerSaveButton();
     this.#syncAudioButton();
     this.#emitState();
 
-    // 2. 初始化 Canvas 2D 远景星海 + 碰撞粒子特效引擎
+    // 2. 初始化 Canvas 2D 远景星海 + 碰撞粒子特效引擎（省电模式下零显存分配、零 rAF）
     const stageEl = this.$('#game-stage');
     const ambientCanvas = this.$('#ambient-canvas');
     const vfxCanvas = this.$('#vfx-canvas');
     if (stageEl && ambientCanvas && vfxCanvas) {
       this.#vfx = new Sakura2048Vfx(ambientCanvas, vfxCanvas);
+      this.#vfx.setPowerSave(this.#powerSave);
       const syncSize = () => {
+        if (this.#powerSave) return;
         const rect = stageEl.getBoundingClientRect();
         if (rect.width > 0 && rect.height > 0) {
           this.#vfx?.resize(rect.width, rect.height);
@@ -2423,7 +2593,9 @@ export class YukilogGame2048 extends YukilogElement {
         this.#resizeObserver = new ResizeObserver(syncSize);
         this.#resizeObserver.observe(stageEl);
       }
-      this.#vfx.start();
+      if (!this.#powerSave) {
+        this.#vfx.start();
+      }
     }
 
     // 3. 绑定 4×4 / 8×8 模式切换胶囊
@@ -2443,7 +2615,17 @@ export class YukilogGame2048 extends YukilogElement {
       );
     }
 
-    // 4. 绑定静音按钮、移动端单手拇指栏与终局按钮
+    // 4. 绑定省电模式、静音按钮、移动端单手拇指栏与终局按钮
+    const powerSaveBtn = this.$('#btn-power-save');
+    powerSaveBtn?.addEventListener(
+      'click',
+      () => {
+        this.#togglePowerSave();
+        powerSaveBtn.blur();
+      },
+      opts,
+    );
+
     const audioBtn = this.$('#btn-audio');
     audioBtn?.addEventListener(
       'click',

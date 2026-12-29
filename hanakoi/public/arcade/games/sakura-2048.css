@@ -171,8 +171,8 @@
 }
 
 .goal-fill {
+  width: 100%;
   height: 100%;
-  width: 8%;
   border-radius: var(--yk-radius-pill);
   background: linear-gradient(
     90deg,
@@ -181,7 +181,9 @@
     var(--yk-color-highlight)
   );
   box-shadow: 0 0 10px color-mix(in srgb, var(--yk-color-hero-accent-glow) 64%, transparent);
-  transition: width var(--yk-dur-normal) var(--yk-ease-out);
+  transform-origin: left center;
+  transform: scaleX(0.08);
+  transition: transform var(--yk-dur-normal) var(--yk-ease-out);
 }
 
 /* 连绽热度徽章 */
@@ -241,6 +243,21 @@
 @keyframes danger-dot-pulse {
   from { opacity: 0.68; }
   to { opacity: 1; }
+}
+
+.power-save-btn {
+  --yk-color-surface: color-mix(in srgb, var(--yk-color-highlight) 12%, var(--yk-color-hero-bg-top));
+  --yk-color-surface-subtle: color-mix(in srgb, var(--yk-color-highlight) 22%, var(--yk-color-hero-bg-top));
+  --yk-color-border: color-mix(in srgb, var(--yk-color-highlight) 52%, transparent);
+  --yk-color-ink: var(--yk-color-highlight);
+  font-weight: 700;
+}
+
+.power-save-btn.is-active {
+  --yk-color-surface: color-mix(in srgb, var(--yk-color-success) 34%, var(--yk-color-oled-surface));
+  --yk-color-surface-subtle: color-mix(in srgb, var(--yk-color-success) 46%, var(--yk-color-oled-surface));
+  --yk-color-border: color-mix(in srgb, var(--yk-color-success) 84%, var(--yk-color-white));
+  --yk-color-ink: var(--yk-color-success-soft);
 }
 
 #btn-audio.is-muted {
@@ -1080,8 +1097,12 @@
   }
 
   .telemetry-left {
-    flex: 1 1 auto;
-    justify-content: center;
+    flex: 0 1 auto;
+    justify-content: flex-start;
+  }
+
+  .telemetry-right {
+    margin-left: auto;
   }
 
   .telemetry-right #btn-audio {
@@ -1154,4 +1175,81 @@
   .overlay-card {
     padding: var(--yk-space-4);
   }
+}
+
+/* ===== 极简省电模式：纯 OLED 深墨底面、零双画布合成、零重阴影与零无限动画 ===== */
+.game-stage[data-power-save='true'] {
+  --tile-slide-dur: 65ms;
+  background: var(--yk-color-oled-bg);
+  border-color: color-mix(in srgb, var(--yk-color-white) 10%, transparent);
+  box-shadow: none;
+}
+
+.game-stage[data-power-save='true'] .stage-ambient-canvas,
+.game-stage[data-power-save='true'] .vfx-canvas,
+.game-stage[data-power-save='true'] .board-flash {
+  display: none;
+}
+
+.game-stage[data-power-save='true'] .goal-pill {
+  background: var(--yk-color-oled-surface);
+  border-color: color-mix(in srgb, var(--yk-color-white) 10%, transparent);
+  box-shadow: none;
+}
+
+.game-stage[data-power-save='true'] .goal-fill {
+  background: var(--yk-color-primary);
+  box-shadow: none;
+  transition: none;
+}
+
+.game-stage[data-power-save='true'] .combo-badge,
+.game-stage[data-power-save='true'] .danger-pill,
+.game-stage[data-power-save='true'] .milestone-banner {
+  box-shadow: none;
+  animation: none;
+}
+
+.game-stage[data-power-save='true'] .board-shell,
+.game-stage[data-power-save='true'] .board-shell[data-tier],
+.game-stage[data-power-save='true'] .board-shell[data-danger='true'] {
+  background: var(--yk-color-oled-surface);
+  border-color: color-mix(in srgb, var(--yk-color-white) 12%, transparent);
+  box-shadow: none;
+  transition: none;
+}
+
+.game-stage[data-power-save='true'] .cell {
+  background: var(--yk-color-oled-bg);
+  border-color: color-mix(in srgb, var(--yk-color-white) 8%, transparent);
+  box-shadow: none;
+}
+
+.game-stage[data-power-save='true'] .tile-wrap {
+  transition: transform var(--tile-slide-dur) linear;
+}
+
+.game-stage[data-power-save='true'] .tile-face,
+.game-stage[data-power-save='true'] .tile-face[data-tile] {
+  box-shadow: none;
+  text-shadow: none;
+}
+
+.game-stage[data-power-save='true'] .tile-face::before {
+  display: none;
+}
+
+.game-stage[data-power-save='true'] .tile-face[data-tile='65536'] {
+  background-size: 100% 100%;
+  animation: none;
+}
+
+.game-stage[data-power-save='true'] .tile-face.is-new,
+.game-stage[data-power-save='true'] .tile-face.is-merged {
+  animation: none;
+}
+
+.game-stage[data-power-save='true'] .overlay-card {
+  background: var(--yk-color-oled-surface);
+  box-shadow: none;
 }

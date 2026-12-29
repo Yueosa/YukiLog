@@ -20,6 +20,15 @@ export const ARCADE_2048_COPY = Object.freeze({
 
   audioOnTip: '静音（快捷键 M）',
   audioOffTip: '开启音效（快捷键 M）',
+  audioPowerSaveTip: '省电模式已暂停音效',
+
+  powerSaveOnLabel: '省电已开',
+  powerSaveOffLabel: '省电模式',
+  powerSaveOnTip: '省电模式已开：关闭画布特效与音效并启用 OLED 极暗底色（快捷键 P）',
+  powerSaveOffTip: '开启省电模式：关闭画布特效、音效与重绘，大幅降低手机耗电（快捷键 P）',
+  powerSaveEnabledToast: '已开启省电模式（已关闭特效与音效，大幅降低耗电）',
+  powerSaveDisabledToast: '已关闭省电模式，恢复夜樱特效与音效',
+  powerSaveAudioLockedToast: '当前处于省电模式，关闭省电即可恢复音效',
 
   goalArrow: '→',
   goalCur: (val) => `当前 ${val}`,
@@ -37,7 +46,7 @@ export const ARCADE_2048_COPY = Object.freeze({
   milestoneKicker: '新方块',
   milestoneBanner: (_tierName, val) => `合成 ${val}！`,
 
-  controlsLegend: '方向键 / WASD / 触控滑动 · Z 撤回 · M 静音',
+  controlsLegend: '方向键 / WASD / 触控滑动 · Z 撤回 · M 静音 · P 省电',
   mobileUndoBtn: '撤回一步',
   mobileUndoEmpty: '暂无撤回',
   mobileRestartLabel: '重开',

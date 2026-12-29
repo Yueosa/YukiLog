@@ -803,6 +803,22 @@
   display: none;
 }
 
+/* 极简省电模式：整屏切换 OLED 深墨无渐变底色，最大限度降低屏幕像素发光与合成开销 */
+.cinema-stage[data-power-save='true'] {
+  background: var(--yk-color-oled-bg);
+}
+
+.cinema-stage[data-power-save='true'] .cinema-bar {
+  background: var(--yk-color-oled-bg);
+  border-bottom-color: color-mix(in srgb, var(--yk-color-white) 10%, transparent);
+  box-shadow: none;
+}
+
+.cinema-stage[data-power-save='true'] .hud-metric {
+  background: var(--yk-color-oled-surface);
+  box-shadow: none;
+}
+
 .cinema-bar {
   --yk-color-surface: color-mix(in srgb, var(--yk-color-white) 9%, var(--yk-color-hero-bg-top));
   --yk-color-surface-subtle: color-mix(in srgb, var(--yk-color-white) 12%, var(--yk-color-hero-bg-top));
