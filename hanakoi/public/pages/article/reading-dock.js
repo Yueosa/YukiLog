@@ -12,7 +12,12 @@ import { toast } from '../../../shared/components/toast.js';
 import { loadStyleSheet } from '../../../shared/core/element.js';
 import { html, renderInto } from '../../../shared/core/html.js';
 import { armBookFlip } from '../../../shared/core/motion.js';
-import { FONT_PRESETS, LAYOUT_PRESETS, readingPrefs } from '../../../shared/core/reading-prefs.js';
+import {
+  FONT_PRESETS,
+  LAYOUT_PRESETS,
+  MEDIA_PRELOAD_PRESETS,
+  readingPrefs,
+} from '../../../shared/core/reading-prefs.js';
 import { navigatePath } from '../../../shared/core/router.js';
 import {
   ARTICLE_SHARE_ITEMS,
@@ -21,6 +26,7 @@ import {
 import { setCodeDisplay } from '../../../shared/lianmarkup/prose-enhance.js';
 import { COMMON_COPY } from '../../../shared/copy/common.js';
 import { PUBLIC_COPY } from '../../../shared/copy/public.js';
+import { ArticleMediaPreloader, formatMediaBytes } from './media-preloader.js';
 
 export const readingDockSheet = await loadStyleSheet(new URL('./reading-dock.css', import.meta.url));
 
@@ -128,11 +134,31 @@ export function renderEpisodesDock(article, currentPos) {
   `;
 }
 
-/** 渲染右下角阅读悬浮工具组（目录触发器 + 跳评论区/回正文 + 分享菜单 + 阅读偏好面板）。 */
+/** 渲染右下角阅读悬浮工具组（目录触发器 + 跳评论区/回正文 + 分享菜单 + 阅读偏好面板 + 视频卡顿提示气泡）。 */
 export function renderReadingDock({ hasToc = false, commentCount = 0 } = {}) {
   const c = PUBLIC_COPY.articles;
+  const mediaPreset = readingPrefs.mediaPreloadPreset;
   return html`
     <div class="reading-dock" id="reading-dock">
+      <div class="media-stutter-tip" id="media-stutter-tip" role="status" aria-live="polite">
+        <div class="media-stutter-head">
+          <span class="media-stutter-title">${c.mediaStutterTitle}</span>
+          <button
+            type="button"
+            class="media-stutter-close"
+            data-act="stutter-dismiss"
+            aria-label="${c.mediaStutterDismissAria}"
+          >
+            <yukilog-icon name="x" size="13"></yukilog-icon>
+          </button>
+        </div>
+        <p class="media-stutter-body">${c.mediaStutterBody}</p>
+        <div class="media-stutter-actions">
+          <yukilog-button size="xs" tone="primary" data-act="stutter-preset-50">${c.mediaStutterPreset50}</yukilog-button>
+          <yukilog-button size="xs" tone="ghost" data-act="stutter-open-tools">${c.mediaStutterOpenTools}</yukilog-button>
+        </div>
+      </div>
+
       ${hasToc
         ? html`
             <button
@@ -230,6 +256,45 @@ export function renderReadingDock({ hasToc = false, commentCount = 0 } = {}) {
           </div>
         </div>
 
+        <div class="tools-section">
+          <div class="tools-heading-row">
+            <p class="tools-kicker">${c.toolsMediaHeading}</p>
+            <span class="tools-media-badge" id="media-preload-badge">${mediaPreset.label}</span>
+          </div>
+          <div class="media-slider-wrap" id="media-slider-wrap" data-level="${mediaPreset.index}">
+            <div class="media-slider-rail" aria-hidden="true">
+              <div class="media-slider-fill"></div>
+              <span class="media-slider-dot" data-stop="0"></span>
+              <span class="media-slider-dot" data-stop="1"></span>
+              <span class="media-slider-dot" data-stop="2"></span>
+              <span class="media-slider-dot" data-stop="3"></span>
+            </div>
+            <input
+              class="media-slider-input"
+              id="media-preload-slider"
+              type="range"
+              min="0"
+              max="3"
+              step="1"
+              value="${mediaPreset.index}"
+              aria-label="${c.toolsMediaSliderAria}"
+              aria-valuetext="${mediaPreset.label}"
+            >
+          </div>
+          <div class="media-slider-stops" role="group" aria-label="${c.toolsMediaSliderAria}">
+            ${MEDIA_PRELOAD_PRESETS.map(
+              (p) => html`
+                <button
+                  type="button"
+                  class="media-stop-btn ${readingPrefs.mediaPreload === p.id ? 'is-active' : ''}"
+                  data-media-opt="${p.id}"
+                >${p.label}</button>
+              `,
+            )}
+          </div>
+          <p class="media-preload-status" id="media-preload-status">${c.mediaStatusAuto}</p>
+        </div>
+
         <yukilog-button class="tools-copy-btn" tone="secondary" size="sm" full data-act="copy-link">
           <yukilog-icon name="copy" size="14"></yukilog-icon>
           <span>${c.copyLink}</span>
@@ -248,9 +313,29 @@ export class ArticleReadingDockController {
 
   #toolsOpen = false;
   #episodesOpen = false;
+  #stutterTipOpen = false;
+  #stutterTipShown = false;
   #savedScrollBeforeComments = null;
   #inCommentsZone = false;
+  #jumpingComments = false;
+  #jumpDirection = '';
+  #calibratedCommentJump = false;
   #commentCount = 0;
+  #appliedMediaLevel = null;
+  #mediaStatus = null;
+
+  #preloader = new ArticleMediaPreloader({
+    onStateChange: (state) => {
+      this.#mediaStatus = state;
+      this.#syncMediaStatusText();
+    },
+    onVideoStutter: () => {
+      if (this.#stutterTipShown || this.#toolsOpen || readingPrefs.mediaPreload !== 'auto') return;
+      this.#stutterTipShown = true;
+      this.#stutterTipOpen = true;
+      this.#syncPopovers();
+    },
+  });
 
   constructor({ getRoot, getProse, beginProgrammaticScroll, closeTocDrawer, onRelayout }) {
     this.#getRoot = getRoot;
@@ -284,9 +369,10 @@ export class ArticleReadingDockController {
     document.addEventListener(
       'yukilog:action-menu-open',
       () => {
-        if (this.#toolsOpen || this.#episodesOpen) {
+        if (this.#toolsOpen || this.#episodesOpen || this.#stutterTipOpen) {
           this.#toolsOpen = false;
           this.#episodesOpen = false;
+          this.#stutterTipOpen = false;
           this.#syncPopovers();
         }
         this.#closeTocDrawer?.();
@@ -295,22 +381,48 @@ export class ArticleReadingDockController {
     );
   }
 
+  disconnect() {
+    this.#preloader.detach();
+    this.#appliedMediaLevel = null;
+    this.#mediaStatus = null;
+    this.#jumpingComments = false;
+    this.#jumpDirection = '';
+    this.#calibratedCommentJump = false;
+    this.#stutterTipOpen = false;
+  }
+
   reset() {
+    this.#preloader.detach();
     this.#toolsOpen = false;
     this.#episodesOpen = false;
+    this.#stutterTipOpen = false;
+    this.#stutterTipShown = false;
     this.#savedScrollBeforeComments = null;
     this.#inCommentsZone = false;
+    this.#jumpingComments = false;
+    this.#jumpDirection = '';
+    this.#calibratedCommentJump = false;
     this.#commentCount = 0;
+    this.#appliedMediaLevel = null;
+    this.#mediaStatus = null;
+  }
+
+  onProseReady(proseRoot) {
+    const level = readingPrefs.mediaPreload;
+    this.#appliedMediaLevel = level;
+    this.#preloader.attach(proseRoot, level);
+    this.syncReadingPrefsControls();
   }
 
   hasOpenPopover() {
-    return this.#toolsOpen || this.#episodesOpen;
+    return this.#toolsOpen || this.#episodesOpen || this.#stutterTipOpen;
   }
 
   closePopovers({ closeShare = false } = {}) {
-    if (this.#toolsOpen || this.#episodesOpen) {
+    if (this.#toolsOpen || this.#episodesOpen || this.#stutterTipOpen) {
       this.#toolsOpen = false;
       this.#episodesOpen = false;
+      this.#stutterTipOpen = false;
       this.#syncPopovers();
     }
     if (closeShare) {
@@ -352,6 +464,16 @@ export class ArticleReadingDockController {
     }
     this.syncReadingPrefsControls();
 
+    const nextMediaLevel = readingPrefs.mediaPreload;
+    if (this.#appliedMediaLevel !== null && nextMediaLevel !== this.#appliedMediaLevel) {
+      this.#appliedMediaLevel = nextMediaLevel;
+      if (nextMediaLevel !== 'auto' && this.#stutterTipOpen) {
+        this.#stutterTipOpen = false;
+        this.#syncPopovers();
+      }
+      this.#preloader.applyLevel(nextMediaLevel, { userTriggered: true });
+    }
+
     if (anchor && anchor.el.isConnected) {
       const afterTop = anchor.el.getBoundingClientRect().top;
       const delta = afterTop - anchor.top;
@@ -383,6 +505,68 @@ export class ArticleReadingDockController {
     for (const btn of root.querySelectorAll('[data-font-opt]')) {
       btn.classList.toggle('is-active', btn.dataset.fontOpt === readingPrefs.font);
     }
+    const mediaPreset = readingPrefs.mediaPreloadPreset;
+    const sliderWrap = root.querySelector('#media-slider-wrap');
+    const sliderInput = root.querySelector('#media-preload-slider');
+    const badge = root.querySelector('#media-preload-badge');
+    if (sliderWrap) sliderWrap.dataset.level = String(mediaPreset.index);
+    if (sliderInput) {
+      if (Number(sliderInput.value) !== mediaPreset.index) {
+        sliderInput.value = String(mediaPreset.index);
+      }
+      sliderInput.setAttribute('aria-valuetext', mediaPreset.label);
+    }
+    if (badge) badge.textContent = mediaPreset.label;
+    for (const btn of root.querySelectorAll('[data-media-opt]')) {
+      btn.classList.toggle('is-active', btn.dataset.mediaOpt === readingPrefs.mediaPreload);
+    }
+    this.#syncMediaStatusText();
+  }
+
+  #syncMediaStatusText() {
+    const el = this.#getRoot()?.querySelector('#media-preload-status');
+    if (!el) return;
+    const c = PUBLIC_COPY.articles;
+    const st = this.#mediaStatus;
+    if (!st || st.status === 'auto') {
+      el.textContent = c.mediaStatusAuto;
+      el.dataset.state = 'auto';
+      return;
+    }
+    if (st.status === 'save-data') {
+      el.textContent = c.mediaStatusSaveData;
+      el.dataset.state = 'muted';
+      return;
+    }
+    if (st.status === 'no-media') {
+      el.textContent = c.mediaStatusNoMedia;
+      el.dataset.state = 'muted';
+      return;
+    }
+    if (st.status === 'images-only') {
+      el.textContent = c.mediaStatusImagesOnly(st.imageCount || 0);
+      el.dataset.state = 'done';
+      return;
+    }
+    if (st.status === 'probing') {
+      el.textContent = c.mediaStatusProbing;
+      el.dataset.state = 'loading';
+      return;
+    }
+    if (st.status === 'loading') {
+      el.textContent = c.mediaStatusProgress(
+        formatMediaBytes(st.loadedBytes),
+        formatMediaBytes(st.targetBytes),
+        st.pct || 0,
+      );
+      el.dataset.state = 'loading';
+      return;
+    }
+    if (st.status === 'done') {
+      const ratioPct = Math.round((st.ratio || 0) * 100);
+      el.textContent = c.mediaStatusDone(formatMediaBytes(st.loadedBytes || st.targetBytes), ratioPct);
+      el.dataset.state = 'done';
+    }
   }
 
   updateCommentCount(count) {
@@ -394,12 +578,21 @@ export class ArticleReadingDockController {
     this.#syncCommentJumpButton();
   }
 
+  #isInCommentsZone(cmSection) {
+    if (!cmSection) return false;
+    const rect = cmSection.getBoundingClientRect();
+    if (rect.top <= window.innerHeight * 0.72) return true;
+    const nearBottom =
+      window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 48;
+    return nearBottom && rect.top < window.innerHeight - 60;
+  }
+
   updateOnActiveScroll() {
+    if (this.#jumpingComments) return;
     const root = this.#getRoot();
     const cmSection = root?.querySelector('#comments');
     if (!cmSection) return;
-    const commentsTop = cmSection.getBoundingClientRect().top;
-    const inZone = commentsTop <= window.innerHeight * 0.65;
+    const inZone = this.#isInCommentsZone(cmSection);
     if (inZone !== this.#inCommentsZone) {
       this.#inCommentsZone = inZone;
       if (!inZone) {
@@ -409,15 +602,53 @@ export class ArticleReadingDockController {
     }
   }
 
+  onProgrammaticScrollEnd({ interrupted = false } = {}) {
+    if (!this.#jumpingComments) return;
+    const cmSection = this.#getRoot()?.querySelector('#comments');
+    // 长文首次跳评论区若途中懒加载图片撑高了页面，补跑一次轻柔校准确保准确落位评论区
+    if (
+      !interrupted &&
+      this.#jumpDirection === 'to-comments' &&
+      !this.#calibratedCommentJump &&
+      cmSection &&
+      !this.#isInCommentsZone(cmSection)
+    ) {
+      this.#calibratedCommentJump = true;
+      this.#beginProgrammaticScroll?.();
+      cmSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
+    }
+
+    this.#jumpingComments = false;
+    this.#jumpDirection = '';
+    this.#calibratedCommentJump = false;
+    if (cmSection) {
+      const inZone = this.#isInCommentsZone(cmSection);
+      this.#inCommentsZone = inZone;
+      if (!inZone) {
+        this.#savedScrollBeforeComments = null;
+      }
+    }
+    this.#syncCommentJumpButton();
+  }
+
   #syncCommentJumpButton() {
     const root = this.#getRoot();
     const btn = root?.querySelector('#jump-comments-btn');
     if (!btn) return;
     const c = PUBLIC_COPY.articles;
     const returnMode = this.#inCommentsZone && this.#savedScrollBeforeComments !== null;
+    btn.disabled = this.#jumpingComments;
+    btn.classList.toggle('is-jumping', this.#jumpingComments);
     btn.classList.toggle('is-return-mode', returnMode);
-    btn.setAttribute('data-tip', returnMode ? c.jumpBackReading : c.jumpComments);
-    btn.setAttribute('aria-label', returnMode ? c.jumpBackReading : c.jumpComments);
+    btn.setAttribute('aria-busy', this.#jumpingComments ? 'true' : 'false');
+    const tip = this.#jumpingComments
+      ? c.jumpCommentsBusy
+      : returnMode
+        ? c.jumpBackReading
+        : c.jumpComments;
+    btn.setAttribute('data-tip', tip);
+    btn.setAttribute('aria-label', tip);
     const icon = btn.querySelector('yukilog-icon');
     if (icon) icon.setAttribute('name', returnMode ? 'book' : 'comment');
     const badge = root?.querySelector('#dock-comments-count');
@@ -431,7 +662,12 @@ export class ArticleReadingDockController {
     root.querySelector('#tools-fab')?.classList.toggle('is-active', this.#toolsOpen);
     root.querySelector('#episodes-popover')?.classList.toggle('is-open', this.#episodesOpen);
     root.querySelector('#episodes-fab')?.classList.toggle('is-open', this.#episodesOpen);
+    root.querySelector('#media-stutter-tip')?.classList.toggle('is-open', this.#stutterTipOpen);
     if (this.#toolsOpen || this.#episodesOpen) {
+      if (this.#stutterTipOpen) {
+        this.#stutterTipOpen = false;
+        root.querySelector('#media-stutter-tip')?.classList.remove('is-open');
+      }
       const dockShare = root.querySelector('#dock-share-menu');
       if (dockShare) dockShare.open = false;
       this.#closeTocDrawer?.();
@@ -472,22 +708,29 @@ export class ArticleReadingDockController {
     root.querySelector('#jump-comments-btn')?.addEventListener(
       'click',
       () => {
+        if (this.#jumpingComments) return;
         const cmSection = root.querySelector('#comments');
         if (!cmSection) return;
-        if (this.#toolsOpen) {
+        if (this.#toolsOpen || this.#stutterTipOpen) {
           this.#toolsOpen = false;
+          this.#stutterTipOpen = false;
           this.#syncPopovers();
         }
         const returnMode = this.#inCommentsZone && this.#savedScrollBeforeComments !== null;
+        this.#jumpingComments = true;
+        this.#calibratedCommentJump = false;
         if (returnMode) {
           const targetY = this.#savedScrollBeforeComments;
+          this.#jumpDirection = 'to-reading';
           this.#savedScrollBeforeComments = null;
           this.#inCommentsZone = false;
           this.#syncCommentJumpButton();
           this.#beginProgrammaticScroll?.();
           window.scrollTo({ top: targetY, behavior: 'smooth' });
         } else {
-          this.#savedScrollBeforeComments = window.scrollY;
+          const alreadyInComments = this.#isInCommentsZone(cmSection);
+          this.#jumpDirection = 'to-comments';
+          this.#savedScrollBeforeComments = alreadyInComments ? null : window.scrollY;
           this.#inCommentsZone = true;
           this.#syncCommentJumpButton();
           this.#beginProgrammaticScroll?.();
@@ -501,6 +744,38 @@ export class ArticleReadingDockController {
       'click',
       () => {
         this.#toolsOpen = !this.#toolsOpen;
+        this.#episodesOpen = false;
+        this.#stutterTipOpen = false;
+        this.#syncPopovers();
+      },
+      opts,
+    );
+
+    root.querySelector('[data-act="stutter-dismiss"]')?.addEventListener(
+      'click',
+      () => {
+        this.#stutterTipOpen = false;
+        this.#syncPopovers();
+      },
+      opts,
+    );
+
+    root.querySelector('[data-act="stutter-preset-50"]')?.addEventListener(
+      'click',
+      () => {
+        this.#stutterTipOpen = false;
+        this.#syncPopovers();
+        readingPrefs.setMediaPreload('50');
+        toast.success(PUBLIC_COPY.articles.mediaStutterEnabledToast);
+      },
+      opts,
+    );
+
+    root.querySelector('[data-act="stutter-open-tools"]')?.addEventListener(
+      'click',
+      () => {
+        this.#stutterTipOpen = false;
+        this.#toolsOpen = true;
         this.#episodesOpen = false;
         this.#syncPopovers();
       },
@@ -524,6 +799,20 @@ export class ArticleReadingDockController {
       (event) => readingPrefs.setCodeWrap(event.detail.checked),
       opts,
     );
+
+    const mediaSlider = root.querySelector('#media-preload-slider');
+    if (mediaSlider) {
+      const syncFromSlider = () => {
+        const idx = Math.max(0, Math.min(MEDIA_PRELOAD_PRESETS.length - 1, Number(mediaSlider.value) || 0));
+        const preset = MEDIA_PRELOAD_PRESETS[idx];
+        if (preset) readingPrefs.setMediaPreload(preset.id);
+      };
+      mediaSlider.addEventListener('input', syncFromSlider, opts);
+      mediaSlider.addEventListener('change', syncFromSlider, opts);
+    }
+    for (const btn of root.querySelectorAll('[data-media-opt]')) {
+      btn.addEventListener('click', () => readingPrefs.setMediaPreload(btn.dataset.mediaOpt), opts);
+    }
 
     root.querySelector('#episodes-fab')?.addEventListener(
       'click',

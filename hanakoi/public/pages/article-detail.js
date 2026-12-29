@@ -37,6 +37,7 @@ import {
 } from './article/reading-dock.js';
 
 const sheet = await loadStyleSheet(new URL('./article-detail.css', import.meta.url));
+const SUPPORTS_SCROLLEND = typeof window !== 'undefined' && 'onscrollend' in window;
 
 export class YukilogPageArticle extends YukilogElement {
   static styles = [sheet, tocSheet, sidenotesSheet, readingDockSheet];
@@ -93,9 +94,20 @@ export class YukilogPageArticle extends YukilogElement {
     const opts = { signal: this.signal };
     const passiveOpts = { passive: true, signal: this.signal };
     window.addEventListener('scroll', this.#onScroll, passiveOpts);
-    window.addEventListener('scrollend', this.#endProgrammaticScroll, passiveOpts);
-    const yieldControl = () => {
-      if (this.#programmaticScrolling) this.#endProgrammaticScroll();
+    window.addEventListener('scrollend', () => {
+      if (this.#programmaticScrolling) this.#endProgrammaticScroll({ interrupted: false });
+    }, passiveOpts);
+    const yieldControl = (event) => {
+      if (!this.#programmaticScrolling) return;
+      if (
+        event?.type === 'pointerdown' &&
+        event.composedPath?.().some(
+          (el) => el?.id === 'reading-dock' || el?.id === 'jump-comments-btn',
+        )
+      ) {
+        return;
+      }
+      this.#endProgrammaticScroll({ interrupted: true });
     };
     window.addEventListener('wheel', yieldControl, passiveOpts);
     window.addEventListener('touchstart', yieldControl, passiveOpts);
@@ -151,6 +163,7 @@ export class YukilogPageArticle extends YukilogElement {
     clearTimeout(this.#programmaticIdleTimer);
     this.#resolveMastheadReady();
     this.#sidenotes.disconnect();
+    this.#readingDock.disconnect();
   }
 
   /** 由路由层调用：进入共享封面 FLIP 暂候态，等待封面飞抵再释放文字与白纸入场。 */
@@ -372,13 +385,18 @@ export class YukilogPageArticle extends YukilogElement {
   #beginProgrammaticScroll() {
     this.#programmaticScrolling = true;
     clearTimeout(this.#programmaticIdleTimer);
-    this.#programmaticIdleTimer = setTimeout(this.#endProgrammaticScroll, 260);
+    // 若目标已在当前视口导致 0px 滚动（不会触发 scroll/scrollend），360ms 后安全解锁
+    this.#programmaticIdleTimer = setTimeout(
+      () => this.#endProgrammaticScroll({ interrupted: false }),
+      360,
+    );
   }
 
-  #endProgrammaticScroll = () => {
+  #endProgrammaticScroll = ({ interrupted = false } = {}) => {
     clearTimeout(this.#programmaticIdleTimer);
     this.#programmaticIdleTimer = null;
     this.#programmaticScrolling = false;
+    this.#readingDock.onProgrammaticScrollEnd({ interrupted });
   };
 
   attributeChangedCallback(name, oldVal, newVal) {
@@ -490,7 +508,13 @@ export class YukilogPageArticle extends YukilogElement {
     this.#toc.updateOnScroll();
     if (this.#programmaticScrolling) {
       clearTimeout(this.#programmaticIdleTimer);
-      this.#programmaticIdleTimer = setTimeout(this.#endProgrammaticScroll, 220);
+      // 支持原生 scrollend 时以 scrollend 为主（0ms 瞬时解锁），长看门狗仅作防死锁兜底，
+      // 避免长文滚屏途中图片/Mermaid 栅格化卡顿 ~700ms 误判滚完提前解锁
+      const watchdogMs = SUPPORTS_SCROLLEND ? 2500 : 420;
+      this.#programmaticIdleTimer = setTimeout(
+        () => this.#endProgrammaticScroll({ interrupted: false }),
+        watchdogMs,
+      );
       return;
     }
     this.#readingDock.updateOnActiveScroll();
@@ -829,6 +853,7 @@ export class YukilogPageArticle extends YukilogElement {
       prose.addEventListener('prose-ready', () => {
         this.#proseReady = true;
         this.#sidenotes.bindProseReady(this.signal);
+        this.#readingDock.onProseReady(prose.root?.querySelector('article') || prose.root);
 
         if (shouldLocate) {
           this.#appliedHighlightKey = hlKey;
