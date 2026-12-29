@@ -155,6 +155,10 @@
   font-weight: 600;
 }
 
+.card-mobile-meta {
+  display: none;
+}
+
 .card-title {
   margin: 0;
   font-family: var(--yk-font-serif);
@@ -168,7 +172,11 @@
   overflow: hidden;
 }
 
-.shelf.layout-grid2 .card-title {
+.shelf.layout-grid2 .card-mobile-meta {
+  display: none;
+}
+
+.card-title {
   font-size: var(--yk-text-lg);
 }
 
@@ -290,9 +298,90 @@
 }
 
 @media (max-width: 680px) {
+  /* 文章列表与无章系列移动端：紧凑左图右文横卡（一屏看 3–4 篇，封面无遮挡） */
   .shelf.layout-grid3,
   .shelf.layout-grid2 {
     grid-template-columns: 1fr;
+    gap: var(--yk-space-3);
+  }
+
+  .shelf.layout-grid3 .card,
+  .shelf.layout-grid2 .card {
+    display: grid;
+    grid-template-columns: 108px minmax(0, 1fr);
+    align-items: stretch;
+    min-height: 104px;
+    border-radius: var(--yk-radius-md);
+  }
+
+  .shelf.layout-grid3 .card-cover,
+  .shelf.layout-grid2 .card-cover {
+    width: 108px;
+    min-height: 104px;
+    height: auto;
+    aspect-ratio: auto;
+  }
+
+  .cover-cat,
+  .cover-date {
+    display: none;
+  }
+
+  .shelf.layout-grid3 .card-body,
+  .shelf.layout-grid2 .card-body {
+    padding: var(--yk-space-2-5) var(--yk-space-3);
+    gap: var(--yk-space-1);
+    justify-content: space-between;
+  }
+
+  .card-mobile-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--yk-space-2);
+    min-width: 0;
+  }
+
+  .card-mobile-cat {
+    padding: 0 var(--yk-space-1-5);
+    border-radius: var(--yk-radius-pill);
+    background: var(--yk-color-primary-soft);
+    color: var(--yk-color-primary-strong);
+    font-size: var(--yk-text-2xs);
+    font-weight: 600;
+    line-height: 1.65;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .card:nth-child(even) .card-mobile-cat {
+    background: var(--yk-color-secondary-soft);
+    color: var(--yk-color-secondary-strong);
+  }
+
+  .card-mobile-date {
+    flex: none;
+    color: var(--yk-color-ink-faint);
+    font-family: var(--yk-font-mono);
+    font-size: var(--yk-text-2xs);
+  }
+
+  .card-title {
+    font-size: var(--yk-text-md);
+    line-height: 1.38;
+  }
+
+  .card-summary {
+    font-size: var(--yk-text-xs);
+    line-height: 1.45;
+    -webkit-line-clamp: 1;
+  }
+
+  .card-foot {
+    padding-top: var(--yk-space-1);
+    border-top: 0;
+    font-size: var(--yk-text-2xs);
   }
 
   .showcase-foot {

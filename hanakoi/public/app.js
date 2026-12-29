@@ -617,6 +617,7 @@ export class YukilogApp extends YukilogElement {
 
     this.$('.nav-corners')?.classList.toggle('hidden', this.#pastHero);
     this.$('.nav-bar')?.classList.toggle('nav-sticky', this.#pastHero);
+    this.$('.to-top')?.classList.toggle('is-article-route', this.#route.name === 'article');
     requestAnimationFrame(() => this.#syncNavThumb());
 
     const routeKey = `${this.#route.name}:${this.#route.slug || ''}`;

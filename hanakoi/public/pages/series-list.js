@@ -133,7 +133,12 @@ export class YukilogPageSeries extends YukilogElement {
   };
 
   /** 注入速度冲量并启动基于真实帧间隔的阻尼惯性滑行。 */
+  #isMobileStacked() {
+    return typeof window !== 'undefined' && window.innerWidth <= 760;
+  }
+
   #impulse(dv) {
+    if (this.#isMobileStacked()) return;
     const reel = this.$('.series-reel');
     if (!reel) return;
     if (!this.#rafId) {
@@ -194,6 +199,14 @@ export class YukilogPageSeries extends YukilogElement {
   #syncVisuals = () => {
     const reel = this.$('.series-reel');
     if (!reel) return;
+    if (this.#isMobileStacked()) {
+      for (const spot of this.$$('.series-reel yukilog-series-spot')) {
+        if (spot.style.transform) spot.style.transform = '';
+        if (spot.style.opacity) spot.style.opacity = '';
+        if (spot.style.transformOrigin) spot.style.transformOrigin = '';
+      }
+      return;
+    }
     const viewW = reel.clientWidth;
     if (!viewW) return;
 
@@ -307,6 +320,10 @@ export class YukilogPageSeries extends YukilogElement {
   #ensureLoopStart = () => {
     const reel = this.$('.series-reel');
     if (!reel) return;
+    if (this.#isMobileStacked()) {
+      this.#syncVisuals();
+      return;
+    }
     if (this.#loopMode && !this.#loopInitialized) {
       const lw = this.#loopWidth();
       if (lw > 0) {

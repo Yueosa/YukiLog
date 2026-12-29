@@ -156,11 +156,53 @@
   .inner-page.is-reel-mode {
     height: auto;
     overflow: visible;
-    padding: calc(var(--yk-space-16) + var(--yk-space-5)) 0 var(--yk-space-10);
+    padding: calc(var(--yk-space-16) + var(--yk-space-4)) 0 calc(var(--yk-space-12) + env(safe-area-inset-bottom));
   }
 
   .series-reel {
     height: clamp(320px, 56vh, 460px);
+  }
+}
+
+/* 手机竖屏：横向无限卷轴自然退化为单列纵向全幅画报流（零裁切、隐藏克隆节点与横滑条） */
+@media (max-width: 760px) {
+  .inner-page.is-reel-mode {
+    width: calc(100% - var(--yk-space-5));
+  }
+
+  .reel-stage {
+    margin-top: var(--yk-space-3-5);
+    border-radius: 0;
+    clip-path: none;
+  }
+
+  .series-reel {
+    flex-direction: column;
+    align-items: stretch;
+    height: auto;
+    overflow: visible;
+    gap: var(--yk-space-3-5);
+    cursor: default;
+  }
+
+  .series-reel yukilog-series-spot[aria-hidden='true'] {
+    display: none;
+  }
+
+  .series-reel yukilog-series-spot,
+  .series-reel yukilog-series-spot[orientation='portrait'],
+  .series-reel yukilog-series-spot[orientation='square'] {
+    flex: none;
+    width: 100%;
+    max-width: none;
+    height: auto;
+    --yk-series-h: auto;
+    aspect-ratio: 16 / 10;
+    will-change: auto;
+  }
+
+  .reel-bar-wrap {
+    display: none;
   }
 }
 

@@ -172,6 +172,25 @@
   display: none;
 }
 
+.dock-mobile-only {
+  display: none;
+}
+
+.dock-divider {
+  width: 1px;
+  height: var(--yk-space-5);
+  background: var(--yk-color-border);
+  margin: 0 calc(var(--yk-space-1) * 0.5);
+}
+
+.dock-slot-pos {
+  font-family: var(--yk-font-mono);
+  font-size: var(--yk-text-2xs);
+  font-weight: 700;
+  color: var(--yk-color-ink-muted);
+  white-space: nowrap;
+}
+
 /* 右下角阅读设置浮窗 */
 .tools-popover {
   position: absolute;
@@ -701,32 +720,112 @@
   }
 }
 
-@media (max-width: 480px) {
-  .reading-dock {
-    gap: var(--yk-space-1-5);
+/* 移动端文章页：将所有底部浮钮聚合为底部居中一体磨砂药丸停靠条，彻底告别左右按钮互踩 */
+@media (max-width: 680px) {
+  .episodes-dock {
+    left: 0;
+    right: 0;
+    bottom: 0;
+    pointer-events: none;
   }
-  .media-stutter-tip {
-    position: fixed;
-    right: var(--yk-space-3);
-    left: auto;
-    bottom: calc(var(--yk-space-16) + var(--yk-space-4));
+
+  .episodes-fab {
+    display: none;
   }
-  .tools-popover {
-    position: fixed;
-    right: var(--yk-space-3);
-    left: auto;
-    bottom: calc(var(--yk-space-16) + var(--yk-space-4));
-    width: min(296px, calc(100vw - var(--yk-space-6)));
-    max-width: calc(100vw - var(--yk-space-6));
-    max-height: min(76dvh, 540px);
-  }
+
   .episodes-popover {
+    pointer-events: auto;
     position: fixed;
     left: var(--yk-space-3);
+    right: var(--yk-space-3);
+    bottom: calc(var(--yk-space-16) + var(--yk-space-3) + env(safe-area-inset-bottom));
+    width: auto;
+    max-width: 360px;
+    margin-inline: auto;
+    max-height: min(64dvh, 440px);
+  }
+
+  .reading-dock {
+    left: 50%;
     right: auto;
-    bottom: calc(var(--yk-space-16) + var(--yk-space-4));
-    width: min(360px, calc(100vw - var(--yk-space-6)));
-    max-width: calc(100vw - var(--yk-space-6));
-    max-height: min(68dvh, 460px);
+    bottom: calc(var(--yk-space-3-5) + env(safe-area-inset-bottom));
+    transform: translateX(-50%);
+    gap: var(--yk-space-1);
+    max-width: calc(100vw - var(--yk-space-5));
+    padding: var(--yk-space-1) var(--yk-space-2);
+    border: 1px solid color-mix(in srgb, var(--yk-color-border-strong) 82%, var(--yk-color-white));
+    border-radius: var(--yk-radius-pill);
+    background: color-mix(in srgb, var(--yk-color-white) 92%, transparent);
+    backdrop-filter: blur(16px);
+    box-shadow: var(--yk-shadow-lg);
+  }
+
+  .dock-mobile-only {
+    display: inline-flex;
+  }
+
+  .dock-btn {
+    width: 38px;
+    height: 38px;
+    border-color: transparent;
+    background: transparent;
+    backdrop-filter: none;
+    box-shadow: none;
+  }
+
+  .dock-btn:hover,
+  .dock-btn.is-active {
+    border-color: transparent;
+    background: var(--yk-color-primary-soft);
+    transform: none;
+  }
+
+  .dock-btn.is-return-mode {
+    border-color: transparent;
+    background: var(--yk-color-secondary-soft);
+    color: var(--yk-color-secondary-strong);
+  }
+
+  .dock-episodes-slot {
+    width: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--yk-space-1);
+    padding: 0 var(--yk-space-2-5);
+    border-radius: var(--yk-radius-pill);
+  }
+
+  .dock-count {
+    top: 2px;
+    right: 2px;
+    min-width: 15px;
+    height: 15px;
+    padding: 0 var(--yk-space-1);
+    line-height: 15px;
+  }
+
+  .media-stutter-tip {
+    position: fixed;
+    left: var(--yk-space-3);
+    right: var(--yk-space-3);
+    bottom: calc(var(--yk-space-16) + var(--yk-space-3) + env(safe-area-inset-bottom));
+    width: auto;
+    max-width: 312px;
+    margin-inline: auto;
+  }
+
+  .media-stutter-tip::after {
+    display: none;
+  }
+
+  .tools-popover {
+    position: fixed;
+    left: var(--yk-space-3);
+    right: var(--yk-space-3);
+    bottom: calc(var(--yk-space-16) + var(--yk-space-3) + env(safe-area-inset-bottom));
+    width: auto;
+    max-width: 332px;
+    margin-inline: auto;
+    max-height: min(68dvh, 480px);
   }
 }

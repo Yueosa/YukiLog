@@ -129,6 +129,32 @@
   transform: scale(0.95);
 }
 
+/* 移动端文章底栏一体磨砂药丸槽位：去外环阴影与描边，严丝合缝融入药丸停靠条 */
+@media (max-width: 680px) {
+  :host([variant='dock']) .trigger {
+    width: 38px;
+    height: 38px;
+    border-color: transparent;
+    background: transparent;
+    backdrop-filter: none;
+    box-shadow: none;
+  }
+
+  :host([variant='dock']) .trigger:hover:not(:disabled),
+  :host([variant='dock'][open]) .trigger {
+    border-color: transparent;
+    background: var(--yk-color-primary-soft);
+    transform: none;
+  }
+
+  :host([variant='dock']) .menu[data-place='top'] {
+    left: 50%;
+    right: auto;
+    translate: -50% 0;
+    transform-origin: bottom center;
+  }
+}
+
 /* 管理端顶栏/工具栏描边按钮 */
 :host(:not([variant='pill']):not([variant='ghost']):not([variant='icon']):not([variant='dock'])) .trigger {
   height: 32px;

@@ -712,7 +712,7 @@
 
 @media (max-width: 720px) {
   .nav-bar {
-    width: calc(100% - 28px);
+    width: calc(100% - var(--yk-space-6));
   }
   .nav-pill-ssr,
   .nav-pill-center .nav-links,
@@ -721,6 +721,12 @@
   }
   .nav-pill-center .nav-hamburger {
     display: grid;
+  }
+  .to-top {
+    right: var(--yk-space-3-5);
+    bottom: calc(var(--yk-space-4) + env(safe-area-inset-bottom));
+    width: 42px;
+    height: 42px;
   }
   .mode-notice {
     left: var(--yk-space-4);
@@ -733,5 +739,12 @@
   }
   .mode-notice.show {
     transform: translate3d(0, 0, 0);
+  }
+}
+
+@media (max-width: 680px) {
+  /* 移动端文章页由底部居中一体药丸停靠条托管回顶按钮，隐去主壳独立回顶圆钮避免重叠 */
+  .to-top.is-article-route {
+    display: none;
   }
 }

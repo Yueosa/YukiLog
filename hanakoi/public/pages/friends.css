@@ -386,11 +386,20 @@
 
 @media (max-width: 720px) {
   .inner-page {
-    width: calc(100% - 32px);
+    width: calc(100% - var(--yk-space-5));
+    padding-bottom: calc(var(--yk-space-16) + env(safe-area-inset-bottom));
   }
   .friends-grid,
   .apply-form {
     grid-template-columns: 1fr;
+    gap: var(--yk-space-3);
+  }
+  .friend-card {
+    padding: var(--yk-space-3-5) var(--yk-space-4);
+    border-radius: var(--yk-radius-md);
+  }
+  .exchange-pane.is-mobile-open {
+    padding-bottom: calc(var(--yk-space-4) + env(safe-area-inset-bottom));
   }
 }
 

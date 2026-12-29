@@ -442,8 +442,20 @@
 
 @media (max-width: 760px) {
   .grid-feed-rail {
-    width: calc(100% - 32px);
-    padding: calc(var(--yk-space-16) + var(--yk-space-2)) 0 0;
+    width: calc(100% - var(--yk-space-5));
+    padding: calc(var(--yk-space-16) + var(--yk-space-2)) 0 calc(var(--yk-space-10) + env(safe-area-inset-bottom));
+    gap: var(--yk-space-5);
+  }
+
+  .rail-panel {
+    max-height: none;
+    padding: var(--yk-space-4);
+    border-radius: var(--yk-radius-card);
+  }
+
+  .rail-sub {
+    padding: var(--yk-space-4);
+    border-radius: var(--yk-radius-card);
   }
 }
 

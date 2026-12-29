@@ -572,8 +572,8 @@ mark.hit {
 
 @media (max-width: 780px) {
   .inner-page {
-    width: calc(100% - 32px);
-    padding: calc(var(--yk-nav-height) + var(--yk-space-4)) 0 var(--yk-space-16);
+    width: calc(100% - var(--yk-space-5));
+    padding: calc(var(--yk-nav-height) + var(--yk-space-3)) 0 calc(var(--yk-space-16) + env(safe-area-inset-bottom));
   }
 
   .kbd-hint {

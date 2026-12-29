@@ -206,7 +206,8 @@ h3 span {
 
 @media (max-width: 720px) {
   .poster {
-    padding: var(--yk-space-4);
+    padding: var(--yk-space-3-5) var(--yk-space-4);
+    border-radius: var(--yk-radius-card);
   }
 
   .badge,
@@ -219,6 +220,20 @@ h3 span {
   .poster-bottom {
     flex-direction: column;
     align-items: flex-start;
-    gap: var(--yk-space-3);
+    gap: var(--yk-space-2-5);
+  }
+
+  .title {
+    font-size: var(--yk-text-xl);
+  }
+
+  .desc {
+    font-size: var(--yk-text-xs);
+    -webkit-line-clamp: 2;
+  }
+
+  .cta {
+    padding: var(--yk-space-1-5) var(--yk-space-4);
+    font-size: var(--yk-text-xs);
   }
 }

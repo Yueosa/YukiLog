@@ -369,6 +369,14 @@ export class YukilogArticleShelf extends YukilogElement {
                         ${dateText ? html`<span class="cover-date">${dateText}</span>` : ''}
                       </div>
                       <div class="card-body">
+                        ${badge || dateText
+                          ? html`
+                              <div class="card-mobile-meta">
+                                ${badge ? html`<span class="card-mobile-cat">${badge}</span>` : ''}
+                                ${dateText ? html`<span class="card-mobile-date">${dateText}</span>` : ''}
+                              </div>
+                            `
+                          : ''}
                         <h2 class="card-title"><span>${title}</span></h2>
                         ${item.summary ? html`<p class="card-summary">${item.summary}</p>` : ''}
                         <div class="card-foot">

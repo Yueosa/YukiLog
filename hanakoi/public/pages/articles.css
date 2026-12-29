@@ -177,18 +177,32 @@
   .inner-page {
     height: auto;
     overflow: visible;
-    padding: calc(var(--yk-space-16) + var(--yk-space-5)) 0 var(--yk-space-12);
+    padding: calc(var(--yk-space-16) + var(--yk-space-4)) 0 calc(var(--yk-space-12) + env(safe-area-inset-bottom));
+  }
+  /* 窄屏与移动端展柜已自动适配卡片形态，隐藏桌面专属 3×2 / 2×3 切换钮 */
+  .view-switch {
+    display: none;
   }
 }
 
 @media (max-width: 680px) {
   .inner-page {
-    width: calc(100% - 28px);
+    width: calc(100% - var(--yk-space-5));
   }
   .toolbar-row {
     flex-direction: column;
     align-items: stretch;
-    gap: var(--yk-space-2-5);
+    gap: var(--yk-space-2);
+    margin: var(--yk-space-2-5) 0 var(--yk-space-3);
+  }
+  .cat-bar {
+    padding-right: var(--yk-space-4);
+    mask-image: linear-gradient(
+      90deg,
+      var(--yk-color-ink) 0%,
+      var(--yk-color-ink) calc(100% - var(--yk-space-5)),
+      transparent 100%
+    );
   }
   .toolbar-right {
     align-self: flex-end;

@@ -134,8 +134,13 @@ export function renderEpisodesDock(article, currentPos) {
   `;
 }
 
-/** 渲染右下角阅读悬浮工具组（目录触发器 + 跳评论区/回正文 + 分享菜单 + 阅读偏好面板 + 视频卡顿提示气泡）。 */
-export function renderReadingDock({ hasToc = false, commentCount = 0 } = {}) {
+/** 渲染右下角阅读悬浮工具组（桌面分置浮钮；移动端自动聚合为底部居中一体磨砂药丸停靠条）。 */
+export function renderReadingDock({
+  hasToc = false,
+  commentCount = 0,
+  hasSeries = false,
+  seriesPosText = '',
+} = {}) {
   const c = PUBLIC_COPY.articles;
   const mediaPreset = readingPrefs.mediaPreloadPreset;
   return html`
@@ -158,6 +163,20 @@ export function renderReadingDock({ hasToc = false, commentCount = 0 } = {}) {
           <yukilog-button size="xs" tone="ghost" data-act="stutter-open-tools">${c.mediaStutterOpenTools}</yukilog-button>
         </div>
       </div>
+
+      ${hasSeries
+        ? html`
+            <button
+              type="button"
+              class="dock-btn dock-mobile-only dock-episodes-slot"
+              id="mobile-episodes-btn"
+              aria-label="${c.episodesTitle}"
+            >
+              <yukilog-icon name="series" size="17"></yukilog-icon>
+              ${seriesPosText ? html`<span class="dock-slot-pos">${seriesPosText}</span>` : ''}
+            </button>
+          `
+        : ''}
 
       ${hasToc
         ? html`
@@ -201,6 +220,17 @@ export function renderReadingDock({ hasToc = false, commentCount = 0 } = {}) {
         aria-label="${c.toolsAria}"
       >
         <yukilog-icon name="sliders" size="18"></yukilog-icon>
+      </button>
+
+      <span class="dock-divider dock-mobile-only" aria-hidden="true"></span>
+
+      <button
+        type="button"
+        class="dock-btn dock-mobile-only"
+        id="mobile-top-btn"
+        aria-label="${PUBLIC_COPY.nav.backToTop}"
+      >
+        <yukilog-icon name="arrow-up" size="18"></yukilog-icon>
       </button>
 
       <div class="tools-popover" id="tools-popover" role="group" aria-label="${c.toolsAria}">
@@ -358,7 +388,7 @@ export class ArticleReadingDockController {
           this.#syncPopovers();
         }
         const epDock = root.querySelector('#episodes-dock');
-        if (this.#episodesOpen && epDock && !path.includes(epDock)) {
+        if (this.#episodesOpen && epDock && !path.includes(epDock) && !path.includes(toolsDock)) {
           this.#episodesOpen = false;
           this.#syncPopovers();
         }
@@ -662,6 +692,7 @@ export class ArticleReadingDockController {
     root.querySelector('#tools-fab')?.classList.toggle('is-active', this.#toolsOpen);
     root.querySelector('#episodes-popover')?.classList.toggle('is-open', this.#episodesOpen);
     root.querySelector('#episodes-fab')?.classList.toggle('is-open', this.#episodesOpen);
+    root.querySelector('#mobile-episodes-btn')?.classList.toggle('is-active', this.#episodesOpen);
     root.querySelector('#media-stutter-tip')?.classList.toggle('is-open', this.#stutterTipOpen);
     if (this.#toolsOpen || this.#episodesOpen) {
       if (this.#stutterTipOpen) {
@@ -814,12 +845,20 @@ export class ArticleReadingDockController {
       btn.addEventListener('click', () => readingPrefs.setMediaPreload(btn.dataset.mediaOpt), opts);
     }
 
-    root.querySelector('#episodes-fab')?.addEventListener(
+    const toggleEpisodes = () => {
+      this.#episodesOpen = !this.#episodesOpen;
+      this.#toolsOpen = false;
+      this.#stutterTipOpen = false;
+      this.#syncPopovers();
+    };
+    root.querySelector('#episodes-fab')?.addEventListener('click', toggleEpisodes, opts);
+    root.querySelector('#mobile-episodes-btn')?.addEventListener('click', toggleEpisodes, opts);
+
+    root.querySelector('#mobile-top-btn')?.addEventListener(
       'click',
       () => {
-        this.#episodesOpen = !this.#episodesOpen;
-        this.#toolsOpen = false;
-        this.#syncPopovers();
+        this.closePopovers({ closeShare: true });
+        window.scrollTo({ top: 0, behavior: 'smooth' });
       },
       opts,
     );

@@ -482,7 +482,27 @@
 
 @media (max-width: 680px) {
   .inner-page {
-    width: calc(100% - var(--yk-space-8));
+    width: calc(100% - var(--yk-space-5));
+    padding-bottom: calc(var(--yk-space-16) + env(safe-area-inset-bottom));
+  }
+
+  .moment-card {
+    padding: var(--yk-space-4);
+    border-radius: var(--yk-radius-card);
+  }
+
+  .moment-head {
+    gap: var(--yk-space-2-5);
+    margin-bottom: var(--yk-space-2-5);
+  }
+
+  .moment-avatar {
+    width: 36px;
+    height: 36px;
+  }
+
+  .comment-pane.is-mobile-open {
+    padding-bottom: env(safe-area-inset-bottom);
   }
 }
 

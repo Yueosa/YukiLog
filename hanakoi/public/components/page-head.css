@@ -308,11 +308,37 @@ h1 {
 @media (max-width: 760px) {
   .page-head {
     grid-template-columns: 1fr;
+    gap: var(--yk-space-3);
+    margin-bottom: var(--yk-space-6);
+    padding-bottom: var(--yk-space-4);
+  }
+  .page-head.has-bg {
+    --head-radius: var(--yk-radius-card);
+    padding: var(--yk-space-4) var(--yk-space-5);
+  }
+  .page-head.has-bg.is-compact {
+    --head-radius: var(--yk-radius-card);
+    padding: var(--yk-space-4) var(--yk-space-4);
+  }
+  .page-head h1,
+  .page-head.is-compact h1 {
+    font-size: var(--yk-text-xl);
+  }
+  .page-head .kicker {
+    margin-bottom: var(--yk-space-1);
+    letter-spacing: 0.18em;
+  }
+  .page-head .lede,
+  .page-head.is-compact .lede {
+    margin-top: var(--yk-space-1);
+    font-size: var(--yk-text-xs);
+    line-height: 1.55;
   }
   .head-aside {
     flex-direction: row;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
+    gap: var(--yk-space-2);
   }
 }

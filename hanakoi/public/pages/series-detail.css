@@ -419,6 +419,15 @@
 }
 
 @media (max-width: 720px) {
+  .inner-page.is-locked-stage {
+    width: calc(100% - var(--yk-space-5));
+    padding: calc(var(--yk-space-16) + var(--yk-space-3)) 0 calc(var(--yk-space-16) + env(safe-area-inset-bottom));
+  }
+
+  .chapter-book {
+    border-radius: var(--yk-radius-card);
+  }
+
   .section-thumb {
     display: none;
   }

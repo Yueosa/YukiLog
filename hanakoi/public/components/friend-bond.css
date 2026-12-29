@@ -461,21 +461,22 @@
   }
 }
 
-/* ===== 窄屏自适应：改为上下对称，零横向溢出 ===== */
+/* ===== 窄屏自适应：改为上下对称，紧凑收高不占满整屏 ===== */
 @media (max-width: 720px) {
   .bond-stage {
     grid-template-columns: 1fr;
-    gap: var(--yk-space-1-5);
+    gap: var(--yk-space-1);
     min-height: 0;
-    padding: var(--yk-space-5) var(--yk-space-4);
+    padding: var(--yk-space-3-5);
+    border-radius: var(--yk-radius-card);
   }
 
   .bond-bridge {
-    height: 76px;
+    height: 52px;
     margin-inline: 0;
   }
 
   .bond-card {
-    padding: var(--yk-space-4) var(--yk-space-4);
+    padding: var(--yk-space-3) var(--yk-space-3-5);
   }
 }

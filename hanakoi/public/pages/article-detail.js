@@ -827,7 +827,12 @@ export class YukilogPageArticle extends YukilogElement {
 
       ${renderNotePopStack()}
       ${renderEpisodesDock(art, currentPos)}
-      ${renderReadingDock({ hasToc, commentCount: this.#comments.length })}
+      ${renderReadingDock({
+        hasToc,
+        commentCount: this.#comments.length,
+        hasSeries: Boolean(art.series),
+        seriesPosText: art.series ? `${currentPos ? `${currentPos}/` : ''}${art.series.total}` : '',
+      })}
       ${renderTocDrawer(tocItems, { readPct: this.#toc.readPct, activeHeading: this.#toc.activeHeading })}
     `;
   }
