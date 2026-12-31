@@ -1,6 +1,7 @@
 use sea_orm::{
     ActiveModelTrait, ActiveValue::NotSet, ColumnTrait, ConnectionTrait, DatabaseBackend,
-    EntityTrait, IntoActiveModel, QueryFilter, QueryOrder, Set, Statement, prelude::Uuid,
+    EntityTrait, IntoActiveModel, QueryFilter, QueryOrder, QuerySelect, Set, Statement,
+    prelude::Uuid,
 };
 
 use crate::{
@@ -18,6 +19,18 @@ pub async fn list_all(db: &impl ConnectionTrait) -> Result<Vec<tags::Model>, App
         .order_by_asc(tags::Column::Name)
         .all(db)
         .await?)
+}
+
+pub async fn list_top_names(
+    db: &impl ConnectionTrait,
+    limit: u64,
+) -> Result<Vec<String>, AppError> {
+    let rows = tags::Entity::find()
+        .order_by_asc(tags::Column::Name)
+        .limit(limit)
+        .all(db)
+        .await?;
+    Ok(rows.into_iter().map(|tag| tag.name).collect())
 }
 
 pub async fn find_by_id(

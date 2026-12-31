@@ -1,10 +1,11 @@
 //! SSR 书简版视图模型与动态评论树 HTML 渲染辅助。
 
-use chrono::{DateTime, FixedOffset};
-use sea_orm::prelude::Uuid;
+use uuid::Uuid;
 
 use super::format::escape_html;
 use crate::domain::settings::SocialLink;
+pub(super) use crate::domain::status::ArticleSort;
+pub(super) use crate::service::public_read::SiteStats as HomeStats;
 
 pub(super) const SEARCH_ARTICLE_LIMIT: u64 = 48;
 pub(super) const ARTICLE_PAGE_SIZE: u64 = 12;
@@ -63,39 +64,6 @@ pub(super) struct PulseCard {
     pub(super) rel_time: String,
 }
 
-#[derive(Default)]
-pub(super) struct ArticleFilter {
-    pub(super) category_id: Option<Uuid>,
-    pub(super) tag_id: Option<Uuid>,
-    pub(super) published_from: Option<DateTime<FixedOffset>>,
-    pub(super) published_before: Option<DateTime<FixedOffset>>,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum ArticleSort {
-    Featured,
-    Popular,
-    Recent,
-}
-
-impl ArticleSort {
-    pub(super) fn as_str(self) -> &'static str {
-        match self {
-            Self::Featured => "featured",
-            Self::Popular => "popular",
-            Self::Recent => "recent",
-        }
-    }
-
-    pub(super) fn masthead_title(self) -> &'static str {
-        match self {
-            Self::Featured => "精选文章",
-            Self::Popular => "最热文章",
-            Self::Recent => "最近文章",
-        }
-    }
-}
-
 pub(super) struct DynamicCard {
     pub(super) id: Uuid,
     pub(super) short_id: String,
@@ -142,14 +110,6 @@ pub(super) struct MomentComment {
     pub(super) created: String,
     pub(super) is_owner: bool,
     pub(super) children: Vec<MomentComment>,
-}
-
-#[derive(Clone, Copy, Default)]
-pub(super) struct HomeStats {
-    pub(super) articles: i64,
-    pub(super) dynamics: i64,
-    pub(super) friends: i64,
-    pub(super) views: i64,
 }
 
 pub(super) fn moment_comment_count(comments: &[MomentComment]) -> usize {

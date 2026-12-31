@@ -69,6 +69,10 @@ impl AppState {
         self.started_at
     }
 
+    pub fn has_database(&self) -> bool {
+        !matches!(self.database, DatabaseConnection::Disconnected)
+    }
+
     #[cfg(test)]
     pub(crate) fn for_test() -> Self {
         let traffic = ops::traffic::TrafficTelemetry::default();

@@ -1,4 +1,4 @@
-//! 公开站只读数据聚合 Service：零 HTTP 依赖，按域拆分为 `dto` / `site` / `articles` / `series` / `dynamics` / `search`。
+//! 公开站只读数据聚合 Service：零 HTTP 依赖，按域拆分为 `dto` / `site` / `articles` / `series` / `dynamics` / `search` / `ssr`。
 
 mod articles;
 mod dto;
@@ -6,6 +6,7 @@ mod dynamics;
 mod search;
 mod series;
 mod site;
+pub mod ssr;
 
 use sea_orm::{DatabaseConnection, prelude::Uuid};
 
@@ -16,8 +17,7 @@ pub use dto::*;
 pub use dynamics::{dynamic_comments, dynamic_list};
 pub use search::{search, search_facets};
 pub use series::{series_detail, series_list};
-pub(crate) use series::resolve_series_adjacent;
-pub use site::{avatar_bytes, friends, pulse, site, viewer};
+pub use site::{SiteStats, avatar_bytes, friends, pulse, site, viewer};
 
 pub const DEFAULT_PAGE_SIZE: u64 = 10;
 pub const MAX_PAGE_SIZE: u64 = 100;

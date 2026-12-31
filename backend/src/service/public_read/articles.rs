@@ -180,6 +180,23 @@ fn assemble_comment_list(
     CommentListResponse { items, total }
 }
 
+pub(super) async fn load_article_tags(
+    db: &DatabaseConnection,
+    article_id: Uuid,
+) -> Result<Vec<TagRef>, AppError> {
+    let tag_ids = repo::articles::list_tag_ids(db, article_id).await?;
+    let mut tag_refs = Vec::with_capacity(tag_ids.len());
+    for tag_id in tag_ids {
+        if let Some(tag) = repo::tags::find_by_id(db, tag_id).await? {
+            tag_refs.push(TagRef {
+                name: tag.name,
+                slug: tag.slug,
+            });
+        }
+    }
+    Ok(tag_refs)
+}
+
 pub(super) async fn article_item(
     db: &DatabaseConnection,
     article: article_entity::Model,
@@ -191,16 +208,7 @@ pub(super) async fn article_item(
             slug: category.slug,
         });
     let metrics = repo::articles::find_metrics(db, article.id).await?;
-    let tag_ids = repo::articles::list_tag_ids(db, article.id).await?;
-    let mut tag_refs = Vec::with_capacity(tag_ids.len());
-    for tag_id in tag_ids {
-        if let Some(tag) = repo::tags::find_by_id(db, tag_id).await? {
-            tag_refs.push(TagRef {
-                name: tag.name,
-                slug: tag.slug,
-            });
-        }
-    }
+    let tag_refs = load_article_tags(db, article.id).await?;
     let cover_url = cover_media_url(db, article.cover_media_id).await?;
     let Some(published_at) = article.published_at else {
         return Err(AppError::Internal("已发布文章缺少发布时间"));

@@ -6,17 +6,20 @@ use axum::{
     http::Uri,
     response::Html,
 };
-use chrono::{DateTime, FixedOffset, Utc};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, prelude::Uuid};
+use chrono::{DateTime, FixedOffset};
+use uuid::Uuid;
 
 use crate::{
     AppState,
-    entities::{articles, categories, comment_media, comments, series},
     error::AppError,
     markup,
+    service::public_read::{
+        ArticleSeriesNav, SeriesChapterLink,
+        ssr::{self, SsrArticleDetail, SsrComment},
+    },
 };
 
-use super::{PageMeta, avatar_fallback, cover_url_and_ratio, date, escape_html, host_of, load_site, page};
+use super::{PageMeta, avatar_fallback, date, escape_html, host_of, load_site, page};
 
 struct CommentCard {
     id: Uuid,
@@ -69,17 +72,24 @@ struct ArticleNote<'a> {
 }
 
 fn ordered_notes(notes: &[lianmarkup::Note]) -> Vec<ArticleNote<'_>> {
-    let mut items: Vec<_> = notes.iter().map(|note| {
-        let label = note.anchor.strip_prefix("note-").unwrap_or(&note.anchor);
-        ArticleNote {
-            anchor: &note.anchor,
-            label,
-            html: &note.html,
-            depth: label.matches('.').count().min(3),
-        }
-    }).collect();
-    items.sort_by_cached_key(|note| note.label.split('.')
-        .map(|part| part.parse::<u32>().unwrap_or(0)).collect::<Vec<_>>());
+    let mut items: Vec<_> = notes
+        .iter()
+        .map(|note| {
+            let label = note.anchor.strip_prefix("note-").unwrap_or(&note.anchor);
+            ArticleNote {
+                anchor: &note.anchor,
+                label,
+                html: &note.html,
+                depth: label.matches('.').count().min(3),
+            }
+        })
+        .collect();
+    items.sort_by_cached_key(|note| {
+        note.label
+            .split('.')
+            .map(|part| part.parse::<u32>().unwrap_or(0))
+            .collect::<Vec<_>>()
+    });
     items
 }
 
@@ -96,24 +106,18 @@ fn resolve_comment_root(id: Uuid, parent_map: &HashMap<Uuid, Option<Uuid>>) -> U
     current
 }
 
-fn build_article_comment_cards(
-    comment_models: Vec<comments::Model>,
-    mut media_map: HashMap<Uuid, Vec<comment_media::Model>>,
-    owner_avatar_url: &str,
-) -> Vec<CommentCard> {
-    let name_map: HashMap<Uuid, String> = comment_models
+fn build_article_comment_cards(comments: Vec<SsrComment>) -> Vec<CommentCard> {
+    let name_map: HashMap<Uuid, String> = comments
         .iter()
         .map(|c| (c.id, c.display_name.clone()))
         .collect();
-    let parent_map: HashMap<Uuid, Option<Uuid>> = comment_models
-        .iter()
-        .map(|c| (c.id, c.parent_id))
-        .collect();
+    let parent_map: HashMap<Uuid, Option<Uuid>> =
+        comments.iter().map(|c| (c.id, c.parent_id)).collect();
 
     let mut roots: Vec<CommentCard> = Vec::new();
     let mut replies_by_root: HashMap<Uuid, Vec<CommentCard>> = HashMap::new();
 
-    for comment in comment_models {
+    for comment in comments {
         let root_id = resolve_comment_root(comment.id, &parent_map);
         let is_reply = root_id != comment.id;
         let reply_to_name = comment
@@ -130,40 +134,21 @@ fn build_article_comment_cards(
                 }
             })
             .unwrap_or_default();
-        let avatar_url = if comment.is_owner && !owner_avatar_url.is_empty() {
-            owner_avatar_url.to_owned()
-        } else {
-            crate::service::interactions::comment_avatar_url(
-                comment.website.as_deref(),
-                comment.email.as_deref(),
-            )
-        };
         let host = comment
             .website
             .as_deref()
             .map(host_of)
             .unwrap_or_default();
-        let agent_label = crate::markup::agent_label(comment.user_agent.as_deref().unwrap_or(""));
         let fallback_svg = avatar_fallback(&comment.display_name);
-        let images = media_map
-            .remove(&comment.id)
-            .unwrap_or_default()
-            .into_iter()
-            .map(|m| {
-                let url = format!("/media/{}", m.storage_key);
-                let thumb_url = m
-                    .thumb_key
-                    .as_deref()
-                    .map(|key| format!("/media/{key}"))
-                    .unwrap_or_else(|| url.clone());
-                super::view::CommentImageCard {
-                    url,
-                    thumb_url,
-                    width: m.width,
-                    height: m.height,
-                }
-            })
-            .collect();
+        let mut images = Vec::with_capacity(comment.images.len());
+        for img in comment.images {
+            images.push(super::view::CommentImageCard {
+                url: img.url,
+                thumb_url: img.thumb_url,
+                width: img.width,
+                height: img.height,
+            });
+        }
         let card = CommentCard {
             id: comment.id,
             root_id,
@@ -173,10 +158,10 @@ fn build_article_comment_cards(
             email: comment.email.unwrap_or_default(),
             website: comment.website.unwrap_or_default(),
             host,
-            avatar_url,
+            avatar_url: comment.avatar_url,
             fallback_svg,
             is_owner: comment.is_owner,
-            agent_label,
+            agent_label: comment.agent_label,
             content: comment.content,
             images,
             created: comment_datetime(comment.created_at),
@@ -205,20 +190,9 @@ pub async fn article_detail(
     uri: Uri,
 ) -> Result<Html<String>, AppError> {
     let site = load_site(&state).await?;
-    let article = articles::Entity::find()
-        .filter(articles::Column::Slug.eq(slug))
-        .filter(articles::Column::Status.eq("published"))
-        .filter(articles::Column::PublishedAt.lte(Utc::now().fixed_offset()))
-        .one(&state.database)
-        .await?
-        .ok_or(AppError::NotFound)?;
-    let category = categories::Entity::find_by_id(article.category_id)
-        .one(&state.database)
-        .await?
-        .ok_or(AppError::NotFound)?;
-    let (cover_url, cover_ratio) = cover_url_and_ratio(&state, article.cover_media_id).await?;
+    let detail = ssr::article_detail(&state.database, &slug, &site.avatar_url).await?;
     // 详情头图：竖/方图按 68vh 限高收缩居中（无模糊填充带），横图全宽自然比例
-    let (cover_class, cover_style): (String, String) = match cover_ratio {
+    let (cover_class, cover_style): (String, String) = match detail.cover_ratio {
         Some(ratio) if ratio < 1.25 => (
             " shrink".to_owned(),
             format!("aspect-ratio:{ratio:.4};--r:{ratio:.4}"),
@@ -226,40 +200,45 @@ pub async fn article_detail(
         Some(ratio) => (" natural".to_owned(), format!("aspect-ratio:{ratio:.4}")),
         None => (String::new(), String::new()),
     };
-    let comment_models = comments::Entity::find()
-        .filter(comments::Column::ArticleId.eq(article.id))
-        .filter(comments::Column::Status.eq("visible"))
-        .order_by_asc(comments::Column::CreatedAt)
-        .all(&state.database)
-        .await?;
-    let comment_ids: Vec<Uuid> = comment_models.iter().map(|c| c.id).collect();
-    let media_map =
-        crate::repo::comment_media::load_for_comments(&state.database, &comment_ids).await?;
-    let comment_cards = build_article_comment_cards(comment_models, media_map, &site.avatar_url);
-    let rendered = markup::render(&article.body_markdown);
-    let optimized_html =
-        crate::service::media::optimize_prose_html(&state.database, rendered.html).await;
-    let Some(published_at) = article.published_at else {
-        return Err(AppError::Internal("已发布文章缺少发布时间"));
-    };
-    let published = date(published_at);
-    let series_nav = series_nav_html(&state, &article).await?;
-    let notes = ordered_notes(&rendered.notes);
-    let content = ArticleDetailTemplate {
-        title: &article.title,
-        category: &category.name,
+    let mut meta = PageMeta::new(&site, &detail.title, &format!("/articles/{}", detail.slug))
+        .with_request_uri(&uri);
+    meta.og_type = "article".to_owned();
+    if !detail.summary.is_empty() {
+        meta.description = detail.summary.clone();
+    }
+    if !detail.cover_url.is_empty() {
+        meta.og_image = super::absolute_url(&site.origin, &detail.cover_url);
+    }
+    meta.json_ld = article_json_ld(
+        &site.origin,
+        &site.owner_name,
+        &detail,
+        &meta.og_image,
+        &meta.description,
+    );
+    let series_nav = detail
+        .series_nav
+        .as_ref()
+        .map(render_series_nav_html)
+        .unwrap_or_default();
+    let published = date(detail.published_at);
+    let notes = ordered_notes(&detail.notes);
+    let comment_cards = build_article_comment_cards(detail.comments);
+    let mut content = ArticleDetailTemplate {
+        title: &detail.title,
+        category: &detail.category_name,
         owner_name: &site.owner_name,
         published: &published,
-        summary: article.summary.as_deref().unwrap_or_default(),
-        cover_url: &cover_url,
+        summary: &detail.summary,
+        cover_url: &detail.cover_url,
         cover_class: &cover_class,
         cover_style: &cover_style,
-        body_html: &optimized_html,
+        body_html: &detail.body_html,
         notes: &notes,
-        toc: &rendered.headings,
+        toc: &detail.headings,
         comments: &comment_cards,
-        slug: &article.slug,
-        allow_comments: article.allow_comments,
+        slug: &detail.slug,
+        allow_comments: detail.allow_comments,
         comment_sent: uri
             .query()
             .is_some_and(|q| q.split('&').any(|pair| pair == "comment=sent")),
@@ -267,81 +246,27 @@ pub async fn article_detail(
     }
     .render()
     .map_err(|_| AppError::Internal("render article"))?;
-    let mut content = content;
     super::gateway::inject_enhance(&mut content);
-    let mut meta = PageMeta::new(&site, &article.title, &format!("/articles/{}", article.slug))
-        .with_request_uri(&uri);
-    meta.og_type = "article".to_owned();
-    if let Some(summary) = article.summary.as_deref() {
-        if !summary.is_empty() {
-            meta.description = summary.to_owned();
-        }
-    }
-    if !cover_url.is_empty() {
-        meta.og_image = super::absolute_url(&site.origin, &cover_url);
-    }
-    meta.json_ld = article_json_ld(
-        &site.origin,
-        &site.owner_name,
-        &article,
-        &meta.og_image,
-        &meta.description,
-    );
     page(&site, &meta, &content)
 }
 
-/// 系列章节导航：系列目录链接 + 上一章/下一章（优先沿 `series_order`，缺失时回退发布时间升序）。
-async fn series_nav_html(state: &AppState, article: &articles::Model) -> Result<String, AppError> {
-    let Some(series_id) = article.series_id else {
-        return Ok(String::new());
-    };
-    let Some(series_model) = series::Entity::find_by_id(series_id)
-        .one(&state.database)
-        .await?
-    else {
-        return Ok(String::new());
-    };
-    let chapters = articles::Entity::find()
-        .filter(articles::Column::SeriesId.eq(series_id))
-        .filter(articles::Column::Status.eq("published"))
-        .filter(articles::Column::PublishedAt.lte(Utc::now().fixed_offset()))
-        .order_by_with_nulls(
-            articles::Column::SeriesOrder,
-            sea_orm::sea_query::Order::Asc,
-            sea_orm::sea_query::NullOrdering::Last,
-        )
-        .order_by_asc(articles::Column::PublishedAt)
-        .all(&state.database)
-        .await?;
-    Ok(render_series_nav_html(&series_model, &chapters, article))
-}
-
-fn render_series_nav_html(
-    series_model: &series::Model,
-    chapters: &[articles::Model],
-    article: &articles::Model,
-) -> String {
-    fn display(chapter: &articles::Model) -> &str {
+fn render_series_nav_html(nav: &ArticleSeriesNav) -> String {
+    fn display(chapter: &SeriesChapterLink) -> &str {
         chapter.series_title.as_deref().unwrap_or(&chapter.title)
     }
-    let (prev, next) = crate::service::public_read::resolve_series_adjacent(
-        chapters,
-        article.id,
-        article.series_order,
-    );
     let mut html = format!(
         r#"<nav class="series-nav" aria-label="系列章节"><a class="series-nav-home" href="/series/{}">系列 · {}</a>"#,
-        escape_html(&series_model.slug),
-        escape_html(&series_model.name)
+        escape_html(&nav.slug),
+        escape_html(&nav.name)
     );
-    if let Some(prev) = prev {
+    if let Some(prev) = &nav.prev {
         html.push_str(&format!(
             r#"<a class="series-nav-prev" href="/articles/{}">← 上一章：{}</a>"#,
             escape_html(&prev.slug),
             escape_html(display(prev))
         ));
     }
-    if let Some(next) = next {
+    if let Some(next) = &nav.next {
         html.push_str(&format!(
             r#"<a class="series-nav-next" href="/articles/{}">下一章：{} →</a>"#,
             escape_html(&next.slug),
@@ -355,24 +280,24 @@ fn render_series_nav_html(
 fn article_json_ld(
     origin: &str,
     owner_name: &str,
-    article: &articles::Model,
+    detail: &SsrArticleDetail,
     image: &str,
     description: &str,
 ) -> String {
     let mut value = serde_json::json!({
         "@context": "https://schema.org",
         "@type": "Article",
-        "headline": article.title,
+        "headline": detail.title,
         "description": description,
-        "datePublished": article.published_at.map(|at| at.to_rfc3339()),
-        "dateModified": article.updated_at.to_rfc3339(),
+        "datePublished": detail.published_at.to_rfc3339(),
+        "dateModified": detail.updated_at.to_rfc3339(),
         "author": {
             "@type": "Person",
             "name": owner_name,
         },
         "mainEntityOfPage": {
             "@type": "WebPage",
-            "@id": format!("{origin}/articles/{}", article.slug),
+            "@id": format!("{origin}/articles/{}", detail.slug),
         },
     });
     if !image.is_empty() {
@@ -383,40 +308,40 @@ fn article_json_ld(
         .replace("</", "<\\/")
 }
 
+fn comment_datetime(value: DateTime<FixedOffset>) -> String {
+    value.format("%Y · %m · %d / %H:%M").to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use chrono::{TimeZone, Utc};
-    use sea_orm::entity::prelude::Uuid;
+    use uuid::Uuid;
 
     use super::*;
 
-    fn test_article(title: &str) -> articles::Model {
-        let now = Utc.with_ymd_and_hms(2026, 10, 1, 12, 0, 0).unwrap();
-        articles::Model {
-            id: Uuid::nil(),
-            category_id: Uuid::nil(),
-            cover_media_id: None,
-            series_id: None,
+    fn test_article_detail(title: &str) -> SsrArticleDetail {
+        let now = Utc.with_ymd_and_hms(2026, 10, 1, 12, 0, 0).unwrap().fixed_offset();
+        SsrArticleDetail {
             title: title.to_owned(),
             slug: "hello-world".to_owned(),
-            summary: Some("摘要".to_owned()),
-            body_markdown: String::new(),
-            status: "published".to_owned(),
+            summary: "摘要".to_owned(),
+            category_name: "随笔".to_owned(),
+            cover_url: String::new(),
+            cover_ratio: None,
+            body_html: String::new(),
+            headings: Vec::new(),
+            notes: Vec::new(),
+            published_at: now,
+            updated_at: now,
             allow_comments: true,
-            published_at: Some(now.fixed_offset()),
-            featured_at: None,
-            series_order: None,
-            series_title: None,
-            chapter_id: None,
-            section_number: None,
-            created_at: now.fixed_offset(),
-            updated_at: now.fixed_offset(),
+            series_nav: None,
+            comments: Vec::new(),
         }
     }
 
     #[test]
     fn json_ld_describes_article_and_escapes_script_close() {
-        let article = test_article("你好 </script><script>alert(1)</script>");
+        let article = test_article_detail("你好 </script><script>alert(1)</script>");
         let json_ld = article_json_ld(
             "https://blog.example.com",
             "Sakurine",
@@ -444,38 +369,37 @@ mod tests {
 
     #[test]
     fn json_ld_omits_image_without_cover() {
-        let article = test_article("无封面");
-        let json_ld = article_json_ld("https://blog.example.com", "Sakurine", &article, "", "摘要");
+        let article = test_article_detail("无封面");
+        let json_ld = article_json_ld(
+            "https://blog.example.com",
+            "Sakurine",
+            &article,
+            "",
+            "摘要",
+        );
         assert!(!json_ld.contains("\"image\""));
     }
 
     #[test]
-    fn series_nav_html_falls_back_to_chronological_when_series_order_missing() {
-        let base = Utc.with_ymd_and_hms(2026, 10, 1, 12, 0, 0).unwrap().fixed_offset();
-        let series_model = series::Model {
-            id: Uuid::from_u128(99),
-            name: "夜航手记".to_owned(),
+    fn series_nav_html_renders_series_home_and_adjacent_links() {
+        let nav = ArticleSeriesNav {
             slug: "nightflight".to_owned(),
-            description: None,
-            cover_media_id: None,
-            featured_at: None,
-            created_at: base,
-            updated_at: base,
+            name: "夜航手记".to_owned(),
+            cover_url: None,
+            order: Some(2),
+            total: 3,
+            prev: Some(SeriesChapterLink {
+                slug: "part-1".to_owned(),
+                title: "起飞".to_owned(),
+                series_title: None,
+            }),
+            next: Some(SeriesChapterLink {
+                slug: "part-3".to_owned(),
+                title: "长标题".to_owned(),
+                series_title: Some("降落".to_owned()),
+            }),
         };
-        let mk_chapter = |id: u128, slug: &str, title: &str, hour: i64| {
-            let mut a = test_article(title);
-            a.id = Uuid::from_u128(id);
-            a.slug = slug.to_owned();
-            a.series_id = Some(series_model.id);
-            a.series_order = None;
-            a.published_at = Some(base + chrono::Duration::hours(hour));
-            a.created_at = base + chrono::Duration::hours(hour);
-            a
-        };
-        let c1 = mk_chapter(1, "part-1", "起飞", 1);
-        let c2 = mk_chapter(2, "part-2", "巡航", 2);
-        let c3 = mk_chapter(3, "part-3", "降落", 3);
-        let html = render_series_nav_html(&series_model, &[c3.clone(), c1.clone(), c2.clone()], &c2);
+        let html = render_series_nav_html(&nav);
         assert!(html.contains(r#"href="/series/nightflight""#));
         assert!(html.contains(r#"href="/articles/part-1">← 上一章：起飞</a>"#));
         assert!(html.contains(r#"href="/articles/part-3">下一章：降落 →</a>"#));
@@ -487,30 +411,25 @@ mod tests {
         let root_id = Uuid::from_u128(1);
         let child_id = Uuid::from_u128(2);
         let grand_id = Uuid::from_u128(3);
-        let mk_comment = |id, parent_id, reply_to_comment_id, name: &str, body: &str| comments::Model {
+        let mk_comment = |id, parent_id, reply_to_comment_id, name: &str, body: &str| SsrComment {
             id,
-            article_id: Some(Uuid::nil()),
-            dynamic_id: None,
             parent_id,
             reply_to_comment_id,
             display_name: name.to_owned(),
             email: None,
             website: None,
-            content: body.to_owned(),
-            user_agent: None,
-            status: "visible".to_owned(),
+            avatar_url: String::new(),
             is_owner: false,
+            agent_label: String::new(),
+            content: body.to_owned(),
+            images: Vec::new(),
             created_at: base,
         };
-        let cards = build_article_comment_cards(
-            vec![
-                mk_comment(root_id, None, None, "Alice", "主评"),
-                mk_comment(child_id, Some(root_id), Some(root_id), "Bob", "一楼回复"),
-                mk_comment(grand_id, Some(root_id), Some(child_id), "Carol", "回复 Bob"),
-            ],
-            HashMap::new(),
-            "",
-        );
+        let cards = build_article_comment_cards(vec![
+            mk_comment(root_id, None, None, "Alice", "主评"),
+            mk_comment(child_id, Some(root_id), Some(root_id), "Bob", "一楼回复"),
+            mk_comment(grand_id, Some(root_id), Some(child_id), "Carol", "回复 Bob"),
+        ]);
         assert_eq!(cards.len(), 3);
         assert!(!cards[0].is_reply);
         assert!(cards[1].is_reply);
@@ -575,8 +494,4 @@ mod tests {
         assert!(!closed_html.contains(r#"ssr-reply-box"#));
         assert!(closed_html.contains("主评"));
     }
-}
-
-fn comment_datetime(value: DateTime<FixedOffset>) -> String {
-    value.format("%Y · %m · %d / %H:%M").to_string()
 }

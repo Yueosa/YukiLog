@@ -52,6 +52,21 @@ pub async fn list_visible_for_dynamic(
         .await?)
 }
 
+pub async fn list_visible_for_dynamics(
+    db: &impl ConnectionTrait,
+    dynamic_ids: &[Uuid],
+) -> Result<Vec<comments::Model>, AppError> {
+    if dynamic_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(comments::Entity::find()
+        .filter(comments::Column::DynamicId.is_in(dynamic_ids.iter().copied()))
+        .filter(comments::Column::Status.eq(CommentStatus::Visible.as_str()))
+        .order_by_asc(comments::Column::CreatedAt)
+        .all(db)
+        .await?)
+}
+
 fn build_visible_parent_query(
     parent_id: Uuid,
     article_id: Option<Uuid>,

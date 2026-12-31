@@ -150,11 +150,11 @@ pub(super) async fn series_nav(
 /// 计算当前文章在系列中的上一章 / 下一章：
 /// - 若当前章存在 `series_order` 且存在于已排序章节序列中，则沿显式 `series_order` 序列取相邻章；
 /// - 否则（`series_order` 缺失或未命中显式序列），回退至全部已发布章节按 `(published_at, created_at, id)` 升序计算。
-pub(crate) fn resolve_series_adjacent<'a>(
-    chapters: &'a [articles::Model],
+fn resolve_series_adjacent(
+    chapters: &[articles::Model],
     current_id: Uuid,
     current_order: Option<i32>,
-) -> (Option<&'a articles::Model>, Option<&'a articles::Model>) {
+) -> (Option<&articles::Model>, Option<&articles::Model>) {
     if current_order.is_some() {
         let mut ordered: Vec<&articles::Model> = chapters
             .iter()
