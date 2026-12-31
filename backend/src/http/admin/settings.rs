@@ -16,7 +16,7 @@ pub async fn get_settings(
     jar: CookieJar,
 ) -> Result<Json<SiteSettings>, AppError> {
     guard::authorize_read(&state, &jar).await?;
-    Ok(Json(settings::get(&state.database).await?))
+    Ok(Json(settings::get(&state.db).await?))
 }
 
 pub async fn put_settings(
@@ -26,7 +26,7 @@ pub async fn put_settings(
     Json(input): Json<SiteSettingsInput>,
 ) -> Result<Json<SiteSettings>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    let updated = settings::update(&state.database, input).await?;
+    let updated = settings::update(&state.db, input).await?;
     notify_content(&state, "settings");
     Ok(Json(updated))
 }

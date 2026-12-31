@@ -10,7 +10,8 @@ use rand::{RngCore, rngs::OsRng};
 use sha2::{Digest, Sha256};
 use tokio::fs;
 
-use crate::{entities::media_assets, error::AppError};
+use super::staging::{StagedUpload, StagingFileGuard};
+use crate::{entities::media_assets, ops::OpsError};
 
 pub const MAX_UPLOAD_BYTES: usize = 200 * 1024 * 1024;
 pub const SNIFF_BYTES: usize = 16 * 1024;
@@ -22,7 +23,7 @@ pub struct MediaStorage {
 }
 
 impl MediaStorage {
-    pub async fn new(root: PathBuf) -> Result<Self, AppError> {
+    pub async fn new(root: PathBuf) -> Result<Self, OpsError> {
         let public_dir = root.join("assets");
         let staging_dir = root.join("staging");
         fs::create_dir_all(&public_dir).await?;
@@ -67,21 +68,27 @@ pub async fn remove_media_file(public_dir: &Path, storage_key: &str) {
 }
 
 pub async fn write_staging_bytes(
-    path: &Path,
+    path: PathBuf,
     bytes: &[u8],
     max_bytes: usize,
-) -> Result<(u64, [u8; 32], Vec<u8>), AppError> {
+) -> Result<StagedUpload, OpsError> {
     if bytes.is_empty() {
-        return Err(AppError::InvalidRequest("下载内容为空"));
+        return Err(OpsError::InvalidInput("下载内容为空"));
     }
     if bytes.len() > max_bytes {
-        return Err(AppError::PayloadTooLarge);
+        return Err(OpsError::PayloadTooLarge);
     }
     let mut hasher = Sha256::new();
     hasher.update(bytes);
     let sniffed = bytes[..SNIFF_BYTES.min(bytes.len())].to_vec();
-    fs::write(path, bytes).await?;
-    Ok((bytes.len() as u64, hasher.finalize().into(), sniffed))
+    let guard = StagingFileGuard::new(path);
+    fs::write(guard.path(), bytes).await?;
+    Ok(StagedUpload {
+        guard,
+        byte_size: bytes.len() as u64,
+        sha256: hasher.finalize().into(),
+        sniffed,
+    })
 }
 
 /// 封面/卡片等无灯箱场景优先用 card 变体，无变体时回退原图。

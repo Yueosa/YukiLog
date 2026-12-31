@@ -63,7 +63,7 @@ pub async fn login(
     }
 
     let result = match auth_service::login(
-        &state.database,
+        &state.db,
         &request.username,
         request.password,
         state.auth.dummy_password_hash(),
@@ -73,7 +73,7 @@ pub async fn login(
         Ok(res) => res,
         Err(error) => {
             state.traffic.record_login_failure();
-            return Err(error);
+            return Err(error.into());
         }
     };
     state.auth.clear_login_attempts(client).await;
@@ -99,7 +99,7 @@ pub async fn logout(
 ) -> Result<(CookieJar, Json<AdminResponse>), AppError> {
     let authenticated = guard::authenticate(&state, &jar).await?;
     guard::verify_csrf(&state.auth, &headers, &jar, &authenticated.session)?;
-    auth_service::logout(&state.database, authenticated.session.id).await?;
+    auth_service::logout(&state.db, authenticated.session.id).await?;
 
     let response = AdminResponse::from(authenticated.account);
     let jar = guard::clear_auth_cookies(&state.auth, jar);
@@ -115,7 +115,7 @@ pub async fn change_password(
     let authenticated = guard::authenticate(&state, &jar).await?;
     guard::verify_csrf(&state.auth, &headers, &jar, &authenticated.session)?;
     auth_service::change_password(
-        &state.database,
+        &state.db,
         authenticated.account.id,
         request.current_password,
         request.new_password,

@@ -6,7 +6,7 @@ use axum::{
     http::HeaderMap,
 };
 use axum_extra::extract::cookie::CookieJar;
-use sea_orm::prelude::Uuid;
+use uuid::Uuid;
 
 use crate::{
     AppState,
@@ -26,7 +26,7 @@ pub async fn list_friend_links(
     jar: CookieJar,
 ) -> Result<Json<Vec<FriendLinkDto>>, AppError> {
     guard::authorize_read(&state, &jar).await?;
-    Ok(Json(friend_links::list_all(&state.database).await?))
+    Ok(Json(friend_links::list_all(&state.db).await?))
 }
 
 pub async fn create_friend_link(
@@ -36,7 +36,7 @@ pub async fn create_friend_link(
     Json(input): Json<FriendLinkWrite>,
 ) -> Result<Json<FriendLinkDto>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    let created = friend_links::create(&state.database, input).await?;
+    let created = friend_links::create(&state.db, input).await?;
     notify_content(&state, "friends");
     Ok(Json(created))
 }
@@ -49,7 +49,7 @@ pub async fn update_friend_link(
     Json(input): Json<FriendLinkWrite>,
 ) -> Result<Json<FriendLinkDto>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    let updated = friend_links::update(&state.database, id, input).await?;
+    let updated = friend_links::update(&state.db, id, input).await?;
     notify_content(&state, "friends");
     Ok(Json(updated))
 }
@@ -61,7 +61,7 @@ pub async fn delete_friend_link(
     jar: CookieJar,
 ) -> Result<(), AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    friend_links::delete(&state.database, id).await?;
+    friend_links::delete(&state.db, id).await?;
     notify_content(&state, "friends");
     Ok(())
 }
@@ -73,7 +73,7 @@ pub async fn check_friend_link(
     jar: CookieJar,
 ) -> Result<Json<FriendLinkDto>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    let checked = friend_health::probe_one(&state.database, id).await?;
+    let checked = friend_health::probe_one(&state.db, id).await?;
     state.events.publish(AdminEvent::friend_health());
     Ok(Json(checked))
 }
@@ -87,7 +87,7 @@ pub async fn reject_friend_link(
 ) -> Result<Json<RejectFriendResult>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
     let result = friend_links::reject(
-        &state.database,
+        &state.db,
         id,
         input.map(|Json(v)| v).unwrap_or_default(),
     )

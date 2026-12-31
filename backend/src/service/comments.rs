@@ -1,15 +1,15 @@
 use std::collections::{HashMap, HashSet};
 
 use chrono::{DateTime, FixedOffset};
-use sea_orm::{DatabaseConnection, TransactionTrait, prelude::Uuid};
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
+use super::ServiceError;
 use crate::{
     domain::status::CommentStatus,
     entities::{comment_media, comments},
-    error::AppError,
     ops::media::{MediaStorage, remove_comment_media_files},
-    repo,
+    repo::{self, Db},
     service::{
         interactions::comment_avatar_urls,
         settings::{self as settings_service, extract_mailto_email, valid_optional_email},
@@ -104,12 +104,12 @@ enum BatchAction {
 }
 
 impl BatchAction {
-    fn parse(raw: &str) -> Result<Self, AppError> {
+    fn parse(raw: &str) -> Result<Self, ServiceError> {
         match raw {
             "approve" => Ok(Self::Approve),
             "hide" => Ok(Self::Hide),
             "delete" => Ok(Self::Delete),
-            _ => Err(AppError::BadRequest(
+            _ => Err(ServiceError::BadRequest(
                 "批量操作必须是 approve、hide 或 delete",
             )),
         }
@@ -249,10 +249,7 @@ fn build_admin_comment_dtos(
         .collect()
 }
 
-async fn enrich_single_comment(
-    db: &DatabaseConnection,
-    model: comments::Model,
-) -> Result<CommentDto, AppError> {
+async fn enrich_single_comment(db: &Db, model: comments::Model) -> Result<CommentDto, ServiceError> {
     let mut lookup_ids = Vec::new();
     if let Some(pid) = model.parent_id {
         lookup_ids.push(pid);
@@ -293,7 +290,7 @@ async fn enrich_single_comment(
     ))
 }
 
-pub async fn list_all(db: &DatabaseConnection) -> Result<Vec<CommentDto>, AppError> {
+pub async fn list_all(db: &Db) -> Result<Vec<CommentDto>, ServiceError> {
     let models = repo::comments::list_all(db).await?;
     let ids: Vec<Uuid> = models.iter().map(|c| c.id).collect();
     let media_map = repo::comment_media::load_for_comments(db, &ids).await?;
@@ -310,15 +307,15 @@ pub async fn list_all(db: &DatabaseConnection) -> Result<Vec<CommentDto>, AppErr
 }
 
 pub async fn update_status(
-    db: &DatabaseConnection,
+    db: &Db,
     id: Uuid,
     raw_status: &str,
-) -> Result<CommentDto, AppError> {
+) -> Result<CommentDto, ServiceError> {
     let next_status = CommentStatus::try_from(raw_status)
-        .map_err(|_| AppError::BadRequest("评论状态必须是 pending、visible 或 hidden"))?;
+        .map_err(|_| ServiceError::BadRequest("评论状态必须是 pending、visible 或 hidden"))?;
     let model = repo::comments::find_by_id(db, id)
         .await?
-        .ok_or(AppError::NotFound)?;
+        .ok_or(ServiceError::NotFound)?;
     let was_visible = model.status == CommentStatus::Visible.as_str();
     let updated = repo::comments::update_status(db, model, next_status).await?;
 
@@ -341,22 +338,22 @@ pub async fn update_status(
 /// 站长在后台直接回复某条评论：自动归一化至一级根评论，记录精确 `reply_to_comment_id`，
 /// 以 `visible + is_owner=true` 落库，并异步入队回复邮件通知。
 pub async fn reply_as_owner(
-    db: &DatabaseConnection,
+    db: &Db,
     target_comment_id: Uuid,
     raw_content: &str,
-) -> Result<CommentDto, AppError> {
+) -> Result<CommentDto, ServiceError> {
     let content = raw_content.trim();
     let char_count = content.chars().count();
     if char_count == 0 {
-        return Err(AppError::InvalidRequest("回复内容不能为空"));
+        return Err(ServiceError::InvalidRequest("回复内容不能为空"));
     }
     if char_count > 5000 {
-        return Err(AppError::InvalidRequest("回复内容不能超过 5000 字"));
+        return Err(ServiceError::InvalidRequest("回复内容不能超过 5000 字"));
     }
 
     let target = repo::comments::find_by_id(db, target_comment_id)
         .await?
-        .ok_or(AppError::NotFound)?;
+        .ok_or(ServiceError::NotFound)?;
 
     let settings = repo::settings::get_singleton(db).await?;
     let admins = repo::notifications::list_active_admins(db).await?;
@@ -452,9 +449,9 @@ pub(crate) fn reply_notification_recipient<'a>(
 /// 审核通过或站长本人直接发布一条“回复别人的评论”时调用：被回复者留了邮箱且不是自答，
 /// 就入队一封 `comment_reply` 通知。唯一索引保证反复审核只发一封。
 pub(crate) async fn queue_comment_reply_notification(
-    db: &DatabaseConnection,
+    db: &Db,
     reply: &comments::Model,
-) -> Result<(), AppError> {
+) -> Result<(), ServiceError> {
     let Some(target_id) = reply_notification_target_id(reply) else {
         return Ok(());
     };
@@ -471,20 +468,17 @@ pub(crate) async fn queue_comment_reply_notification(
         reply.id,
         email,
     )
-    .await
+    .await?;
+    Ok(())
 }
 
-pub async fn delete(
-    db: &DatabaseConnection,
-    storage: &MediaStorage,
-    id: Uuid,
-) -> Result<(), AppError> {
+pub async fn delete(db: &Db, storage: &MediaStorage, id: Uuid) -> Result<(), ServiceError> {
     let tx = db.begin().await?;
     let all_ids = repo::comments::list_descendant_ids(&tx, &[id]).await?;
     let media_map = repo::comment_media::load_for_comments(&tx, &all_ids).await?;
     let all_media: Vec<comment_media::Model> = media_map.into_values().flatten().collect();
     if repo::comments::delete_by_id(&tx, id).await? == 0 {
-        return Err(AppError::NotFound);
+        return Err(ServiceError::NotFound);
     }
     tx.commit().await?;
     if !all_media.is_empty() {
@@ -500,10 +494,12 @@ pub async fn delete(
     Ok(())
 }
 
-fn validate_batch_input(input: &CommentBatchWrite) -> Result<(BatchAction, Vec<Uuid>), AppError> {
+fn validate_batch_input(
+    input: &CommentBatchWrite,
+) -> Result<(BatchAction, Vec<Uuid>), ServiceError> {
     let action = BatchAction::parse(input.action.trim())?;
     if input.ids.len() > MAX_BATCH_IDS {
-        return Err(AppError::BadRequest("单次批量操作最多支持 100 条评论"));
+        return Err(ServiceError::BadRequest("单次批量操作最多支持 100 条评论"));
     }
     let mut seen = HashSet::with_capacity(input.ids.len());
     let mut unique_ids = Vec::with_capacity(input.ids.len());
@@ -516,10 +512,10 @@ fn validate_batch_input(input: &CommentBatchWrite) -> Result<(BatchAction, Vec<U
 }
 
 pub async fn batch_action(
-    db: &DatabaseConnection,
+    db: &Db,
     storage: &MediaStorage,
     input: CommentBatchWrite,
-) -> Result<CommentBatchResult, AppError> {
+) -> Result<CommentBatchResult, ServiceError> {
     let (action, unique_ids) = validate_batch_input(&input)?;
     if unique_ids.is_empty() {
         return Ok(CommentBatchResult { affected: 0 });

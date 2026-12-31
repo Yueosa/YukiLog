@@ -1,13 +1,11 @@
 use chrono::{DateTime, FixedOffset};
 use sea_orm::{
-    ActiveModelTrait, ActiveValue::NotSet, ColumnTrait, ConnectionTrait, DatabaseTransaction,
-    EntityTrait, IntoActiveModel, QueryFilter, QuerySelect, Set, prelude::Uuid,
+    ActiveModelTrait, ActiveValue::NotSet, ColumnTrait, EntityTrait, IntoActiveModel, QueryFilter,
+    QuerySelect, Set, prelude::Uuid,
 };
 
-use crate::{
-    entities::{admin_accounts, admin_sessions},
-    error::AppError,
-};
+use super::{Executor, RepoError, Tx};
+use crate::entities::{admin_accounts, admin_sessions};
 
 pub struct CreateSession {
     pub account_id: Uuid,
@@ -18,72 +16,74 @@ pub struct CreateSession {
 }
 
 pub async fn find_account_by_username(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     username: &str,
-) -> Result<Option<admin_accounts::Model>, AppError> {
+) -> Result<Option<admin_accounts::Model>, RepoError> {
     Ok(admin_accounts::Entity::find()
         .filter(admin_accounts::Column::Username.eq(username))
-        .one(db)
+        .one(db.sea_conn())
         .await?)
 }
 
 pub async fn find_account_by_id(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     id: Uuid,
-) -> Result<Option<admin_accounts::Model>, AppError> {
-    Ok(admin_accounts::Entity::find_by_id(id).one(db).await?)
+) -> Result<Option<admin_accounts::Model>, RepoError> {
+    Ok(admin_accounts::Entity::find_by_id(id)
+        .one(db.sea_conn())
+        .await?)
 }
 
 pub async fn lock_account_shared(
-    tx: &DatabaseTransaction,
+    tx: &Tx,
     id: Uuid,
-) -> Result<Option<admin_accounts::Model>, sea_orm::DbErr> {
-    admin_accounts::Entity::find_by_id(id)
+) -> Result<Option<admin_accounts::Model>, RepoError> {
+    Ok(admin_accounts::Entity::find_by_id(id)
         .lock_shared()
-        .one(tx)
-        .await
+        .one(tx.sea_tx())
+        .await?)
 }
 
 pub async fn touch_last_login(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     account: admin_accounts::Model,
     now: DateTime<FixedOffset>,
-) -> Result<admin_accounts::Model, AppError> {
+) -> Result<admin_accounts::Model, RepoError> {
     let mut active = account.into_active_model();
     active.last_login_at = Set(Some(now));
-    Ok(active.update(db).await?)
+    Ok(active.update(db.sea_conn()).await?)
 }
 
 pub async fn update_password_hash(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     account_id: Uuid,
     password_hash: String,
-) -> Result<(), AppError> {
+) -> Result<(), RepoError> {
     admin_accounts::Entity::update_many()
         .filter(admin_accounts::Column::Id.eq(account_id))
         .col_expr(
             admin_accounts::Column::PasswordHash,
             sea_orm::sea_query::Expr::value(password_hash),
         )
-        .exec(db)
+        .exec(db.sea_conn())
         .await?;
     Ok(())
 }
 
 pub async fn find_session_by_token_hash(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     token_hash: Vec<u8>,
-) -> Result<Option<admin_sessions::Model>, AppError> {
+) -> Result<Option<admin_sessions::Model>, RepoError> {
     Ok(admin_sessions::Entity::find()
         .filter(admin_sessions::Column::TokenHash.eq(token_hash))
-        .one(db)
+        .one(db.sea_conn())
         .await?)
 }
 
 pub async fn create_session(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     input: CreateSession,
-) -> Result<admin_sessions::Model, AppError> {
+) -> Result<admin_sessions::Model, RepoError> {
     Ok(admin_sessions::ActiveModel {
         id: NotSet,
         account_id: Set(input.account_id),
@@ -93,33 +93,35 @@ pub async fn create_session(
         last_seen_at: Set(input.now),
         created_at: Set(input.now),
     }
-    .insert(db)
+    .insert(db.sea_conn())
     .await?)
 }
 
-pub async fn delete_session_by_id(db: &impl ConnectionTrait, id: Uuid) -> Result<(), AppError> {
-    admin_sessions::Entity::delete_by_id(id).exec(db).await?;
+pub async fn delete_session_by_id(db: &impl Executor, id: Uuid) -> Result<(), RepoError> {
+    admin_sessions::Entity::delete_by_id(id)
+        .exec(db.sea_conn())
+        .await?;
     Ok(())
 }
 
 pub async fn delete_sessions_by_account(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     account_id: Uuid,
-) -> Result<(), AppError> {
+) -> Result<(), RepoError> {
     admin_sessions::Entity::delete_many()
         .filter(admin_sessions::Column::AccountId.eq(account_id))
-        .exec(db)
+        .exec(db.sea_conn())
         .await?;
     Ok(())
 }
 
 pub async fn delete_expired_sessions(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     now: DateTime<FixedOffset>,
-) -> Result<(), AppError> {
+) -> Result<(), RepoError> {
     admin_sessions::Entity::delete_many()
         .filter(admin_sessions::Column::ExpiresAt.lte(now))
-        .exec(db)
+        .exec(db.sea_conn())
         .await?;
     Ok(())
 }

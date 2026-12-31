@@ -9,13 +9,14 @@ pub mod sakura_2099;
 use std::collections::HashMap;
 
 use chrono::{DateTime, FixedOffset, Utc};
-use sea_orm::{DatabaseConnection, TransactionTrait, prelude::Uuid};
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
+use super::ServiceError;
 use crate::{
     entities::{arcade_game_configs, arcade_scores},
-    error::AppError,
-    markup, repo,
+    markup,
+    repo::{self, Db},
 };
 
 pub const TOP_LIMIT: u64 = 10;
@@ -56,7 +57,7 @@ pub trait ArcadeGamePlugin: Send + Sync {
     fn resolve_legacy_variant(
         &self,
         _board_size: Option<i16>,
-    ) -> Result<Option<&'static str>, AppError> {
+    ) -> Result<Option<&'static str>, ServiceError> {
         Ok(None)
     }
 
@@ -64,7 +65,7 @@ pub trait ArcadeGamePlugin: Send + Sync {
         &self,
         variant: &str,
         input: &SubmitArcadeScoreInput,
-    ) -> Result<ValidatedPluginPayload, AppError>;
+    ) -> Result<ValidatedPluginPayload, ServiceError>;
 }
 
 /// 全局已注册电玩游戏插件列表（新增游戏只需实现 `ArcadeGamePlugin` 并注册于此）。
@@ -77,12 +78,12 @@ pub static PLUGINS: &[&dyn ArcadeGamePlugin] = &[
 ];
 
 /// 按游戏 ID 查找已注册插件；未知游戏返回 `404 NotFound`。
-pub fn find_plugin(game: &str) -> Result<&'static dyn ArcadeGamePlugin, AppError> {
+pub fn find_plugin(game: &str) -> Result<&'static dyn ArcadeGamePlugin, ServiceError> {
     PLUGINS
         .iter()
         .copied()
         .find(|plugin| plugin.id() == game)
-        .ok_or(AppError::NotFound)
+        .ok_or(ServiceError::NotFound)
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -390,10 +391,10 @@ pub struct ValidatedArcadeScore {
     pub legacy_board_size: Option<i16>,
 }
 
-fn validate_duration_ms(duration_ms: Option<i32>) -> Result<Option<i32>, AppError> {
+fn validate_duration_ms(duration_ms: Option<i32>) -> Result<Option<i32>, ServiceError> {
     if let Some(ms) = duration_ms {
         if !(0..=MAX_DURATION_MS).contains(&ms) {
-            return Err(AppError::BadRequest("对局时长超出合理范围"));
+            return Err(ServiceError::BadRequest("对局时长超出合理范围"));
         }
     }
     Ok(duration_ms)
@@ -403,7 +404,7 @@ fn resolve_variant(
     plugin: &dyn ArcadeGamePlugin,
     variant: Option<&str>,
     board_size: Option<i16>,
-) -> Result<&'static str, AppError> {
+) -> Result<&'static str, ServiceError> {
     let legacy_variant = plugin.resolve_legacy_variant(board_size)?;
     let requested = variant.map(str::trim).filter(|raw| !raw.is_empty());
 
@@ -414,9 +415,9 @@ fn resolve_variant(
                 .iter()
                 .copied()
                 .find(|candidate| *candidate == req)
-                .ok_or(AppError::BadRequest("不支持的游戏模式"))?;
+                .ok_or(ServiceError::BadRequest("不支持的游戏模式"))?;
             if matched != legacy {
-                return Err(AppError::BadRequest("游戏模式参数冲突"));
+                return Err(ServiceError::BadRequest("游戏模式参数冲突"));
             }
             Ok(matched)
         }
@@ -425,13 +426,13 @@ fn resolve_variant(
             .iter()
             .copied()
             .find(|candidate| *candidate == req)
-            .ok_or(AppError::BadRequest("不支持的游戏模式")),
+            .ok_or(ServiceError::BadRequest("不支持的游戏模式")),
         (None, Some(legacy)) => plugin
             .variants()
             .iter()
             .copied()
             .find(|candidate| *candidate == legacy)
-            .ok_or(AppError::BadRequest("不支持的游戏模式")),
+            .ok_or(ServiceError::BadRequest("不支持的游戏模式")),
         (None, None) => Ok(plugin.default_variant()),
     }
 }
@@ -441,22 +442,22 @@ pub fn resolve_query_variant(
     game: &str,
     variant: Option<&str>,
     board_size: Option<i16>,
-) -> Result<&'static str, AppError> {
+) -> Result<&'static str, ServiceError> {
     let plugin = find_plugin(game)?;
     resolve_variant(plugin, variant, board_size)
 }
 
 async fn load_config_map(
-    db: &DatabaseConnection,
-) -> Result<HashMap<String, arcade_game_configs::Model>, AppError> {
+    db: &Db,
+) -> Result<HashMap<String, arcade_game_configs::Model>, ServiceError> {
     let rows = repo::arcade::list_game_configs(db).await?;
     Ok(rows.into_iter().map(|row| (row.game.clone(), row)).collect())
 }
 
-async fn ensure_game_enabled(db: &DatabaseConnection, game: &str) -> Result<(), AppError> {
+async fn ensure_game_enabled(db: &Db, game: &str) -> Result<(), ServiceError> {
     if let Some(cfg) = repo::arcade::find_game_config(db, game).await? {
         if !cfg.enabled {
-            return Err(AppError::NotFound);
+            return Err(ServiceError::NotFound);
         }
     }
     Ok(())
@@ -470,9 +471,9 @@ fn default_sort_order_for_plugin(game: &str) -> i32 {
 }
 
 async fn build_variant_stats(
-    db: &DatabaseConnection,
+    db: &Db,
     plugin: &dyn ArcadeGamePlugin,
-) -> Result<(Vec<ArcadeVariantSummary>, u64, Option<i32>, Option<String>, Option<&'static str>), AppError> {
+) -> Result<(Vec<ArcadeVariantSummary>, u64, Option<i32>, Option<String>, Option<&'static str>), ServiceError> {
     let default_variant = plugin.default_variant();
     let variants = plugin.variants();
     let mut variant_stats = Vec::with_capacity(variants.len());
@@ -514,7 +515,7 @@ async fn build_variant_stats(
 }
 
 /// 列出所有已上架电玩游戏及其全模式大厅统计数据（含排序、说明 HTML、分模式榜首与总记录数）。
-pub async fn list_games(db: &DatabaseConnection) -> Result<ArcadeCatalogResponse, AppError> {
+pub async fn list_games(db: &Db) -> Result<ArcadeCatalogResponse, ServiceError> {
     let configs = load_config_map(db).await?;
     let mut games_with_idx = Vec::with_capacity(PLUGINS.len());
 
@@ -559,8 +560,8 @@ pub async fn list_games(db: &DatabaseConnection) -> Result<ArcadeCatalogResponse
 
 /// 列出全部已上架电玩游戏各模式的当前榜首（第 #1 名）纪录；已下架或无成绩的模式不输出。
 pub async fn list_top_champions(
-    db: &DatabaseConnection,
-) -> Result<Vec<ArcadeChampionRecord>, AppError> {
+    db: &Db,
+) -> Result<Vec<ArcadeChampionRecord>, ServiceError> {
     let configs = load_config_map(db).await?;
     let mut champions = Vec::new();
     for plugin in PLUGINS {
@@ -592,7 +593,7 @@ pub async fn list_top_champions(
 pub fn validate_submission(
     game: &str,
     input: &SubmitArcadeScoreInput,
-) -> Result<ValidatedArcadeScore, AppError> {
+) -> Result<ValidatedArcadeScore, ServiceError> {
     let plugin = find_plugin(game)?;
 
     let cleaned: String = input
@@ -603,17 +604,17 @@ pub fn validate_submission(
     let nickname = cleaned.trim().to_owned();
     let nick_chars = nickname.chars().count();
     if nick_chars == 0 {
-        return Err(AppError::BadRequest("请填写昵称后再上榜"));
+        return Err(ServiceError::BadRequest("请填写昵称后再上榜"));
     }
     if nick_chars > MAX_NICKNAME_CHARS {
-        return Err(AppError::BadRequest("昵称不能超过 24 个字符"));
+        return Err(ServiceError::BadRequest("昵称不能超过 24 个字符"));
     }
 
     validate_duration_ms(input.duration_ms)?;
 
     if let Some(meta) = &input.meta {
         if !meta.is_null() && !meta.is_object() {
-            return Err(AppError::BadRequest("成绩扩展数据格式无效"));
+            return Err(ServiceError::BadRequest("成绩扩展数据格式无效"));
         }
     }
 
@@ -636,11 +637,11 @@ pub fn validate_submission(
 
 /// 获取指定游戏及模式变体的排行榜（下架游戏返回 404）。
 pub async fn leaderboard(
-    db: &DatabaseConnection,
+    db: &Db,
     game: &str,
     variant: Option<&str>,
     limit: u64,
-) -> Result<ArcadeLeaderboardResponse, AppError> {
+) -> Result<ArcadeLeaderboardResponse, ServiceError> {
     let plugin = find_plugin(game)?;
     ensure_game_enabled(db, plugin.id()).await?;
     let variant = resolve_variant(plugin, variant, None)?;
@@ -664,11 +665,11 @@ pub async fn leaderboard(
 /// 校验并提交一条游戏成绩（按 `game + variant + lower(nickname)` 择优保留最高分防刷榜），
 /// 返回生效的最佳记录、当前排名与最新 Top 榜单。
 pub async fn submit_score(
-    db: &DatabaseConnection,
+    db: &Db,
     game: &str,
     input: SubmitArcadeScoreInput,
     ip_hash: String,
-) -> Result<SubmitArcadeScoreResponse, AppError> {
+) -> Result<SubmitArcadeScoreResponse, ServiceError> {
     let validated = validate_submission(game, &input)?;
     ensure_game_enabled(db, validated.game).await?;
     let tx = db.begin().await?;
@@ -755,16 +756,16 @@ pub async fn submit_score(
 fn validate_config_input(
     game: &str,
     input: &UpdateArcadeGameConfigInput,
-) -> Result<(i32, String, String), AppError> {
+) -> Result<(i32, String, String), ServiceError> {
     let sort_order = input
         .sort_order
         .unwrap_or_else(|| default_sort_order_for_plugin(game));
     if !(-999..=999).contains(&sort_order) {
-        return Err(AppError::BadRequest("排序权重需在 -999 至 999 之间"));
+        return Err(ServiceError::BadRequest("排序权重需在 -999 至 999 之间"));
     }
     let trimmed = input.guide_source.trim();
     if trimmed.chars().count() > MAX_GUIDE_SOURCE_CHARS {
-        return Err(AppError::BadRequest("游戏说明内容不能超过 20000 字"));
+        return Err(ServiceError::BadRequest("游戏说明内容不能超过 20000 字"));
     }
     let guide_source = if trimmed.is_empty() {
         String::new()
@@ -780,11 +781,11 @@ fn validate_config_input(
 }
 
 async fn build_admin_game_item(
-    db: &DatabaseConnection,
+    db: &Db,
     plugin: &dyn ArcadeGamePlugin,
     default_idx: usize,
     cfg: Option<&arcade_game_configs::Model>,
-) -> Result<AdminArcadeGameItem, AppError> {
+) -> Result<AdminArcadeGameItem, ServiceError> {
     let (variant_stats, total_entries, top_score, top_nickname, top_variant) =
         build_variant_stats(db, plugin).await?;
     let latest_score_at = repo::arcade::latest_score_at_for_game(db, plugin.id()).await?;
@@ -822,8 +823,8 @@ async fn build_admin_game_item(
 
 /// 管理端：列出全部已注册游戏（含已下架项）的配置、玩法说明源码与统计摘要。
 pub async fn admin_list_games(
-    db: &DatabaseConnection,
-) -> Result<AdminArcadeOverviewResponse, AppError> {
+    db: &Db,
+) -> Result<AdminArcadeOverviewResponse, ServiceError> {
     let configs = load_config_map(db).await?;
     let mut rows = Vec::with_capacity(PLUGINS.len());
     let mut enabled_games: usize = 0;
@@ -854,10 +855,10 @@ pub async fn admin_list_games(
 
 /// 管理端：更新指定游戏的上架状态、排序权重与 LianMarkup 玩法/制作说明。
 pub async fn admin_update_game_config(
-    db: &DatabaseConnection,
+    db: &Db,
     game: &str,
     input: UpdateArcadeGameConfigInput,
-) -> Result<AdminArcadeGameItem, AppError> {
+) -> Result<AdminArcadeGameItem, ServiceError> {
     let plugin = find_plugin(game)?;
     let (sort_order, guide_source, guide_html) = validate_config_input(plugin.id(), &input)?;
     let saved = repo::arcade::upsert_game_config(
@@ -880,9 +881,9 @@ pub async fn admin_update_game_config(
 
 /// 管理端：分页查询电玩厅游玩/上榜记录（支持按游戏、模式、玩家昵称搜索与多维排序）。
 pub async fn admin_list_scores(
-    db: &DatabaseConnection,
+    db: &Db,
     query: AdminArcadeScoresQuery,
-) -> Result<AdminArcadeScoresResponse, AppError> {
+) -> Result<AdminArcadeScoresResponse, ServiceError> {
     let game_filter = query
         .game
         .as_deref()
@@ -902,7 +903,7 @@ pub async fn admin_list_scores(
     if let (Some(g), Some(v)) = (&game_filter, &variant_filter) {
         let plugin = find_plugin(g)?;
         if !plugin.variants().contains(&v.as_str()) {
-            return Err(AppError::BadRequest("不支持的游戏模式"));
+            return Err(ServiceError::BadRequest("不支持的游戏模式"));
         }
     }
 
@@ -979,24 +980,24 @@ pub async fn admin_list_scores(
 }
 
 /// 管理端：删除单条上榜成绩。
-pub async fn admin_delete_score(db: &DatabaseConnection, id: Uuid) -> Result<(), AppError> {
+pub async fn admin_delete_score(db: &Db, id: Uuid) -> Result<(), ServiceError> {
     let deleted = repo::arcade::delete_score_by_id(db, id).await?;
     if deleted == 0 {
-        return Err(AppError::NotFound);
+        return Err(ServiceError::NotFound);
     }
     Ok(())
 }
 
 /// 管理端：批量删除选中的上榜成绩。
 pub async fn admin_batch_delete_scores(
-    db: &DatabaseConnection,
+    db: &Db,
     input: BatchDeleteArcadeScoresInput,
-) -> Result<DeleteArcadeScoresResult, AppError> {
+) -> Result<DeleteArcadeScoresResult, ServiceError> {
     if input.ids.is_empty() {
-        return Err(AppError::BadRequest("请至少选择一条记录"));
+        return Err(ServiceError::BadRequest("请至少选择一条记录"));
     }
     if input.ids.len() > MAX_BATCH_DELETE_SCORES {
-        return Err(AppError::BadRequest("单次最多批量删除 200 条记录"));
+        return Err(ServiceError::BadRequest("单次最多批量删除 200 条记录"));
     }
     let deleted = repo::arcade::delete_scores_by_ids(db, input.ids).await?;
     Ok(DeleteArcadeScoresResult { deleted })
@@ -1004,10 +1005,10 @@ pub async fn admin_batch_delete_scores(
 
 /// 管理端：清空指定游戏（或指定模式）的全部榜单记录。
 pub async fn admin_clear_scores(
-    db: &DatabaseConnection,
+    db: &Db,
     game: &str,
     input: ClearArcadeScoresInput,
-) -> Result<DeleteArcadeScoresResult, AppError> {
+) -> Result<DeleteArcadeScoresResult, ServiceError> {
     let plugin = find_plugin(game)?;
     let variant = match input
         .variant
@@ -1115,7 +1116,7 @@ mod tests {
         assert_eq!(plugin_2067.score_unit(), "步");
 
         let err = find_plugin("unknown-game").err().expect("unknown game must fail");
-        assert!(matches!(err, AppError::NotFound));
+        assert!(matches!(err, ServiceError::NotFound));
     }
 
     #[test]
@@ -1128,19 +1129,19 @@ mod tests {
 
         assert!(matches!(
             resolve_query_variant("unknown", None, None),
-            Err(AppError::NotFound)
+            Err(ServiceError::NotFound)
         ));
         assert!(matches!(
             resolve_query_variant("2048", Some("6x6"), None),
-            Err(AppError::BadRequest("不支持的游戏模式"))
+            Err(ServiceError::BadRequest("不支持的游戏模式"))
         ));
         assert!(matches!(
             resolve_query_variant("2048", None, Some(6)),
-            Err(AppError::BadRequest("不支持的棋盘尺寸"))
+            Err(ServiceError::BadRequest("不支持的棋盘尺寸"))
         ));
         assert!(matches!(
             resolve_query_variant("2048", Some("4x4"), Some(8)),
-            Err(AppError::BadRequest("游戏模式参数冲突"))
+            Err(ServiceError::BadRequest("游戏模式参数冲突"))
         ));
     }
 
@@ -1215,7 +1216,7 @@ mod tests {
         let valid_2048 = mk_legacy_input("玩家", 16, 8, 4, None);
         assert!(matches!(
             validate_submission("survivor", &valid_2048),
-            Err(AppError::NotFound)
+            Err(ServiceError::NotFound)
         ));
 
         let bad_variant = mk_meta_input(
@@ -1227,7 +1228,7 @@ mod tests {
         );
         assert!(matches!(
             validate_submission(GAME_2048, &bad_variant),
-            Err(AppError::BadRequest("不支持的游戏模式"))
+            Err(ServiceError::BadRequest("不支持的游戏模式"))
         ));
 
         let bad_duration_neg = mk_meta_input(
@@ -1239,7 +1240,7 @@ mod tests {
         );
         assert!(matches!(
             validate_submission(GAME_2048, &bad_duration_neg),
-            Err(AppError::BadRequest("对局时长超出合理范围"))
+            Err(ServiceError::BadRequest("对局时长超出合理范围"))
         ));
 
         let bad_duration_huge = mk_meta_input(
@@ -1251,7 +1252,7 @@ mod tests {
         );
         assert!(matches!(
             validate_submission(GAME_2048, &bad_duration_huge),
-            Err(AppError::BadRequest("对局时长超出合理范围"))
+            Err(ServiceError::BadRequest("对局时长超出合理范围"))
         ));
 
         let non_object_meta = mk_meta_input(
@@ -1263,7 +1264,7 @@ mod tests {
         );
         assert!(matches!(
             validate_submission(GAME_2048, &non_object_meta),
-            Err(AppError::BadRequest("成绩扩展数据格式无效"))
+            Err(ServiceError::BadRequest("成绩扩展数据格式无效"))
         ));
 
         // Missing moves in meta + top-level
@@ -1296,7 +1297,7 @@ mod tests {
             .unwrap_err();
         assert!(matches!(
             err,
-            AppError::BadRequest("还没有得分，先滑两步再上榜吧！")
+            ServiceError::BadRequest("还没有得分，先滑两步再上榜吧！")
         ));
     }
 
@@ -1534,7 +1535,7 @@ mod tests {
         };
         assert!(matches!(
             validate_config_input("2048", &bad_order),
-            Err(AppError::BadRequest("排序权重需在 -999 至 999 之间"))
+            Err(ServiceError::BadRequest("排序权重需在 -999 至 999 之间"))
         ));
 
         let too_long = UpdateArcadeGameConfigInput {
@@ -1544,7 +1545,7 @@ mod tests {
         };
         assert!(matches!(
             validate_config_input("2048", &too_long),
-            Err(AppError::BadRequest("游戏说明内容不能超过 20000 字"))
+            Err(ServiceError::BadRequest("游戏说明内容不能超过 20000 字"))
         ));
     }
 }

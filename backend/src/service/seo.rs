@@ -1,9 +1,9 @@
 use chrono::Utc;
-use sea_orm::DatabaseConnection;
 
-use crate::{error::AppError, repo};
+use super::ServiceError;
+use crate::repo::{self, Db};
 
-pub async fn build_sitemap(db: &DatabaseConnection, origin: &str) -> Result<String, AppError> {
+pub async fn build_sitemap(db: &Db, origin: &str) -> Result<String, ServiceError> {
     let models = repo::articles::list_published_recent(db, Utc::now().fixed_offset(), None).await?;
     let entries: Vec<_> = models
         .into_iter()

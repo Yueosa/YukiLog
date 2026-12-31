@@ -1,6 +1,6 @@
 //! 《夜樱 2067》内置电玩插件：无限纸带单键 6/7 图灵机漫游步数与统计反作弊校验。
 
-use crate::error::AppError;
+use crate::service::ServiceError;
 
 use super::{ArcadeGamePlugin, SubmitArcadeScoreInput, ValidatedPluginPayload};
 
@@ -17,20 +17,20 @@ pub static SAKURA_2067_PLUGIN: Sakura2067Plugin = Sakura2067Plugin;
 
 fn require_meta_map<'a>(
     meta: Option<&'a serde_json::Value>,
-) -> Result<&'a serde_json::Map<String, serde_json::Value>, AppError> {
+) -> Result<&'a serde_json::Map<String, serde_json::Value>, ServiceError> {
     meta.and_then(serde_json::Value::as_object)
-        .ok_or(AppError::BadRequest("成绩扩展数据缺失或格式无效"))
+        .ok_or(ServiceError::BadRequest("成绩扩展数据缺失或格式无效"))
 }
 
 fn read_i32_field(
     map: &serde_json::Map<String, serde_json::Value>,
     key: &str,
     err_msg: &'static str,
-) -> Result<i32, AppError> {
+) -> Result<i32, ServiceError> {
     map.get(key)
         .and_then(serde_json::Value::as_i64)
         .and_then(|v| i32::try_from(v).ok())
-        .ok_or(AppError::BadRequest(err_msg))
+        .ok_or(ServiceError::BadRequest(err_msg))
 }
 
 fn read_optional_i32_field(
@@ -38,13 +38,13 @@ fn read_optional_i32_field(
     key: &str,
     default: i32,
     err_msg: &'static str,
-) -> Result<i32, AppError> {
+) -> Result<i32, ServiceError> {
     match map.get(key) {
         None | Some(serde_json::Value::Null) => Ok(default),
         Some(raw) => raw
             .as_i64()
             .and_then(|v| i32::try_from(v).ok())
-            .ok_or(AppError::BadRequest(err_msg)),
+            .ok_or(ServiceError::BadRequest(err_msg)),
     }
 }
 
@@ -92,53 +92,53 @@ impl ArcadeGamePlugin for Sakura2067Plugin {
         &self,
         variant: &str,
         input: &SubmitArcadeScoreInput,
-    ) -> Result<ValidatedPluginPayload, AppError> {
+    ) -> Result<ValidatedPluginPayload, ServiceError> {
         if variant != "infinite" {
-            return Err(AppError::BadRequest("不支持的游戏模式"));
+            return Err(ServiceError::BadRequest("不支持的游戏模式"));
         }
 
         let steps = input.score;
         if steps <= 0 {
-            return Err(AppError::BadRequest(
+            return Err(ServiceError::BadRequest(
                 "还没有出发，先按几下空格陪小恋走走吧！",
             ));
         }
         if steps > MAX_STEPS {
-            return Err(AppError::BadRequest("步数超出合理范围"));
+            return Err(ServiceError::BadRequest("步数超出合理范围"));
         }
 
         let map = require_meta_map(input.meta.as_ref())?;
 
         let flips = read_optional_i32_field(map, "flips", steps, "翻转次数异常")?;
         if flips != steps {
-            return Err(AppError::BadRequest("翻转次数与步数不匹配"));
+            return Err(ServiceError::BadRequest("翻转次数与步数不匹配"));
         }
 
         let six_count = read_i32_field(map, "sixCount", "数字 6 计数异常")?;
         let seven_count = read_i32_field(map, "sevenCount", "数字 7 计数异常")?;
         if six_count < 0 || seven_count < 0 {
-            return Err(AppError::BadRequest("纸带数字计数超出合理范围"));
+            return Err(ServiceError::BadRequest("纸带数字计数超出合理范围"));
         }
         if i64::from(six_count) + i64::from(seven_count) != i64::from(steps) {
-            return Err(AppError::BadRequest("纸带数字计数与总步数不匹配"));
+            return Err(ServiceError::BadRequest("纸带数字计数与总步数不匹配"));
         }
 
         let max_distance = read_optional_i32_field(map, "maxDistance", 0, "最远探索距离异常")?;
         let max_plausible_dist = i64::from(steps) * MAX_STEP_STRIDE;
         if max_distance < 0 || i64::from(max_distance) > max_plausible_dist {
-            return Err(AppError::BadRequest("最远探索距离与步数不匹配"));
+            return Err(ServiceError::BadRequest("最远探索距离与步数不匹配"));
         }
 
         let auto_steps = read_optional_i32_field(map, "autoSteps", 0, "自动漫游步数异常")?;
         if auto_steps < 0 || auto_steps > steps {
-            return Err(AppError::BadRequest("自动漫游步数超出合理范围"));
+            return Err(ServiceError::BadRequest("自动漫游步数超出合理范围"));
         }
 
         if let Some(ms) = input.duration_ms {
             if steps >= 30 {
                 let min_plausible_ms = i64::from(steps - 10) * MIN_MS_PER_STEP_CEILING;
                 if i64::from(ms) < min_plausible_ms {
-                    return Err(AppError::BadRequest("步数与对局时长不匹配"));
+                    return Err(ServiceError::BadRequest("步数与对局时长不匹配"));
                 }
             }
         }
@@ -252,7 +252,7 @@ mod tests {
         );
         assert!(matches!(
             validate_submission(GAME_2067, &old_ring),
-            Err(AppError::BadRequest("不支持的游戏模式"))
+            Err(ServiceError::BadRequest("不支持的游戏模式"))
         ));
 
         for bad in [0, -5] {
@@ -264,7 +264,7 @@ mod tests {
             );
             assert!(matches!(
                 validate_submission(GAME_2067, &input),
-                Err(AppError::BadRequest(
+                Err(ServiceError::BadRequest(
                     "还没有出发，先按几下空格陪小恋走走吧！"
                 ))
             ));
@@ -321,7 +321,7 @@ mod tests {
         );
         assert!(matches!(
             validate_submission(GAME_2067, &too_fast),
-            Err(AppError::BadRequest("步数与对局时长不匹配"))
+            Err(ServiceError::BadRequest("步数与对局时长不匹配"))
         ));
     }
 }

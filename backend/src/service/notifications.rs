@@ -1,16 +1,16 @@
 use chrono::{DateTime, Duration, FixedOffset, Timelike, Utc};
-use sea_orm::{ConnectionTrait, DatabaseConnection, TransactionTrait, prelude::Uuid};
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 /// 管理员汇总邮件对齐时区（东八区 UTC+8）与每日汇总触发时刻（每日 21:00）。
 const DIGEST_TZ_OFFSET_SECS: i32 = 8 * 3600;
 const DAILY_DIGEST_HOUR: u32 = 21;
 
+use super::ServiceError;
 use crate::{
     domain::status::NotificationFrequency,
     entities::{admin_accounts, admin_notifications},
-    error::AppError,
-    repo,
+    repo::{self, Db, Executor},
     service::subscriptions::mail_enabled,
 };
 
@@ -129,10 +129,10 @@ impl From<admin_accounts::Model> for NotificationSettingsDto {
     }
 }
 
-pub async fn create<C: ConnectionTrait>(
+pub async fn create<C: Executor>(
     connection: &C,
     input: NewNotification,
-) -> Result<(), AppError> {
+) -> Result<(), ServiceError> {
     let accounts = repo::notifications::list_active_admins(connection).await?;
     let now = Utc::now().fixed_offset();
     for account in accounts {
@@ -157,12 +157,12 @@ pub async fn create<C: ConnectionTrait>(
     Ok(())
 }
 
-pub async fn create_article_like<C: ConnectionTrait>(
+pub async fn create_article_like<C: Executor>(
     connection: &C,
     article_id: Uuid,
     article_slug: &str,
     article_title: &str,
-) -> Result<(), AppError> {
+) -> Result<(), ServiceError> {
     let accounts = repo::notifications::list_active_admins(connection).await?;
     let now = Utc::now().fixed_offset();
     for account in accounts {
@@ -186,12 +186,12 @@ pub async fn create_article_like<C: ConnectionTrait>(
 }
 
 /// 写入/更新一条系统运行预警通知：站内实时更新，邮件按同 key 24 小时冷却防刷屏。
-pub async fn upsert_system_alert<C: ConnectionTrait>(
+pub async fn upsert_system_alert<C: Executor>(
     connection: &C,
     alert_key: &str,
     title: &str,
     message: &str,
-) -> Result<bool, AppError> {
+) -> Result<bool, ServiceError> {
     let accounts = repo::notifications::list_active_admins(connection).await?;
     let now = Utc::now().fixed_offset();
     let cooldown_since = now - Duration::hours(24);
@@ -235,40 +235,33 @@ pub async fn upsert_system_alert<C: ConnectionTrait>(
 }
 
 pub async fn list(
-    db: &DatabaseConnection,
+    db: &Db,
     account_id: Uuid,
     unread_only: bool,
-) -> Result<Vec<NotificationDto>, AppError> {
+) -> Result<Vec<NotificationDto>, ServiceError> {
     let rows = repo::notifications::list_for_account(db, account_id, unread_only, 100).await?;
     Ok(rows.into_iter().map(Into::into).collect())
 }
 
-pub async fn mark_read(
-    db: &DatabaseConnection,
-    id: Uuid,
-    account_id: Uuid,
-) -> Result<(), AppError> {
+pub async fn mark_read(db: &Db, id: Uuid, account_id: Uuid) -> Result<(), ServiceError> {
     if repo::notifications::mark_read(db, id, account_id, Utc::now().fixed_offset()).await? == 0 {
-        return Err(AppError::NotFound);
+        return Err(ServiceError::NotFound);
     }
     Ok(())
 }
 
-pub async fn mark_all_read(db: &DatabaseConnection, account_id: Uuid) -> Result<(), AppError> {
-    repo::notifications::mark_all_read(db, account_id, Utc::now().fixed_offset()).await
+pub async fn mark_all_read(db: &Db, account_id: Uuid) -> Result<(), ServiceError> {
+    repo::notifications::mark_all_read(db, account_id, Utc::now().fixed_offset()).await?;
+    Ok(())
 }
 
-pub async fn retry_email(
-    db: &DatabaseConnection,
-    id: Uuid,
-    account_id: Uuid,
-) -> Result<(), AppError> {
+pub async fn retry_email(db: &Db, id: Uuid, account_id: Uuid) -> Result<(), ServiceError> {
     let tx = db.begin().await?;
     let model = repo::notifications::lock_for_account(&tx, id, account_id)
         .await?
-        .ok_or(AppError::NotFound)?;
+        .ok_or(ServiceError::NotFound)?;
     if matches!(model.email_status.as_str(), "sending" | "sent") {
-        return Err(AppError::InvalidRequest(
+        return Err(ServiceError::InvalidRequest(
             "正在发送或已经发送的通知邮件不能重试",
         ));
     }
@@ -277,34 +270,30 @@ pub async fn retry_email(
     Ok(())
 }
 
-pub async fn cancel_email(
-    db: &DatabaseConnection,
-    id: Uuid,
-    account_id: Uuid,
-) -> Result<(), AppError> {
+pub async fn cancel_email(db: &Db, id: Uuid, account_id: Uuid) -> Result<(), ServiceError> {
     if repo::notifications::cancel_email(db, id, account_id).await? == 0 {
-        return Err(AppError::NotFound);
+        return Err(ServiceError::NotFound);
     }
     Ok(())
 }
 
 pub async fn get_settings(
-    db: &DatabaseConnection,
+    db: &Db,
     account_id: Uuid,
-) -> Result<NotificationSettingsDto, AppError> {
+) -> Result<NotificationSettingsDto, ServiceError> {
     let account = repo::auth::find_account_by_id(db, account_id)
         .await?
-        .ok_or(AppError::Unauthorized)?;
+        .ok_or(ServiceError::Unauthorized)?;
     Ok(account.into())
 }
 
 pub async fn update_settings(
-    db: &DatabaseConnection,
+    db: &Db,
     account_id: Uuid,
     input: NotificationSettingsWrite,
-) -> Result<NotificationSettingsDto, AppError> {
+) -> Result<NotificationSettingsDto, ServiceError> {
     let frequency = NotificationFrequency::try_from(input.notification_frequency.as_str())
-        .map_err(|_| AppError::InvalidRequest("通知频率无效"))?;
+        .map_err(|_| ServiceError::InvalidRequest("通知频率无效"))?;
     let notification_email = input
         .notification_email
         .map(|email| email.trim().to_lowercase())
@@ -313,16 +302,16 @@ pub async fn update_settings(
         if !(3..=254).contains(&email.chars().count())
             || email.find('@').is_none_or(|position| position <= 1)
         {
-            return Err(AppError::InvalidRequest("通知邮箱格式不正确"));
+            return Err(ServiceError::InvalidRequest("通知邮箱格式不正确"));
         }
     }
     if input.email_notifications_enabled && notification_email.is_none() {
-        return Err(AppError::InvalidRequest("开启邮件通知前请先填写通知邮箱"));
+        return Err(ServiceError::InvalidRequest("开启邮件通知前请先填写通知邮箱"));
     }
     let tx = db.begin().await?;
     let account = repo::auth::find_account_by_id(&tx, account_id)
         .await?
-        .ok_or(AppError::Unauthorized)?;
+        .ok_or(ServiceError::Unauthorized)?;
     let updated = repo::notifications::update_account_settings(
         &tx,
         account,

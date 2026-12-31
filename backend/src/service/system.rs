@@ -3,12 +3,11 @@
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, FixedOffset, Utc};
-use sea_orm::DatabaseConnection;
 use serde::{Deserialize, Serialize};
 
+use super::ServiceError;
 use crate::{
     entities::system_alert_thresholds,
-    error::AppError,
     ops::{
         events::{AdminEvent, AdminEventBus},
         media::MediaStorage,
@@ -19,7 +18,7 @@ use crate::{
         traffic::{TrafficSnapshot, TrafficTelemetry},
     },
     repo::{
-        self,
+        self, Db,
         system::{CommentMediaStats, DatabaseMetrics, MailQueueStats, SaveAlertThresholds},
     },
     service::{notifications, subscriptions::mail_enabled},
@@ -129,7 +128,7 @@ pub struct SystemAlertCheckResult {
     pub emails_queued: usize,
 }
 
-pub async fn load_thresholds(db: &DatabaseConnection) -> Result<AlertThresholdsDto, AppError> {
+pub async fn load_thresholds(db: &Db) -> Result<AlertThresholdsDto, ServiceError> {
     Ok(repo::system::load_alert_thresholds(db)
         .await?
         .map(AlertThresholdsDto::from)
@@ -137,9 +136,9 @@ pub async fn load_thresholds(db: &DatabaseConnection) -> Result<AlertThresholdsD
 }
 
 pub async fn update_thresholds(
-    db: &DatabaseConnection,
+    db: &Db,
     input: AlertThresholdsDto,
-) -> Result<AlertThresholdsDto, AppError> {
+) -> Result<AlertThresholdsDto, ServiceError> {
     validate_thresholds(&input)?;
     let saved = repo::system::save_alert_thresholds(
         db,
@@ -158,40 +157,52 @@ pub async fn update_thresholds(
     Ok(saved.into())
 }
 
-fn validate_thresholds(input: &AlertThresholdsDto) -> Result<(), AppError> {
+fn validate_thresholds(input: &AlertThresholdsDto) -> Result<(), ServiceError> {
     if !(0..=99).contains(&input.mem_warn_percent) {
-        return Err(AppError::InvalidRequest("整机内存预警阈值须在 0–99% 之间"));
+        return Err(ServiceError::InvalidRequest("整机内存预警阈值须在 0–99% 之间"));
     }
     if !(0..=65_536).contains(&input.app_rss_warn_mb) {
-        return Err(AppError::InvalidRequest("应用进程内存阈值须在 0–65536 MB 之间"));
+        return Err(ServiceError::InvalidRequest(
+            "应用进程内存阈值须在 0–65536 MB 之间",
+        ));
     }
     if !(0..=99).contains(&input.disk_warn_percent) {
-        return Err(AppError::InvalidRequest("磁盘占用预警阈值须在 0–99% 之间"));
+        return Err(ServiceError::InvalidRequest("磁盘占用预警阈值须在 0–99% 之间"));
     }
     if !(0..=100_000).contains(&input.pending_cm_images_warn) {
-        return Err(AppError::InvalidRequest("待审评论图张数阈值须在 0–100000 之间"));
+        return Err(ServiceError::InvalidRequest(
+            "待审评论图张数阈值须在 0–100000 之间",
+        ));
     }
     if !(0..=102_400).contains(&input.pending_cm_mb_warn) {
-        return Err(AppError::InvalidRequest("待审评论图占用阈值须在 0–102400 MB 之间"));
+        return Err(ServiceError::InvalidRequest(
+            "待审评论图占用阈值须在 0–102400 MB 之间",
+        ));
     }
     if !(0..=100_000).contains(&input.rate_limit_15m_warn) {
-        return Err(AppError::InvalidRequest("限流拦截预警阈值须在 0–100000 之间"));
+        return Err(ServiceError::InvalidRequest(
+            "限流拦截预警阈值须在 0–100000 之间",
+        ));
     }
     if !(0..=10_000).contains(&input.login_fail_15m_warn) {
-        return Err(AppError::InvalidRequest("登录失败预警阈值须在 0–10000 之间"));
+        return Err(ServiceError::InvalidRequest(
+            "登录失败预警阈值须在 0–10000 之间",
+        ));
     }
     if !(0..=100_000).contains(&input.server_5xx_15m_warn) {
-        return Err(AppError::InvalidRequest("服务端 5xx 预警阈值须在 0–100000 之间"));
+        return Err(ServiceError::InvalidRequest(
+            "服务端 5xx 预警阈值须在 0–100000 之间",
+        ));
     }
     Ok(())
 }
 
 pub async fn snapshot(
-    db: &DatabaseConnection,
+    db: &Db,
     storage: &MediaStorage,
     traffic_tel: &TrafficTelemetry,
     started_at: DateTime<FixedOffset>,
-) -> Result<SystemStatusDto, AppError> {
+) -> Result<SystemStatusDto, ServiceError> {
     let now = Utc::now().fixed_offset();
     let app_uptime_secs = (now - started_at).num_seconds().max(0) as u64;
 
@@ -265,12 +276,12 @@ pub async fn snapshot(
 
 /// 立即执行一次状态采样并把命中的预警写入站内通知与邮件提醒队列（同 key 24h 邮件去重）。
 pub async fn check_and_notify(
-    db: &DatabaseConnection,
+    db: &Db,
     storage: &MediaStorage,
     traffic: &TrafficTelemetry,
     started_at: DateTime<FixedOffset>,
     events: &AdminEventBus,
-) -> Result<SystemAlertCheckResult, AppError> {
+) -> Result<SystemAlertCheckResult, ServiceError> {
     let status = snapshot(db, storage, traffic, started_at).await?;
     let mut emails_queued = 0_usize;
 
@@ -301,7 +312,7 @@ pub async fn check_and_notify(
 
 /// 启动后台低频巡检任务（启动 1 分钟后首检，之后每 15 分钟巡检一次）。
 pub fn spawn_background_monitor(
-    db: DatabaseConnection,
+    db: Db,
     storage: MediaStorage,
     traffic: TrafficTelemetry,
     started_at: DateTime<FixedOffset>,

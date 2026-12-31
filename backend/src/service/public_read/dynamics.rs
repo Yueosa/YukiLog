@@ -1,19 +1,24 @@
 //! 公开站动态列表与动态评论装配。
 
-use sea_orm::{DatabaseConnection, prelude::Uuid};
+use uuid::Uuid;
 
 use super::{
     CommentListResponse, DynamicItem, DynamicListResponse, Page,
     articles::build_comment_list_response, require,
 };
-use crate::{entities::dynamics, error::AppError, markup, repo};
+use crate::{
+    entities::dynamics,
+    markup,
+    repo::{self, Db},
+    service::ServiceError,
+};
 
 pub async fn dynamic_list(
-    db: &DatabaseConnection,
+    db: &Db,
     page_num: Option<u64>,
     page_size: Option<u64>,
     focus_key: Option<&str>,
-) -> Result<DynamicListResponse, AppError> {
+) -> Result<DynamicListResponse, ServiceError> {
     let mut page = Page::new(page_num, page_size);
     let mut focus_id = None;
     if let Some(key) = focus_key.map(str::trim).filter(|k| !k.is_empty()) {
@@ -40,18 +45,18 @@ pub async fn dynamic_list(
 }
 
 pub async fn dynamic_comments(
-    db: &DatabaseConnection,
+    db: &Db,
     id: Uuid,
-) -> Result<CommentListResponse, AppError> {
+) -> Result<CommentListResponse, ServiceError> {
     let dynamic = require(repo::public_query::find_published_dynamic_by_id(db, id).await?)?;
     let models = repo::comments::list_visible_for_dynamic(db, dynamic.id).await?;
     build_comment_list_response(db, models).await
 }
 
 pub(super) async fn dynamic_items(
-    db: &DatabaseConnection,
+    db: &Db,
     models: Vec<dynamics::Model>,
-) -> Result<Vec<DynamicItem>, AppError> {
+) -> Result<Vec<DynamicItem>, ServiceError> {
     let ids: Vec<Uuid> = models.iter().map(|model| model.id).collect();
     let likes = repo::public_query::dynamic_like_counts_batch(db, &ids).await?;
     let comment_counts = repo::public_query::visible_comment_counts_for_dynamics(db, &ids).await?;
@@ -66,7 +71,7 @@ pub(super) async fn dynamic_items(
     let mut items = Vec::with_capacity(models.len());
     for (model, content_html) in models.into_iter().zip(optimized_htmls) {
         let Some(published_at) = model.published_at else {
-            return Err(AppError::Internal("已发布动态缺少发布时间"));
+            return Err(ServiceError::DataIntegrity("已发布动态缺少发布时间"));
         };
         let assets = media_map.remove(&model.id).unwrap_or_default();
         let media_urls: Vec<String> = assets

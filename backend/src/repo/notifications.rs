@@ -1,14 +1,12 @@
 use chrono::{DateTime, FixedOffset};
 use sea_orm::{
     ActiveModelTrait, ActiveValue::NotSet, ColumnTrait, ConnectionTrait, DatabaseBackend,
-    DatabaseTransaction, EntityTrait, FromQueryResult, IntoActiveModel, QueryFilter, QueryOrder,
-    QuerySelect, Set, Statement, prelude::Uuid,
+    EntityTrait, FromQueryResult, IntoActiveModel, QueryFilter, QueryOrder, QuerySelect, Set,
+    Statement, prelude::Uuid,
 };
 
-use crate::{
-    entities::{admin_accounts, admin_notifications},
-    error::AppError,
-};
+use super::{Executor, RepoError, Tx};
+use crate::entities::{admin_accounts, admin_notifications};
 
 pub struct InsertNotification {
     pub account_id: Uuid,
@@ -56,15 +54,15 @@ pub struct UpsertSystemAlertNotification {
 }
 
 pub async fn list_active_admins(
-    db: &impl ConnectionTrait,
-) -> Result<Vec<admin_accounts::Model>, AppError> {
+    db: &impl Executor,
+) -> Result<Vec<admin_accounts::Model>, RepoError> {
     Ok(admin_accounts::Entity::find()
         .filter(admin_accounts::Column::IsActive.eq(true))
-        .all(db)
+        .all(db.sea_conn())
         .await?)
 }
 
-pub async fn insert(db: &impl ConnectionTrait, input: InsertNotification) -> Result<(), AppError> {
+pub async fn insert(db: &impl Executor, input: InsertNotification) -> Result<(), RepoError> {
     admin_notifications::ActiveModel {
         id: NotSet,
         account_id: Set(input.account_id),
@@ -88,18 +86,19 @@ pub async fn insert(db: &impl ConnectionTrait, input: InsertNotification) -> Res
         created_at: NotSet,
         updated_at: NotSet,
     }
-    .insert(db)
+    .insert(db.sea_conn())
     .await?;
     Ok(())
 }
 
 pub async fn upsert_article_like(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     input: UpsertArticleLikeNotification,
-) -> Result<(), AppError> {
-    db.execute(Statement::from_sql_and_values(
-        DatabaseBackend::Postgres,
-        r#"
+) -> Result<(), RepoError> {
+    db.sea_conn()
+        .execute(Statement::from_sql_and_values(
+            DatabaseBackend::Postgres,
+            r#"
 INSERT INTO admin_notifications (
     account_id, kind, article_id, title, message, target_url,
     aggregation_key, email_status, email_due_at
@@ -123,27 +122,27 @@ DO UPDATE SET
     email_last_error = NULL,
     email_sent_at = NULL
 "#,
-        [
-            input.account_id.into(),
-            input.article_id.into(),
-            input.title.into(),
-            input.message.into(),
-            input.target_url.into(),
-            input.aggregation_key.into(),
-            input.email_status.into(),
-            input.email_due_at.into(),
-        ],
-    ))
-    .await?;
+            [
+                input.account_id.into(),
+                input.article_id.into(),
+                input.title.into(),
+                input.message.into(),
+                input.target_url.into(),
+                input.aggregation_key.into(),
+                input.email_status.into(),
+                input.email_due_at.into(),
+            ],
+        ))
+        .await?;
     Ok(())
 }
 
 pub async fn has_recent_system_alert_email(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     account_id: Uuid,
     aggregation_key: &str,
     since: DateTime<FixedOffset>,
-) -> Result<bool, AppError> {
+) -> Result<bool, RepoError> {
     #[derive(FromQueryResult)]
     struct ExistsRow {
         found: bool,
@@ -163,18 +162,19 @@ SELECT EXISTS(
 "#,
         [account_id.into(), aggregation_key.into(), since.into()],
     ))
-    .one(db)
+    .one(db.sea_conn())
     .await?;
     Ok(row.is_some_and(|r| r.found))
 }
 
 pub async fn upsert_system_alert(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     input: UpsertSystemAlertNotification,
-) -> Result<(), AppError> {
-    db.execute(Statement::from_sql_and_values(
-        DatabaseBackend::Postgres,
-        r#"
+) -> Result<(), RepoError> {
+    db.sea_conn()
+        .execute(Statement::from_sql_and_values(
+            DatabaseBackend::Postgres,
+            r#"
 INSERT INTO admin_notifications (
     account_id, kind, title, message, target_url,
     aggregation_key, email_status, email_due_at
@@ -200,27 +200,27 @@ DO UPDATE SET
     email_last_error = CASE WHEN $8 THEN NULL ELSE admin_notifications.email_last_error END,
     email_sent_at = CASE WHEN $8 THEN NULL ELSE admin_notifications.email_sent_at END
 "#,
-        [
-            input.account_id.into(),
-            input.title.into(),
-            input.message.into(),
-            input.target_url.into(),
-            input.aggregation_key.into(),
-            input.email_status.into(),
-            input.email_due_at.into(),
-            input.rearm_email.into(),
-        ],
-    ))
-    .await?;
+            [
+                input.account_id.into(),
+                input.title.into(),
+                input.message.into(),
+                input.target_url.into(),
+                input.aggregation_key.into(),
+                input.email_status.into(),
+                input.email_due_at.into(),
+                input.rearm_email.into(),
+            ],
+        ))
+        .await?;
     Ok(())
 }
 
 pub async fn list_for_account(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     account_id: Uuid,
     unread_only: bool,
     limit: u64,
-) -> Result<Vec<admin_notifications::Model>, AppError> {
+) -> Result<Vec<admin_notifications::Model>, RepoError> {
     let mut query = admin_notifications::Entity::find()
         .filter(admin_notifications::Column::AccountId.eq(account_id))
         .order_by_desc(admin_notifications::Column::UpdatedAt)
@@ -228,15 +228,15 @@ pub async fn list_for_account(
     if unread_only {
         query = query.filter(admin_notifications::Column::ReadAt.is_null());
     }
-    Ok(query.all(db).await?)
+    Ok(query.all(db.sea_conn()).await?)
 }
 
 pub async fn mark_read(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     id: Uuid,
     account_id: Uuid,
     now: DateTime<FixedOffset>,
-) -> Result<u64, AppError> {
+) -> Result<u64, RepoError> {
     Ok(admin_notifications::Entity::update_many()
         .filter(admin_notifications::Column::Id.eq(id))
         .filter(admin_notifications::Column::AccountId.eq(account_id))
@@ -244,16 +244,16 @@ pub async fn mark_read(
             admin_notifications::Column::ReadAt,
             sea_orm::sea_query::Expr::value(Some(now)),
         )
-        .exec(db)
+        .exec(db.sea_conn())
         .await?
         .rows_affected)
 }
 
 pub async fn mark_all_read(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     account_id: Uuid,
     now: DateTime<FixedOffset>,
-) -> Result<(), AppError> {
+) -> Result<(), RepoError> {
     admin_notifications::Entity::update_many()
         .filter(admin_notifications::Column::AccountId.eq(account_id))
         .filter(admin_notifications::Column::ReadAt.is_null())
@@ -261,28 +261,28 @@ pub async fn mark_all_read(
             admin_notifications::Column::ReadAt,
             sea_orm::sea_query::Expr::value(Some(now)),
         )
-        .exec(db)
+        .exec(db.sea_conn())
         .await?;
     Ok(())
 }
 
 pub async fn lock_for_account(
-    tx: &DatabaseTransaction,
+    tx: &Tx,
     id: Uuid,
     account_id: Uuid,
-) -> Result<Option<admin_notifications::Model>, AppError> {
+) -> Result<Option<admin_notifications::Model>, RepoError> {
     Ok(admin_notifications::Entity::find_by_id(id)
         .filter(admin_notifications::Column::AccountId.eq(account_id))
         .lock_exclusive()
-        .one(tx)
+        .one(tx.sea_tx())
         .await?)
 }
 
 pub async fn reset_email_for_retry(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     model: admin_notifications::Model,
     now: DateTime<FixedOffset>,
-) -> Result<(), AppError> {
+) -> Result<(), RepoError> {
     let mut active = model.into_active_model();
     active.email_status = Set("pending".to_owned());
     active.email_due_at = Set(Some(now));
@@ -290,15 +290,15 @@ pub async fn reset_email_for_retry(
     active.email_locked_at = Set(None);
     active.email_last_error = Set(None);
     active.email_sent_at = Set(None);
-    active.update(db).await?;
+    active.update(db.sea_conn()).await?;
     Ok(())
 }
 
 pub async fn cancel_email(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     id: Uuid,
     account_id: Uuid,
-) -> Result<u64, AppError> {
+) -> Result<u64, RepoError> {
     Ok(admin_notifications::Entity::update_many()
         .filter(admin_notifications::Column::Id.eq(id))
         .filter(admin_notifications::Column::AccountId.eq(account_id))
@@ -311,16 +311,16 @@ pub async fn cancel_email(
             admin_notifications::Column::EmailLockedAt,
             sea_orm::sea_query::Expr::value(Option::<DateTime<FixedOffset>>::None),
         )
-        .exec(db)
+        .exec(db.sea_conn())
         .await?
         .rows_affected)
 }
 
 pub async fn update_account_settings(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     account: admin_accounts::Model,
     input: UpdateNotificationSettings,
-) -> Result<admin_accounts::Model, AppError> {
+) -> Result<admin_accounts::Model, RepoError> {
     let mut active = account.into_active_model();
     active.notification_email = Set(input.notification_email);
     active.email_notifications_enabled = Set(input.email_notifications_enabled);
@@ -329,17 +329,18 @@ pub async fn update_account_settings(
     active.notify_on_likes = Set(input.notify_on_likes);
     active.notify_on_system_alerts = Set(input.notify_on_system_alerts);
     active.notification_frequency = Set(input.notification_frequency);
-    Ok(active.update(db).await?)
+    Ok(active.update(db.sea_conn()).await?)
 }
 
 /// 管理员修改邮件提醒设置/频率后，立即同步重排该账户尚未发出的 `pending` 通知：
 /// 保留已启用类别并对齐到新汇总窗口 `due_at`，关闭的总开关或细分事件直接取消待发。
 pub async fn reschedule_pending_for_account(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     account_id: Uuid,
     enabled_kinds: &[&str],
     due_at: Option<DateTime<FixedOffset>>,
-) -> Result<(), AppError> {
+) -> Result<(), RepoError> {
+    let conn = db.sea_conn();
     let Some(due_at) = due_at.filter(|_| !enabled_kinds.is_empty()) else {
         admin_notifications::Entity::update_many()
             .filter(admin_notifications::Column::AccountId.eq(account_id))
@@ -352,7 +353,7 @@ pub async fn reschedule_pending_for_account(
                 admin_notifications::Column::EmailLockedAt,
                 sea_orm::sea_query::Expr::value(Option::<DateTime<FixedOffset>>::None),
             )
-            .exec(db)
+            .exec(conn)
             .await?;
         return Ok(());
     };
@@ -366,7 +367,7 @@ pub async fn reschedule_pending_for_account(
             admin_notifications::Column::EmailDueAt,
             sea_orm::sea_query::Expr::value(Some(due_at)),
         )
-        .exec(db)
+        .exec(conn)
         .await?;
 
     admin_notifications::Entity::update_many()
@@ -381,16 +382,17 @@ pub async fn reschedule_pending_for_account(
             admin_notifications::Column::EmailLockedAt,
             sea_orm::sea_query::Expr::value(Option::<DateTime<FixedOffset>>::None),
         )
-        .exec(db)
+        .exec(conn)
         .await?;
     Ok(())
 }
 
 pub async fn quarantine_stale_emails(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     stale_after_minutes: i16,
-) -> Result<u64, sea_orm::DbErr> {
+) -> Result<u64, RepoError> {
     let res = db
+        .sea_conn()
         .execute(Statement::from_string(
             DatabaseBackend::Postgres,
             format!(
@@ -409,14 +411,15 @@ UPDATE admin_notifications
 }
 
 pub async fn claim_next_email_batch(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     max_attempts: i16,
     batch_size: u32,
-) -> Result<Vec<admin_notifications::Model>, sea_orm::DbErr> {
-    admin_notifications::Model::find_by_statement(Statement::from_string(
-        DatabaseBackend::Postgres,
-        format!(
-            r#"
+) -> Result<Vec<admin_notifications::Model>, RepoError> {
+    Ok(
+        admin_notifications::Model::find_by_statement(Statement::from_string(
+            DatabaseBackend::Postgres,
+            format!(
+                r#"
 WITH selected AS (
     SELECT id
       FROM admin_notifications
@@ -436,22 +439,24 @@ UPDATE admin_notifications AS notification
  WHERE notification.id = selected.id
 RETURNING notification.*
 "#
-        ),
-    ))
-    .all(db)
-    .await
+            ),
+        ))
+        .all(db.sea_conn())
+        .await?,
+    )
 }
 
 pub async fn find_due_siblings_for_digest(
-    tx: &DatabaseTransaction,
+    tx: &Tx,
     account_id: Uuid,
     exclude_id: Uuid,
     max_attempts: i16,
     limit: i64,
-) -> Result<Vec<admin_notifications::Model>, sea_orm::DbErr> {
-    admin_notifications::Model::find_by_statement(Statement::from_sql_and_values(
-        DatabaseBackend::Postgres,
-        r#"
+) -> Result<Vec<admin_notifications::Model>, RepoError> {
+    Ok(
+        admin_notifications::Model::find_by_statement(Statement::from_sql_and_values(
+            DatabaseBackend::Postgres,
+            r#"
 SELECT *
   FROM admin_notifications
  WHERE account_id = $1
@@ -463,44 +468,45 @@ SELECT *
  FOR UPDATE SKIP LOCKED
  LIMIT $4
 "#,
-        [
-            account_id.into(),
-            exclude_id.into(),
-            max_attempts.into(),
-            limit.into(),
-        ],
-    ))
-    .all(tx)
-    .await
+            [
+                account_id.into(),
+                exclude_id.into(),
+                max_attempts.into(),
+                limit.into(),
+            ],
+        ))
+        .all(tx.sea_tx())
+        .await?,
+    )
 }
 
 pub async fn lock_by_id(
-    tx: &DatabaseTransaction,
+    tx: &Tx,
     id: Uuid,
-) -> Result<Option<admin_notifications::Model>, sea_orm::DbErr> {
-    admin_notifications::Entity::find_by_id(id)
+) -> Result<Option<admin_notifications::Model>, RepoError> {
+    Ok(admin_notifications::Entity::find_by_id(id)
         .lock_exclusive()
-        .one(tx)
-        .await
+        .one(tx.sea_tx())
+        .await?)
 }
 
 pub async fn mark_email_cancelled(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     model: admin_notifications::Model,
-) -> Result<(), sea_orm::DbErr> {
+) -> Result<(), RepoError> {
     let mut active = model.into_active_model();
     active.email_status = Set("cancelled".to_owned());
     active.email_locked_at = Set(None);
-    active.update(db).await?;
+    active.update(db.sea_conn()).await?;
     Ok(())
 }
 
 pub async fn mark_email_sent(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     model: admin_notifications::Model,
     emailed_event_count: Option<i32>,
     sent_at: DateTime<FixedOffset>,
-) -> Result<(), sea_orm::DbErr> {
+) -> Result<(), RepoError> {
     let mut active = model.into_active_model();
     active.email_status = Set("sent".to_owned());
     if let Some(count) = emailed_event_count {
@@ -509,49 +515,49 @@ pub async fn mark_email_sent(
     }
     active.email_sent_at = Set(Some(sent_at));
     active.email_locked_at = Set(None);
-    active.update(db).await?;
+    active.update(db.sea_conn()).await?;
     Ok(())
 }
 
 pub async fn mark_email_failed_retry(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     model: admin_notifications::Model,
     due_at: DateTime<FixedOffset>,
     last_error: String,
-) -> Result<(), sea_orm::DbErr> {
+) -> Result<(), RepoError> {
     let mut active = model.into_active_model();
     active.email_status = Set("failed".to_owned());
     active.email_due_at = Set(Some(due_at));
     active.email_locked_at = Set(None);
     active.email_last_error = Set(Some(last_error));
-    active.update(db).await?;
+    active.update(db.sea_conn()).await?;
     Ok(())
 }
 
 pub async fn mark_email_failed_permanent(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     model: admin_notifications::Model,
     max_attempts: i16,
     last_error: String,
-) -> Result<(), sea_orm::DbErr> {
+) -> Result<(), RepoError> {
     let mut active = model.into_active_model();
     active.email_status = Set("failed".to_owned());
     active.email_attempt_count = Set(max_attempts);
     active.email_locked_at = Set(None);
     active.email_last_error = Set(Some(last_error));
-    active.update(db).await?;
+    active.update(db.sea_conn()).await?;
     Ok(())
 }
 
 pub async fn mark_email_uncertain(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     model: admin_notifications::Model,
     last_error: String,
-) -> Result<(), sea_orm::DbErr> {
+) -> Result<(), RepoError> {
     let mut active = model.into_active_model();
     active.email_status = Set("uncertain".to_owned());
     active.email_locked_at = Set(None);
     active.email_last_error = Set(Some(last_error));
-    active.update(db).await?;
+    active.update(db.sea_conn()).await?;
     Ok(())
 }

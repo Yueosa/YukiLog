@@ -1,13 +1,13 @@
 use chrono::{DateTime, FixedOffset};
-use sea_orm::{DatabaseConnection, TransactionTrait, prelude::Uuid};
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
+use super::ServiceError;
 use crate::{
     domain::url::validate_http_url,
     entities::friend_links,
-    error::AppError,
     ops::mail,
-    repo,
+    repo::{self, Db},
     service::{normalize_optional_text, subscriptions},
 };
 
@@ -94,15 +94,12 @@ impl From<friend_links::Model> for FriendLinkDto {
     }
 }
 
-pub async fn list_all(db: &DatabaseConnection) -> Result<Vec<FriendLinkDto>, AppError> {
+pub async fn list_all(db: &Db) -> Result<Vec<FriendLinkDto>, ServiceError> {
     let models = repo::friend_links::list_all(db).await?;
     Ok(models.into_iter().map(FriendLinkDto::from).collect())
 }
 
-pub async fn create(
-    db: &DatabaseConnection,
-    input: FriendLinkWrite,
-) -> Result<FriendLinkDto, AppError> {
+pub async fn create(db: &Db, input: FriendLinkWrite) -> Result<FriendLinkDto, ServiceError> {
     validate_urls(&input.url, input.avatar_url.as_deref())?;
     let is_special_bond = input.is_special_bond;
     let payload = repo::friend_links::CreateFriendLink {
@@ -129,10 +126,10 @@ pub async fn create(
 }
 
 pub async fn update(
-    db: &DatabaseConnection,
+    db: &Db,
     id: Uuid,
     input: FriendLinkWrite,
-) -> Result<FriendLinkDto, AppError> {
+) -> Result<FriendLinkDto, ServiceError> {
     validate_urls(&input.url, input.avatar_url.as_deref())?;
     let is_special_bond = input.is_special_bond;
     let payload = repo::friend_links::UpdateFriendLink {
@@ -149,7 +146,7 @@ pub async fn update(
         let tx = db.begin().await?;
         let model = repo::friend_links::find_by_id(&tx, id)
             .await?
-            .ok_or(AppError::NotFound)?;
+            .ok_or(ServiceError::NotFound)?;
         repo::friend_links::clear_special_bond(&tx).await?;
         let saved = repo::friend_links::update(&tx, model, payload).await?;
         tx.commit().await?;
@@ -157,30 +154,30 @@ pub async fn update(
     } else {
         let model = repo::friend_links::find_by_id(db, id)
             .await?
-            .ok_or(AppError::NotFound)?;
+            .ok_or(ServiceError::NotFound)?;
         repo::friend_links::update(db, model, payload).await?
     };
     Ok(updated.into())
 }
 
-pub async fn delete(db: &DatabaseConnection, id: Uuid) -> Result<(), AppError> {
+pub async fn delete(db: &Db, id: Uuid) -> Result<(), ServiceError> {
     if repo::friend_links::delete_by_id(db, id).await? == 0 {
-        return Err(AppError::NotFound);
+        return Err(ServiceError::NotFound);
     }
     Ok(())
 }
 
 pub async fn reject(
-    db: &DatabaseConnection,
+    db: &Db,
     id: Uuid,
     input: RejectFriendInput,
-) -> Result<RejectFriendResult, AppError> {
+) -> Result<RejectFriendResult, ServiceError> {
     let model = repo::friend_links::find_by_id(db, id)
         .await?
-        .ok_or(AppError::NotFound)?;
+        .ok_or(ServiceError::NotFound)?;
     let reason = normalize_reject_reason(input.reason);
     if repo::friend_links::delete_by_id(db, id).await? == 0 {
-        return Err(AppError::NotFound);
+        return Err(ServiceError::NotFound);
     }
 
     let recipient_email = model
@@ -246,7 +243,7 @@ fn normalize_reject_reason(raw: Option<String>) -> Option<String> {
     .filter(|value| !value.is_empty())
 }
 
-fn validate_urls(url: &str, avatar_url: Option<&str>) -> Result<(), AppError> {
+fn validate_urls(url: &str, avatar_url: Option<&str>) -> Result<(), ServiceError> {
     validate_http_url(url, "友链 URL 无效", "友链 URL 必须使用 http 或 https")?;
     if let Some(avatar) = avatar_url {
         if !avatar.trim().is_empty() {

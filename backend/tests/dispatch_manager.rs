@@ -1,13 +1,16 @@
 mod common;
 
 use chrono::{Duration, Utc};
-use sea_orm::{ConnectionTrait, DatabaseBackend, EntityTrait, Statement, TransactionTrait};
+use sea_orm::{ConnectionTrait, DatabaseBackend, EntityTrait, Statement};
 use yukilog_server::{
     entities::email_deliveries,
-    error::AppError,
-    service::dispatch::{
-        DispatchListQuery, DispatchTargetType, cancel_dispatch, enqueue_article_created,
-        list_batch_deliveries, list_dispatches, preview_target, retry_failed_dispatch, send_now,
+    service::{
+        ServiceError,
+        dispatch::{
+            DispatchListQuery, DispatchTargetType, cancel_dispatch, enqueue_article_created,
+            list_batch_deliveries, list_dispatches, preview_target, retry_failed_dispatch,
+            send_now,
+        },
     },
 };
 
@@ -27,6 +30,7 @@ use common::{
 async fn list_dispatches_golden_master_namespaces_stats_filters_sort_and_pagination() {
     let test_db = TestDb::new().await;
     let db = test_db.conn();
+    let repo_db = test_db.db();
     clear_seed_content(db).await;
 
     let now = Utc::now().fixed_offset();
@@ -214,7 +218,7 @@ async fn list_dispatches_golden_master_namespaces_stats_filters_sort_and_paginat
     .unwrap();
 
     // 1. Unfiltered query: verify exact global stats, namespaces, and sort order.
-    let full = list_dispatches(db, DispatchListQuery::default())
+    let full = list_dispatches(repo_db, DispatchListQuery::default())
         .await
         .unwrap();
     assert_eq!(full.total, 6);
@@ -267,7 +271,7 @@ async fn list_dispatches_golden_master_namespaces_stats_filters_sort_and_paginat
 
     // 2. Filters MUST narrow `items`/`total` while keeping `stats` globally unfiltered!
     let by_series = list_dispatches(
-        db,
+        repo_db,
         DispatchListQuery {
             channel: Some("series".to_owned()),
             ..Default::default()
@@ -280,7 +284,7 @@ async fn list_dispatches_golden_master_namespaces_stats_filters_sort_and_paginat
     assert_eq!(by_series.stats.total_batches, 6);
 
     let by_action = list_dispatches(
-        db,
+        repo_db,
         DispatchListQuery {
             action: Some("updated".to_owned()),
             ..Default::default()
@@ -292,7 +296,7 @@ async fn list_dispatches_golden_master_namespaces_stats_filters_sort_and_paginat
     assert_eq!(by_action.stats.total_batches, 6);
 
     let by_status = list_dispatches(
-        db,
+        repo_db,
         DispatchListQuery {
             status: Some("problem".to_owned()),
             ..Default::default()
@@ -312,7 +316,7 @@ async fn list_dispatches_golden_master_namespaces_stats_filters_sort_and_paginat
         ("星海连载", format!("dispatch:{dispatch_reservoir}")),
     ] {
         let matched = list_dispatches(
-            db,
+            repo_db,
             DispatchListQuery {
                 q: Some(needle.to_owned()),
                 ..Default::default()
@@ -327,7 +331,7 @@ async fn list_dispatches_golden_master_namespaces_stats_filters_sort_and_paginat
 
     // 3. Pagination slicing.
     let page2 = list_dispatches(
-        db,
+        repo_db,
         DispatchListQuery {
             page: Some(2),
             page_size: Some(2),
@@ -343,7 +347,7 @@ async fn list_dispatches_golden_master_namespaces_stats_filters_sort_and_paginat
     assert_eq!(page2.items[1].batch_key, format!("legacy:dynamic:{}", dyn_legacy.id));
 
     let page_empty = list_dispatches(
-        db,
+        repo_db,
         DispatchListQuery {
             page: Some(4),
             page_size: Some(2),
@@ -355,7 +359,7 @@ async fn list_dispatches_golden_master_namespaces_stats_filters_sort_and_paginat
     assert!(page_empty.items.is_empty());
 
     // 4. Drill-down `list_batch_deliveries` across all 4 namespaces.
-    let disp_rows = list_batch_deliveries(db, &format!("dispatch:{dispatch_problem}"))
+    let disp_rows = list_batch_deliveries(repo_db, &format!("dispatch:{dispatch_problem}"))
         .await
         .unwrap();
     assert_eq!(disp_rows.len(), 2);
@@ -363,20 +367,20 @@ async fn list_dispatches_golden_master_namespaces_stats_filters_sort_and_paginat
     assert!(disp_rows.iter().any(|r| r.recipient_email.as_deref() == Some("ser-sub@example.com")));
 
     let leg_art_rows =
-        list_batch_deliveries(db, &format!("legacy:article:{}", art_legacy.id))
+        list_batch_deliveries(repo_db, &format!("legacy:article:{}", art_legacy.id))
             .await
             .unwrap();
     assert_eq!(leg_art_rows.len(), 1);
     assert_eq!(leg_art_rows[0].id, d_legacy_art);
 
     let leg_dyn_rows =
-        list_batch_deliveries(db, &format!("legacy:dynamic:{}", dyn_legacy.id))
+        list_batch_deliveries(repo_db, &format!("legacy:dynamic:{}", dyn_legacy.id))
             .await
             .unwrap();
     assert_eq!(leg_dyn_rows.len(), 1);
     assert_eq!(leg_dyn_rows[0].id, d_legacy_dyn);
 
-    let single_rows = list_batch_deliveries(db, &format!("delivery:{d_reply}"))
+    let single_rows = list_batch_deliveries(repo_db, &format!("delivery:{d_reply}"))
         .await
         .unwrap();
     assert_eq!(single_rows.len(), 1);
@@ -393,6 +397,7 @@ async fn list_dispatches_golden_master_namespaces_stats_filters_sort_and_paginat
 async fn reservoir_lifecycle_preview_send_now_cancel_and_retry_failed() {
     let test_db = TestDb::new().await;
     let db = test_db.conn();
+    let repo_db = test_db.db();
     clear_seed_content(db).await;
 
     let now = Utc::now().fixed_offset();
@@ -405,13 +410,13 @@ async fn reservoir_lifecycle_preview_send_now_cancel_and_retry_failed() {
     seed_subscriber(db, SubscriberSeed::pending("r-pending@example.com")).await;
 
     // 1. Enqueue article A into reservoir and verify `preview_target`.
-    let tx = db.begin().await.unwrap();
+    let tx = repo_db.begin().await.unwrap();
     let event_a = enqueue_article_created(&tx, art_a.id, None, &art_a.title, now)
         .await
         .unwrap();
     tx.commit().await.unwrap();
 
-    let preview = preview_target(db, DispatchTargetType::Article, art_a.id)
+    let preview = preview_target(repo_db, DispatchTargetType::Article, art_a.id)
         .await
         .unwrap();
     assert_eq!(preview.channel, "article");
@@ -420,18 +425,18 @@ async fn reservoir_lifecycle_preview_send_now_cancel_and_retry_failed() {
     assert_eq!(preview.pending_dispatch.as_ref().unwrap().id, event_a.id);
 
     // 2. `send_now` expands reservoir event immediately into 2 pending deliveries.
-    let dispatched = send_now(db, event_a.id).await.unwrap();
+    let dispatched = send_now(repo_db, event_a.id).await.unwrap();
     assert!(!dispatched.in_reservoir);
     assert_eq!(dispatched.dispatch_status.as_deref(), Some("dispatched"));
     assert_eq!(dispatched.counts.total, 2);
     assert_eq!(dispatched.counts.pending, 2);
 
     // Second `send_now` on an already dispatched batch must be rejected.
-    let second_send = send_now(db, event_a.id).await.unwrap_err();
-    assert!(matches!(second_send, AppError::InvalidRequest(_)));
+    let second_send = send_now(repo_db, event_a.id).await.unwrap_err();
+    assert!(matches!(second_send, ServiceError::InvalidRequest(_)));
 
     // 3. Mark one delivery sent and one permanently failed, then `retry_failed_dispatch`.
-    let mut rows = list_batch_deliveries(db, &format!("dispatch:{}", event_a.id))
+    let mut rows = list_batch_deliveries(repo_db, &format!("dispatch:{}", event_a.id))
         .await
         .unwrap();
     rows.sort_by_key(|r| r.id);
@@ -450,7 +455,7 @@ async fn reservoir_lifecycle_preview_send_now_cancel_and_retry_failed() {
     .await
     .unwrap();
 
-    let retried = retry_failed_dispatch(db, event_a.id).await.unwrap();
+    let retried = retry_failed_dispatch(repo_db, event_a.id).await.unwrap();
     assert_eq!(retried.retried_count, 1);
     assert_eq!(retried.batch.counts.sent, 1);
     assert_eq!(retried.batch.counts.pending, 1);
@@ -466,19 +471,19 @@ async fn reservoir_lifecycle_preview_send_now_cancel_and_retry_failed() {
     assert!(reset_row.last_error.is_none());
 
     // 4. `cancel_dispatch` on a dispatched batch cancels remaining pending rows without touching sent rows.
-    let partial_cancel = cancel_dispatch(db, event_a.id).await.unwrap();
+    let partial_cancel = cancel_dispatch(repo_db, event_a.id).await.unwrap();
     assert_eq!(partial_cancel.counts.sent, 1);
     assert_eq!(partial_cancel.counts.cancelled, 1);
     assert_eq!(partial_cancel.status, "sent");
 
     // 5. `cancel_dispatch` on a pending reservoir event cancels it cleanly with zero deliveries.
-    let tx = db.begin().await.unwrap();
+    let tx = repo_db.begin().await.unwrap();
     let event_b = enqueue_article_created(&tx, art_b.id, None, &art_b.title, now)
         .await
         .unwrap();
     tx.commit().await.unwrap();
 
-    let cancelled = cancel_dispatch(db, event_b.id).await.unwrap();
+    let cancelled = cancel_dispatch(repo_db, event_b.id).await.unwrap();
     assert_eq!(cancelled.dispatch_status.as_deref(), Some("cancelled"));
     assert_eq!(cancelled.status, "cancelled");
     assert_eq!(cancelled.counts.total, 0);

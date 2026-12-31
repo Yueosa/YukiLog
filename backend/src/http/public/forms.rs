@@ -9,7 +9,7 @@ use axum::{
     response::Redirect,
 };
 use axum_extra::extract::cookie::CookieJar;
-use sea_orm::prelude::Uuid;
+use uuid::Uuid;
 use serde::Deserialize;
 
 use super::interactions::{
@@ -70,14 +70,14 @@ pub async fn article_comment_form(
     };
     interactions::validate_comment_input(&write, 0)?;
     let article =
-        interactions::find_published_article_by_slug(&state.database, &slug, true).await?;
+        interactions::find_published_article_by_slug(&state.db, &slug, true).await?;
     let is_owner = guard::authenticate(&state, &jar).await.is_ok();
     if !is_owner {
         enforce_comment_limit(&state, &headers, peer, article.id).await?;
     }
     let author = write.display_name.trim().to_owned();
     interactions::create_article_comment(
-        &state.database,
+        &state.db,
         &state.media,
         &article,
         write,
@@ -119,14 +119,14 @@ pub async fn dynamic_comment_form(
         content: input.content,
     };
     interactions::validate_comment_input(&write, 0)?;
-    interactions::ensure_dynamic_published(&state.database, dynamic_id, true).await?;
+    interactions::ensure_dynamic_published(&state.db, dynamic_id, true).await?;
     let is_owner = guard::authenticate(&state, &jar).await.is_ok();
     if !is_owner {
         enforce_comment_limit(&state, &headers, peer, dynamic_id).await?;
     }
     let author = write.display_name.trim().to_owned();
     interactions::create_dynamic_comment(
-        &state.database,
+        &state.db,
         &state.media,
         dynamic_id,
         write,
@@ -157,10 +157,10 @@ pub async fn article_like_form(
 ) -> Result<(CookieJar, Redirect), AppError> {
     guard::verify_public_origin(&state.auth, &headers)?;
     let article =
-        interactions::find_published_article_by_slug(&state.database, &slug, false).await?;
+        interactions::find_published_article_by_slug(&state.db, &slug, false).await?;
     enforce_like_limit(&state, &headers, peer, article.id).await?;
     let (jar, visitor_hash) = visitor_identity(&state, jar);
-    interactions::like_article(&state.database, &article, visitor_hash).await?;
+    interactions::like_article(&state.db, &article, visitor_hash).await?;
     state.events.publish(AdminEvent::like_changed());
     Ok((jar, Redirect::to(&format!("/articles/{slug}#comments"))))
 }
@@ -174,10 +174,10 @@ pub async fn dynamic_like_form(
     form: Result<Form<DynamicLikeFormWrite>, axum::extract::rejection::FormRejection>,
 ) -> Result<(CookieJar, Redirect), AppError> {
     guard::verify_public_origin(&state.auth, &headers)?;
-    interactions::ensure_dynamic_published(&state.database, dynamic_id, false).await?;
+    interactions::ensure_dynamic_published(&state.db, dynamic_id, false).await?;
     enforce_like_limit(&state, &headers, peer, dynamic_id).await?;
     let (jar, visitor_hash) = visitor_identity(&state, jar);
-    interactions::like_dynamic(&state.database, dynamic_id, visitor_hash).await?;
+    interactions::like_dynamic(&state.db, dynamic_id, visitor_hash).await?;
     state.events.publish(AdminEvent::like_changed());
     let return_to = form.ok().and_then(|Form(input)| input.return_to);
     let target = resolve_dynamic_like_return_to(return_to.as_deref(), dynamic_id);
@@ -217,7 +217,7 @@ pub async fn friend_apply_form(
     enforce_friend_link_limit(&state, &headers, peer, &input.url).await?;
     let applicant = input.name.clone();
     interactions::submit_friend_link_application(
-        &state.database,
+        &state.db,
         FriendLinkApplication {
             name: input.name,
             url: input.url,

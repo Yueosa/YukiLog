@@ -11,7 +11,7 @@ use crate::{AppState, error::AppError, service::seo};
 pub async fn sitemap(
     State(state): State<AppState>,
 ) -> Result<Response<axum::body::Body>, AppError> {
-    let body = seo::build_sitemap(&state.database, state.auth.public_origin()).await?;
+    let body = seo::build_sitemap(&state.db, state.auth.public_origin()).await?;
     Ok(([(CONTENT_TYPE, "application/xml; charset=utf-8")], body).into_response())
 }
 

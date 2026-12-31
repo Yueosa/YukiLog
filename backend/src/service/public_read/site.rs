@@ -6,8 +6,8 @@ use std::{
 };
 
 use chrono::Utc;
-use sea_orm::{DatabaseConnection, prelude::Uuid};
 use tokio::sync::RwLock;
+use uuid::Uuid;
 
 use super::{
     FriendItem, FriendListResponse, HeroBackgroundJson, PublicSiteResponse, PublicViewerResponse,
@@ -15,10 +15,10 @@ use super::{
 };
 use crate::{
     domain::settings::SiteSettingsInput,
-    error::AppError,
     ops::media::{MediaStorage, detect_media, download_remote},
-    repo,
+    repo::{self, Db},
     service::{
+        ServiceError,
         dynamics::short_id as dynamic_short_id,
         interactions::comment_avatar_urls,
         media as media_service,
@@ -43,7 +43,7 @@ pub(super) struct SiteBasics {
     pub mail_enabled: bool,
 }
 
-pub(super) async fn load_site_basics(db: &DatabaseConnection) -> Result<SiteBasics, AppError> {
+pub(super) async fn load_site_basics(db: &Db) -> Result<SiteBasics, ServiceError> {
     let settings = settings_service::get_public_required(db).await?.fields;
     let hero_backgrounds =
         media_service::hero_background_urls(db, &settings.hero_background_media_ids).await;
@@ -68,7 +68,7 @@ pub(super) async fn load_site_basics(db: &DatabaseConnection) -> Result<SiteBasi
     })
 }
 
-pub async fn site_stats(db: &DatabaseConnection) -> Result<SiteStats, AppError> {
+pub async fn site_stats(db: &Db) -> Result<SiteStats, ServiceError> {
     let now = Utc::now().fixed_offset();
     Ok(SiteStats {
         articles: repo::articles::count_published(db, now).await?,
@@ -92,9 +92,9 @@ static AVATAR_CACHE: LazyLock<RwLock<Option<CachedAvatar>>> = LazyLock::new(|| R
 /// 同源返回站点自身头像字节（支持本地 `/media/*` 与管理员配置的外链头像如 QQ 头像），
 /// 供公开站与管理端纯前端海报导出无 CORS 污染使用；仅读取站点配置，绝不接受用户任意 URL。
 pub async fn avatar_bytes(
-    db: &DatabaseConnection,
+    db: &Db,
     storage: &MediaStorage,
-) -> Result<Option<(Vec<u8>, &'static str)>, AppError> {
+) -> Result<Option<(Vec<u8>, &'static str)>, ServiceError> {
     let settings = settings_service::get_public_required(db).await?.fields;
     if let Some(media_id) = settings.avatar_media_id {
         if let Some(media) = repo::media::find_by_id(db, media_id).await? {
@@ -143,7 +143,7 @@ pub async fn avatar_bytes(
     Ok(Some((bytes, kind.mime)))
 }
 
-pub async fn site(db: &DatabaseConnection) -> Result<PublicSiteResponse, AppError> {
+pub async fn site(db: &Db) -> Result<PublicSiteResponse, ServiceError> {
     let basics = load_site_basics(db).await?;
     let masthead_url = media_url(db, basics.settings.masthead_media_id).await?;
     let stats = site_stats(db).await?;
@@ -176,7 +176,7 @@ pub async fn site(db: &DatabaseConnection) -> Result<PublicSiteResponse, AppErro
     })
 }
 
-pub async fn friends(db: &DatabaseConnection) -> Result<FriendListResponse, AppError> {
+pub async fn friends(db: &Db) -> Result<FriendListResponse, ServiceError> {
     let models = repo::public_query::list_visible_friends(db).await?;
     let mut items = Vec::with_capacity(models.len());
     for model in models {
@@ -204,7 +204,7 @@ pub async fn friends(db: &DatabaseConnection) -> Result<FriendListResponse, AppE
     Ok(FriendListResponse { items })
 }
 
-pub async fn pulse(db: &DatabaseConnection) -> Result<PulseResponse, AppError> {
+pub async fn pulse(db: &Db) -> Result<PulseResponse, ServiceError> {
     let recent_comments = repo::public_query::recent_visible_comments(db, 8).await?;
     let mut items: Vec<PulseItem> = Vec::new();
     for comment in recent_comments {
@@ -287,10 +287,10 @@ pub async fn pulse(db: &DatabaseConnection) -> Result<PulseResponse, AppError> {
 
 /// 解析已登录管理员的公开展示身份（供公开站评论框自动识别站长与预填信息）。
 pub async fn viewer(
-    db: &DatabaseConnection,
+    db: &Db,
     admin_id: Uuid,
     public_origin: &str,
-) -> Result<PublicViewerResponse, AppError> {
+) -> Result<PublicViewerResponse, ServiceError> {
     let Some(account) = repo::auth::find_account_by_id(db, admin_id).await? else {
         return Ok(PublicViewerResponse::guest());
     };

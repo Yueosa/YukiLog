@@ -1,11 +1,11 @@
 use chrono::{DateTime, FixedOffset};
 use sea_orm::{
-    ActiveModelTrait, ActiveValue::NotSet, ColumnTrait, Condition, ConnectionTrait, EntityTrait,
-    IntoActiveModel, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, Set, prelude::Uuid,
-    sea_query::Expr,
+    ActiveModelTrait, ActiveValue::NotSet, ColumnTrait, Condition, EntityTrait, IntoActiveModel,
+    PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, Set, prelude::Uuid, sea_query::Expr,
 };
 
-use crate::{entities::friend_links, error::AppError};
+use super::{Executor, RepoError};
+use crate::entities::friend_links;
 
 pub struct CreateFriendLink {
     pub avatar_media_id: Option<Uuid>,
@@ -40,19 +40,19 @@ pub struct HealthCheckOutcome {
     pub auto_hidden: bool,
 }
 
-pub async fn list_all(db: &impl ConnectionTrait) -> Result<Vec<friend_links::Model>, AppError> {
+pub async fn list_all(db: &impl Executor) -> Result<Vec<friend_links::Model>, RepoError> {
     Ok(friend_links::Entity::find()
         .order_by_asc(friend_links::Column::SortOrder)
-        .all(db)
+        .all(db.sea_conn())
         .await?)
 }
 
 /// 查找已到期的可见友链或系统自动下架（待恢复探测）的友链。
 pub async fn list_due_for_health_check(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     now: DateTime<FixedOffset>,
     limit: u64,
-) -> Result<Vec<friend_links::Model>, AppError> {
+) -> Result<Vec<friend_links::Model>, RepoError> {
     Ok(friend_links::Entity::find()
         .filter(
             Condition::any()
@@ -62,28 +62,30 @@ pub async fn list_due_for_health_check(
         .filter(friend_links::Column::NextCheckAt.lte(now))
         .order_by_asc(friend_links::Column::NextCheckAt)
         .limit(limit)
-        .all(db)
+        .all(db.sea_conn())
         .await?)
 }
 
-pub async fn count_visible(db: &impl ConnectionTrait) -> Result<i64, AppError> {
+pub async fn count_visible(db: &impl Executor) -> Result<i64, RepoError> {
     Ok(friend_links::Entity::find()
         .filter(friend_links::Column::IsVisible.eq(true))
-        .count(db)
+        .count(db.sea_conn())
         .await? as i64)
 }
 
 pub async fn find_by_id(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     id: Uuid,
-) -> Result<Option<friend_links::Model>, AppError> {
-    Ok(friend_links::Entity::find_by_id(id).one(db).await?)
+) -> Result<Option<friend_links::Model>, RepoError> {
+    Ok(friend_links::Entity::find_by_id(id)
+        .one(db.sea_conn())
+        .await?)
 }
 
 pub async fn create(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     input: CreateFriendLink,
-) -> Result<friend_links::Model, AppError> {
+) -> Result<friend_links::Model, RepoError> {
     Ok(friend_links::ActiveModel {
         id: NotSet,
         avatar_media_id: Set(input.avatar_media_id),
@@ -104,15 +106,15 @@ pub async fn create(
         created_at: NotSet,
         updated_at: NotSet,
     }
-    .insert(db)
+    .insert(db.sea_conn())
     .await?)
 }
 
 pub async fn update(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     model: friend_links::Model,
     input: UpdateFriendLink,
-) -> Result<friend_links::Model, AppError> {
+) -> Result<friend_links::Model, RepoError> {
     let url_changed = model.url != input.url;
     let manual_show = input.is_visible && model.auto_hidden;
     let mut active = model.into_active_model();
@@ -130,14 +132,14 @@ pub async fn update(
         active.consecutive_failures = Set(0);
         active.last_check_error = Set(None);
     }
-    Ok(active.update(db).await?)
+    Ok(active.update(db.sea_conn()).await?)
 }
 
 pub async fn record_health_check(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     model: friend_links::Model,
     outcome: HealthCheckOutcome,
-) -> Result<friend_links::Model, AppError> {
+) -> Result<friend_links::Model, RepoError> {
     let mut active = model.into_active_model();
     active.last_checked_at = Set(Some(outcome.checked_at));
     active.next_check_at = Set(outcome.next_check_at);
@@ -146,21 +148,21 @@ pub async fn record_health_check(
     active.consecutive_failures = Set(outcome.consecutive_failures);
     active.is_visible = Set(outcome.is_visible);
     active.auto_hidden = Set(outcome.auto_hidden);
-    Ok(active.update(db).await?)
+    Ok(active.update(db.sea_conn()).await?)
 }
 
-pub async fn clear_special_bond(db: &impl ConnectionTrait) -> Result<u64, AppError> {
+pub async fn clear_special_bond(db: &impl Executor) -> Result<u64, RepoError> {
     Ok(friend_links::Entity::update_many()
         .col_expr(friend_links::Column::IsSpecialBond, Expr::value(false))
         .filter(friend_links::Column::IsSpecialBond.eq(true))
-        .exec(db)
+        .exec(db.sea_conn())
         .await?
         .rows_affected)
 }
 
-pub async fn delete_by_id(db: &impl ConnectionTrait, id: Uuid) -> Result<u64, AppError> {
+pub async fn delete_by_id(db: &impl Executor, id: Uuid) -> Result<u64, RepoError> {
     Ok(friend_links::Entity::delete_by_id(id)
-        .exec(db)
+        .exec(db.sea_conn())
         .await?
         .rows_affected)
 }

@@ -8,9 +8,13 @@ mod series;
 mod site;
 pub mod ssr;
 
-use sea_orm::{DatabaseConnection, prelude::Uuid};
+use uuid::Uuid;
 
-use crate::{domain::status::ArticleSort, error::AppError, repo};
+use crate::{
+    domain::status::ArticleSort,
+    repo::{self, Db},
+    service::ServiceError,
+};
 
 pub use articles::{article_comments, article_detail, articles};
 pub use dto::*;
@@ -45,18 +49,15 @@ impl Page {
     }
 }
 
-pub fn parse_sort(value: Option<&str>) -> Result<ArticleSort, AppError> {
+pub fn parse_sort(value: Option<&str>) -> Result<ArticleSort, ServiceError> {
     match value {
         None => Ok(ArticleSort::Featured),
         Some(raw) => ArticleSort::try_from(raw)
-            .map_err(|_| AppError::InvalidRequest("无效的排序方式")),
+            .map_err(|_| ServiceError::InvalidRequest("无效的排序方式")),
     }
 }
 
-pub(super) async fn media_url(
-    db: &DatabaseConnection,
-    id: Option<Uuid>,
-) -> Result<String, AppError> {
+pub(super) async fn media_url(db: &Db, id: Option<Uuid>) -> Result<String, ServiceError> {
     let Some(id) = id else {
         return Ok(String::new());
     };
@@ -66,10 +67,7 @@ pub(super) async fn media_url(
         .unwrap_or_default())
 }
 
-pub(super) async fn cover_media_url(
-    db: &DatabaseConnection,
-    id: Option<Uuid>,
-) -> Result<String, AppError> {
+pub(super) async fn cover_media_url(db: &Db, id: Option<Uuid>) -> Result<String, ServiceError> {
     let Some(id) = id else {
         return Ok(String::new());
     };
@@ -79,8 +77,8 @@ pub(super) async fn cover_media_url(
         .unwrap_or_default())
 }
 
-pub(super) fn require<T>(value: Option<T>) -> Result<T, AppError> {
-    value.ok_or(AppError::NotFound)
+pub(super) fn require<T>(value: Option<T>) -> Result<T, ServiceError> {
+    value.ok_or(ServiceError::NotFound)
 }
 
 pub(super) fn host_of(url: &str) -> String {
@@ -104,9 +102,6 @@ pub(super) fn escape_html(value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use chrono::Utc;
-    use sea_orm::{DatabaseBackend, QuerySelect, QueryTrait};
-
     use super::*;
     use crate::entities::articles as article_entity;
 
@@ -135,41 +130,10 @@ mod tests {
     }
 
     #[test]
-    fn sort_queries_match_ssr_ordering() {
-        let now = Utc::now().fixed_offset();
-        let popular = repo::public_query::apply_article_sort(
-            repo::public_query::published_articles_query(now),
-            ArticleSort::Popular,
-        )
-        .offset(0)
-        .limit(10);
-        let sql = QueryTrait::build(&popular, DatabaseBackend::Postgres).to_string();
-        assert!(
-            sql.contains(
-                "ORDER BY COALESCE(article_metrics.like_count, 0) * 20 + COALESCE(article_metrics.view_count, 0) DESC"
-            ),
-            "missing weighted ordering: {sql}"
-        );
-        let featured = repo::public_query::apply_article_sort(
-            repo::public_query::published_articles_query(now),
-            ArticleSort::Featured,
-        );
-        let sql = QueryTrait::build(&featured, DatabaseBackend::Postgres).to_string();
-        assert!(sql.contains(r#""featured_at" DESC"#));
-        let recent = repo::public_query::apply_article_sort(
-            repo::public_query::published_articles_query(now),
-            ArticleSort::Recent,
-        );
-        let sql = QueryTrait::build(&recent, DatabaseBackend::Postgres).to_string();
-        assert!(!sql.contains("JOIN"));
-        assert!(sql.contains(r#""published_at" DESC"#));
-    }
-
-    #[test]
     fn missing_content_maps_to_404() {
         let missing: Option<article_entity::Model> = None;
         let error = require(missing).unwrap_err();
-        assert!(matches!(error, AppError::NotFound));
+        assert!(matches!(error, ServiceError::NotFound));
         assert_eq!(require(Some(1_u8)).unwrap(), 1);
     }
 

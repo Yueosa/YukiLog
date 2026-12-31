@@ -6,6 +6,7 @@ use sea_orm::{
     Statement,
 };
 use sha2::{Digest, Sha256};
+use yukilog_server::repo::Db;
 
 /// Session advisory lock key ("YUKITPL1") serializing template build + clone.
 const TEMPLATE_LOCK_KEY: i64 = 0x5955_4B49_5450_4C31;
@@ -25,7 +26,7 @@ struct ClonedDbCleanup {
 /// single-DB `yukilog_migration::fresh` flow when `YUKILOG_TEST_DB_MODE=single`
 /// or when the role lacks `CREATEDB` privilege.
 pub struct TestDb {
-    db: Option<DatabaseConnection>,
+    db: Option<Db>,
     database_url: String,
     cloned_cleanup: Option<ClonedDbCleanup>,
     _single_lock_guard: Option<DatabaseConnection>,
@@ -48,10 +49,14 @@ impl TestDb {
         create_single_db_locked(&raw_url).await
     }
 
-    pub fn conn(&self) -> &DatabaseConnection {
+    pub fn db(&self) -> &Db {
         self.db
             .as_ref()
             .expect("TestDb connection is active until cleanup")
+    }
+
+    pub fn conn(&self) -> &DatabaseConnection {
+        self.db().as_sea_orm()
     }
 
     pub fn clone_conn(&self) -> DatabaseConnection {
@@ -221,7 +226,7 @@ async fn try_create_from_template(base_url: &reqwest::Url) -> Option<TestDb> {
                 .await
                 .expect("connect to cloned test database");
             Some(TestDb {
-                db: Some(conn),
+                db: Some(Db::new(conn)),
                 database_url: run_url,
                 cloned_cleanup: Some(ClonedDbCleanup {
                     admin_url,
@@ -256,7 +261,7 @@ async fn create_single_db_locked(raw_url: &str) -> TestDb {
         .expect("reset single test DB with fresh migrations");
 
     TestDb {
-        db: Some(db),
+        db: Some(Db::new(db)),
         database_url: raw_url.to_owned(),
         cloned_cleanup: None,
         _single_lock_guard: Some(guard),

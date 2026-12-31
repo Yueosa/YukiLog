@@ -3,7 +3,8 @@
 use std::{collections::HashMap, env, error::Error, time::Duration};
 
 use lettre::{AsyncSmtpTransport, AsyncTransport, Tokio1Executor, message::Mailbox};
-use sea_orm::{ConnectionTrait, DatabaseConnection, TransactionTrait, prelude::Uuid};
+use sea_orm::DatabaseConnection;
+use uuid::Uuid;
 
 use super::{
     smtp::{
@@ -23,7 +24,8 @@ use crate::{
         NotificationFrequency, SubscriberStatus,
     },
     entities::{admin_notifications, dispatch_events, email_deliveries, subscribers},
-    markup, ops, repo,
+    markup, ops,
+    repo::{self, Db, Executor, RepoError},
     service::subscriptions::{SubscriptionSigner, TokenPurpose, mail_enabled},
 };
 
@@ -36,7 +38,7 @@ const ADMIN_DIGEST_SIBLING_LIMIT: i64 = 50;
 type WorkerError = Box<dyn Error + Send + Sync>;
 
 pub struct MailWorker {
-    database: DatabaseConnection,
+    db: Db,
     signer: SubscriptionSigner,
     public_origin: String,
     from: Mailbox,
@@ -52,7 +54,7 @@ impl MailWorker {
         transport: AsyncSmtpTransport<Tokio1Executor>,
     ) -> Self {
         Self {
-            database,
+            db: Db::new(database),
             signer,
             public_origin: public_origin.trim_end_matches('/').to_owned(),
             from,
@@ -80,14 +82,14 @@ impl MailWorker {
 
     pub async fn run_batch(&self) -> Result<usize, WorkerError> {
         let stale_deliveries =
-            repo::deliveries::quarantine_stale(&self.database, STALE_AFTER_MINUTES).await?;
+            repo::deliveries::quarantine_stale(&self.db, STALE_AFTER_MINUTES).await?;
         let stale_notifications =
-            repo::notifications::quarantine_stale_emails(&self.database, STALE_AFTER_MINUTES)
+            repo::notifications::quarantine_stale_emails(&self.db, STALE_AFTER_MINUTES)
                 .await?;
-        let expanded = crate::service::dispatch::expand_due_events(&self.database).await?;
+        let expanded = crate::service::dispatch::expand_due_events(&self.db).await?;
 
         let deliveries =
-            repo::deliveries::claim_next_batch(&self.database, MAX_ATTEMPTS, BATCH_SIZE).await?;
+            repo::deliveries::claim_next_batch(&self.db, MAX_ATTEMPTS, BATCH_SIZE).await?;
         let count = deliveries.len();
         for delivery in deliveries {
             if let Err(error) = self.send_delivery(&delivery).await {
@@ -99,12 +101,12 @@ impl MailWorker {
             }
         }
         if stale_deliveries > 0 || expanded > 0 || count > 0 {
-            emit_pg_event(&self.database, &ops::events::AdminEvent::mail_delivery_updated()).await;
+            emit_pg_event(&self.db, &ops::events::AdminEvent::mail_delivery_updated()).await;
         }
         let admin_count = self.run_admin_notification().await?;
         if stale_notifications > 0 || admin_count > 0 {
             emit_pg_event(
-                &self.database,
+                &self.db,
                 &ops::events::AdminEvent::mail_notification_updated(),
             )
             .await;
@@ -116,7 +118,7 @@ impl MailWorker {
         if delivery.kind == DeliveryKind::CommentReply.as_str() {
             return self.send_comment_reply(delivery).await;
         }
-        let transaction = self.database.begin().await?;
+        let transaction = self.db.begin().await?;
         let Some(subscriber_id) = delivery.subscriber_id else {
             if let Some(current) = repo::deliveries::lock_by_id(&transaction, delivery.id).await? {
                 repo::deliveries::mark_status(
@@ -271,7 +273,7 @@ impl MailWorker {
         Ok(())
     }
 
-    async fn build_subscriber_content<C: ConnectionTrait>(
+    async fn build_subscriber_content<C: Executor>(
         &self,
         connection: &C,
         subscriber: &subscribers::Model,
@@ -608,7 +610,7 @@ impl MailWorker {
         }
     }
 
-    async fn resolve_image_cover_url<C: ConnectionTrait>(
+    async fn resolve_image_cover_url<C: Executor>(
         &self,
         connection: &C,
         cover_media_id: Option<Uuid>,
@@ -633,7 +635,7 @@ impl MailWorker {
         &self,
         delivery: &email_deliveries::Model,
     ) -> Result<(), WorkerError> {
-        let transaction = self.database.begin().await?;
+        let transaction = self.db.begin().await?;
         let Some(current) = repo::deliveries::lock_by_id(&transaction, delivery.id).await? else {
             transaction.rollback().await?;
             return Ok(());
@@ -707,7 +709,7 @@ impl MailWorker {
         Ok(())
     }
 
-    async fn comment_reply_content<C: ConnectionTrait>(
+    async fn comment_reply_content<C: Executor>(
         &self,
         connection: &C,
         delivery: &email_deliveries::Model,
@@ -774,7 +776,7 @@ impl MailWorker {
 
     async fn run_admin_notification(&self) -> Result<usize, WorkerError> {
         let notifications =
-            repo::notifications::claim_next_email_batch(&self.database, MAX_ATTEMPTS, BATCH_SIZE)
+            repo::notifications::claim_next_email_batch(&self.db, MAX_ATTEMPTS, BATCH_SIZE)
                 .await?;
         let count = notifications.len();
         for notification in notifications {
@@ -793,7 +795,7 @@ impl MailWorker {
         &self,
         claimed: &admin_notifications::Model,
     ) -> Result<(), WorkerError> {
-        let transaction = self.database.begin().await?;
+        let transaction = self.db.begin().await?;
         let account = repo::auth::lock_account_shared(&transaction, claimed.account_id)
             .await?
             .ok_or("notification account no longer exists")?;
@@ -986,12 +988,12 @@ impl MailWorker {
 }
 
 async fn apply_delivery_failure(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     model: email_deliveries::Model,
     disposition: SmtpFailureDisposition,
     retry_at: chrono::DateTime<chrono::FixedOffset>,
     detail: String,
-) -> Result<(), sea_orm::DbErr> {
+) -> Result<(), RepoError> {
     match disposition {
         SmtpFailureDisposition::Retry => {
             repo::deliveries::mark_failed_retry(db, model, retry_at, detail).await
@@ -1063,7 +1065,7 @@ fn required_env(name: &'static str) -> Result<String, WorkerError> {
     Ok(value)
 }
 
-async fn emit_pg_event(db: &DatabaseConnection, event: &ops::events::AdminEvent) {
+async fn emit_pg_event(db: &Db, event: &ops::events::AdminEvent) {
     let Ok(payload) = serde_json::to_string(event) else {
         return;
     };

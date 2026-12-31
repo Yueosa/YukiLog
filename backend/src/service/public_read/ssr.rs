@@ -4,7 +4,6 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, FixedOffset, TimeZone, Utc};
-use sea_orm::DatabaseConnection;
 use uuid::Uuid;
 
 use super::{
@@ -15,10 +14,9 @@ use super::{
 use crate::{
     domain::{settings::SocialLink, status::ArticleSort},
     entities::{articles, comment_media, comments, dynamics},
-    error::AppError,
     markup,
-    repo::{self, public_query::PublishedArticleFilter},
-    service::comments::resolve_comment_avatar,
+    repo::{self, Db, public_query::PublishedArticleFilter},
+    service::{ServiceError, comments::resolve_comment_avatar},
 };
 
 pub struct SsrSite {
@@ -114,7 +112,7 @@ pub struct SsrDynamic {
     pub media: Vec<SsrDynamicMedia>,
 }
 
-pub async fn site(db: &DatabaseConnection) -> Result<SsrSite, AppError> {
+pub async fn site(db: &Db) -> Result<SsrSite, ServiceError> {
     let basics = load_site_basics(db).await?;
     Ok(SsrSite {
         title: basics.settings.site_title,
@@ -131,11 +129,11 @@ pub async fn site(db: &DatabaseConnection) -> Result<SsrSite, AppError> {
     })
 }
 
-pub async fn home_stats(db: &DatabaseConnection) -> Result<SiteStats, AppError> {
+pub async fn home_stats(db: &Db) -> Result<SiteStats, ServiceError> {
     site_stats(db).await
 }
 
-pub fn validate_filter_slug(value: &str) -> Result<(), AppError> {
+pub fn validate_filter_slug(value: &str) -> Result<(), ServiceError> {
     let valid = !value.is_empty()
         && value.len() <= 80
         && value
@@ -144,17 +142,17 @@ pub fn validate_filter_slug(value: &str) -> Result<(), AppError> {
     if valid && value.bytes().all(|byte| !byte.is_ascii_uppercase()) {
         Ok(())
     } else {
-        Err(AppError::InvalidRequest("筛选 slug 无效"))
+        Err(ServiceError::InvalidRequest("筛选 slug 无效"))
     }
 }
 
 pub async fn list_articles(
-    db: &DatabaseConnection,
+    db: &Db,
     sort: ArticleSort,
     filter: &SsrArticleFilter<'_>,
     offset: u64,
     limit: u64,
-) -> Result<Vec<SsrArticleSummary>, AppError> {
+) -> Result<Vec<SsrArticleSummary>, ServiceError> {
     let repo_filter = resolve_article_filter(db, filter).await?;
     let models =
         repo::public_query::list_published_articles_filtered(db, sort, &repo_filter, offset, limit)
@@ -167,10 +165,10 @@ pub async fn list_articles(
 }
 
 pub async fn article_detail(
-    db: &DatabaseConnection,
+    db: &Db,
     slug: &str,
     owner_avatar_url: &str,
-) -> Result<SsrArticleDetail, AppError> {
+) -> Result<SsrArticleDetail, ServiceError> {
     let article = require(repo::public_query::find_published_article_by_slug(db, slug).await?)?;
     let category = require(repo::categories::find_by_id(db, article.category_id).await?)?;
     let (cover_url, cover_ratio) = cover_url_and_ratio(db, article.cover_media_id).await?;
@@ -179,7 +177,7 @@ pub async fn article_detail(
     let rendered = markup::render(&article.body_markdown);
     let body_html = crate::service::media::optimize_prose_html(db, rendered.html).await;
     let Some(published_at) = article.published_at else {
-        return Err(AppError::Internal("已发布文章缺少发布时间"));
+        return Err(ServiceError::DataIntegrity("已发布文章缺少发布时间"));
     };
     let series_nav = match article.series_id {
         Some(series_id) => series_nav(db, series_id, article.id, article.series_order).await?,
@@ -204,18 +202,18 @@ pub async fn article_detail(
 }
 
 pub async fn list_dynamics(
-    db: &DatabaseConnection,
+    db: &Db,
     offset: u64,
     limit: u64,
-) -> Result<Vec<SsrDynamic>, AppError> {
+) -> Result<Vec<SsrDynamic>, ServiceError> {
     let models = repo::public_query::list_published_dynamics(db, offset, limit).await?;
     build_ssr_dynamics(db, models).await
 }
 
 pub async fn dynamic_by_key(
-    db: &DatabaseConnection,
+    db: &Db,
     key: &str,
-) -> Result<Option<SsrDynamic>, AppError> {
+) -> Result<Option<SsrDynamic>, ServiceError> {
     let Some(model) = repo::public_query::find_published_dynamic_by_key(db, key).await? else {
         return Ok(None);
     };
@@ -223,10 +221,10 @@ pub async fn dynamic_by_key(
 }
 
 pub async fn dynamic_comments_batch(
-    db: &DatabaseConnection,
+    db: &Db,
     dynamic_ids: &[Uuid],
     owner_avatar_url: &str,
-) -> Result<HashMap<Uuid, Vec<SsrComment>>, AppError> {
+) -> Result<HashMap<Uuid, Vec<SsrComment>>, ServiceError> {
     let mut grouped: HashMap<Uuid, Vec<SsrComment>> = HashMap::new();
     if dynamic_ids.is_empty() {
         return Ok(grouped);
@@ -245,14 +243,14 @@ pub async fn dynamic_comments_batch(
     Ok(grouped)
 }
 
-pub async fn search_hint_tags(db: &DatabaseConnection, limit: u64) -> Result<Vec<String>, AppError> {
-    repo::tags::list_top_names(db, limit).await
+pub async fn search_hint_tags(db: &Db, limit: u64) -> Result<Vec<String>, ServiceError> {
+    Ok(repo::tags::list_top_names(db, limit).await?)
 }
 
 async fn resolve_article_filter(
-    db: &DatabaseConnection,
+    db: &Db,
     filter: &SsrArticleFilter<'_>,
-) -> Result<PublishedArticleFilter, AppError> {
+) -> Result<PublishedArticleFilter, ServiceError> {
     let category_id = match filter.category_slug {
         Some(slug) => {
             validate_filter_slug(slug)?;
@@ -290,33 +288,33 @@ async fn resolve_article_filter(
     })
 }
 
-fn resolve_year_range(year: i32) -> Result<(DateTime<FixedOffset>, DateTime<FixedOffset>), AppError> {
+fn resolve_year_range(year: i32) -> Result<(DateTime<FixedOffset>, DateTime<FixedOffset>), ServiceError> {
     if !(1970..=9998).contains(&year) {
-        return Err(AppError::InvalidRequest("归档年份无效"));
+        return Err(ServiceError::InvalidRequest("归档年份无效"));
     }
     let from = Utc
         .with_ymd_and_hms(year, 1, 1, 0, 0, 0)
         .single()
-        .ok_or(AppError::InvalidRequest("归档年份无效"))?
+        .ok_or(ServiceError::InvalidRequest("归档年份无效"))?
         .fixed_offset();
     let before = Utc
         .with_ymd_and_hms(year + 1, 1, 1, 0, 0, 0)
         .single()
-        .ok_or(AppError::InvalidRequest("归档年份无效"))?
+        .ok_or(ServiceError::InvalidRequest("归档年份无效"))?
         .fixed_offset();
     Ok((from, before))
 }
 
 async fn build_article_summary(
-    db: &DatabaseConnection,
+    db: &Db,
     article: articles::Model,
-) -> Result<SsrArticleSummary, AppError> {
+) -> Result<SsrArticleSummary, ServiceError> {
     let category = require(repo::categories::find_by_id(db, article.category_id).await?)?;
     let metrics = repo::articles::find_metrics(db, article.id).await?;
     let tags = load_article_tags(db, article.id).await?;
     let cover_url = cover_media_url(db, article.cover_media_id).await?;
     let Some(published_at) = article.published_at else {
-        return Err(AppError::Internal("已发布文章缺少发布时间"));
+        return Err(ServiceError::DataIntegrity("已发布文章缺少发布时间"));
     };
     Ok(SsrArticleSummary {
         title: article.title,
@@ -333,9 +331,9 @@ async fn build_article_summary(
 }
 
 async fn build_ssr_dynamics(
-    db: &DatabaseConnection,
+    db: &Db,
     models: Vec<dynamics::Model>,
-) -> Result<Vec<SsrDynamic>, AppError> {
+) -> Result<Vec<SsrDynamic>, ServiceError> {
     if models.is_empty() {
         return Ok(Vec::new());
     }
@@ -351,7 +349,7 @@ async fn build_ssr_dynamics(
     let mut items = Vec::with_capacity(models.len());
     for (item, content_html) in models.into_iter().zip(optimized_htmls) {
         let Some(published_at) = item.published_at else {
-            return Err(AppError::Internal("已发布动态缺少发布时间"));
+            return Err(ServiceError::DataIntegrity("已发布动态缺少发布时间"));
         };
         let assets = media_map.remove(&item.id).unwrap_or_default();
         let mut media = Vec::with_capacity(assets.len());
@@ -378,10 +376,10 @@ async fn build_ssr_dynamics(
 }
 
 async fn build_ssr_comments(
-    db: &DatabaseConnection,
+    db: &Db,
     models: Vec<comments::Model>,
     owner_avatar_url: &str,
-) -> Result<Vec<SsrComment>, AppError> {
+) -> Result<Vec<SsrComment>, ServiceError> {
     if models.is_empty() {
         return Ok(Vec::new());
     }
@@ -439,9 +437,9 @@ fn to_ssr_comment(
 
 /// 封面卡片变体 URL 与图片宽高比（宽/高；无媒体或缺尺寸时为 None）。
 async fn cover_url_and_ratio(
-    db: &DatabaseConnection,
+    db: &Db,
     id: Option<Uuid>,
-) -> Result<(String, Option<f64>), AppError> {
+) -> Result<(String, Option<f64>), ServiceError> {
     let Some(id) = id else {
         return Ok((String::new(), None));
     };

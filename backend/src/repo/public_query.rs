@@ -9,13 +9,13 @@ use sea_orm::{
     sea_query::{Condition, Expr, PostgresQueryBuilder, Query as SeaQuery},
 };
 
+use super::{Executor, RepoError};
 use crate::{
     domain::status::{ArticleSort, CommentStatus, ContentStatus},
     entities::{
         article_tags, articles, categories, comments, dynamic_metrics, dynamics, friend_links,
         series, tags,
     },
-    error::AppError,
 };
 
 pub fn published_articles_query(now: DateTime<FixedOffset>) -> Select<articles::Entity> {
@@ -100,145 +100,148 @@ fn filtered_published_articles_query(
 }
 
 pub async fn list_published_articles_page(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     sort: ArticleSort,
     category_id: Option<Uuid>,
     tag_id: Option<Uuid>,
     offset: u64,
     limit: u64,
-) -> Result<(Vec<articles::Model>, u64), AppError> {
+) -> Result<(Vec<articles::Model>, u64), RepoError> {
+    let conn = db.sea_conn();
     let filter = PublishedArticleFilter {
         category_id,
         tag_id,
         ..Default::default()
     };
     let query = filtered_published_articles_query(Utc::now().fixed_offset(), &filter);
-    let total = query.clone().count(db).await?;
+    let total = query.clone().count(conn).await?;
     let models = apply_article_sort(query, sort)
         .offset(offset)
         .limit(limit)
-        .all(db)
+        .all(conn)
         .await?;
     Ok((models, total))
 }
 
 pub async fn list_published_articles_filtered(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     sort: ArticleSort,
     filter: &PublishedArticleFilter,
     offset: u64,
     limit: u64,
-) -> Result<Vec<articles::Model>, AppError> {
+) -> Result<Vec<articles::Model>, RepoError> {
     let query = filtered_published_articles_query(Utc::now().fixed_offset(), filter);
     Ok(apply_article_sort(query, sort)
         .offset(offset)
         .limit(limit)
-        .all(db)
+        .all(db.sea_conn())
         .await?)
 }
 
 pub async fn find_published_article_by_slug(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     slug: &str,
-) -> Result<Option<articles::Model>, AppError> {
+) -> Result<Option<articles::Model>, RepoError> {
     Ok(published_articles_query(Utc::now().fixed_offset())
         .filter(articles::Column::Slug.eq(slug))
-        .one(db)
+        .one(db.sea_conn())
         .await?)
 }
 
 pub async fn find_adjacent_published_articles(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     published_at: DateTime<FixedOffset>,
-) -> Result<(Option<articles::Model>, Option<articles::Model>), AppError> {
+) -> Result<(Option<articles::Model>, Option<articles::Model>), RepoError> {
+    let conn = db.sea_conn();
     let now = Utc::now().fixed_offset();
     let prev = published_articles_query(now)
         .filter(articles::Column::PublishedAt.gt(published_at))
         .order_by_asc(articles::Column::PublishedAt)
-        .one(db)
+        .one(conn)
         .await?;
     let next = published_articles_query(now)
         .filter(articles::Column::PublishedAt.lt(published_at))
         .order_by_desc(articles::Column::PublishedAt)
-        .one(db)
+        .one(conn)
         .await?;
     Ok((prev, next))
 }
 
 pub async fn list_published_articles_in_any_series(
-    db: &impl ConnectionTrait,
-) -> Result<Vec<articles::Model>, AppError> {
+    db: &impl Executor,
+) -> Result<Vec<articles::Model>, RepoError> {
     Ok(published_articles_query(Utc::now().fixed_offset())
         .filter(articles::Column::SeriesId.is_not_null())
-        .all(db)
+        .all(db.sea_conn())
         .await?)
 }
 
 pub async fn list_published_series_chapters(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     series_id: Uuid,
-) -> Result<Vec<articles::Model>, AppError> {
+) -> Result<Vec<articles::Model>, RepoError> {
     Ok(series_chapters_query(series_id, Utc::now().fixed_offset())
-        .all(db)
+        .all(db.sea_conn())
         .await?)
 }
 
 pub async fn find_first_published_series_chapter(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     series_id: Uuid,
-) -> Result<Option<articles::Model>, AppError> {
+) -> Result<Option<articles::Model>, RepoError> {
     Ok(series_chapters_query(series_id, Utc::now().fixed_offset())
         .limit(1)
-        .one(db)
+        .one(db.sea_conn())
         .await?)
 }
 
 pub async fn list_published_dynamics(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     offset: u64,
     limit: u64,
-) -> Result<Vec<dynamics::Model>, AppError> {
+) -> Result<Vec<dynamics::Model>, RepoError> {
     Ok(published_dynamics_query(Utc::now().fixed_offset())
         .order_by_desc(dynamics::Column::PublishedAt)
         .order_by_desc(dynamics::Column::Id)
         .offset(offset)
         .limit(limit)
-        .all(db)
+        .all(db.sea_conn())
         .await?)
 }
 
 pub async fn list_published_dynamics_page(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     offset: u64,
     limit: u64,
-) -> Result<(Vec<dynamics::Model>, u64), AppError> {
+) -> Result<(Vec<dynamics::Model>, u64), RepoError> {
+    let conn = db.sea_conn();
     let query = published_dynamics_query(Utc::now().fixed_offset());
-    let total = query.clone().count(db).await?;
+    let total = query.clone().count(conn).await?;
     let models = query
         .order_by_desc(dynamics::Column::PublishedAt)
         .order_by_desc(dynamics::Column::Id)
         .offset(offset)
         .limit(limit)
-        .all(db)
+        .all(conn)
         .await?;
     Ok((models, total))
 }
 
 pub async fn find_published_dynamic_by_id(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     id: Uuid,
-) -> Result<Option<dynamics::Model>, AppError> {
+) -> Result<Option<dynamics::Model>, RepoError> {
     Ok(published_dynamics_query(Utc::now().fixed_offset())
         .filter(dynamics::Column::Id.eq(id))
-        .one(db)
+        .one(db.sea_conn())
         .await?)
 }
 
 /// 按完整 UUID 或 8+ 位短前缀查找唯一已发布动态（前缀存在歧义或格式非法时返回 None）。
 pub async fn find_published_dynamic_by_key(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     raw_key: &str,
-) -> Result<Option<dynamics::Model>, AppError> {
+) -> Result<Option<dynamics::Model>, RepoError> {
     let key = raw_key.trim().to_ascii_lowercase();
     if key.is_empty() || key.len() > 36 {
         return Ok(None);
@@ -270,7 +273,7 @@ LIMIT 2
                 pattern.into(),
             ],
         ))
-        .all(db)
+        .all(db.sea_conn())
         .await?;
     if matches.len() == 1 {
         Ok(matches.into_iter().next())
@@ -281,12 +284,13 @@ LIMIT 2
 
 /// 统计排序在 `(published_at, id)` 之前的公开动态条数，用于按动态 ID 精准换算所在页码。
 pub async fn count_published_dynamics_newer_than(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     published_at: DateTime<FixedOffset>,
     id: Uuid,
-) -> Result<u64, AppError> {
+) -> Result<u64, RepoError> {
     let now = Utc::now().fixed_offset();
     let row = db
+        .sea_conn()
         .query_one(Statement::from_sql_and_values(
             DatabaseBackend::Postgres,
             r#"
@@ -311,15 +315,15 @@ WHERE status = $1
 }
 
 pub async fn dynamic_like_counts_batch(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     dynamic_ids: &[Uuid],
-) -> Result<HashMap<Uuid, i64>, AppError> {
+) -> Result<HashMap<Uuid, i64>, RepoError> {
     if dynamic_ids.is_empty() {
         return Ok(HashMap::new());
     }
     let rows = dynamic_metrics::Entity::find()
         .filter(dynamic_metrics::Column::DynamicId.is_in(dynamic_ids.iter().copied()))
-        .all(db)
+        .all(db.sea_conn())
         .await?;
     Ok(rows
         .into_iter()
@@ -328,16 +332,16 @@ pub async fn dynamic_like_counts_batch(
 }
 
 pub async fn visible_comment_counts_for_dynamics(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     dynamic_ids: &[Uuid],
-) -> Result<HashMap<Uuid, u64>, AppError> {
+) -> Result<HashMap<Uuid, u64>, RepoError> {
     if dynamic_ids.is_empty() {
         return Ok(HashMap::new());
     }
     let rows = comments::Entity::find()
         .filter(comments::Column::DynamicId.is_in(dynamic_ids.iter().copied()))
         .filter(comments::Column::Status.eq(CommentStatus::Visible.as_str()))
-        .all(db)
+        .all(db.sea_conn())
         .await?;
     let mut counts: HashMap<Uuid, u64> = HashMap::new();
     for comment in rows {
@@ -349,51 +353,51 @@ pub async fn visible_comment_counts_for_dynamics(
 }
 
 pub async fn list_visible_friends(
-    db: &impl ConnectionTrait,
-) -> Result<Vec<friend_links::Model>, AppError> {
+    db: &impl Executor,
+) -> Result<Vec<friend_links::Model>, RepoError> {
     Ok(friend_links::Entity::find()
         .filter(friend_links::Column::IsVisible.eq(true))
         .order_by_asc(friend_links::Column::SortOrder)
         .order_by_asc(friend_links::Column::Name)
-        .all(db)
+        .all(db.sea_conn())
         .await?)
 }
 
 pub async fn recent_visible_comments(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     limit: u64,
-) -> Result<Vec<comments::Model>, AppError> {
+) -> Result<Vec<comments::Model>, RepoError> {
     Ok(comments::Entity::find()
         .filter(comments::Column::Status.eq(CommentStatus::Visible.as_str()))
         .order_by_desc(comments::Column::CreatedAt)
         .limit(limit)
-        .all(db)
+        .all(db.sea_conn())
         .await?)
 }
 
 pub async fn recent_visible_friends(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     limit: u64,
-) -> Result<Vec<friend_links::Model>, AppError> {
+) -> Result<Vec<friend_links::Model>, RepoError> {
     Ok(friend_links::Entity::find()
         .filter(friend_links::Column::IsVisible.eq(true))
         .order_by_desc(friend_links::Column::CreatedAt)
         .limit(limit)
-        .all(db)
+        .all(db.sea_conn())
         .await?)
 }
 
 /// 统计每个分类下已发布且到点的公开文章数。
 pub async fn list_published_category_counts(
-    db: &impl ConnectionTrait,
-) -> Result<HashMap<Uuid, u64>, AppError> {
+    db: &impl Executor,
+) -> Result<HashMap<Uuid, u64>, RepoError> {
     let rows: Vec<(Uuid, i64)> = published_articles_query(Utc::now().fixed_offset())
         .select_only()
         .column(articles::Column::CategoryId)
         .column_as(articles::Column::Id.count(), "cnt")
         .group_by(articles::Column::CategoryId)
         .into_tuple()
-        .all(db)
+        .all(db.sea_conn())
         .await?;
     Ok(rows
         .into_iter()
@@ -403,10 +407,11 @@ pub async fn list_published_category_counts(
 
 /// 统计每个标签下已发布且到点的公开文章数。
 pub async fn list_published_tag_counts(
-    db: &impl ConnectionTrait,
-) -> Result<HashMap<Uuid, u64>, AppError> {
+    db: &impl Executor,
+) -> Result<HashMap<Uuid, u64>, RepoError> {
     let now = Utc::now().fixed_offset();
     let rows = db
+        .sea_conn()
         .query_all(Statement::from_sql_and_values(
             DatabaseBackend::Postgres,
             r#"
@@ -429,11 +434,10 @@ GROUP BY at.tag_id
 }
 
 /// 收集全站已发布文章与动态的有序去重年月列表（`YYYY-MM`，东八区自然月）。
-pub async fn list_published_year_months(
-    db: &impl ConnectionTrait,
-) -> Result<Vec<String>, AppError> {
+pub async fn list_published_year_months(db: &impl Executor) -> Result<Vec<String>, RepoError> {
     let now = Utc::now().fixed_offset();
     let rows = db
+        .sea_conn()
         .query_all(Statement::from_sql_and_values(
             DatabaseBackend::Postgres,
             r#"
@@ -473,9 +477,9 @@ pub struct ArticleSearchCriteria<'a> {
 /// 多词大小写无关 + 分类/标签/系列/时间复合检索已发布文章。
 /// 每词匹配：标题 / 摘要 / 正文 / 分类名 / 标签名 / 系列名。
 pub async fn search_published_articles_advanced(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     criteria: &ArticleSearchCriteria<'_>,
-) -> Result<Vec<articles::Model>, AppError> {
+) -> Result<Vec<articles::Model>, RepoError> {
     let mut query = published_articles_query(Utc::now().fixed_offset());
     if let Some(category_id) = criteria.category_id {
         query = query.filter(articles::Column::CategoryId.eq(category_id));
@@ -552,18 +556,18 @@ pub async fn search_published_articles_advanced(
     Ok(query
         .order_by_desc(articles::Column::PublishedAt)
         .limit(criteria.max_candidates)
-        .all(db)
+        .all(db.sea_conn())
         .await?)
 }
 
 /// 多词大小写无关 + 时间区间检索已发布动态（正文 + 心情）。
 pub async fn search_published_dynamics_advanced(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     patterns: &[String],
     published_from: Option<DateTime<FixedOffset>>,
     published_to: Option<DateTime<FixedOffset>>,
     max_candidates: u64,
-) -> Result<Vec<dynamics::Model>, AppError> {
+) -> Result<Vec<dynamics::Model>, RepoError> {
     let mut query = published_dynamics_query(Utc::now().fixed_offset());
     if let Some(from) = published_from {
         query = query.filter(dynamics::Column::PublishedAt.gte(from));
@@ -586,6 +590,42 @@ pub async fn search_published_dynamics_advanced(
     Ok(query
         .order_by_desc(dynamics::Column::PublishedAt)
         .limit(max_candidates)
-        .all(db)
+        .all(db.sea_conn())
         .await?)
+}
+
+#[cfg(test)]
+mod tests {
+    use sea_orm::QueryTrait;
+
+    use super::*;
+
+    #[test]
+    fn sort_queries_match_ssr_ordering() {
+        let now = Utc::now().fixed_offset();
+        let popular = apply_article_sort(published_articles_query(now), ArticleSort::Popular)
+            .offset(0)
+            .limit(10);
+        let sql = QueryTrait::build(&popular, DatabaseBackend::Postgres).to_string();
+        assert!(
+            sql.contains(
+                "ORDER BY COALESCE(article_metrics.like_count, 0) * 20 + COALESCE(article_metrics.view_count, 0) DESC"
+            ),
+            "missing weighted ordering: {sql}"
+        );
+        let featured = apply_article_sort(published_articles_query(now), ArticleSort::Featured);
+        let sql = QueryTrait::build(&featured, DatabaseBackend::Postgres).to_string();
+        assert!(sql.contains(r#""featured_at" DESC"#));
+        let recent = apply_article_sort(published_articles_query(now), ArticleSort::Recent);
+        let sql = QueryTrait::build(&recent, DatabaseBackend::Postgres).to_string();
+        assert!(!sql.contains("JOIN"));
+        assert!(sql.contains(r#""published_at" DESC"#));
+    }
+
+    #[test]
+    fn series_chapters_query_orders_sorted_first_then_unsorted() {
+        let query = series_chapters_query(Uuid::nil(), Utc::now().fixed_offset());
+        let sql = QueryTrait::build(&query, DatabaseBackend::Postgres).to_string();
+        assert!(sql.contains(r#""series_order" ASC NULLS LAST"#));
+    }
 }

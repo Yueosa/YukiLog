@@ -9,7 +9,7 @@ use std::{
 };
 
 use axum::http::HeaderMap;
-use sea_orm::prelude::Uuid;
+use uuid::Uuid;
 use tokio::sync::Mutex;
 
 use crate::ops::traffic::TrafficTelemetry;

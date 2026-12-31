@@ -24,7 +24,7 @@ pub async fn live() -> Json<LiveResponse> {
 }
 
 pub async fn ready(State(state): State<AppState>) -> (StatusCode, Json<ReadyResponse>) {
-    match state.database.ping().await {
+    match state.db.ping().await {
         Ok(()) => (
             StatusCode::OK,
             Json(ReadyResponse {

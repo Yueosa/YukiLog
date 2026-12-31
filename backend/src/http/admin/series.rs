@@ -6,7 +6,7 @@ use axum::{
     http::HeaderMap,
 };
 use axum_extra::extract::cookie::CookieJar;
-use sea_orm::prelude::Uuid;
+use uuid::Uuid;
 
 use crate::{
     AppState,
@@ -20,7 +20,7 @@ pub async fn list_series(
     jar: CookieJar,
 ) -> Result<Json<Vec<SeriesDto>>, AppError> {
     guard::authorize_read(&state, &jar).await?;
-    Ok(Json(series::list_all(&state.database).await?))
+    Ok(Json(series::list_all(&state.db).await?))
 }
 
 pub async fn create_series(
@@ -30,7 +30,7 @@ pub async fn create_series(
     Json(input): Json<SeriesWrite>,
 ) -> Result<Json<SeriesDto>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    let created = series::create(&state.database, input).await?;
+    let created = series::create(&state.db, input).await?;
     notify_content(&state, "series");
     Ok(Json(created))
 }
@@ -43,7 +43,7 @@ pub async fn update_series(
     Json(input): Json<SeriesWrite>,
 ) -> Result<Json<SeriesDto>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    let updated = series::update(&state.database, id, input).await?;
+    let updated = series::update(&state.db, id, input).await?;
     notify_content(&state, "series");
     Ok(Json(updated))
 }
@@ -55,7 +55,7 @@ pub async fn delete_series(
     jar: CookieJar,
 ) -> Result<(), AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    series::delete(&state.database, id).await?;
+    series::delete(&state.db, id).await?;
     notify_content(&state, "series");
     Ok(())
 }
@@ -66,7 +66,7 @@ pub async fn series_outline(
     jar: CookieJar,
 ) -> Result<Json<Vec<ChapterGroup>>, AppError> {
     guard::authorize_read(&state, &jar).await?;
-    Ok(Json(series::get_outline(&state.database, id).await?))
+    Ok(Json(series::get_outline(&state.db, id).await?))
 }
 
 pub async fn update_series_chapters(
@@ -77,7 +77,7 @@ pub async fn update_series_chapters(
     Json(input): Json<SeriesChaptersWrite>,
 ) -> Result<Json<SeriesDto>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    let updated = series::replace_chapters(&state.database, id, input).await?;
+    let updated = series::replace_chapters(&state.db, id, input).await?;
     notify_content(&state, "series");
     Ok(Json(updated))
 }

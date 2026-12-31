@@ -1,11 +1,12 @@
 use std::collections::HashSet;
 
 use sea_orm::{
-    ActiveModelTrait, ActiveValue::NotSet, ColumnTrait, ConnectionTrait, EntityTrait,
-    IntoActiveModel, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, Set, prelude::Uuid,
+    ActiveModelTrait, ActiveValue::NotSet, ColumnTrait, EntityTrait, IntoActiveModel,
+    PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, Set, prelude::Uuid,
 };
 
-use crate::{domain::status::CommentStatus, entities::comments, error::AppError};
+use super::{Executor, RepoError};
+use crate::{domain::status::CommentStatus, entities::comments};
 
 pub struct CreateComment {
     pub article_id: Option<Uuid>,
@@ -21,41 +22,41 @@ pub struct CreateComment {
     pub is_owner: bool,
 }
 
-pub async fn list_all(db: &impl ConnectionTrait) -> Result<Vec<comments::Model>, AppError> {
+pub async fn list_all(db: &impl Executor) -> Result<Vec<comments::Model>, RepoError> {
     Ok(comments::Entity::find()
         .order_by_desc(comments::Column::CreatedAt)
-        .all(db)
+        .all(db.sea_conn())
         .await?)
 }
 
 pub async fn list_visible_for_article(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     article_id: Uuid,
-) -> Result<Vec<comments::Model>, AppError> {
+) -> Result<Vec<comments::Model>, RepoError> {
     Ok(comments::Entity::find()
         .filter(comments::Column::ArticleId.eq(article_id))
         .filter(comments::Column::Status.eq(CommentStatus::Visible.as_str()))
         .order_by_asc(comments::Column::CreatedAt)
-        .all(db)
+        .all(db.sea_conn())
         .await?)
 }
 
 pub async fn list_visible_for_dynamic(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     dynamic_id: Uuid,
-) -> Result<Vec<comments::Model>, AppError> {
+) -> Result<Vec<comments::Model>, RepoError> {
     Ok(comments::Entity::find()
         .filter(comments::Column::DynamicId.eq(dynamic_id))
         .filter(comments::Column::Status.eq(CommentStatus::Visible.as_str()))
         .order_by_asc(comments::Column::CreatedAt)
-        .all(db)
+        .all(db.sea_conn())
         .await?)
 }
 
 pub async fn list_visible_for_dynamics(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     dynamic_ids: &[Uuid],
-) -> Result<Vec<comments::Model>, AppError> {
+) -> Result<Vec<comments::Model>, RepoError> {
     if dynamic_ids.is_empty() {
         return Ok(Vec::new());
     }
@@ -63,7 +64,7 @@ pub async fn list_visible_for_dynamics(
         .filter(comments::Column::DynamicId.is_in(dynamic_ids.iter().copied()))
         .filter(comments::Column::Status.eq(CommentStatus::Visible.as_str()))
         .order_by_asc(comments::Column::CreatedAt)
-        .all(db)
+        .all(db.sea_conn())
         .await?)
 }
 
@@ -85,20 +86,20 @@ fn build_visible_parent_query(
 }
 
 pub async fn find_visible_parent(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     parent_id: Uuid,
     article_id: Option<Uuid>,
     dynamic_id: Option<Uuid>,
-) -> Result<Option<comments::Model>, AppError> {
+) -> Result<Option<comments::Model>, RepoError> {
     Ok(build_visible_parent_query(parent_id, article_id, dynamic_id)
-        .one(db)
+        .one(db.sea_conn())
         .await?)
 }
 
 pub async fn create(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     input: CreateComment,
-) -> Result<comments::Model, AppError> {
+) -> Result<comments::Model, RepoError> {
     Ok(comments::ActiveModel {
         id: NotSet,
         article_id: Set(input.article_id),
@@ -114,46 +115,47 @@ pub async fn create(
         is_owner: Set(input.is_owner),
         created_at: NotSet,
     }
-    .insert(db)
+    .insert(db.sea_conn())
     .await?)
 }
 
 pub async fn find_by_id(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     id: Uuid,
-) -> Result<Option<comments::Model>, AppError> {
-    Ok(comments::Entity::find_by_id(id).one(db).await?)
+) -> Result<Option<comments::Model>, RepoError> {
+    Ok(comments::Entity::find_by_id(id).one(db.sea_conn()).await?)
 }
 
 pub async fn find_by_ids(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     ids: &[Uuid],
-) -> Result<Vec<comments::Model>, AppError> {
+) -> Result<Vec<comments::Model>, RepoError> {
     if ids.is_empty() {
         return Ok(Vec::new());
     }
     Ok(comments::Entity::find()
         .filter(comments::Column::Id.is_in(ids.to_vec()))
-        .all(db)
+        .all(db.sea_conn())
         .await?)
 }
 
-pub async fn count_children(db: &impl ConnectionTrait, parent_id: Uuid) -> Result<usize, AppError> {
+pub async fn count_children(db: &impl Executor, parent_id: Uuid) -> Result<usize, RepoError> {
     let count = comments::Entity::find()
         .filter(comments::Column::ParentId.eq(parent_id))
-        .count(db)
+        .count(db.sea_conn())
         .await?;
     Ok(count as usize)
 }
 
 /// 返回 `root_ids` 自身以及所有通过 `parent_id` 级联挂接的后代评论 ID（迭代直至不动点，覆盖任意嵌套深度）。
 pub async fn list_descendant_ids(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     root_ids: &[Uuid],
-) -> Result<Vec<Uuid>, AppError> {
+) -> Result<Vec<Uuid>, RepoError> {
     if root_ids.is_empty() {
         return Ok(Vec::new());
     }
+    let conn = db.sea_conn();
     let mut seen: HashSet<Uuid> = HashSet::with_capacity(root_ids.len());
     let mut result: Vec<Uuid> = Vec::with_capacity(root_ids.len());
     let mut frontier: Vec<Uuid> = Vec::with_capacity(root_ids.len());
@@ -170,7 +172,7 @@ pub async fn list_descendant_ids(
             .column(comments::Column::Id)
             .filter(comments::Column::ParentId.is_in(frontier))
             .into_tuple()
-            .all(db)
+            .all(conn)
             .await?;
         let mut next_frontier = Vec::new();
         for child_id in children {
@@ -186,32 +188,29 @@ pub async fn list_descendant_ids(
 }
 
 pub async fn update_status(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     model: comments::Model,
     status: CommentStatus,
-) -> Result<comments::Model, AppError> {
+) -> Result<comments::Model, RepoError> {
     let mut active = model.into_active_model();
     active.status = Set(status.as_str().to_owned());
-    Ok(active.update(db).await?)
+    Ok(active.update(db.sea_conn()).await?)
 }
 
-pub async fn delete_by_id(db: &impl ConnectionTrait, id: Uuid) -> Result<u64, AppError> {
+pub async fn delete_by_id(db: &impl Executor, id: Uuid) -> Result<u64, RepoError> {
     Ok(comments::Entity::delete_by_id(id)
-        .exec(db)
+        .exec(db.sea_conn())
         .await?
         .rows_affected)
 }
 
-pub async fn delete_many_by_ids(
-    db: &impl ConnectionTrait,
-    ids: &[Uuid],
-) -> Result<u64, AppError> {
+pub async fn delete_many_by_ids(db: &impl Executor, ids: &[Uuid]) -> Result<u64, RepoError> {
     if ids.is_empty() {
         return Ok(0);
     }
     Ok(comments::Entity::delete_many()
         .filter(comments::Column::Id.is_in(ids.to_vec()))
-        .exec(db)
+        .exec(db.sea_conn())
         .await?
         .rows_affected)
 }

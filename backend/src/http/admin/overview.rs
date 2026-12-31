@@ -15,5 +15,5 @@ pub async fn overview(
     jar: CookieJar,
 ) -> Result<Json<OverviewResponse>, AppError> {
     let account_id = guard::authorize_read(&state, &jar).await?;
-    Ok(Json(overview::build(&state.database, account_id).await?))
+    Ok(Json(overview::build(&state.db, account_id).await?))
 }

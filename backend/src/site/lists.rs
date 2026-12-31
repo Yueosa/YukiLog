@@ -296,7 +296,7 @@ pub async fn friend_list(
 ) -> Result<Html<String>, AppError> {
     let site = load_site(&state).await?;
     let friend_applied = has_query_pair(uri.query(), "applied=1");
-    let response = public_read::friends(&state.database).await?;
+    let response = public_read::friends(&state.db).await?;
     let mut friends = Vec::with_capacity(response.items.len());
     for (index, item) in response.items.into_iter().enumerate() {
         friends.push(FriendCard {
@@ -343,7 +343,7 @@ pub async fn search(
         "检索公开文章、连载系列与日常动态（不含评论与友链）。",
         false,
     );
-    let hint_tags = public_read::ssr::search_hint_tags(&state.database, 4).await?;
+    let hint_tags = public_read::ssr::search_hint_tags(&state.db, 4).await?;
     let placeholder = if hint_tags.is_empty() {
         "输入关键词，回车搜索（支持空格多词）".to_owned()
     } else {
@@ -356,7 +356,7 @@ pub async fn search(
     ));
     if !term.is_empty() {
         let resp = public_read::search(
-            &state.database,
+            &state.db,
             SearchQueryInput {
                 query: Some(term),
                 page_size: Some(SEARCH_ARTICLE_LIMIT),

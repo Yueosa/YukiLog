@@ -1,9 +1,10 @@
-//! 媒体基础设施（磁盘存储、魔数校验与有损 WebP 变体、三级视觉复核、视频 faststart/poster、防 SSRF 远端拉取、正文外链扫描）。
+//! 媒体基础设施（磁盘存储、流式暂存、魔数校验与有损 WebP 变体、三级视觉复核、视频 faststart/poster、防 SSRF 远端拉取、正文外链扫描）。
 //! 零 HTTP / 零数据库依赖；业务编排位于 `service::media`，HTTP 边界位于 `http::admin::media`。
 
 pub mod comment;
 pub mod fetch;
 pub mod scan;
+pub mod staging;
 pub mod storage;
 pub mod variants;
 pub mod video;
@@ -15,6 +16,7 @@ pub use comment::{
 pub use fetch::{MAX_FETCH_BYTES, download_remote, remote_file_name};
 pub(crate) use fetch::{assert_public_url, validate_fetch_url};
 pub use scan::scan_external_images;
+pub use staging::{StagedUpload, StagingFileGuard, StagingWriter};
 pub(crate) use storage::card_or_original;
 pub use storage::{
     MAX_UPLOAD_BYTES, MediaStorage, SNIFF_BYTES, hex_lower, random_suffix, remove_media_file,

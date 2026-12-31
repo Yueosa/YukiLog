@@ -10,9 +10,9 @@ use std::{
 use axum::http::{HeaderMap, header};
 use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
 use cookie::time::Duration as CookieDuration;
-use sea_orm::prelude::Uuid;
 use subtle::ConstantTimeEq;
 use tokio::sync::Mutex;
+use uuid::Uuid;
 
 use crate::{
     AppState,
@@ -167,7 +167,7 @@ pub(crate) async fn authenticate(
         .get(state.auth.session_cookie_name.as_ref())
         .map(Cookie::value)
         .ok_or(AppError::Unauthorized)?;
-    auth_service::authenticate_token(&state.database, raw_token).await
+    Ok(auth_service::authenticate_token(&state.db, raw_token).await?)
 }
 
 pub(crate) fn verify_public_origin(auth: &AuthState, headers: &HeaderMap) -> Result<(), AppError> {

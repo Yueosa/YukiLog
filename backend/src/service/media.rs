@@ -2,24 +2,24 @@
 
 use std::{collections::HashMap, io::ErrorKind, path::PathBuf};
 
-use sea_orm::{ConnectionTrait, DatabaseConnection, prelude::Uuid};
 use serde::Serialize;
 use tokio::fs;
+use uuid::Uuid;
 
 pub use crate::repo::media::MediaReference;
 
+use super::ServiceError;
 use crate::{
     domain::settings::HeroBackground,
     entities::{media_assets, media_visual_pairs},
-    error::AppError,
     ops::media::{
-        MAX_FETCH_BYTES, MediaStorage, compute_fingerprint_file, detect_media, download_remote,
-        enrich_video_media, format_dhash_hex, generate_variants_and_hash, hex_lower,
-        image_dimensions, match_visual_fingerprints, maybe_faststart_mp4, refine_visual_pair_files,
-        remote_file_name, remove_media_file, scan_external_images, supports_variants,
-        write_staging_bytes,
+        MAX_FETCH_BYTES, MediaStorage, StagedUpload, compute_fingerprint_file, detect_media,
+        download_remote, enrich_video_media, format_dhash_hex, generate_variants_and_hash,
+        hex_lower, image_dimensions, match_visual_fingerprints, maybe_faststart_mp4,
+        refine_visual_pair_files, remote_file_name, remove_media_file, scan_external_images,
+        supports_variants, write_staging_bytes,
     },
-    repo,
+    repo::{self, Db, Executor},
 };
 
 const MAX_SIMILAR_RESULTS: usize = 5;
@@ -104,10 +104,7 @@ pub enum MediaDeleteOutcome {
 }
 
 pub struct StagedMedia {
-    pub staging_path: PathBuf,
-    pub byte_size: u64,
-    pub sha256: [u8; 32],
-    pub sniffed: Vec<u8>,
+    pub upload: StagedUpload,
     pub original_name: String,
     pub origin: &'static str,
     pub source_url: Option<String>,
@@ -126,10 +123,7 @@ pub struct ExternalRefDto {
     pub usages: Vec<ExternalRefUsage>,
 }
 
-pub async fn list_all(
-    db: &DatabaseConnection,
-    storage: &MediaStorage,
-) -> Result<Vec<MediaDto>, AppError> {
+pub async fn list_all(db: &Db, storage: &MediaStorage) -> Result<Vec<MediaDto>, ServiceError> {
     let models = repo::media::list_all(db).await?;
     let pairs = repo::media::list_visual_pairs(db).await?;
     let mut pair_map: HashMap<(Uuid, Uuid), media_visual_pairs::Model> = pairs
@@ -225,23 +219,23 @@ pub async fn list_all(
 }
 
 pub async fn review_duplicate_pair(
-    db: &DatabaseConnection,
+    db: &Db,
     media_a_id: Uuid,
     media_b_id: Uuid,
     decision: &str,
-) -> Result<DuplicateReviewDto, AppError> {
+) -> Result<DuplicateReviewDto, ServiceError> {
     if media_a_id == media_b_id {
-        return Err(AppError::InvalidRequest("不能对同一张媒体设置重复关系"));
+        return Err(ServiceError::InvalidRequest("不能对同一张媒体设置重复关系"));
     }
     let normalized = match decision.trim() {
         "confirmed" => Some("confirmed"),
         "ignored" => Some("ignored"),
         "clear" | "" => None,
-        _ => return Err(AppError::InvalidRequest("无效的重复裁决类型")),
+        _ => return Err(ServiceError::InvalidRequest("无效的重复裁决类型")),
     };
     let found = repo::media::find_by_ids(db, &[media_a_id, media_b_id]).await?;
     if found.len() < 2 {
-        return Err(AppError::NotFound);
+        return Err(ServiceError::NotFound);
     }
     let saved = repo::media::set_visual_pair_decision(db, media_a_id, media_b_id, normalized).await?;
     Ok(DuplicateReviewDto {
@@ -252,13 +246,13 @@ pub async fn review_duplicate_pair(
 }
 
 pub async fn delete(
-    db: &DatabaseConnection,
+    db: &Db,
     storage: &MediaStorage,
     id: Uuid,
-) -> Result<MediaDeleteOutcome, AppError> {
+) -> Result<MediaDeleteOutcome, ServiceError> {
     let media = repo::media::find_by_id(db, id)
         .await?
-        .ok_or(AppError::NotFound)?;
+        .ok_or(ServiceError::NotFound)?;
 
     let references = repo::media::find_references(db, &media).await?;
     if !references.is_empty() {
@@ -274,43 +268,34 @@ pub async fn delete(
 }
 
 /// 把暂存文件落为媒体资产：魔数探测 → 尺寸校验 → 硬链接入正式目录 → 哈希去重 → 变体与感知哈希生成 → 视觉查重 → 插行。
-/// 返回 `(MediaUploadDto, newly_inserted)`，失败时自动清理暂存与孤儿正式文件。
+/// 返回 `(MediaUploadDto, newly_inserted)`，失败时由 `StagingFileGuard` 自动清理暂存，并清理孤儿正式文件。
 pub async fn persist_staged(
-    db: &DatabaseConnection,
+    db: &Db,
     storage: &MediaStorage,
     staged: StagedMedia,
-) -> Result<(MediaUploadDto, bool), AppError> {
+) -> Result<(MediaUploadDto, bool), ServiceError> {
     let StagedMedia {
-        staging_path,
-        mut byte_size,
-        mut sha256,
-        sniffed,
+        upload,
         original_name,
         origin,
         source_url,
     } = staged;
+    let StagedUpload {
+        guard,
+        mut byte_size,
+        mut sha256,
+        sniffed,
+    } = upload;
 
-    let kind = match detect_media(&sniffed, byte_size) {
-        Ok(kind) => kind,
-        Err(error) => {
-            let _ = fs::remove_file(&staging_path).await;
-            return Err(error);
-        }
-    };
+    let kind = detect_media(&sniffed, byte_size)?;
     if kind.mime == "video/mp4" {
-        if let Some((new_size, new_sha)) = maybe_faststart_mp4(&staging_path).await {
+        if let Some((new_size, new_sha)) = maybe_faststart_mp4(guard.path()).await {
             byte_size = new_size;
             sha256 = new_sha;
         }
     }
     let mut dimensions = if kind.image {
-        match image_dimensions(&staging_path).await {
-            Ok(dimensions) => Some(dimensions),
-            Err(error) => {
-                let _ = fs::remove_file(&staging_path).await;
-                return Err(error);
-            }
-        }
+        Some(image_dimensions(guard.path()).await?)
     } else {
         None
     };
@@ -320,19 +305,14 @@ pub async fn persist_staged(
     let final_path = storage.public_dir().join(&storage_key);
     let parent = final_path
         .parent()
-        .ok_or(AppError::Internal("media path has no parent"))?;
-    if let Err(error) = fs::create_dir_all(parent).await {
-        let _ = fs::remove_file(&staging_path).await;
-        return Err(error.into());
-    }
-    let created_file = match fs::hard_link(&staging_path, &final_path).await {
+        .ok_or(ServiceError::Internal("media path has no parent"))?;
+    fs::create_dir_all(parent).await?;
+    let created_file = match fs::hard_link(guard.path(), &final_path).await {
         Ok(()) => true,
         Err(error) if error.kind() == ErrorKind::AlreadyExists => false,
-        Err(error) => {
-            let _ = fs::remove_file(&staging_path).await;
-            return Err(error.into());
-        }
+        Err(error) => return Err(error.into()),
     };
+    let staging_path = guard.into_path();
     if let Err(error) = fs::remove_file(&staging_path).await {
         tracing::warn!(path = %staging_path.display(), %error, "failed to remove media staging file");
     }
@@ -396,7 +376,7 @@ pub async fn persist_staged(
             original_name,
             media_type: kind.mime.to_owned(),
             byte_size: i64::try_from(byte_size)
-                .map_err(|_| AppError::Internal("media size overflow"))?,
+                .map_err(|_| ServiceError::Internal("media size overflow"))?,
             sha256: sha256.to_vec(),
             width,
             height,
@@ -461,29 +441,19 @@ pub async fn persist_staged(
 }
 
 pub async fn fetch_from_url(
-    db: &DatabaseConnection,
+    db: &Db,
     storage: &MediaStorage,
     raw_url: &str,
-) -> Result<(MediaUploadDto, bool), AppError> {
+) -> Result<(MediaUploadDto, bool), ServiceError> {
     let (bytes, final_url) = download_remote(raw_url).await?;
     let original_name = remote_file_name(&final_url);
-    let staging_path = storage.new_staging_path("fetch");
-    let staged = write_staging_bytes(&staging_path, &bytes, MAX_FETCH_BYTES).await;
-    let (byte_size, sha256, sniffed) = match staged {
-        Ok(result) => result,
-        Err(error) => {
-            let _ = fs::remove_file(&staging_path).await;
-            return Err(error);
-        }
-    };
+    let upload =
+        write_staging_bytes(storage.new_staging_path("fetch"), &bytes, MAX_FETCH_BYTES).await?;
     persist_staged(
         db,
         storage,
         StagedMedia {
-            staging_path,
-            byte_size,
-            sha256,
-            sniffed,
+            upload,
             original_name,
             origin: "fetched",
             source_url: Some(final_url),
@@ -494,7 +464,7 @@ pub async fn fetch_from_url(
 
 /// 服务启动时后台静默为尚未计算多维视觉指纹的历史图片补全 `visual_fingerprint`（同时更新 `perceptual_hash`）。
 pub fn spawn_hash_backfill(
-    db: DatabaseConnection,
+    db: Db,
     storage: MediaStorage,
     events: crate::ops::events::AdminEventBus,
 ) {
@@ -508,10 +478,7 @@ pub fn spawn_hash_backfill(
 }
 
 /// 为所有 `visual_fingerprint IS NULL` 的历史图片计算多维视觉指纹（优先读取 360px 缩略图，耗时极低）。
-pub async fn backfill_missing_perceptual_hashes(
-    db: &DatabaseConnection,
-    storage: &MediaStorage,
-) -> usize {
+pub async fn backfill_missing_perceptual_hashes(db: &Db, storage: &MediaStorage) -> usize {
     let Ok(missing) = repo::media::list_missing_fingerprint(db).await else {
         return 0;
     };
@@ -536,13 +503,13 @@ pub async fn backfill_missing_perceptual_hashes(
 async fn compute_fingerprint_for_model(
     storage: &MediaStorage,
     model: &media_assets::Model,
-) -> Result<(i64, Vec<u8>), AppError> {
+) -> Result<(i64, Vec<u8>), ServiceError> {
     let key = model
         .thumb_key
         .as_deref()
         .or(model.card_key.as_deref())
         .unwrap_or(&model.storage_key);
-    compute_fingerprint_file(storage.public_dir().join(key)).await
+    Ok(compute_fingerprint_file(storage.public_dir().join(key)).await?)
 }
 
 fn model_dims(model: &media_assets::Model) -> Option<(i32, i32)> {
@@ -562,12 +529,12 @@ fn preferred_image_path(storage: &MediaStorage, model: &media_assets::Model) -> 
 }
 
 async fn refine_pair_and_cache(
-    db: &DatabaseConnection,
+    db: &Db,
     storage: &MediaStorage,
     a: &media_assets::Model,
     b: &media_assets::Model,
     fallback_similarity: u8,
-) -> Result<(crate::ops::media::RefinedVisualResult, media_visual_pairs::Model), AppError> {
+) -> Result<(crate::ops::media::RefinedVisualResult, media_visual_pairs::Model), ServiceError> {
     let path_a = preferred_image_path(storage, a);
     let path_b = preferred_image_path(storage, b);
     let res = match refine_visual_pair_files(path_a, path_b).await {
@@ -591,10 +558,10 @@ async fn refine_pair_and_cache(
 }
 
 async fn find_similar_media(
-    db: &DatabaseConnection,
+    db: &Db,
     storage: &MediaStorage,
     target: &media_assets::Model,
-) -> Result<Vec<SimilarMediaDto>, AppError> {
+) -> Result<Vec<SimilarMediaDto>, ServiceError> {
     let Some(target_fp) = target.visual_fingerprint.as_deref() else {
         return Ok(Vec::new());
     };
@@ -635,7 +602,7 @@ async fn find_similar_media(
 }
 
 /// 实时扫描文章/动态正文中的外链图片引用，按 URL 归组并去重。
-pub async fn external_media_refs(db: &DatabaseConnection) -> Result<Vec<ExternalRefDto>, AppError> {
+pub async fn external_media_refs(db: &Db) -> Result<Vec<ExternalRefDto>, ServiceError> {
     let mut refs: Vec<ExternalRefDto> = Vec::new();
     let article_rows = repo::articles::list_all(db).await?;
     for article in article_rows {
@@ -688,10 +655,7 @@ fn push_external_ref(refs: &mut Vec<ExternalRefDto>, url: String, usage: Externa
 }
 
 /// 批量优化多段正文 HTML 中的图片与视频标签（单次 SQL `IN (...)` 批量查表，零 N+1）。
-pub async fn optimize_prose_html_batch<C: ConnectionTrait>(
-    db: &C,
-    html_list: Vec<String>,
-) -> Vec<String> {
+pub async fn optimize_prose_html_batch<C: Executor>(db: &C, html_list: Vec<String>) -> Vec<String> {
     if html_list.is_empty() {
         return html_list;
     }
@@ -731,7 +695,7 @@ pub async fn optimize_prose_html_batch<C: ConnectionTrait>(
 }
 
 /// 单篇正文 HTML 媒体优化入口（图片懒加载 + card.webp 预览/灯箱原图 + 视频 poster/preload="none"）。
-pub async fn optimize_prose_html<C: ConnectionTrait>(db: &C, html: String) -> String {
+pub async fn optimize_prose_html<C: Executor>(db: &C, html: String) -> String {
     optimize_prose_html_batch(db, vec![html])
         .await
         .into_iter()
@@ -740,7 +704,7 @@ pub async fn optimize_prose_html<C: ConnectionTrait>(db: &C, html: String) -> St
 }
 
 /// 解析首屏背景 `(url, focal position, zoom size)` 三元组，保持列表顺序并跳过缺失或非图片项。
-pub(crate) async fn hero_background_urls<C: ConnectionTrait>(
+pub(crate) async fn hero_background_urls<C: Executor>(
     connection: &C,
     items: &[HeroBackground],
 ) -> Vec<(String, Option<String>, Option<String>)> {
@@ -768,7 +732,7 @@ pub(crate) async fn hero_background_urls<C: ConnectionTrait>(
 }
 
 /// 清洗并校验媒体展示文件名（不改动磁盘 `storage_key` 与外链 URL）。
-pub fn sanitize_media_name(raw: &str) -> Result<String, AppError> {
+pub fn sanitize_media_name(raw: &str) -> Result<String, ServiceError> {
     let cleaned: String = raw
         .chars()
         .filter(|c| !c.is_control() && *c != '/' && *c != '\\')
@@ -776,21 +740,17 @@ pub fn sanitize_media_name(raw: &str) -> Result<String, AppError> {
     let trimmed = cleaned.trim();
     let char_len = trimmed.chars().count();
     if char_len == 0 || char_len > 255 {
-        return Err(AppError::InvalidRequest("文件名长度必须为 1–255 个字符"));
+        return Err(ServiceError::InvalidRequest("文件名长度必须为 1–255 个字符"));
     }
     Ok(trimmed.to_owned())
 }
 
 /// 仅修改媒体资产的展示文件名 `original_name`，保持 `storage_key` 与所有已发布引用零断链。
-pub async fn rename(
-    db: &DatabaseConnection,
-    id: Uuid,
-    raw_name: &str,
-) -> Result<MediaDto, AppError> {
+pub async fn rename(db: &Db, id: Uuid, raw_name: &str) -> Result<MediaDto, ServiceError> {
     let next_name = sanitize_media_name(raw_name)?;
     let existing = repo::media::find_by_id(db, id)
         .await?
-        .ok_or(AppError::NotFound)?;
+        .ok_or(ServiceError::NotFound)?;
     if existing.original_name == next_name {
         return Ok(MediaDto::from(existing));
     }

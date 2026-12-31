@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use super::storage::{MediaStorage, hex_lower, random_suffix};
-use crate::error::AppError;
+use crate::ops::OpsError;
 
 const MAX_IMAGE_BYTES: u64 = 20 * 1024 * 1024;
 const MAX_AUDIO_BYTES: u64 = 50 * 1024 * 1024;
@@ -56,10 +56,10 @@ pub struct MediaKind {
     pub image: bool,
 }
 
-pub fn detect_media(bytes: &[u8], byte_size: u64) -> Result<MediaKind, AppError> {
+pub fn detect_media(bytes: &[u8], byte_size: u64) -> Result<MediaKind, OpsError> {
     let mime = infer::get(bytes)
         .map(|kind| kind.mime_type())
-        .ok_or(AppError::UnsupportedMedia)?;
+        .ok_or(OpsError::UnsupportedMedia)?;
     let kind = match mime {
         "image/jpeg" => MediaKind {
             mime,
@@ -126,34 +126,34 @@ pub fn detect_media(bytes: &[u8], byte_size: u64) -> Result<MediaKind, AppError>
             extension: "aac",
             image: false,
         },
-        _ => return Err(AppError::UnsupportedMedia),
+        _ => return Err(OpsError::UnsupportedMedia),
     };
     if kind.image && byte_size > MAX_IMAGE_BYTES {
-        return Err(AppError::PayloadTooLarge);
+        return Err(OpsError::PayloadTooLarge);
     }
     if kind.mime.starts_with("audio/") && byte_size > MAX_AUDIO_BYTES {
-        return Err(AppError::PayloadTooLarge);
+        return Err(OpsError::PayloadTooLarge);
     }
     Ok(kind)
 }
 
-pub async fn image_dimensions(path: &Path) -> Result<(i32, i32), AppError> {
+pub async fn image_dimensions(path: &Path) -> Result<(i32, i32), OpsError> {
     let path = path.to_owned();
     let size = tokio::task::spawn_blocking(move || imagesize::size(path))
         .await
-        .map_err(|_| AppError::Internal("image dimension task"))?
-        .map_err(|_| AppError::UnsupportedMedia)?;
+        .map_err(|_| OpsError::Internal("image dimension task"))?
+        .map_err(|_| OpsError::UnsupportedMedia)?;
     if size.width == 0
         || size.height == 0
         || size.width > MAX_IMAGE_EDGE
         || size.height > MAX_IMAGE_EDGE
         || size.width.saturating_mul(size.height) > MAX_IMAGE_PIXELS
     {
-        return Err(AppError::UnsupportedMedia);
+        return Err(OpsError::UnsupportedMedia);
     }
     Ok((
-        i32::try_from(size.width).map_err(|_| AppError::UnsupportedMedia)?,
-        i32::try_from(size.height).map_err(|_| AppError::UnsupportedMedia)?,
+        i32::try_from(size.width).map_err(|_| OpsError::UnsupportedMedia)?,
+        i32::try_from(size.height).map_err(|_| OpsError::UnsupportedMedia)?,
     ))
 }
 
@@ -545,8 +545,8 @@ pub fn refine_visual_pair_images(
 pub async fn refine_visual_pair_files(
     path_a: std::path::PathBuf,
     path_b: std::path::PathBuf,
-) -> Result<RefinedVisualResult, AppError> {
-    tokio::task::spawn_blocking(move || -> Result<RefinedVisualResult, std::io::Error> {
+) -> Result<RefinedVisualResult, OpsError> {
+    let result = tokio::task::spawn_blocking(move || -> Result<RefinedVisualResult, std::io::Error> {
         let img_a = image::ImageReader::open(&path_a)?
             .with_guessed_format()?
             .decode()
@@ -558,8 +558,8 @@ pub async fn refine_visual_pair_files(
         Ok(refine_visual_pair_images(&img_a, &img_b))
     })
     .await
-    .map_err(|_| AppError::Internal("media refine task"))?
-    .map_err(AppError::from)
+    .map_err(|_| OpsError::Internal("media refine task"))??;
+    Ok(result)
 }
 
 /// 将带符号 `i64` dHash 编码为定长 16 位小写十六进制字符串。
@@ -568,8 +568,8 @@ pub fn format_dhash_hex(hash: i64) -> String {
 }
 
 /// 异步计算磁盘图片的多维视觉指纹（用于历史图片回填或不支持变体的图片格式）。
-pub async fn compute_fingerprint_file(path: std::path::PathBuf) -> Result<(i64, Vec<u8>), AppError> {
-    tokio::task::spawn_blocking(move || -> Result<(i64, Vec<u8>), std::io::Error> {
+pub async fn compute_fingerprint_file(path: std::path::PathBuf) -> Result<(i64, Vec<u8>), OpsError> {
+    let result = tokio::task::spawn_blocking(move || -> Result<(i64, Vec<u8>), std::io::Error> {
         let image = image::ImageReader::open(&path)?
             .with_guessed_format()?
             .decode()
@@ -577,8 +577,8 @@ pub async fn compute_fingerprint_file(path: std::path::PathBuf) -> Result<(i64, 
         Ok(compute_visual_fingerprint(&image))
     })
     .await
-    .map_err(|_| AppError::Internal("media fingerprint task"))?
-    .map_err(AppError::from)
+    .map_err(|_| OpsError::Internal("media fingerprint task"))??;
+    Ok(result)
 }
 
 /// 异步入口：单次解码同时产出有损 WebP `card.webp`/`thumb.webp`、64 位 dHash 与 208 字节视觉指纹。
@@ -586,16 +586,16 @@ pub async fn generate_variants_and_hash(
     media: &MediaStorage,
     sha256: &[u8],
     storage_key: &str,
-) -> Result<(String, String, i64, Vec<u8>), AppError> {
+) -> Result<(String, String, i64, Vec<u8>), OpsError> {
     let hash_hex = hex_lower(sha256);
     let public_dir = media.public_dir().to_owned();
     let source = public_dir.join(storage_key);
-    tokio::task::spawn_blocking(move || {
+    let result = tokio::task::spawn_blocking(move || {
         render_variant_files_with_hash(&public_dir, &source, &hash_hex)
     })
     .await
-    .map_err(|_| AppError::Internal("media variant task"))?
-    .map_err(AppError::from)
+    .map_err(|_| OpsError::Internal("media variant task"))??;
+    Ok(result)
 }
 
 /// 异步入口：解码/缩放/有损 WebP 编码全部放进阻塞线程池，不占 async runtime。
@@ -604,7 +604,7 @@ pub async fn generate_variants(
     media: &MediaStorage,
     sha256: &[u8],
     storage_key: &str,
-) -> Result<(String, String), AppError> {
+) -> Result<(String, String), OpsError> {
     let (card, thumb, _, _) = generate_variants_and_hash(media, sha256, storage_key).await?;
     Ok((card, thumb))
 }
@@ -735,7 +735,7 @@ mod tests {
         assert!(detect_media(id3_mp3, MAX_AUDIO_BYTES).is_ok());
         assert!(matches!(
             detect_media(id3_mp3, MAX_AUDIO_BYTES + 1),
-            Err(AppError::PayloadTooLarge)
+            Err(OpsError::PayloadTooLarge)
         ));
     }
 

@@ -190,7 +190,7 @@ pub async fn article_detail(
     uri: Uri,
 ) -> Result<Html<String>, AppError> {
     let site = load_site(&state).await?;
-    let detail = ssr::article_detail(&state.database, &slug, &site.avatar_url).await?;
+    let detail = ssr::article_detail(&state.db, &slug, &site.avatar_url).await?;
     // 详情头图：竖/方图按 68vh 限高收缩居中（无模糊填充带），横图全宽自然比例
     let (cover_class, cover_style): (String, String) = match detail.cover_ratio {
         Some(ratio) if ratio < 1.25 => (

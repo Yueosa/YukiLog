@@ -6,7 +6,7 @@ use axum::{
     http::HeaderMap,
 };
 use axum_extra::extract::cookie::CookieJar;
-use sea_orm::prelude::Uuid;
+use uuid::Uuid;
 
 use crate::{
     AppState,
@@ -25,7 +25,7 @@ pub async fn list_categories(
     jar: CookieJar,
 ) -> Result<Json<Vec<CategoryDto>>, AppError> {
     guard::authorize_read(&state, &jar).await?;
-    Ok(Json(categories::list_all(&state.database).await?))
+    Ok(Json(categories::list_all(&state.db).await?))
 }
 
 pub async fn create_category(
@@ -35,7 +35,7 @@ pub async fn create_category(
     Json(input): Json<CategoryWrite>,
 ) -> Result<Json<CategoryDto>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    let created = categories::create(&state.database, input).await?;
+    let created = categories::create(&state.db, input).await?;
     notify_content(&state, "categories");
     Ok(Json(created))
 }
@@ -48,7 +48,7 @@ pub async fn update_category(
     Json(input): Json<CategoryWrite>,
 ) -> Result<Json<CategoryDto>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    let updated = categories::update(&state.database, id, input).await?;
+    let updated = categories::update(&state.db, id, input).await?;
     notify_content(&state, "categories");
     Ok(Json(updated))
 }
@@ -60,7 +60,7 @@ pub async fn delete_category(
     jar: CookieJar,
 ) -> Result<(), AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    categories::delete(&state.database, id).await?;
+    categories::delete(&state.db, id).await?;
     notify_content(&state, "categories");
     Ok(())
 }
@@ -74,7 +74,7 @@ pub async fn migrate_category_articles(
 ) -> Result<Json<MigrateCategoryResult>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
     let moved_count =
-        categories::migrate_articles(&state.database, id, input.target_category_id).await?;
+        categories::migrate_articles(&state.db, id, input.target_category_id).await?;
     notify_content(&state, "articles");
     notify_content(&state, "categories");
     Ok(Json(MigrateCategoryResult { moved_count }))
@@ -85,7 +85,7 @@ pub async fn list_tags(
     jar: CookieJar,
 ) -> Result<Json<Vec<TagDto>>, AppError> {
     guard::authorize_read(&state, &jar).await?;
-    Ok(Json(tags::list_all(&state.database).await?))
+    Ok(Json(tags::list_all(&state.db).await?))
 }
 
 pub async fn create_tag(
@@ -95,7 +95,7 @@ pub async fn create_tag(
     Json(input): Json<TagWrite>,
 ) -> Result<Json<TagDto>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    let created = tags::create(&state.database, input).await?;
+    let created = tags::create(&state.db, input).await?;
     notify_content(&state, "tags");
     Ok(Json(created))
 }
@@ -108,7 +108,7 @@ pub async fn update_tag(
     Json(input): Json<TagWrite>,
 ) -> Result<Json<TagDto>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    let updated = tags::update(&state.database, id, input).await?;
+    let updated = tags::update(&state.db, id, input).await?;
     notify_content(&state, "tags");
     Ok(Json(updated))
 }
@@ -120,7 +120,7 @@ pub async fn delete_tag(
     jar: CookieJar,
 ) -> Result<(), AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    tags::delete(&state.database, id).await?;
+    tags::delete(&state.db, id).await?;
     notify_content(&state, "tags");
     Ok(())
 }
@@ -133,7 +133,7 @@ pub async fn merge_tag(
     Json(input): Json<MergeTagInput>,
 ) -> Result<Json<MergeTagResult>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    let moved_count = tags::merge_into(&state.database, id, input.target_tag_id).await?;
+    let moved_count = tags::merge_into(&state.db, id, input.target_tag_id).await?;
     notify_content(&state, "articles");
     notify_content(&state, "tags");
     Ok(Json(MergeTagResult { moved_count }))
@@ -145,7 +145,7 @@ pub async fn clean_unused_tags(
     jar: CookieJar,
 ) -> Result<Json<CleanUnusedTagsResult>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    let deleted_count = tags::clean_unused(&state.database).await?;
+    let deleted_count = tags::clean_unused(&state.db).await?;
     notify_content(&state, "tags");
     Ok(Json(CleanUnusedTagsResult { deleted_count }))
 }

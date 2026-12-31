@@ -22,7 +22,7 @@ use crate::{
 };
 
 pub(super) async fn load_site(state: &AppState) -> Result<SiteView, AppError> {
-    let site = public_read::ssr::site(&state.database).await?;
+    let site = public_read::ssr::site(&state.db).await?;
     Ok(SiteView {
         title: site.title,
         description: site.description,
@@ -49,7 +49,7 @@ pub(super) async fn load_articles(
     sort: ArticleSort,
 ) -> Result<Vec<ArticleCard>, AppError> {
     let items =
-        public_read::ssr::list_articles(&state.database, sort, filter, offset, limit).await?;
+        public_read::ssr::list_articles(&state.db, sort, filter, offset, limit).await?;
     let mut cards = Vec::with_capacity(items.len());
     for (index, item) in items.into_iter().enumerate() {
         let mut tags = Vec::with_capacity(item.tags.len());
@@ -84,7 +84,7 @@ pub(super) async fn load_articles(
 
 /// 站点脉搏：与 `/api/public/pulse` 共享同一条只读聚合链路，取前 `limit` 条供 SSR 首页展示。
 pub(super) async fn load_pulse(state: &AppState, limit: usize) -> Result<Vec<PulseCard>, AppError> {
-    let response = public_read::pulse(&state.database).await?;
+    let response = public_read::pulse(&state.db).await?;
     let mut cards = Vec::with_capacity(response.items.len().min(limit));
     for item in response.items.into_iter().take(limit) {
         cards.push(PulseCard {
@@ -105,7 +105,7 @@ pub(super) async fn load_dynamics(
     offset: u64,
     limit: u64,
 ) -> Result<Vec<DynamicCard>, AppError> {
-    let items = public_read::ssr::list_dynamics(&state.database, offset, limit).await?;
+    let items = public_read::ssr::list_dynamics(&state.db, offset, limit).await?;
     Ok(build_dynamic_cards(items))
 }
 
@@ -113,7 +113,7 @@ pub(super) async fn load_dynamic_by_key(
     state: &AppState,
     key: &str,
 ) -> Result<Option<DynamicCard>, AppError> {
-    let Some(item) = public_read::ssr::dynamic_by_key(&state.database, key).await? else {
+    let Some(item) = public_read::ssr::dynamic_by_key(&state.db, key).await? else {
         return Ok(None);
     };
     Ok(build_dynamic_cards(vec![item]).into_iter().next())
@@ -157,7 +157,7 @@ pub(super) async fn load_moment_comments(
     owner_avatar: &str,
 ) -> Result<HashMap<Uuid, Vec<MomentComment>>, AppError> {
     let by_dynamic =
-        public_read::ssr::dynamic_comments_batch(&state.database, dynamic_ids, owner_avatar)
+        public_read::ssr::dynamic_comments_batch(&state.db, dynamic_ids, owner_avatar)
             .await?;
     let mut grouped = HashMap::with_capacity(by_dynamic.len());
     for (dynamic_id, items) in by_dynamic {

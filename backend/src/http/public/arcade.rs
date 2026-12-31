@@ -7,7 +7,7 @@ use axum::{
     extract::{ConnectInfo, Path, Query, State},
     http::{HeaderMap, StatusCode},
 };
-use sea_orm::prelude::Uuid;
+use uuid::Uuid;
 use serde::Deserialize;
 
 use crate::{
@@ -47,7 +47,7 @@ pub async fn list_games(
     {
         return Err(AppError::RateLimited);
     }
-    Ok(Json(arcade::list_games(&state.database).await?))
+    Ok(Json(arcade::list_games(&state.db).await?))
 }
 
 pub async fn get_scores(
@@ -68,7 +68,7 @@ pub async fn get_scores(
     let variant =
         arcade::resolve_query_variant(&game, query.variant.as_deref(), query.board_size)?;
     Ok(Json(
-        arcade::leaderboard(&state.database, &game, Some(variant), TOP_LIMIT).await?,
+        arcade::leaderboard(&state.db, &game, Some(variant), TOP_LIMIT).await?,
     ))
 }
 
@@ -94,7 +94,7 @@ pub async fn submit_score(
     let ip_hash = state
         .subscriptions
         .salted_sha256_hex("arcade-score-ip", &ip.to_string());
-    let response = arcade::submit_score(&state.database, &game, input, ip_hash).await?;
+    let response = arcade::submit_score(&state.db, &game, input, ip_hash).await?;
     state.events.publish(AdminEvent::content_changed("arcade"));
     Ok((StatusCode::CREATED, Json(response)))
 }

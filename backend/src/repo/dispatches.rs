@@ -3,17 +3,17 @@ use std::collections::HashMap;
 use chrono::{DateTime, FixedOffset};
 use sea_orm::{
     ActiveModelTrait, ActiveValue::NotSet, ColumnTrait, ConnectionTrait, DatabaseBackend,
-    DatabaseTransaction, EntityTrait, FromQueryResult, IntoActiveModel, QueryFilter, QueryOrder,
-    QuerySelect, Set, Statement, prelude::Uuid, sea_query::Expr,
+    EntityTrait, FromQueryResult, IntoActiveModel, QueryFilter, QueryOrder, QuerySelect, Set,
+    Statement, prelude::Uuid, sea_query::Expr,
 };
 
+use super::{Executor, RepoError, Tx};
 use crate::{
     domain::status::{
         DeliveryKind, DeliveryStatus, DispatchAction, DispatchChannel, DispatchStatus,
         SubscriberStatus,
     },
     entities::{dispatch_events, email_deliveries},
-    error::AppError,
 };
 
 #[derive(Clone, Debug)]
@@ -61,84 +61,83 @@ fn audience_filter_sql(channel: DispatchChannel, has_article: bool) -> &'static 
 }
 
 pub async fn find_by_id(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     id: Uuid,
-) -> Result<Option<dispatch_events::Model>, AppError> {
-    Ok(dispatch_events::Entity::find_by_id(id).one(db).await?)
+) -> Result<Option<dispatch_events::Model>, RepoError> {
+    Ok(dispatch_events::Entity::find_by_id(id)
+        .one(db.sea_conn())
+        .await?)
 }
 
-pub async fn lock_by_id(
-    tx: &DatabaseTransaction,
-    id: Uuid,
-) -> Result<Option<dispatch_events::Model>, AppError> {
+pub async fn lock_by_id(tx: &Tx, id: Uuid) -> Result<Option<dispatch_events::Model>, RepoError> {
     Ok(dispatch_events::Entity::find_by_id(id)
         .lock_exclusive()
-        .one(tx)
+        .one(tx.sea_tx())
         .await?)
 }
 
 pub async fn find_by_ids(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     ids: &[Uuid],
-) -> Result<Vec<dispatch_events::Model>, AppError> {
+) -> Result<Vec<dispatch_events::Model>, RepoError> {
     if ids.is_empty() {
         return Ok(Vec::new());
     }
     Ok(dispatch_events::Entity::find()
         .filter(dispatch_events::Column::Id.is_in(ids.iter().copied()))
-        .all(db)
+        .all(db.sea_conn())
         .await?)
 }
 
-pub async fn list_all(db: &impl ConnectionTrait) -> Result<Vec<dispatch_events::Model>, AppError> {
+pub async fn list_all(db: &impl Executor) -> Result<Vec<dispatch_events::Model>, RepoError> {
     Ok(dispatch_events::Entity::find()
         .order_by_desc(dispatch_events::Column::CreatedAt)
-        .all(db)
+        .all(db.sea_conn())
         .await?)
 }
 
 pub async fn find_pending_by_article(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     article_id: Uuid,
-) -> Result<Option<dispatch_events::Model>, AppError> {
+) -> Result<Option<dispatch_events::Model>, RepoError> {
     Ok(dispatch_events::Entity::find()
         .filter(dispatch_events::Column::Status.eq(DispatchStatus::Pending.as_str()))
         .filter(dispatch_events::Column::ArticleId.eq(article_id))
         .lock_exclusive()
-        .one(db)
+        .one(db.sea_conn())
         .await?)
 }
 
 pub async fn find_pending_by_dynamic(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     dynamic_id: Uuid,
-) -> Result<Option<dispatch_events::Model>, AppError> {
+) -> Result<Option<dispatch_events::Model>, RepoError> {
     Ok(dispatch_events::Entity::find()
         .filter(dispatch_events::Column::Status.eq(DispatchStatus::Pending.as_str()))
         .filter(dispatch_events::Column::DynamicId.eq(dynamic_id))
         .lock_exclusive()
-        .one(db)
+        .one(db.sea_conn())
         .await?)
 }
 
 pub async fn find_pending_pure_series(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     series_id: Uuid,
-) -> Result<Option<dispatch_events::Model>, AppError> {
+) -> Result<Option<dispatch_events::Model>, RepoError> {
     Ok(dispatch_events::Entity::find()
         .filter(dispatch_events::Column::Status.eq(DispatchStatus::Pending.as_str()))
         .filter(dispatch_events::Column::Channel.eq(DispatchChannel::Series.as_str()))
         .filter(dispatch_events::Column::ArticleId.is_null())
         .filter(dispatch_events::Column::SeriesId.eq(series_id))
         .lock_exclusive()
-        .one(db)
+        .one(db.sea_conn())
         .await?)
 }
 
 pub async fn create(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     input: CreateDispatchEvent,
-) -> Result<dispatch_events::Model, AppError> {
+) -> Result<dispatch_events::Model, RepoError> {
     Ok(dispatch_events::ActiveModel {
         id: NotSet,
         channel: Set(input.channel.as_str().to_owned()),
@@ -155,15 +154,15 @@ pub async fn create(
         created_at: NotSet,
         updated_at: NotSet,
     }
-    .insert(db)
+    .insert(db.sea_conn())
     .await?)
 }
 
 pub async fn update_pending(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     model: dispatch_events::Model,
     input: UpdatePendingDispatch,
-) -> Result<dispatch_events::Model, AppError> {
+) -> Result<dispatch_events::Model, RepoError> {
     let mut active = model.into_active_model();
     active.channel = Set(input.channel.as_str().to_owned());
     active.action = Set(input.action.as_str().to_owned());
@@ -172,17 +171,18 @@ pub async fn update_pending(
     active.update_note = Set(input.update_note);
     active.scheduled_at = Set(input.scheduled_at);
     active.max_scheduled_at = Set(input.max_scheduled_at);
-    Ok(active.update(db).await?)
+    Ok(active.update(db.sea_conn()).await?)
 }
 
 pub async fn slide_pending_events(
-    tx: &impl ConnectionTrait,
+    tx: &impl Executor,
     target_scheduled_at: DateTime<FixedOffset>,
     exclude_id: Option<Uuid>,
-) -> Result<u64, AppError> {
+) -> Result<u64, RepoError> {
+    let conn = tx.sea_conn();
     let result = match exclude_id {
         Some(exclude_id) => {
-            tx.execute(Statement::from_sql_and_values(
+            conn.execute(Statement::from_sql_and_values(
                 DatabaseBackend::Postgres,
                 r#"
 UPDATE dispatch_events
@@ -200,7 +200,7 @@ UPDATE dispatch_events
             .await?
         }
         None => {
-            tx.execute(Statement::from_sql_and_values(
+            conn.execute(Statement::from_sql_and_values(
                 DatabaseBackend::Postgres,
                 r#"
 UPDATE dispatch_events
@@ -220,37 +220,38 @@ UPDATE dispatch_events
 }
 
 pub async fn mark_dispatched(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     model: dispatch_events::Model,
     dispatched_at: DateTime<FixedOffset>,
-) -> Result<dispatch_events::Model, AppError> {
+) -> Result<dispatch_events::Model, RepoError> {
     let mut active = model.into_active_model();
     active.status = Set(DispatchStatus::Dispatched.as_str().to_owned());
     active.dispatched_at = Set(Some(dispatched_at));
-    Ok(active.update(db).await?)
+    Ok(active.update(db.sea_conn()).await?)
 }
 
 pub async fn mark_cancelled(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     model: dispatch_events::Model,
-) -> Result<dispatch_events::Model, AppError> {
+) -> Result<dispatch_events::Model, RepoError> {
     let mut active = model.into_active_model();
     active.status = Set(DispatchStatus::Cancelled.as_str().to_owned());
     active.dispatched_at = Set(None);
-    Ok(active.update(db).await?)
+    Ok(active.update(db.sea_conn()).await?)
 }
 
 pub async fn sync_pending_article_series(
-    tx: &impl ConnectionTrait,
+    tx: &impl Executor,
     article_id: Uuid,
     series_id: Option<Uuid>,
-) -> Result<u64, AppError> {
+) -> Result<u64, RepoError> {
     let channel = if series_id.is_some() {
         DispatchChannel::Series
     } else {
         DispatchChannel::Article
     };
     let result = tx
+        .sea_conn()
         .execute(Statement::from_sql_and_values(
             DatabaseBackend::Postgres,
             r#"
@@ -272,10 +273,11 @@ UPDATE dispatch_events
 }
 
 pub async fn cancel_pending_for_article(
-    tx: &impl ConnectionTrait,
+    tx: &impl Executor,
     article_id: Uuid,
-) -> Result<u64, AppError> {
+) -> Result<u64, RepoError> {
     let result = tx
+        .sea_conn()
         .execute(Statement::from_sql_and_values(
             DatabaseBackend::Postgres,
             r#"
@@ -296,10 +298,11 @@ UPDATE dispatch_events
 }
 
 pub async fn cancel_pending_for_dynamic(
-    tx: &impl ConnectionTrait,
+    tx: &impl Executor,
     dynamic_id: Uuid,
-) -> Result<u64, AppError> {
+) -> Result<u64, RepoError> {
     let result = tx
+        .sea_conn()
         .execute(Statement::from_sql_and_values(
             DatabaseBackend::Postgres,
             r#"
@@ -320,10 +323,11 @@ UPDATE dispatch_events
 }
 
 pub async fn cancel_pending_pure_for_series(
-    tx: &impl ConnectionTrait,
+    tx: &impl Executor,
     series_id: Uuid,
-) -> Result<u64, AppError> {
+) -> Result<u64, RepoError> {
     let result = tx
+        .sea_conn()
         .execute(Statement::from_sql_and_values(
             DatabaseBackend::Postgres,
             r#"
@@ -347,10 +351,11 @@ UPDATE dispatch_events
 }
 
 pub async fn detach_pending_articles_for_series(
-    tx: &impl ConnectionTrait,
+    tx: &impl Executor,
     series_id: Uuid,
-) -> Result<u64, AppError> {
+) -> Result<u64, RepoError> {
     let result = tx
+        .sea_conn()
         .execute(Statement::from_sql_and_values(
             DatabaseBackend::Postgres,
             r#"
@@ -371,9 +376,7 @@ UPDATE dispatch_events
     Ok(result.rows_affected())
 }
 
-pub async fn claim_due_pending(
-    tx: &DatabaseTransaction,
-) -> Result<Vec<dispatch_events::Model>, AppError> {
+pub async fn claim_due_pending(tx: &Tx) -> Result<Vec<dispatch_events::Model>, RepoError> {
     Ok(
         dispatch_events::Model::find_by_statement(Statement::from_sql_and_values(
             DatabaseBackend::Postgres,
@@ -387,22 +390,23 @@ SELECT *
 "#,
             [DispatchStatus::Pending.as_str().into()],
         ))
-        .all(tx)
+        .all(tx.sea_tx())
         .await?,
     )
 }
 
 pub async fn count_estimated_recipients(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     channel: DispatchChannel,
     article_id: Option<Uuid>,
     _series_id: Option<Uuid>,
-) -> Result<i64, AppError> {
+) -> Result<i64, RepoError> {
     let audience = audience_filter_sql(channel, article_id.is_some());
     let sql = format!(
         "SELECT COUNT(*)::bigint AS total FROM subscribers WHERE status = $1 AND {audience}"
     );
     let row = db
+        .sea_conn()
         .query_one(Statement::from_sql_and_values(
             DatabaseBackend::Postgres,
             sql,
@@ -417,7 +421,7 @@ pub async fn count_estimated_recipients(
 
 #[allow(clippy::too_many_arguments)]
 pub async fn insert_deliveries_for_dispatch(
-    tx: &impl ConnectionTrait,
+    tx: &impl Executor,
     dispatch_id: Uuid,
     kind: DeliveryKind,
     channel: DispatchChannel,
@@ -425,7 +429,7 @@ pub async fn insert_deliveries_for_dispatch(
     series_id: Option<Uuid>,
     dynamic_id: Option<Uuid>,
     next_attempt_at: DateTime<FixedOffset>,
-) -> Result<u64, AppError> {
+) -> Result<u64, RepoError> {
     let audience = audience_filter_sql(channel, article_id.is_some());
     let sql = format!(
         r#"
@@ -448,6 +452,7 @@ DO NOTHING
 "#
     );
     let result = tx
+        .sea_conn()
         .execute(Statement::from_sql_and_values(
             DatabaseBackend::Postgres,
             sql,
@@ -466,8 +471,8 @@ DO NOTHING
 }
 
 pub async fn count_deliveries_by_dispatch(
-    db: &impl ConnectionTrait,
-) -> Result<HashMap<Uuid, DispatchDeliveryCounts>, AppError> {
+    db: &impl Executor,
+) -> Result<HashMap<Uuid, DispatchDeliveryCounts>, RepoError> {
     #[derive(FromQueryResult)]
     struct Row {
         dispatch_id: Uuid,
@@ -495,7 +500,7 @@ SELECT dispatch_id,
 "#
         .to_owned(),
     ))
-    .all(db)
+    .all(db.sea_conn())
     .await?;
 
     Ok(rows
@@ -517,46 +522,46 @@ SELECT dispatch_id,
 }
 
 pub async fn list_deliveries_by_dispatch(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     dispatch_id: Uuid,
-) -> Result<Vec<email_deliveries::Model>, AppError> {
+) -> Result<Vec<email_deliveries::Model>, RepoError> {
     Ok(email_deliveries::Entity::find()
         .filter(email_deliveries::Column::DispatchId.eq(dispatch_id))
         .order_by_desc(email_deliveries::Column::CreatedAt)
-        .all(db)
+        .all(db.sea_conn())
         .await?)
 }
 
 pub async fn list_legacy_deliveries_by_article(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     article_id: Uuid,
-) -> Result<Vec<email_deliveries::Model>, AppError> {
+) -> Result<Vec<email_deliveries::Model>, RepoError> {
     Ok(email_deliveries::Entity::find()
         .filter(email_deliveries::Column::DispatchId.is_null())
         .filter(email_deliveries::Column::ArticleId.eq(article_id))
         .filter(email_deliveries::Column::Kind.eq(DeliveryKind::ArticlePublished.as_str()))
         .order_by_desc(email_deliveries::Column::CreatedAt)
-        .all(db)
+        .all(db.sea_conn())
         .await?)
 }
 
 pub async fn list_legacy_deliveries_by_dynamic(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     dynamic_id: Uuid,
-) -> Result<Vec<email_deliveries::Model>, AppError> {
+) -> Result<Vec<email_deliveries::Model>, RepoError> {
     Ok(email_deliveries::Entity::find()
         .filter(email_deliveries::Column::DispatchId.is_null())
         .filter(email_deliveries::Column::DynamicId.eq(dynamic_id))
         .filter(email_deliveries::Column::Kind.eq(DeliveryKind::DynamicPublished.as_str()))
         .order_by_desc(email_deliveries::Column::CreatedAt)
-        .all(db)
+        .all(db.sea_conn())
         .await?)
 }
 
 pub async fn cancel_unsent_deliveries_for_dispatch(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     dispatch_id: Uuid,
-) -> Result<u64, AppError> {
+) -> Result<u64, RepoError> {
     let result = email_deliveries::Entity::update_many()
         .filter(email_deliveries::Column::DispatchId.eq(dispatch_id))
         .filter(email_deliveries::Column::Status.is_in([
@@ -576,16 +581,16 @@ pub async fn cancel_unsent_deliveries_for_dispatch(
             email_deliveries::Column::SentAt,
             Expr::value(Option::<DateTime<FixedOffset>>::None),
         )
-        .exec(db)
+        .exec(db.sea_conn())
         .await?;
     Ok(result.rows_affected)
 }
 
 pub async fn retry_failed_deliveries_for_dispatch(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     dispatch_id: Uuid,
     now: DateTime<FixedOffset>,
-) -> Result<u64, AppError> {
+) -> Result<u64, RepoError> {
     let result = email_deliveries::Entity::update_many()
         .filter(email_deliveries::Column::DispatchId.eq(dispatch_id))
         .filter(email_deliveries::Column::Status.is_in([
@@ -610,7 +615,7 @@ pub async fn retry_failed_deliveries_for_dispatch(
             email_deliveries::Column::SentAt,
             Expr::value(Option::<DateTime<FixedOffset>>::None),
         )
-        .exec(db)
+        .exec(db.sea_conn())
         .await?;
     Ok(result.rows_affected)
 }

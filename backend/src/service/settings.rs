@@ -1,30 +1,27 @@
-use sea_orm::{ConnectionTrait, DatabaseConnection, prelude::Uuid};
+use uuid::Uuid;
 
+use super::ServiceError;
 use crate::{
     domain::settings::{HeroBackground, SiteSettings, SiteSettingsInput, SocialLink},
-    error::AppError,
-    repo,
+    repo::{self, Db, Executor},
     service::ensure_image_media,
 };
 
-pub async fn get(db: &DatabaseConnection) -> Result<SiteSettings, AppError> {
+pub async fn get(db: &Db) -> Result<SiteSettings, ServiceError> {
     let model = repo::settings::get_singleton(db)
         .await?
-        .ok_or(AppError::NotFound)?;
-    repo::settings::to_domain(model)
+        .ok_or(ServiceError::NotFound)?;
+    Ok(repo::settings::to_domain(model)?)
 }
 
-pub async fn get_public_required(db: &DatabaseConnection) -> Result<SiteSettings, AppError> {
+pub async fn get_public_required(db: &Db) -> Result<SiteSettings, ServiceError> {
     let model = repo::settings::get_singleton(db)
         .await?
-        .ok_or(AppError::NotConfigured)?;
-    repo::settings::to_domain(model)
+        .ok_or(ServiceError::NotConfigured)?;
+    Ok(repo::settings::to_domain(model)?)
 }
 
-pub async fn update(
-    db: &DatabaseConnection,
-    input: SiteSettingsInput,
-) -> Result<SiteSettings, AppError> {
+pub async fn update(db: &Db, input: SiteSettingsInput) -> Result<SiteSettings, ServiceError> {
     input.validate()?;
     ensure_image_media(db, input.avatar_media_id, "头像媒体不存在", "头像媒体必须是图片").await?;
     ensure_image_media(db, input.masthead_media_id, "刊头媒体不存在", "刊头媒体必须是图片")
@@ -32,9 +29,9 @@ pub async fn update(
     validate_hero_background_assets(db, &input.hero_background_media_ids).await?;
 
     let hero_background_media_ids = serde_json::to_value(&input.hero_background_media_ids)
-        .map_err(|_| AppError::Internal("serialize hero backgrounds"))?;
+        .map_err(|_| ServiceError::Internal("serialize hero backgrounds"))?;
     let social_links = serde_json::to_value(&input.social_links)
-        .map_err(|_| AppError::Internal("serialize social links"))?;
+        .map_err(|_| ServiceError::Internal("serialize social links"))?;
 
     let model = repo::settings::upsert_singleton(
         db,
@@ -53,13 +50,13 @@ pub async fn update(
         },
     )
     .await?;
-    repo::settings::to_domain(model)
+    Ok(repo::settings::to_domain(model)?)
 }
 
 async fn validate_hero_background_assets(
-    db: &DatabaseConnection,
+    db: &Db,
     items: &[HeroBackground],
-) -> Result<(), AppError> {
+) -> Result<(), ServiceError> {
     if items.is_empty() {
         return Ok(());
     }
@@ -69,9 +66,9 @@ async fn validate_hero_background_assets(
         let asset = assets
             .iter()
             .find(|item| item.id == *id)
-            .ok_or(AppError::InvalidRequest("首屏背景媒体不存在"))?;
+            .ok_or(ServiceError::InvalidRequest("首屏背景媒体不存在"))?;
         if !asset.media_type.starts_with("image/") {
-            return Err(AppError::InvalidRequest("首屏背景媒体必须是图片"));
+            return Err(ServiceError::InvalidRequest("首屏背景媒体必须是图片"));
         }
     }
     Ok(())
@@ -79,8 +76,8 @@ async fn validate_hero_background_assets(
 
 /// 解析站长头像 URL：优先站点配置上传的本地头像媒体，其次外部头像 URL；均未配置返回 `None`。
 pub(crate) async fn resolve_owner_avatar_url(
-    db: &impl ConnectionTrait,
-) -> Result<Option<String>, AppError> {
+    db: &impl Executor,
+) -> Result<Option<String>, ServiceError> {
     let Some(settings) = repo::settings::get_singleton(db).await? else {
         return Ok(None);
     };
@@ -88,9 +85,9 @@ pub(crate) async fn resolve_owner_avatar_url(
 }
 
 pub(crate) async fn resolve_owner_avatar_url_from_model(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     settings: &crate::entities::site_settings::Model,
-) -> Result<Option<String>, AppError> {
+) -> Result<Option<String>, ServiceError> {
     if let Some(media_id) = settings.avatar_media_id {
         if let Some(media) = repo::media::find_by_id(db, media_id).await? {
             return Ok(Some(format!("/media/{}", media.storage_key)));

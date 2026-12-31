@@ -6,10 +6,8 @@ use sea_orm::{
     sea_query::Func,
 };
 
-use crate::{
-    entities::{arcade_game_configs, arcade_scores},
-    error::AppError,
-};
+use super::{Executor, RepoError};
+use crate::entities::{arcade_game_configs, arcade_scores};
 
 pub struct UpsertArcadeGameConfig {
     pub game: String,
@@ -82,32 +80,36 @@ fn build_rank_ahead_query(
 }
 
 pub async fn list_top_scores(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     game: &str,
     variant: &str,
     limit: u64,
-) -> Result<Vec<arcade_scores::Model>, AppError> {
-    Ok(build_top_scores_query(game, variant, limit).all(db).await?)
+) -> Result<Vec<arcade_scores::Model>, RepoError> {
+    Ok(build_top_scores_query(game, variant, limit)
+        .all(db.sea_conn())
+        .await?)
 }
 
 pub async fn count_scores(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     game: &str,
     variant: &str,
-) -> Result<u64, AppError> {
+) -> Result<u64, RepoError> {
     Ok(arcade_scores::Entity::find()
         .filter(arcade_scores::Column::Game.eq(game))
         .filter(arcade_scores::Column::Variant.eq(variant))
-        .count(db)
+        .count(db.sea_conn())
         .await?)
 }
 
 pub async fn find_top_score(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     game: &str,
     variant: &str,
-) -> Result<Option<arcade_scores::Model>, AppError> {
-    Ok(build_top_scores_query(game, variant, 1).one(db).await?)
+) -> Result<Option<arcade_scores::Model>, RepoError> {
+    Ok(build_top_scores_query(game, variant, 1)
+        .one(db.sea_conn())
+        .await?)
 }
 
 fn build_player_scores_query(
@@ -124,21 +126,21 @@ fn build_player_scores_query(
 }
 
 pub async fn find_player_scores(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     game: &str,
     variant: &str,
     nickname: &str,
-) -> Result<Vec<arcade_scores::Model>, AppError> {
+) -> Result<Vec<arcade_scores::Model>, RepoError> {
     let lower = nickname.to_lowercase();
     Ok(build_player_scores_query(game, variant, &lower)
-        .all(db)
+        .all(db.sea_conn())
         .await?)
 }
 
 pub async fn insert_score(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     input: CreateArcadeScore,
-) -> Result<arcade_scores::Model, AppError> {
+) -> Result<arcade_scores::Model, RepoError> {
     Ok(arcade_scores::ActiveModel {
         id: NotSet,
         game: Set(input.game),
@@ -153,16 +155,16 @@ pub async fn insert_score(
         ip_hash: Set(input.ip_hash),
         created_at: NotSet,
     }
-    .insert(db)
+    .insert(db.sea_conn())
     .await?)
 }
 
 pub async fn update_score(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     existing_id: Uuid,
     input: CreateArcadeScore,
     created_at: DateTimeWithTimeZone,
-) -> Result<arcade_scores::Model, AppError> {
+) -> Result<arcade_scores::Model, RepoError> {
     Ok(arcade_scores::ActiveModel {
         id: Set(existing_id),
         game: Set(input.game),
@@ -177,68 +179,70 @@ pub async fn update_score(
         ip_hash: Set(input.ip_hash),
         created_at: Set(created_at),
     }
-    .update(db)
+    .update(db.sea_conn())
     .await?)
 }
 
 pub async fn delete_scores_by_ids(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     ids: Vec<Uuid>,
-) -> Result<u64, AppError> {
+) -> Result<u64, RepoError> {
     if ids.is_empty() {
         return Ok(0);
     }
     let res = arcade_scores::Entity::delete_many()
         .filter(arcade_scores::Column::Id.is_in(ids))
-        .exec(db)
+        .exec(db.sea_conn())
         .await?;
     Ok(res.rows_affected)
 }
 
 pub async fn find_score_by_id(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     id: Uuid,
-) -> Result<Option<arcade_scores::Model>, AppError> {
-    Ok(arcade_scores::Entity::find_by_id(id).one(db).await?)
+) -> Result<Option<arcade_scores::Model>, RepoError> {
+    Ok(arcade_scores::Entity::find_by_id(id)
+        .one(db.sea_conn())
+        .await?)
 }
 
-pub async fn delete_score_by_id(
-    db: &impl ConnectionTrait,
-    id: Uuid,
-) -> Result<u64, AppError> {
-    let res = arcade_scores::Entity::delete_by_id(id).exec(db).await?;
+pub async fn delete_score_by_id(db: &impl Executor, id: Uuid) -> Result<u64, RepoError> {
+    let res = arcade_scores::Entity::delete_by_id(id)
+        .exec(db.sea_conn())
+        .await?;
     Ok(res.rows_affected)
 }
 
 pub async fn delete_scores_by_game(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     game: &str,
     variant: Option<&str>,
-) -> Result<u64, AppError> {
+) -> Result<u64, RepoError> {
     let mut query =
         arcade_scores::Entity::delete_many().filter(arcade_scores::Column::Game.eq(game));
     if let Some(v) = variant {
         query = query.filter(arcade_scores::Column::Variant.eq(v));
     }
-    let res = query.exec(db).await?;
+    let res = query.exec(db.sea_conn()).await?;
     Ok(res.rows_affected)
 }
 
 pub async fn latest_score_at_for_game(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     game: &str,
-) -> Result<Option<DateTimeWithTimeZone>, AppError> {
+) -> Result<Option<DateTimeWithTimeZone>, RepoError> {
     let latest = arcade_scores::Entity::find()
         .filter(arcade_scores::Column::Game.eq(game))
         .order_by_desc(arcade_scores::Column::CreatedAt)
         .limit(1)
-        .one(db)
+        .one(db.sea_conn())
         .await?;
     Ok(latest.map(|row| row.created_at))
 }
 
-pub async fn count_distinct_players(db: &impl ConnectionTrait) -> Result<u64, AppError> {
+pub async fn count_distinct_players(db: &impl Executor) -> Result<u64, RepoError> {
     let row = db
+        .sea_conn()
         .query_one(Statement::from_string(
             DatabaseBackend::Postgres,
             "SELECT COUNT(DISTINCT lower(nickname)) AS cnt FROM arcade_scores",
@@ -291,44 +295,48 @@ fn build_admin_scores_query(filter: &AdminScoreFilter) -> sea_orm::Select<arcade
 }
 
 pub async fn list_admin_scores(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     filter: &AdminScoreFilter,
-) -> Result<(Vec<arcade_scores::Model>, u64), AppError> {
+) -> Result<(Vec<arcade_scores::Model>, u64), RepoError> {
+    let conn = db.sea_conn();
     let base = build_admin_scores_query(filter);
-    let total = base.clone().count(db).await?;
+    let total = base.clone().count(conn).await?;
     let page = filter.page.max(1);
     let page_size = filter.page_size.clamp(1, 100);
     let offset = (page - 1).saturating_mul(page_size);
-    let items = base.offset(offset).limit(page_size).all(db).await?;
+    let items = base.offset(offset).limit(page_size).all(conn).await?;
     Ok((items, total))
 }
 
 pub async fn list_game_configs(
-    db: &impl ConnectionTrait,
-) -> Result<Vec<arcade_game_configs::Model>, AppError> {
-    Ok(arcade_game_configs::Entity::find().all(db).await?)
+    db: &impl Executor,
+) -> Result<Vec<arcade_game_configs::Model>, RepoError> {
+    Ok(arcade_game_configs::Entity::find()
+        .all(db.sea_conn())
+        .await?)
 }
 
 pub async fn find_game_config(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     game: &str,
-) -> Result<Option<arcade_game_configs::Model>, AppError> {
+) -> Result<Option<arcade_game_configs::Model>, RepoError> {
     Ok(arcade_game_configs::Entity::find_by_id(game.to_owned())
-        .one(db)
+        .one(db.sea_conn())
         .await?)
 }
 
 pub async fn upsert_game_config(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     input: UpsertArcadeGameConfig,
-) -> Result<arcade_game_configs::Model, AppError> {
+) -> Result<arcade_game_configs::Model, RepoError> {
+    let conn = db.sea_conn();
     if let Some(existing) = find_game_config(db, &input.game).await? {
         let mut active: arcade_game_configs::ActiveModel = existing.into();
         active.enabled = Set(input.enabled);
         active.sort_order = Set(input.sort_order);
         active.guide_source = Set(input.guide_source);
         active.guide_html = Set(input.guide_html);
-        Ok(active.update(db).await?)
+        Ok(active.update(conn).await?)
     } else {
         Ok(arcade_game_configs::ActiveModel {
             game: Set(input.game),
@@ -338,20 +346,20 @@ pub async fn upsert_game_config(
             guide_html: Set(input.guide_html),
             updated_at: NotSet,
         }
-        .insert(db)
+        .insert(conn)
         .await?)
     }
 }
 
 pub async fn rank_of_score(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     game: &str,
     variant: &str,
     score: i32,
     created_at: DateTimeWithTimeZone,
-) -> Result<u64, AppError> {
+) -> Result<u64, RepoError> {
     let ahead = build_rank_ahead_query(game, variant, score, created_at)
-        .count(db)
+        .count(db.sea_conn())
         .await?;
     Ok(ahead + 1)
 }

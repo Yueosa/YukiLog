@@ -6,7 +6,7 @@ use axum::{
     http::HeaderMap,
 };
 use axum_extra::extract::cookie::CookieJar;
-use sea_orm::prelude::Uuid;
+use uuid::Uuid;
 
 use crate::{
     AppState,
@@ -24,7 +24,7 @@ pub async fn list_comments(
     jar: CookieJar,
 ) -> Result<Json<Vec<CommentDto>>, AppError> {
     guard::authorize_read(&state, &jar).await?;
-    Ok(Json(comments::list_all(&state.database).await?))
+    Ok(Json(comments::list_all(&state.db).await?))
 }
 
 pub async fn update_comment_status(
@@ -35,7 +35,7 @@ pub async fn update_comment_status(
     Json(input): Json<CommentStatusWrite>,
 ) -> Result<Json<CommentDto>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    let updated = comments::update_status(&state.database, id, &input.status).await?;
+    let updated = comments::update_status(&state.db, id, &input.status).await?;
     notify_content(&state, "comments");
     if input.status == "visible" {
         state.events.publish(AdminEvent::mail_delivery_updated());
@@ -50,7 +50,7 @@ pub async fn delete_comment(
     jar: CookieJar,
 ) -> Result<(), AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    comments::delete(&state.database, &state.media, id).await?;
+    comments::delete(&state.db, &state.media, id).await?;
     notify_content(&state, "comments");
     Ok(())
 }
@@ -63,7 +63,7 @@ pub async fn reply_comment(
     Json(input): Json<CommentReplyWrite>,
 ) -> Result<Json<CommentDto>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    let created = comments::reply_as_owner(&state.database, id, &input.content).await?;
+    let created = comments::reply_as_owner(&state.db, id, &input.content).await?;
     notify_content(&state, "comments");
     state.events.publish(AdminEvent::mail_delivery_updated());
     Ok(Json(created))
@@ -77,7 +77,7 @@ pub async fn batch_comments(
 ) -> Result<Json<CommentBatchResult>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
     let action = input.action.clone();
-    let result = comments::batch_action(&state.database, &state.media, input).await?;
+    let result = comments::batch_action(&state.db, &state.media, input).await?;
     notify_content(&state, "comments");
     if action == "approve" {
         state.events.publish(AdminEvent::mail_delivery_updated());

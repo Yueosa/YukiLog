@@ -1,11 +1,12 @@
 use chrono::{DateTime, FixedOffset};
 use sea_orm::{
-    ActiveModelTrait, ActiveValue::NotSet, ConnectionTrait, DatabaseBackend, EntityTrait,
-    FromQueryResult, IntoActiveModel, Set, Statement,
+    ActiveModelTrait, ActiveValue::NotSet, DatabaseBackend, EntityTrait, FromQueryResult,
+    IntoActiveModel, Set, Statement,
 };
 use serde::Serialize;
 
-use crate::{entities::system_alert_thresholds, error::AppError};
+use super::{Executor, RepoError};
+use crate::entities::system_alert_thresholds;
 
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct CommentMediaStats {
@@ -81,7 +82,8 @@ struct MailQueueRow {
     admin_mail_failed: i64,
 }
 
-pub async fn fetch_database_metrics(db: &impl ConnectionTrait) -> Result<DatabaseMetrics, AppError> {
+pub async fn fetch_database_metrics(db: &impl Executor) -> Result<DatabaseMetrics, RepoError> {
+    let conn = db.sea_conn();
     let core = CoreDbRow::find_by_statement(Statement::from_string(
         DatabaseBackend::Postgres,
         r#"
@@ -103,7 +105,7 @@ SELECT
 "#
         .to_owned(),
     ))
-    .one(db)
+    .one(conn)
     .await?
     .unwrap_or(CoreDbRow {
         database_bytes: 0,
@@ -133,7 +135,7 @@ JOIN comments c ON c.id = cm.comment_id
 "#
         .to_owned(),
     ))
-    .one(db)
+    .one(conn)
     .await?
     .unwrap_or(CommentMediaRow {
         total_count: 0,
@@ -167,7 +169,7 @@ SELECT
             crate::domain::status::MAX_DELIVERY_ATTEMPTS.into(),
         ],
     ))
-    .one(db)
+    .one(conn)
     .await?
     .unwrap_or(MailQueueRow {
         pending: 0,
@@ -224,17 +226,18 @@ pub struct SaveAlertThresholds {
 }
 
 pub async fn load_alert_thresholds(
-    db: &impl ConnectionTrait,
-) -> Result<Option<system_alert_thresholds::Model>, AppError> {
+    db: &impl Executor,
+) -> Result<Option<system_alert_thresholds::Model>, RepoError> {
     Ok(system_alert_thresholds::Entity::find_by_id(true)
-        .one(db)
+        .one(db.sea_conn())
         .await?)
 }
 
 pub async fn save_alert_thresholds(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     input: SaveAlertThresholds,
-) -> Result<system_alert_thresholds::Model, AppError> {
+) -> Result<system_alert_thresholds::Model, RepoError> {
+    let conn = db.sea_conn();
     if let Some(existing) = load_alert_thresholds(db).await? {
         let mut active = existing.into_active_model();
         active.mem_warn_percent = Set(input.mem_warn_percent);
@@ -245,7 +248,7 @@ pub async fn save_alert_thresholds(
         active.rate_limit_15m_warn = Set(input.rate_limit_15m_warn);
         active.login_fail_15m_warn = Set(input.login_fail_15m_warn);
         active.server_5xx_15m_warn = Set(input.server_5xx_15m_warn);
-        Ok(active.update(db).await?)
+        Ok(active.update(conn).await?)
     } else {
         Ok(system_alert_thresholds::ActiveModel {
             singleton: Set(true),
@@ -259,7 +262,7 @@ pub async fn save_alert_thresholds(
             server_5xx_15m_warn: Set(input.server_5xx_15m_warn),
             updated_at: NotSet,
         }
-        .insert(db)
+        .insert(conn)
         .await?)
     }
 }
