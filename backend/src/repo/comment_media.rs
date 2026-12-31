@@ -6,15 +6,15 @@ use sea_orm::{
 };
 
 use crate::{
+    domain::media::CommentMediaRecord,
     entities::{comment_media, comments},
     error::AppError,
-    ops::media::ProcessedCommentImage,
 };
 
 pub async fn insert_batch(
     db: &impl ConnectionTrait,
     comment_id: Uuid,
-    items: &[ProcessedCommentImage],
+    items: &[CommentMediaRecord],
 ) -> Result<Vec<comment_media::Model>, AppError> {
     let mut inserted = Vec::with_capacity(items.len());
     for (idx, item) in items.iter().enumerate() {
