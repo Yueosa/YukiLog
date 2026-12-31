@@ -9,7 +9,6 @@ pub mod sakura_2099;
 use std::collections::HashMap;
 
 use chrono::{DateTime, FixedOffset, Utc};
-use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::ServiceError;
@@ -86,8 +85,7 @@ pub fn find_plugin(game: &str) -> Result<&'static dyn ArcadeGamePlugin, ServiceE
         .ok_or(ServiceError::NotFound)
 }
 
-#[derive(Clone, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug)]
 pub struct ArcadeVariantSummary {
     pub variant: &'static str,
     pub label: &'static str,
@@ -97,8 +95,7 @@ pub struct ArcadeVariantSummary {
     pub top_created_at: Option<DateTime<FixedOffset>>,
 }
 
-#[derive(Clone, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug)]
 pub struct ArcadeGameCatalogItem {
     pub id: &'static str,
     pub name: &'static str,
@@ -117,15 +114,13 @@ pub struct ArcadeGameCatalogItem {
     pub variant_stats: Vec<ArcadeVariantSummary>,
 }
 
-#[derive(Clone, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug)]
 pub struct AdminArcadeVariantOption {
     pub id: &'static str,
     pub label: &'static str,
 }
 
-#[derive(Clone, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug)]
 pub struct AdminArcadeGameItem {
     pub id: &'static str,
     pub name: &'static str,
@@ -148,8 +143,7 @@ pub struct AdminArcadeGameItem {
     pub variant_stats: Vec<ArcadeVariantSummary>,
 }
 
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug)]
 pub struct AdminArcadeOverviewResponse {
     pub total_games: usize,
     pub enabled_games: usize,
@@ -158,35 +152,24 @@ pub struct AdminArcadeOverviewResponse {
     pub games: Vec<AdminArcadeGameItem>,
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug)]
 pub struct UpdateArcadeGameConfigInput {
     pub enabled: bool,
-    #[serde(default)]
     pub sort_order: Option<i32>,
-    #[serde(default)]
     pub guide_source: String,
 }
 
-#[derive(Debug, Deserialize, Default)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Default)]
 pub struct AdminArcadeScoresQuery {
-    #[serde(default)]
     pub game: Option<String>,
-    #[serde(default)]
     pub variant: Option<String>,
-    #[serde(default)]
     pub q: Option<String>,
-    #[serde(default)]
     pub sort: Option<String>,
-    #[serde(default)]
     pub page: Option<u64>,
-    #[serde(default, alias = "page_size")]
     pub page_size: Option<u64>,
 }
 
-#[derive(Clone, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug)]
 pub struct AdminArcadeScoreItem {
     pub id: Uuid,
     pub game: String,
@@ -204,8 +187,7 @@ pub struct AdminArcadeScoreItem {
     pub rank: u64,
 }
 
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug)]
 pub struct AdminArcadeScoresResponse {
     pub items: Vec<AdminArcadeScoreItem>,
     pub total: u64,
@@ -214,27 +196,22 @@ pub struct AdminArcadeScoresResponse {
     pub total_pages: u64,
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug)]
 pub struct BatchDeleteArcadeScoresInput {
     pub ids: Vec<Uuid>,
 }
 
-#[derive(Debug, Deserialize, Default)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Default)]
 pub struct ClearArcadeScoresInput {
-    #[serde(default)]
     pub variant: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug)]
 pub struct DeleteArcadeScoresResult {
     pub deleted: u64,
 }
 
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug)]
 pub struct ArcadeCatalogResponse {
     pub games: Vec<ArcadeGameCatalogItem>,
 }
@@ -290,8 +267,7 @@ pub fn format_score_thousands(score: i32) -> String {
     out
 }
 
-#[derive(Clone, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug)]
 pub struct ArcadeScoreEntry {
     pub id: Uuid,
     pub game: String,
@@ -326,8 +302,7 @@ impl ArcadeScoreEntry {
     }
 }
 
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug)]
 pub struct ArcadeLeaderboardResponse {
     pub game: String,
     pub variant: String,
@@ -337,28 +312,20 @@ pub struct ArcadeLeaderboardResponse {
     pub total_entries: u64,
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug)]
 pub struct SubmitArcadeScoreInput {
     pub nickname: String,
     pub score: i32,
-    #[serde(default)]
     pub variant: Option<String>,
-    #[serde(default, alias = "duration_ms")]
     pub duration_ms: Option<i32>,
-    #[serde(default)]
     pub meta: Option<serde_json::Value>,
-    #[serde(default, alias = "max_tile")]
     pub max_tile: Option<i32>,
-    #[serde(default)]
     pub moves: Option<i32>,
-    #[serde(default, alias = "board_size")]
     pub board_size: Option<i16>,
 }
 
 /// 单次成绩提交与该玩家历史最佳成绩的比对结果。
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScoreRecordStatus {
     /// 该昵称在此游戏/模式下首次上榜
     Created,
@@ -368,8 +335,7 @@ pub enum ScoreRecordStatus {
     KeptBest,
 }
 
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug)]
 pub struct SubmitArcadeScoreResponse {
     pub entry: ArcadeScoreEntry,
     pub leaderboard: Vec<ArcadeScoreEntry>,
@@ -1342,98 +1308,8 @@ mod tests {
     }
 
     #[test]
-    fn deserializes_camel_case_and_serializes_generic_dtos() {
-        let parsed: SubmitArcadeScoreInput = serde_json::from_value(serde_json::json!({
-            "nickname": "夜樱",
-            "score": 4096,
-            "variant": "8x8",
-            "durationMs": 55000,
-            "meta": { "maxTile": 256, "moves": 140 }
-        }))
-        .unwrap();
-        assert_eq!(parsed.variant.as_deref(), Some("8x8"));
-        assert_eq!(parsed.duration_ms, Some(55000));
-        assert!(validate_submission(GAME_2048, &parsed).is_ok());
-
-        let resp = ArcadeLeaderboardResponse {
-            game: GAME_2048.to_owned(),
-            variant: "8x8".to_owned(),
-            score_label: "得分",
-            score_unit: "分",
-            items: vec![ArcadeScoreEntry {
-                id: Uuid::nil(),
-                game: GAME_2048.to_owned(),
-                variant: "8x8".to_owned(),
-                nickname: "夜樱".to_owned(),
-                score: 4096,
-                duration_ms: Some(55000),
-                meta: serde_json::json!({ "maxTile": 256, "moves": 140 }),
-                max_tile: Some(256),
-                moves: Some(140),
-                board_size: Some(8),
-                created_at: chrono::Utc::now().fixed_offset(),
-                rank: 1,
-            }],
-            total_entries: 1,
-        };
-        let json = serde_json::to_value(&resp).unwrap();
-        assert_eq!(json["variant"], "8x8");
-        assert_eq!(json["scoreLabel"], "得分");
-        assert_eq!(json["totalEntries"], 1);
-        assert_eq!(json["items"][0]["durationMs"], 55000);
-        assert_eq!(json["items"][0]["meta"]["maxTile"], 256);
-        assert_eq!(json["items"][0]["maxTile"], 256);
-        assert_eq!(json["items"][0]["boardSize"], 8);
-        assert_eq!(json["items"][0]["rank"], 1);
-
+    fn champion_record_formats_display_title_and_target_url() {
         let now = chrono::Utc::now().fixed_offset();
-        let catalog = ArcadeCatalogResponse {
-            games: vec![ArcadeGameCatalogItem {
-                id: "2048",
-                name: "夜樱 2048",
-                subtitle: "8×8 扩展棋盘 · Z 键单步撤回",
-                tag: "益智",
-                default_variant: "8x8",
-                variants: &["8x8", "4x4"],
-                score_label: "得分",
-                score_unit: "分",
-                sort_order: 0,
-                guide_html: String::new(),
-                total_entries: 5,
-                top_score: Some(24860),
-                top_nickname: Some("Sakurine".to_owned()),
-                top_variant: Some("8x8"),
-                variant_stats: vec![
-                    ArcadeVariantSummary {
-                        variant: "8x8",
-                        label: "8×8",
-                        total_entries: 3,
-                        top_score: Some(24860),
-                        top_nickname: Some("Sakurine".to_owned()),
-                        top_created_at: Some(now),
-                    },
-                    ArcadeVariantSummary {
-                        variant: "4x4",
-                        label: "4×4",
-                        total_entries: 2,
-                        top_score: Some(12400),
-                        top_nickname: Some("夜樱".to_owned()),
-                        top_created_at: Some(now),
-                    },
-                ],
-            }],
-        };
-        let catalog_json = serde_json::to_value(&catalog).unwrap();
-        assert_eq!(catalog_json["games"][0]["defaultVariant"], "8x8");
-        assert_eq!(catalog_json["games"][0]["scoreLabel"], "得分");
-        assert_eq!(catalog_json["games"][0]["totalEntries"], 5);
-        assert_eq!(catalog_json["games"][0]["topScore"], 24860);
-        assert_eq!(catalog_json["games"][0]["topNickname"], "Sakurine");
-        assert_eq!(catalog_json["games"][0]["topVariant"], "8x8");
-        assert_eq!(catalog_json["games"][0]["variantStats"][1]["variant"], "4x4");
-        assert_eq!(catalog_json["games"][0]["variantStats"][1]["label"], "4×4");
-        assert_eq!(catalog_json["games"][0]["variantStats"][1]["topScore"], 12400);
-
         let champ_4x4 = ArcadeChampionRecord {
             game_id: "2048",
             game_name: "夜樱 2048",
@@ -1471,39 +1347,6 @@ mod tests {
         assert_eq!(format_score_thousands(1000), "1,000");
         assert_eq!(format_score_thousands(12480), "12,480");
         assert_eq!(format_score_thousands(1234567), "1,234,567");
-    }
-
-    #[test]
-    fn serializes_submit_response_with_record_status_and_previous_best() {
-        let entry = ArcadeScoreEntry {
-            id: Uuid::nil(),
-            game: "2099".to_owned(),
-            variant: "endless".to_owned(),
-            nickname: "999".to_owned(),
-            score: 85_159,
-            duration_ms: Some(420_000),
-            meta: serde_json::json!({ "wave": 20, "kills": 744, "weapon": "arc" }),
-            max_tile: None,
-            moves: None,
-            board_size: None,
-            created_at: Utc::now().fixed_offset(),
-            rank: 1,
-        };
-        let improved = SubmitArcadeScoreResponse {
-            entry: entry.clone(),
-            leaderboard: vec![entry],
-            total_entries: 1,
-            record_status: ScoreRecordStatus::Improved,
-            previous_best_score: Some(84_037),
-        };
-        let json = serde_json::to_value(&improved).unwrap();
-        assert_eq!(json["recordStatus"], "improved");
-        assert_eq!(json["previousBestScore"], 84_037);
-        assert_eq!(json["totalEntries"], 1);
-        assert_eq!(
-            serde_json::to_value(ScoreRecordStatus::KeptBest).unwrap(),
-            "kept_best"
-        );
     }
 
     #[test]

@@ -3,7 +3,6 @@
 use std::collections::HashSet;
 
 use chrono::{DateTime, FixedOffset};
-use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::domain::{
@@ -14,8 +13,7 @@ use crate::domain::{
 pub const DEFAULT_HERO_TITLE: &str = "欢迎来看恋的博客";
 pub const DEFAULT_HERO_TITLE_ACCENT: &str = "恋";
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SiteSettingsInput {
     pub site_title: String,
     pub site_description: Option<String>,
@@ -30,16 +28,13 @@ pub struct SiteSettingsInput {
     pub social_links: Vec<SocialLink>,
 }
 
-#[derive(Clone, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SiteSettings {
-    #[serde(flatten)]
     pub fields: SiteSettingsInput,
     pub updated_at: DateTime<FixedOffset>,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SocialLink {
     pub label: String,
     pub url: String,
@@ -47,15 +42,12 @@ pub struct SocialLink {
 
 /// 首屏背景项：纯媒体 id（居中）或带焦点位置（"50% 30%"）的对象；
 /// 焦点项可再带 size（background-size "w% h%"，滚轮局部放大），缺省为 cover。
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(untagged)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HeroBackground {
     Id(Uuid),
     Focal {
-        #[serde(rename = "mediaId")]
         media_id: Uuid,
         position: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         size: Option<String>,
     },
 }
@@ -166,23 +158,30 @@ mod tests {
     use super::*;
 
     fn sample() -> SiteSettingsInput {
-        serde_json::from_value(serde_json::json!({
-            "siteTitle": "YukiLog",
-            "siteDescription": "A blog",
-            "ownerName": "Sakurine",
-            "avatarMediaId": null,
-            "avatarExternalUrl": null,
-            "mastheadMediaId": null,
-            "heroBackgroundMediaIds": ["b8f4d9e2-9c1a-4e3b-8f2d-5a6c7d8e9f01"],
-            "heroTitle": "欢迎来看恋的博客",
-            "heroTitleAccent": "恋",
-            "heroQuote": "夜色温柔，慢慢写。",
-            "socialLinks": [
-                {"label": "GitHub", "url": "https://github.com/example"},
-                {"label": "Mail", "url": "mailto:hello@example.com"}
-            ]
-        }))
-        .unwrap()
+        SiteSettingsInput {
+            site_title: "YukiLog".into(),
+            site_description: Some("A blog".into()),
+            owner_name: "Sakurine".into(),
+            avatar_media_id: None,
+            avatar_external_url: None,
+            masthead_media_id: None,
+            hero_background_media_ids: vec![HeroBackground::Id(
+                Uuid::parse_str("b8f4d9e2-9c1a-4e3b-8f2d-5a6c7d8e9f01").unwrap(),
+            )],
+            hero_title: "欢迎来看恋的博客".into(),
+            hero_title_accent: "恋".into(),
+            hero_quote: Some("夜色温柔，慢慢写。".into()),
+            social_links: vec![
+                SocialLink {
+                    label: "GitHub".into(),
+                    url: "https://github.com/example".into(),
+                },
+                SocialLink {
+                    label: "Mail".into(),
+                    url: "mailto:hello@example.com".into(),
+                },
+            ],
+        }
     }
 
     #[test]

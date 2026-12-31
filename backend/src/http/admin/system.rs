@@ -6,14 +6,18 @@ use axum_extra::extract::cookie::CookieJar;
 use crate::{
     AppState,
     error::AppError,
-    http::{admin::notify_content, guard},
-    service::system::{self, AlertThresholdsDto, SystemAlertCheckResult, SystemStatusDto},
+    http::{
+        admin::notify_content,
+        dto::system::{AlertThresholdsDto, SystemAlertCheckResponse, SystemStatusResponse},
+        guard,
+    },
+    service::system,
 };
 
 pub async fn get_status(
     State(state): State<AppState>,
     jar: CookieJar,
-) -> Result<Json<SystemStatusDto>, AppError> {
+) -> Result<Json<SystemStatusResponse>, AppError> {
     guard::authorize_read(&state, &jar).await?;
     Ok(Json(
         system::snapshot(
@@ -22,7 +26,8 @@ pub async fn get_status(
             &state.traffic,
             state.started_at(),
         )
-        .await?,
+        .await?
+        .into(),
     ))
 }
 
@@ -30,7 +35,7 @@ pub async fn check_alerts(
     State(state): State<AppState>,
     headers: HeaderMap,
     jar: CookieJar,
-) -> Result<Json<SystemAlertCheckResult>, AppError> {
+) -> Result<Json<SystemAlertCheckResponse>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
     let report = system::check_and_notify(
         &state.db,
@@ -40,7 +45,7 @@ pub async fn check_alerts(
         &state.events,
     )
     .await?;
-    Ok(Json(report))
+    Ok(Json(report.into()))
 }
 
 pub async fn put_thresholds(
@@ -50,7 +55,7 @@ pub async fn put_thresholds(
     Json(input): Json<AlertThresholdsDto>,
 ) -> Result<Json<AlertThresholdsDto>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    let saved = system::update_thresholds(&state.db, input).await?;
+    let saved = system::update_thresholds(&state.db, input.into()).await?;
     notify_content(&state, "system");
-    Ok(Json(saved))
+    Ok(Json(saved.into()))
 }

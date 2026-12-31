@@ -4,10 +4,7 @@
 //! - 标量字段：`title`、`slug`、`summary`、`category`、`series`（支持无引号、单/双引号值）
 //! - 标签列表：`tags: [rust, 随笔]`、YAML 多行 `- rust` 列表或单值形式
 
-use serde::Serialize;
-
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FrontMatter {
     pub title: Option<String>,
     pub slug: Option<String>,

@@ -11,28 +11,39 @@ use uuid::Uuid;
 use crate::{
     AppState,
     error::AppError,
-    http::{admin::notify_content, guard},
-    service::series::{self, ChapterGroup, SeriesChaptersWrite, SeriesDto, SeriesWrite},
+    http::{
+        admin::notify_content,
+        dto::series::{
+            ChapterGroupDto, SeriesChaptersWriteRequest, SeriesResponse, SeriesWriteRequest,
+        },
+        guard,
+    },
+    service::series,
 };
 
 pub async fn list_series(
     State(state): State<AppState>,
     jar: CookieJar,
-) -> Result<Json<Vec<SeriesDto>>, AppError> {
+) -> Result<Json<Vec<SeriesResponse>>, AppError> {
     guard::authorize_read(&state, &jar).await?;
-    Ok(Json(series::list_all(&state.db).await?))
+    let items = series::list_all(&state.db)
+        .await?
+        .into_iter()
+        .map(SeriesResponse::from)
+        .collect();
+    Ok(Json(items))
 }
 
 pub async fn create_series(
     State(state): State<AppState>,
     headers: HeaderMap,
     jar: CookieJar,
-    Json(input): Json<SeriesWrite>,
-) -> Result<Json<SeriesDto>, AppError> {
+    Json(input): Json<SeriesWriteRequest>,
+) -> Result<Json<SeriesResponse>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    let created = series::create(&state.db, input).await?;
+    let created = series::create(&state.db, input.into()).await?;
     notify_content(&state, "series");
-    Ok(Json(created))
+    Ok(Json(created.into()))
 }
 
 pub async fn update_series(
@@ -40,12 +51,12 @@ pub async fn update_series(
     Path(id): Path<Uuid>,
     headers: HeaderMap,
     jar: CookieJar,
-    Json(input): Json<SeriesWrite>,
-) -> Result<Json<SeriesDto>, AppError> {
+    Json(input): Json<SeriesWriteRequest>,
+) -> Result<Json<SeriesResponse>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    let updated = series::update(&state.db, id, input).await?;
+    let updated = series::update(&state.db, id, input.into()).await?;
     notify_content(&state, "series");
-    Ok(Json(updated))
+    Ok(Json(updated.into()))
 }
 
 pub async fn delete_series(
@@ -64,9 +75,14 @@ pub async fn series_outline(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
     jar: CookieJar,
-) -> Result<Json<Vec<ChapterGroup>>, AppError> {
+) -> Result<Json<Vec<ChapterGroupDto>>, AppError> {
     guard::authorize_read(&state, &jar).await?;
-    Ok(Json(series::get_outline(&state.db, id).await?))
+    let groups = series::get_outline(&state.db, id)
+        .await?
+        .into_iter()
+        .map(ChapterGroupDto::from)
+        .collect();
+    Ok(Json(groups))
 }
 
 pub async fn update_series_chapters(
@@ -74,10 +90,10 @@ pub async fn update_series_chapters(
     Path(id): Path<Uuid>,
     headers: HeaderMap,
     jar: CookieJar,
-    Json(input): Json<SeriesChaptersWrite>,
-) -> Result<Json<SeriesDto>, AppError> {
+    Json(input): Json<SeriesChaptersWriteRequest>,
+) -> Result<Json<SeriesResponse>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    let updated = series::replace_chapters(&state.db, id, input).await?;
+    let updated = series::replace_chapters(&state.db, id, input.into()).await?;
     notify_content(&state, "series");
-    Ok(Json(updated))
+    Ok(Json(updated.into()))
 }

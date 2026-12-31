@@ -1,5 +1,4 @@
 use chrono::{DateTime, FixedOffset, Utc};
-use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::ServiceError;
@@ -11,30 +10,23 @@ use crate::{
     service::{ensure_image_media, normalize_optional_text},
 };
 
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug)]
 pub struct ArticleWrite {
     pub category_id: Uuid,
-    #[serde(alias = "coverMediaId")]
     pub cover_media_id: Option<Uuid>,
     pub title: String,
     pub slug: String,
     pub summary: Option<String>,
     pub body_markdown: String,
     pub allow_comments: bool,
-    #[serde(default)]
     pub tag_ids: Vec<Uuid>,
-    #[serde(default, alias = "seriesId")]
     pub series_id: Option<Uuid>,
-    #[serde(default, alias = "seriesOrder")]
     pub series_order: Option<i32>,
-    #[serde(default, alias = "seriesTitle")]
     pub series_title: Option<String>,
-    #[serde(default, alias = "publishedAt")]
     pub published_at: Option<DateTime<FixedOffset>>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug)]
 pub struct ArticleDto {
     pub id: Uuid,
     pub category_id: Uuid,
@@ -59,15 +51,9 @@ pub struct ArticleDto {
     pub tag_ids: Vec<Uuid>,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default)]
 pub struct PublishWrite {
-    #[serde(default, alias = "publishedAt")]
     pub published_at: Option<DateTime<FixedOffset>>,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct FeaturedWrite {
-    pub featured: bool,
 }
 
 pub async fn list_all(db: &Db) -> Result<Vec<ArticleDto>, ServiceError> {
@@ -360,100 +346,6 @@ mod tests {
             ),
             future
         );
-    }
-
-    #[test]
-    fn article_write_accepts_snake_and_camel_cover_keys() {
-        let cat = Uuid::from_u128(1);
-        let cover = Uuid::from_u128(2);
-        let snake: ArticleWrite = serde_json::from_value(serde_json::json!({
-            "category_id": cat,
-            "cover_media_id": cover,
-            "title": "标题",
-            "slug": "slug",
-            "summary": null,
-            "body_markdown": "正文",
-            "allow_comments": true
-        }))
-        .unwrap();
-        assert_eq!(snake.cover_media_id, Some(cover));
-
-        let camel: ArticleWrite = serde_json::from_value(serde_json::json!({
-            "category_id": cat,
-            "coverMediaId": cover,
-            "title": "标题",
-            "slug": "slug",
-            "summary": null,
-            "body_markdown": "正文",
-            "allow_comments": true
-        }))
-        .unwrap();
-        assert_eq!(camel.cover_media_id, Some(cover));
-    }
-
-    #[test]
-    fn article_write_rejects_unknown_fields() {
-        let bad = serde_json::json!({
-            "category_id": Uuid::from_u128(1),
-            "title": "标题",
-            "slug": "slug",
-            "summary": null,
-            "body_markdown": "正文",
-            "allow_comments": true,
-            "typo_field": 1
-        });
-        assert!(serde_json::from_value::<ArticleWrite>(bad).is_err());
-    }
-
-    #[test]
-    fn article_write_accepts_series_membership_fields() {
-        let series_id = Uuid::from_u128(10);
-        let item: ArticleWrite = serde_json::from_value(serde_json::json!({
-            "category_id": Uuid::from_u128(1),
-            "cover_media_id": null,
-            "title": "标题",
-            "slug": "slug",
-            "summary": null,
-            "body_markdown": "正文",
-            "allow_comments": true,
-            "seriesId": series_id,
-            "seriesOrder": 0,
-            "seriesTitle": "序章"
-        }))
-        .unwrap();
-        assert_eq!(item.series_id, Some(series_id));
-        assert_eq!(item.series_order, Some(0));
-        assert_eq!(item.series_title.as_deref(), Some("序章"));
-    }
-
-    #[test]
-    fn article_write_accepts_snake_and_camel_published_at() {
-        let ts = DateTime::parse_from_rfc3339("2026-09-15T10:30:00+08:00").unwrap();
-        let snake: ArticleWrite = serde_json::from_value(serde_json::json!({
-            "category_id": Uuid::from_u128(1),
-            "cover_media_id": null,
-            "title": "标题",
-            "slug": "slug",
-            "summary": null,
-            "body_markdown": "正文",
-            "allow_comments": true,
-            "published_at": "2026-09-15T10:30:00+08:00"
-        }))
-        .unwrap();
-        assert_eq!(snake.published_at, Some(ts));
-
-        let camel: ArticleWrite = serde_json::from_value(serde_json::json!({
-            "category_id": Uuid::from_u128(1),
-            "cover_media_id": null,
-            "title": "标题",
-            "slug": "slug",
-            "summary": null,
-            "body_markdown": "正文",
-            "allow_comments": true,
-            "publishedAt": "2026-09-15T10:30:00+08:00"
-        }))
-        .unwrap();
-        assert_eq!(camel.published_at, Some(ts));
     }
 
     #[test]

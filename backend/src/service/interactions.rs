@@ -1,7 +1,6 @@
 //! 访客互动业务服务：评论、浏览计数、文章/动态点赞与友链申请。
 
 use chrono::{DateTime, FixedOffset, Utc};
-use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -27,11 +26,9 @@ use crate::{
     },
 };
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug)]
 pub struct CommentWrite {
-    #[serde(default)]
     pub parent_id: Option<Uuid>,
-    #[serde(default)]
     pub reply_to_comment_id: Option<Uuid>,
     pub display_name: String,
     pub email: Option<String>,
@@ -39,7 +36,7 @@ pub struct CommentWrite {
     pub content: String,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug)]
 pub struct PublicCommentDto {
     pub id: Uuid,
     pub parent_id: Option<Uuid>,
@@ -48,25 +45,23 @@ pub struct PublicCommentDto {
     pub display_name: String,
     pub email: Option<String>,
     pub avatar_url: String,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub avatar_fallbacks: Vec<String>,
     pub is_owner: bool,
     pub agent_label: String,
     pub website: Option<String>,
     pub content: String,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub images: Vec<CommentImageDto>,
     pub created_at: DateTime<FixedOffset>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug)]
 pub struct SubmittedCommentDto {
     pub id: Uuid,
     pub status: &'static str,
     pub is_owner: bool,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug)]
 pub struct FriendLinkApplication {
     pub name: String,
     pub url: String,
@@ -75,14 +70,14 @@ pub struct FriendLinkApplication {
     pub avatar_url: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug)]
 pub struct MetricsDto {
     pub view_count: i64,
     pub like_count: i64,
     pub liked: bool,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug)]
 pub struct DynamicMetricsDto {
     pub like_count: i64,
     pub liked: bool,

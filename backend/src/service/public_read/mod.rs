@@ -1,8 +1,8 @@
-//! 公开站只读数据聚合 Service：零 HTTP 依赖，按域拆分为 `dto` / `site` / `articles` / `series` / `dynamics` / `search` / `ssr`。
+//! 公开站只读数据聚合 Service：零 HTTP 依赖，按域拆分为 `models` / `site` / `articles` / `series` / `dynamics` / `search` / `ssr`。
 
 mod articles;
-mod dto;
 mod dynamics;
+mod models;
 mod search;
 mod series;
 mod site;
@@ -17,8 +17,8 @@ use crate::{
 };
 
 pub use articles::{article_comments, article_detail, articles};
-pub use dto::*;
 pub use dynamics::{dynamic_comments, dynamic_list};
+pub use models::*;
 pub use search::{search, search_facets};
 pub use series::{series_detail, series_list};
 pub use site::{SiteStats, avatar_bytes, friends, pulse, site, viewer};
@@ -135,20 +135,5 @@ mod tests {
         let error = require(missing).unwrap_err();
         assert!(matches!(error, ServiceError::NotFound));
         assert_eq!(require(Some(1_u8)).unwrap(), 1);
-    }
-
-    #[test]
-    fn friend_item_serializes_is_special_bond_as_camel_case() {
-        let item = FriendItem {
-            name: "Alice".into(),
-            url: "https://alice.example".into(),
-            description: "示例同行者".into(),
-            avatar_url: "https://alice.example/favicon.ico".into(),
-            host: "alice.example".into(),
-            is_special_bond: true,
-        };
-        let value = serde_json::to_value(&item).unwrap();
-        assert_eq!(value["isSpecialBond"], serde_json::Value::Bool(true));
-        assert!(value.get("is_special_bond").is_none());
     }
 }

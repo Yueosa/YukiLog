@@ -1,5 +1,4 @@
 use chrono::{DateTime, Duration, FixedOffset, Timelike, Utc};
-use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 /// 管理员汇总邮件对齐时区（东八区 UTC+8）与每日汇总触发时刻（每日 21:00）。
@@ -43,7 +42,7 @@ pub struct NewNotification {
     pub target_url: String,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug)]
 pub struct NotificationDto {
     pub id: Uuid,
     pub kind: String,
@@ -64,23 +63,18 @@ pub struct NotificationDto {
     pub updated_at: DateTime<FixedOffset>,
 }
 
-fn default_true() -> bool {
-    true
-}
-
-#[derive(Debug, Deserialize)]
+#[derive(Debug)]
 pub struct NotificationSettingsWrite {
     pub notification_email: Option<String>,
     pub email_notifications_enabled: bool,
     pub notify_on_comments: bool,
     pub notify_on_friend_links: bool,
     pub notify_on_likes: bool,
-    #[serde(default = "default_true")]
     pub notify_on_system_alerts: bool,
     pub notification_frequency: String,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug)]
 pub struct NotificationSettingsDto {
     pub notification_email: Option<String>,
     pub email_notifications_enabled: bool,

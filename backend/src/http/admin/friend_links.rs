@@ -11,34 +11,40 @@ use uuid::Uuid;
 use crate::{
     AppState,
     error::AppError,
-    http::{admin::notify_content, guard},
-    ops::events::AdminEvent,
-    service::{
-        friend_health,
-        friend_links::{
-            self, FriendLinkDto, FriendLinkWrite, RejectFriendInput, RejectFriendResult,
+    http::{
+        admin::notify_content,
+        dto::friend_links::{
+            FriendLinkResponse, FriendLinkWriteRequest, RejectFriendRequest, RejectFriendResponse,
         },
+        guard,
     },
+    ops::events::AdminEvent,
+    service::{friend_health, friend_links},
 };
 
 pub async fn list_friend_links(
     State(state): State<AppState>,
     jar: CookieJar,
-) -> Result<Json<Vec<FriendLinkDto>>, AppError> {
+) -> Result<Json<Vec<FriendLinkResponse>>, AppError> {
     guard::authorize_read(&state, &jar).await?;
-    Ok(Json(friend_links::list_all(&state.db).await?))
+    let items = friend_links::list_all(&state.db)
+        .await?
+        .into_iter()
+        .map(FriendLinkResponse::from)
+        .collect();
+    Ok(Json(items))
 }
 
 pub async fn create_friend_link(
     State(state): State<AppState>,
     headers: HeaderMap,
     jar: CookieJar,
-    Json(input): Json<FriendLinkWrite>,
-) -> Result<Json<FriendLinkDto>, AppError> {
+    Json(input): Json<FriendLinkWriteRequest>,
+) -> Result<Json<FriendLinkResponse>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    let created = friend_links::create(&state.db, input).await?;
+    let created = friend_links::create(&state.db, input.into()).await?;
     notify_content(&state, "friends");
-    Ok(Json(created))
+    Ok(Json(created.into()))
 }
 
 pub async fn update_friend_link(
@@ -46,12 +52,12 @@ pub async fn update_friend_link(
     Path(id): Path<Uuid>,
     headers: HeaderMap,
     jar: CookieJar,
-    Json(input): Json<FriendLinkWrite>,
-) -> Result<Json<FriendLinkDto>, AppError> {
+    Json(input): Json<FriendLinkWriteRequest>,
+) -> Result<Json<FriendLinkResponse>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    let updated = friend_links::update(&state.db, id, input).await?;
+    let updated = friend_links::update(&state.db, id, input.into()).await?;
     notify_content(&state, "friends");
-    Ok(Json(updated))
+    Ok(Json(updated.into()))
 }
 
 pub async fn delete_friend_link(
@@ -71,11 +77,11 @@ pub async fn check_friend_link(
     Path(id): Path<Uuid>,
     headers: HeaderMap,
     jar: CookieJar,
-) -> Result<Json<FriendLinkDto>, AppError> {
+) -> Result<Json<FriendLinkResponse>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
     let checked = friend_health::probe_one(&state.db, id).await?;
     state.events.publish(AdminEvent::friend_health());
-    Ok(Json(checked))
+    Ok(Json(checked.into()))
 }
 
 pub async fn reject_friend_link(
@@ -83,15 +89,15 @@ pub async fn reject_friend_link(
     Path(id): Path<Uuid>,
     headers: HeaderMap,
     jar: CookieJar,
-    input: Option<Json<RejectFriendInput>>,
-) -> Result<Json<RejectFriendResult>, AppError> {
+    input: Option<Json<RejectFriendRequest>>,
+) -> Result<Json<RejectFriendResponse>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
     let result = friend_links::reject(
         &state.db,
         id,
-        input.map(|Json(v)| v).unwrap_or_default(),
+        input.map(|Json(v)| v.into()).unwrap_or_default(),
     )
     .await?;
     notify_content(&state, "friends");
-    Ok(Json(result))
+    Ok(Json(result.into()))
 }

@@ -1,6 +1,7 @@
 //! 统一 HTTP 入口层：集中管理路由装配、认证/CSRF 守卫、限流与所有公开/管理端 Handler。
 
 pub mod admin;
+pub mod dto;
 pub mod guard;
 pub mod health;
 pub mod public;

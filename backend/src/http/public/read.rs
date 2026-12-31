@@ -13,58 +13,28 @@ use axum::{
 };
 use axum_extra::extract::cookie::CookieJar;
 use uuid::Uuid;
-use serde::Deserialize;
 
 use crate::{
     AppState,
     error::AppError,
-    http::{guard, rate_limit::client_ip},
-    service::public_read::{
-        self, ArticleDetailResponse, ArticleListResponse, CommentListResponse,
-        DynamicListResponse, FriendListResponse, PublicSiteResponse, PublicViewerResponse,
-        PulseResponse, SearchFacetsResponse, SearchQueryInput, SearchResponse,
-        SeriesDetailResponse, SeriesListResponse,
+    http::{
+        dto::public_read::{
+            ArticleDetailResponse, ArticleListParams, ArticleListResponse, CommentListResponse,
+            DynamicListParams, DynamicListResponse, FriendListResponse, PublicSiteResponse,
+            PublicViewerResponse, PulseResponse, SearchFacetsResponse, SearchParams,
+            SearchResponse, SeriesDetailResponse, SeriesListResponse,
+        },
+        guard,
+        rate_limit::client_ip,
     },
+    service::public_read::{self, SearchQueryInput},
 };
 
 const LIST_COOLDOWN: Duration = Duration::from_millis(300);
 const SEARCH_COOLDOWN: Duration = Duration::from_millis(250);
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ArticleListParams {
-    sort: Option<String>,
-    category: Option<String>,
-    tag: Option<String>,
-    page: Option<u64>,
-    page_size: Option<u64>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DynamicListParams {
-    page: Option<u64>,
-    page_size: Option<u64>,
-    focus: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SearchParams {
-    q: Option<String>,
-    scope: Option<String>,
-    sort: Option<String>,
-    category: Option<String>,
-    tag: Option<String>,
-    series: Option<String>,
-    from: Option<String>,
-    to: Option<String>,
-    page: Option<u64>,
-    page_size: Option<u64>,
-}
-
 pub async fn site(State(state): State<AppState>) -> Result<Json<PublicSiteResponse>, AppError> {
-    Ok(Json(public_read::site(&state.db).await?))
+    Ok(Json(public_read::site(&state.db).await?.into()))
 }
 
 /// 公开站访客身份探测：静默校验管理员会话 Cookie，未登录永远返回 HTTP 200 `{ isOwner: false, ... }`（绝不返回 401）。
@@ -82,7 +52,7 @@ pub async fn viewer(
         state.auth.public_origin(),
     )
     .await?;
-    Ok((cache, Json(profile)))
+    Ok((cache, Json(profile.into())))
 }
 
 pub async fn avatar(State(state): State<AppState>) -> Result<Response, AppError> {
@@ -116,7 +86,8 @@ pub async fn articles(
             params.page,
             params.page_size,
         )
-        .await?,
+        .await?
+        .into(),
     ))
 }
 
@@ -125,14 +96,14 @@ pub async fn article_detail(
     Path(slug): Path<String>,
 ) -> Result<Json<ArticleDetailResponse>, AppError> {
     Ok(Json(
-        public_read::article_detail(&state.db, &slug).await?,
+        public_read::article_detail(&state.db, &slug).await?.into(),
     ))
 }
 
 pub async fn series_list(
     State(state): State<AppState>,
 ) -> Result<Json<SeriesListResponse>, AppError> {
-    Ok(Json(public_read::series_list(&state.db).await?))
+    Ok(Json(public_read::series_list(&state.db).await?.into()))
 }
 
 pub async fn series_detail(
@@ -140,7 +111,7 @@ pub async fn series_detail(
     Path(slug): Path<String>,
 ) -> Result<Json<SeriesDetailResponse>, AppError> {
     Ok(Json(
-        public_read::series_detail(&state.db, &slug).await?,
+        public_read::series_detail(&state.db, &slug).await?.into(),
     ))
 }
 
@@ -149,7 +120,9 @@ pub async fn article_comments(
     Path(slug): Path<String>,
 ) -> Result<Json<CommentListResponse>, AppError> {
     Ok(Json(
-        public_read::article_comments(&state.db, &slug).await?,
+        public_read::article_comments(&state.db, &slug)
+            .await?
+            .into(),
     ))
 }
 
@@ -167,7 +140,8 @@ pub async fn dynamic_list(
             params.page_size,
             params.focus.as_deref(),
         )
-        .await?,
+        .await?
+        .into(),
     ))
 }
 
@@ -176,12 +150,12 @@ pub async fn dynamic_comments(
     Path(id): Path<Uuid>,
 ) -> Result<Json<CommentListResponse>, AppError> {
     Ok(Json(
-        public_read::dynamic_comments(&state.db, id).await?,
+        public_read::dynamic_comments(&state.db, id).await?.into(),
     ))
 }
 
 pub async fn friends(State(state): State<AppState>) -> Result<Json<FriendListResponse>, AppError> {
-    Ok(Json(public_read::friends(&state.db).await?))
+    Ok(Json(public_read::friends(&state.db).await?.into()))
 }
 
 pub async fn pulse(
@@ -190,13 +164,13 @@ pub async fn pulse(
     headers: HeaderMap,
 ) -> Result<Json<PulseResponse>, AppError> {
     rate_limit(&state, &headers, peer, "public-pulse", LIST_COOLDOWN).await?;
-    Ok(Json(public_read::pulse(&state.db).await?))
+    Ok(Json(public_read::pulse(&state.db).await?.into()))
 }
 
 pub async fn search_facets(
     State(state): State<AppState>,
 ) -> Result<Json<SearchFacetsResponse>, AppError> {
-    Ok(Json(public_read::search_facets(&state.db).await?))
+    Ok(Json(public_read::search_facets(&state.db).await?.into()))
 }
 
 pub async fn search(
@@ -222,7 +196,8 @@ pub async fn search(
                 page_size: params.page_size,
             },
         )
-        .await?,
+        .await?
+        .into(),
     ))
 }
 

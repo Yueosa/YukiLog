@@ -6,8 +6,8 @@ use axum_extra::extract::cookie::CookieJar;
 use crate::{
     AppState,
     error::AppError,
-    http::guard,
-    service::overview::{self, OverviewResponse},
+    http::{dto::overview::OverviewResponse, guard},
+    service::overview,
 };
 
 pub async fn overview(
@@ -15,5 +15,5 @@ pub async fn overview(
     jar: CookieJar,
 ) -> Result<Json<OverviewResponse>, AppError> {
     let account_id = guard::authorize_read(&state, &jar).await?;
-    Ok(Json(overview::build(&state.db, account_id).await?))
+    Ok(Json(overview::build(&state.db, account_id).await?.into()))
 }

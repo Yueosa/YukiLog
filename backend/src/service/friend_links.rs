@@ -1,5 +1,4 @@
 use chrono::{DateTime, FixedOffset};
-use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::ServiceError;
@@ -11,11 +10,7 @@ use crate::{
     service::{normalize_optional_text, subscriptions},
 };
 
-fn default_true() -> bool {
-    true
-}
-
-#[derive(Debug, Deserialize)]
+#[derive(Debug)]
 pub struct FriendLinkWrite {
     pub avatar_media_id: Option<Uuid>,
     pub avatar_url: Option<String>,
@@ -23,12 +18,11 @@ pub struct FriendLinkWrite {
     pub url: String,
     pub description: Option<String>,
     pub is_visible: bool,
-    #[serde(default)]
     pub is_special_bond: bool,
     pub sort_order: i32,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug)]
 pub struct FriendLinkDto {
     pub id: Uuid,
     pub avatar_media_id: Option<Uuid>,
@@ -48,10 +42,9 @@ pub struct FriendLinkDto {
     pub auto_hidden: bool,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug)]
 pub struct RejectFriendInput {
     pub reason: Option<String>,
-    #[serde(default = "default_true")]
     pub send_email: bool,
 }
 
@@ -64,7 +57,7 @@ impl Default for RejectFriendInput {
     }
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug)]
 pub struct RejectFriendResult {
     pub deleted: bool,
     pub email_sent: bool,
@@ -265,41 +258,10 @@ mod tests {
     }
 
     #[test]
-    fn friend_link_write_defaults_special_bond_to_false() {
-        let parsed: FriendLinkWrite = serde_json::from_value(serde_json::json!({
-            "name": "Alice",
-            "url": "https://alice.example",
-            "is_visible": true,
-            "sort_order": 0
-        }))
-        .unwrap();
-        assert!(!parsed.is_special_bond);
-
-        let special: FriendLinkWrite = serde_json::from_value(serde_json::json!({
-            "name": "Alice",
-            "url": "https://alice.example",
-            "is_visible": true,
-            "is_special_bond": true,
-            "sort_order": 0
-        }))
-        .unwrap();
-        assert!(special.is_special_bond);
-    }
-
-    #[test]
-    fn reject_friend_input_defaults_send_email_to_true() {
+    fn reject_friend_input_default_sends_email() {
         let def = RejectFriendInput::default();
         assert!(def.send_email);
         assert!(def.reason.is_none());
-
-        let empty_json: RejectFriendInput = serde_json::from_str("{}").unwrap();
-        assert!(empty_json.send_email);
-        assert!(empty_json.reason.is_none());
-
-        let explicit_false: RejectFriendInput =
-            serde_json::from_str(r#"{"reason":" 暂不收录 ","send_email":false}"#).unwrap();
-        assert!(!explicit_false.send_email);
-        assert_eq!(explicit_false.reason.as_deref(), Some(" 暂不收录 "));
     }
 
     #[test]

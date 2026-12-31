@@ -2,7 +2,6 @@
 
 use std::{collections::HashMap, io::ErrorKind, path::PathBuf};
 
-use serde::Serialize;
 use tokio::fs;
 use uuid::Uuid;
 
@@ -24,7 +23,7 @@ use crate::{
 
 const MAX_SIMILAR_RESULTS: usize = 5;
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug)]
 pub struct SimilarPeerRef {
     pub id: Uuid,
     pub distance: u32,
@@ -32,14 +31,14 @@ pub struct SimilarPeerRef {
     pub refine_level: i16,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug)]
 pub struct DuplicateReviewDto {
     pub media_a_id: Uuid,
     pub media_b_id: Uuid,
     pub decision: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug)]
 pub struct MediaDto {
     pub id: Uuid,
     pub url: String,
@@ -52,28 +51,22 @@ pub struct MediaDto {
     pub height: Option<i32>,
     pub origin: String,
     pub source_url: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub perceptual_hash: Option<String>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub similar_peers: Vec<SimilarPeerRef>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub confirmed_peers: Vec<Uuid>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug)]
 pub struct SimilarMediaDto {
-    #[serde(flatten)]
     pub media: MediaDto,
     pub distance: u32,
     pub similarity: u8,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug)]
 pub struct MediaUploadDto {
-    #[serde(flatten)]
     pub media: MediaDto,
     pub duplicated: bool,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub similar_media: Vec<SimilarMediaDto>,
 }
 
@@ -110,14 +103,14 @@ pub struct StagedMedia {
     pub source_url: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug)]
 pub struct ExternalRefUsage {
     pub kind: &'static str,
     pub id: Uuid,
     pub label: String,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug)]
 pub struct ExternalRefDto {
     pub url: String,
     pub usages: Vec<ExternalRefUsage>,

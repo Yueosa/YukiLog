@@ -5,7 +5,6 @@ use chrono::{DateTime, FixedOffset, Utc};
 use hmac::{Hmac, Mac};
 use lettre::message::Mailbox;
 use rand::{RngCore, rngs::OsRng};
-use serde::Serialize;
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 use uuid::Uuid;
@@ -34,7 +33,7 @@ pub enum TokenPurpose {
     Unsubscribe = 2,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug)]
 pub struct AdminSubscriberDto {
     pub id: Uuid,
     pub email: String,
@@ -50,7 +49,7 @@ pub struct AdminSubscriberDto {
     pub has_pending_change: bool,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug)]
 pub struct AdminDeliveryDto {
     pub id: Uuid,
     pub dispatch_id: Option<Uuid>,

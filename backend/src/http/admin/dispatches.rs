@@ -7,39 +7,32 @@ use axum::{
 };
 use axum_extra::extract::cookie::CookieJar;
 use uuid::Uuid;
-use serde::Deserialize;
 
 use crate::{
     AppState,
     error::AppError,
-    http::guard,
-    ops::events::AdminEvent,
-    service::dispatch::{
-        self as dispatch_service, AdminDeliveryDetailDto, CreateDispatchInput, DispatchBatchDto,
-        DispatchListQuery, DispatchListResponse, DispatchPreviewDto, DispatchTargetType,
-        RetryDispatchBatchDto,
+    http::{
+        dto::dispatches::{
+            AdminDeliveryDetailResponse, BatchDeliveriesQuery, CreateDispatchRequest,
+            DispatchBatchResponse, DispatchListQueryRequest, DispatchListResponse,
+            DispatchPreviewQuery, DispatchPreviewResponse, RetryDispatchBatchResponse,
+        },
+        guard,
     },
+    ops::events::AdminEvent,
+    service::dispatch as dispatch_service,
 };
-
-#[derive(Debug, Deserialize)]
-pub struct DispatchPreviewQuery {
-    pub target_type: DispatchTargetType,
-    pub target_id: Uuid,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct BatchDeliveriesQuery {
-    pub batch_key: String,
-}
 
 pub async fn list_dispatches(
     State(state): State<AppState>,
     jar: CookieJar,
-    Query(query): Query<DispatchListQuery>,
+    Query(query): Query<DispatchListQueryRequest>,
 ) -> Result<Json<DispatchListResponse>, AppError> {
     guard::authorize_read(&state, &jar).await?;
     Ok(Json(
-        dispatch_service::list_dispatches(&state.db, query).await?,
+        dispatch_service::list_dispatches(&state.db, query.into())
+            .await?
+            .into(),
     ))
 }
 
@@ -47,23 +40,24 @@ pub async fn create_dispatch(
     State(state): State<AppState>,
     headers: HeaderMap,
     jar: CookieJar,
-    Json(input): Json<CreateDispatchInput>,
-) -> Result<Json<DispatchBatchDto>, AppError> {
+    Json(input): Json<CreateDispatchRequest>,
+) -> Result<Json<DispatchBatchResponse>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    let batch = dispatch_service::enqueue_manual_update(&state.db, input).await?;
+    let batch = dispatch_service::enqueue_manual_update(&state.db, input.into()).await?;
     state.events.publish(AdminEvent::subscriber_changed());
-    Ok(Json(batch))
+    Ok(Json(batch.into()))
 }
 
 pub async fn preview_dispatch(
     State(state): State<AppState>,
     jar: CookieJar,
     Query(query): Query<DispatchPreviewQuery>,
-) -> Result<Json<DispatchPreviewDto>, AppError> {
+) -> Result<Json<DispatchPreviewResponse>, AppError> {
     guard::authorize_read(&state, &jar).await?;
     Ok(Json(
-        dispatch_service::preview_target(&state.db, query.target_type, query.target_id)
-            .await?,
+        dispatch_service::preview_target(&state.db, query.target_type.into(), query.target_id)
+            .await?
+            .into(),
     ))
 }
 
@@ -71,11 +65,14 @@ pub async fn list_batch_deliveries(
     State(state): State<AppState>,
     jar: CookieJar,
     Query(query): Query<BatchDeliveriesQuery>,
-) -> Result<Json<Vec<AdminDeliveryDetailDto>>, AppError> {
+) -> Result<Json<Vec<AdminDeliveryDetailResponse>>, AppError> {
     guard::authorize_read(&state, &jar).await?;
-    Ok(Json(
-        dispatch_service::list_batch_deliveries(&state.db, &query.batch_key).await?,
-    ))
+    let items = dispatch_service::list_batch_deliveries(&state.db, &query.batch_key)
+        .await?
+        .into_iter()
+        .map(AdminDeliveryDetailResponse::from)
+        .collect();
+    Ok(Json(items))
 }
 
 pub async fn send_now(
@@ -83,11 +80,11 @@ pub async fn send_now(
     Path(id): Path<Uuid>,
     headers: HeaderMap,
     jar: CookieJar,
-) -> Result<Json<DispatchBatchDto>, AppError> {
+) -> Result<Json<DispatchBatchResponse>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
     let batch = dispatch_service::send_now(&state.db, id).await?;
     state.events.publish(AdminEvent::subscriber_changed());
-    Ok(Json(batch))
+    Ok(Json(batch.into()))
 }
 
 pub async fn cancel_dispatch(
@@ -95,11 +92,11 @@ pub async fn cancel_dispatch(
     Path(id): Path<Uuid>,
     headers: HeaderMap,
     jar: CookieJar,
-) -> Result<Json<DispatchBatchDto>, AppError> {
+) -> Result<Json<DispatchBatchResponse>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
     let batch = dispatch_service::cancel_dispatch(&state.db, id).await?;
     state.events.publish(AdminEvent::subscriber_changed());
-    Ok(Json(batch))
+    Ok(Json(batch.into()))
 }
 
 pub async fn retry_failed(
@@ -107,9 +104,9 @@ pub async fn retry_failed(
     Path(id): Path<Uuid>,
     headers: HeaderMap,
     jar: CookieJar,
-) -> Result<Json<RetryDispatchBatchDto>, AppError> {
+) -> Result<Json<RetryDispatchBatchResponse>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
     let result = dispatch_service::retry_failed_dispatch(&state.db, id).await?;
     state.events.publish(AdminEvent::subscriber_changed());
-    Ok(Json(result))
+    Ok(Json(result.into()))
 }

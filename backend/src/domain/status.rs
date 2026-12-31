@@ -1,6 +1,5 @@
 //! 领域强类型枚举与状态机规则：统一约束文章、动态、评论、订阅、投递与通知状态，杜绝魔法字符串。
 
-use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 /// 邮件投递与管理员邮件通知的最大重试次数（达到该值且状态为 `failed` 即视为永久失败）。
@@ -13,8 +12,7 @@ pub struct InvalidEnumValue {
     pub value: String,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ContentStatus {
     Draft,
     Published,
@@ -44,8 +42,7 @@ impl TryFrom<&str> for ContentStatus {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CommentStatus {
     Pending,
     Visible,
@@ -87,8 +84,7 @@ impl TryFrom<&str> for CommentStatus {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SubscriberStatus {
     Pending,
     Active,
@@ -129,8 +125,7 @@ impl TryFrom<&str> for SubscriberStatus {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeliveryKind {
     ConfirmSubscription,
     ArticlePublished,
@@ -198,8 +193,7 @@ impl TryFrom<&str> for DeliveryKind {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DispatchChannel {
     Article,
     Series,
@@ -243,8 +237,7 @@ impl TryFrom<&str> for DispatchChannel {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DispatchAction {
     Created,
     Updated,
@@ -274,8 +267,7 @@ impl TryFrom<&str> for DispatchAction {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DispatchStatus {
     Pending,
     Dispatched,
@@ -308,8 +300,7 @@ impl TryFrom<&str> for DispatchStatus {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeliveryStatus {
     Pending,
     Sending,
@@ -368,8 +359,7 @@ impl TryFrom<&str> for DeliveryStatus {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotificationFrequency {
     Immediate,
     Hourly,
@@ -402,8 +392,7 @@ impl TryFrom<&str> for NotificationFrequency {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ArticleSort {
     Featured,
     Popular,
@@ -513,11 +502,6 @@ mod tests {
             assert_eq!(kind.as_str(), text);
             assert_eq!(DeliveryKind::try_from(text), Ok(kind));
             assert!(kind.is_content());
-            assert_eq!(serde_json::to_string(&kind).unwrap(), format!("\"{text}\""));
-            assert_eq!(
-                serde_json::from_str::<DeliveryKind>(&format!("\"{text}\"")).unwrap(),
-                kind
-            );
         }
 
         let non_content_kinds = [
@@ -542,14 +526,6 @@ mod tests {
         ] {
             assert_eq!(channel.as_str(), text);
             assert_eq!(DispatchChannel::try_from(text), Ok(channel));
-            assert_eq!(
-                serde_json::to_string(&channel).unwrap(),
-                format!("\"{text}\"")
-            );
-            assert_eq!(
-                serde_json::from_str::<DispatchChannel>(&format!("\"{text}\"")).unwrap(),
-                channel
-            );
         }
         assert!(DispatchChannel::try_from("comment").is_err());
 
@@ -559,14 +535,6 @@ mod tests {
         ] {
             assert_eq!(action.as_str(), text);
             assert_eq!(DispatchAction::try_from(text), Ok(action));
-            assert_eq!(
-                serde_json::to_string(&action).unwrap(),
-                format!("\"{text}\"")
-            );
-            assert_eq!(
-                serde_json::from_str::<DispatchAction>(&format!("\"{text}\"")).unwrap(),
-                action
-            );
         }
         assert!(DispatchAction::try_from("deleted").is_err());
 
@@ -577,14 +545,6 @@ mod tests {
         ] {
             assert_eq!(status.as_str(), text);
             assert_eq!(DispatchStatus::try_from(text), Ok(status));
-            assert_eq!(
-                serde_json::to_string(&status).unwrap(),
-                format!("\"{text}\"")
-            );
-            assert_eq!(
-                serde_json::from_str::<DispatchStatus>(&format!("\"{text}\"")).unwrap(),
-                status
-            );
         }
         assert!(DispatchStatus::try_from("sending").is_err());
 

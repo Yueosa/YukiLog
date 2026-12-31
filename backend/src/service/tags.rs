@@ -1,4 +1,3 @@
-use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::ServiceError;
@@ -7,32 +6,17 @@ use crate::{
     repo::{self, Db},
 };
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug)]
 pub struct TagWrite {
     pub name: String,
     pub slug: String,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug)]
 pub struct TagDto {
     pub id: Uuid,
     pub name: String,
     pub slug: String,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct MergeTagInput {
-    pub target_tag_id: Uuid,
-}
-
-#[derive(Debug, Serialize)]
-pub struct MergeTagResult {
-    pub moved_count: u64,
-}
-
-#[derive(Debug, Serialize)]
-pub struct CleanUnusedTagsResult {
-    pub deleted_count: u64,
 }
 
 impl From<tags::Model> for TagDto {

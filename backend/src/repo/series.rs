@@ -6,21 +6,19 @@ use sea_orm::{
     EntityTrait, IntoActiveModel, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, Set,
     Statement, prelude::Uuid,
 };
-use serde::{Deserialize, Serialize};
-
 use super::{Executor, RepoError, Tx};
 use crate::{
     domain::status::ContentStatus,
     entities::{articles, series},
 };
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug)]
 pub struct ChapterSection {
     pub article_id: Uuid,
     pub number: i32,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug)]
 pub struct ChapterGroup {
     pub id: Uuid,
     pub title: String,

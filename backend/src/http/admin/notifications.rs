@@ -7,32 +7,33 @@ use axum::{
 };
 use axum_extra::extract::cookie::CookieJar;
 use uuid::Uuid;
-use serde::Deserialize;
 
 use crate::{
     AppState,
     error::AppError,
-    http::{admin::notify_content, guard},
-    service::notifications::{
-        self, NotificationDto, NotificationSettingsDto, NotificationSettingsWrite,
+    http::{
+        admin::notify_content,
+        dto::notifications::{
+            NotificationQuery, NotificationResponse, NotificationSettingsResponse,
+            NotificationSettingsWriteRequest,
+        },
+        guard,
     },
+    service::notifications,
 };
-
-#[derive(Debug, Deserialize)]
-pub struct NotificationQuery {
-    #[serde(default)]
-    unread_only: bool,
-}
 
 pub async fn list(
     State(state): State<AppState>,
     jar: CookieJar,
     Query(query): Query<NotificationQuery>,
-) -> Result<Json<Vec<NotificationDto>>, AppError> {
+) -> Result<Json<Vec<NotificationResponse>>, AppError> {
     let account_id = guard::authorize_read(&state, &jar).await?;
-    Ok(Json(
-        notifications::list(&state.db, account_id, query.unread_only).await?,
-    ))
+    let items = notifications::list(&state.db, account_id, query.unread_only)
+        .await?
+        .into_iter()
+        .map(NotificationResponse::from)
+        .collect();
+    Ok(Json(items))
 }
 
 pub async fn mark_read(
@@ -85,10 +86,12 @@ pub async fn cancel_email(
 pub async fn get_settings(
     State(state): State<AppState>,
     jar: CookieJar,
-) -> Result<Json<NotificationSettingsDto>, AppError> {
+) -> Result<Json<NotificationSettingsResponse>, AppError> {
     let account_id = guard::authorize_read(&state, &jar).await?;
     Ok(Json(
-        notifications::get_settings(&state.db, account_id).await?,
+        notifications::get_settings(&state.db, account_id)
+            .await?
+            .into(),
     ))
 }
 
@@ -96,10 +99,10 @@ pub async fn put_settings(
     State(state): State<AppState>,
     headers: HeaderMap,
     jar: CookieJar,
-    Json(input): Json<NotificationSettingsWrite>,
-) -> Result<Json<NotificationSettingsDto>, AppError> {
+    Json(input): Json<NotificationSettingsWriteRequest>,
+) -> Result<Json<NotificationSettingsResponse>, AppError> {
     let account_id = guard::authorize_write(&state, &headers, &jar).await?;
-    let updated = notifications::update_settings(&state.db, account_id, input).await?;
+    let updated = notifications::update_settings(&state.db, account_id, input.into()).await?;
     notify_content(&state, "notifications");
-    Ok(Json(updated))
+    Ok(Json(updated.into()))
 }

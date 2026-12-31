@@ -1,21 +1,10 @@
-use serde::{Deserialize, Serialize};
-
 use super::ServiceError;
 use crate::{
     domain::front_matter::{self, FrontMatter},
     markup,
 };
 
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PreviewRequest {
-    pub source: String,
-    #[serde(default)]
-    pub inspect: bool,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug)]
 pub struct PreviewResponse {
     pub html: String,
     pub headings: Vec<markup::Heading>,

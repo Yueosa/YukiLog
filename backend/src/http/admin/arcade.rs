@@ -11,12 +11,16 @@ use uuid::Uuid;
 use crate::{
     AppState,
     error::AppError,
-    http::{admin::notify_content, guard},
-    service::arcade::{
-        self, AdminArcadeGameItem, AdminArcadeOverviewResponse, AdminArcadeScoresQuery,
-        AdminArcadeScoresResponse, BatchDeleteArcadeScoresInput, ClearArcadeScoresInput,
-        DeleteArcadeScoresResult, UpdateArcadeGameConfigInput,
+    http::{
+        admin::notify_content,
+        dto::arcade::{
+            AdminArcadeGameItemDto, AdminArcadeOverviewResponse, AdminArcadeScoresQueryRequest,
+            AdminArcadeScoresResponse, BatchDeleteArcadeScoresRequest, ClearArcadeScoresRequest,
+            DeleteArcadeScoresResponse, UpdateArcadeGameConfigRequest,
+        },
+        guard,
     },
+    service::arcade,
 };
 
 pub async fn list_games(
@@ -24,7 +28,7 @@ pub async fn list_games(
     jar: CookieJar,
 ) -> Result<Json<AdminArcadeOverviewResponse>, AppError> {
     guard::authorize_read(&state, &jar).await?;
-    Ok(Json(arcade::admin_list_games(&state.db).await?))
+    Ok(Json(arcade::admin_list_games(&state.db).await?.into()))
 }
 
 pub async fn update_game(
@@ -32,21 +36,25 @@ pub async fn update_game(
     Path(game): Path<String>,
     headers: HeaderMap,
     jar: CookieJar,
-    Json(input): Json<UpdateArcadeGameConfigInput>,
-) -> Result<Json<AdminArcadeGameItem>, AppError> {
+    Json(input): Json<UpdateArcadeGameConfigRequest>,
+) -> Result<Json<AdminArcadeGameItemDto>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    let updated = arcade::admin_update_game_config(&state.db, &game, input).await?;
+    let updated = arcade::admin_update_game_config(&state.db, &game, input.into()).await?;
     notify_content(&state, "arcade");
-    Ok(Json(updated))
+    Ok(Json(updated.into()))
 }
 
 pub async fn list_scores(
     State(state): State<AppState>,
     jar: CookieJar,
-    Query(query): Query<AdminArcadeScoresQuery>,
+    Query(query): Query<AdminArcadeScoresQueryRequest>,
 ) -> Result<Json<AdminArcadeScoresResponse>, AppError> {
     guard::authorize_read(&state, &jar).await?;
-    Ok(Json(arcade::admin_list_scores(&state.db, query).await?))
+    Ok(Json(
+        arcade::admin_list_scores(&state.db, query.into())
+            .await?
+            .into(),
+    ))
 }
 
 pub async fn delete_score(
@@ -65,12 +73,12 @@ pub async fn batch_delete_scores(
     State(state): State<AppState>,
     headers: HeaderMap,
     jar: CookieJar,
-    Json(input): Json<BatchDeleteArcadeScoresInput>,
-) -> Result<Json<DeleteArcadeScoresResult>, AppError> {
+    Json(input): Json<BatchDeleteArcadeScoresRequest>,
+) -> Result<Json<DeleteArcadeScoresResponse>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    let result = arcade::admin_batch_delete_scores(&state.db, input).await?;
+    let result = arcade::admin_batch_delete_scores(&state.db, input.into()).await?;
     notify_content(&state, "arcade");
-    Ok(Json(result))
+    Ok(Json(result.into()))
 }
 
 pub async fn clear_game_scores(
@@ -78,10 +86,10 @@ pub async fn clear_game_scores(
     Path(game): Path<String>,
     headers: HeaderMap,
     jar: CookieJar,
-    Json(input): Json<ClearArcadeScoresInput>,
-) -> Result<Json<DeleteArcadeScoresResult>, AppError> {
+    Json(input): Json<ClearArcadeScoresRequest>,
+) -> Result<Json<DeleteArcadeScoresResponse>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    let result = arcade::admin_clear_scores(&state.db, &game, input).await?;
+    let result = arcade::admin_clear_scores(&state.db, &game, input.into()).await?;
     notify_content(&state, "arcade");
-    Ok(Json(result))
+    Ok(Json(result.into()))
 }

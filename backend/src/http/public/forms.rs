@@ -10,7 +10,6 @@ use axum::{
 };
 use axum_extra::extract::cookie::CookieJar;
 use uuid::Uuid;
-use serde::Deserialize;
 
 use super::interactions::{
     capture_user_agent, enforce_comment_limit, enforce_friend_link_limit, enforce_like_limit,
@@ -19,37 +18,13 @@ use super::interactions::{
 use crate::{
     AppState,
     error::AppError,
-    http::guard,
+    http::{
+        dto::interactions::{CommentFormWrite, DynamicLikeFormWrite, FriendApplyFormWrite},
+        guard,
+    },
     ops::events::AdminEvent,
     service::interactions::{self, CommentWrite, FriendLinkApplication},
 };
-
-#[derive(Debug, Deserialize)]
-pub struct CommentFormWrite {
-    display_name: String,
-    email: Option<String>,
-    website: Option<String>,
-    content: String,
-    #[serde(default)]
-    parent_id: Option<Uuid>,
-    #[serde(default)]
-    reply_to_comment_id: Option<Uuid>,
-}
-
-#[derive(Debug, Default, Deserialize)]
-pub struct DynamicLikeFormWrite {
-    #[serde(default)]
-    return_to: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct FriendApplyFormWrite {
-    name: String,
-    url: String,
-    email: String,
-    description: Option<String>,
-    avatar_url: Option<String>,
-}
 
 pub async fn article_comment_form(
     State(state): State<AppState>,
@@ -60,14 +35,7 @@ pub async fn article_comment_form(
     Form(input): Form<CommentFormWrite>,
 ) -> Result<Redirect, AppError> {
     guard::verify_public_origin(&state.auth, &headers)?;
-    let write = CommentWrite {
-        parent_id: input.parent_id,
-        reply_to_comment_id: input.reply_to_comment_id,
-        display_name: input.display_name,
-        email: input.email,
-        website: input.website,
-        content: input.content,
-    };
+    let write = CommentWrite::from(input);
     interactions::validate_comment_input(&write, 0)?;
     let article =
         interactions::find_published_article_by_slug(&state.db, &slug, true).await?;
@@ -110,14 +78,7 @@ pub async fn dynamic_comment_form(
     Form(input): Form<CommentFormWrite>,
 ) -> Result<Redirect, AppError> {
     guard::verify_public_origin(&state.auth, &headers)?;
-    let write = CommentWrite {
-        parent_id: input.parent_id,
-        reply_to_comment_id: input.reply_to_comment_id,
-        display_name: input.display_name,
-        email: input.email,
-        website: input.website,
-        content: input.content,
-    };
+    let write = CommentWrite::from(input);
     interactions::validate_comment_input(&write, 0)?;
     interactions::ensure_dynamic_published(&state.db, dynamic_id, true).await?;
     let is_owner = guard::authenticate(&state, &jar).await.is_ok();
@@ -216,17 +177,8 @@ pub async fn friend_apply_form(
     interactions::validate_friend_link_application(&input.url, input.avatar_url.as_deref())?;
     enforce_friend_link_limit(&state, &headers, peer, &input.url).await?;
     let applicant = input.name.clone();
-    interactions::submit_friend_link_application(
-        &state.db,
-        FriendLinkApplication {
-            name: input.name,
-            url: input.url,
-            description: input.description,
-            email: input.email,
-            avatar_url: input.avatar_url,
-        },
-    )
-    .await?;
+    interactions::submit_friend_link_application(&state.db, FriendLinkApplication::from(input))
+        .await?;
     state.events.publish(AdminEvent::friend_applied(format!(
         "收到来自「{applicant}」的友链申请"
     )));

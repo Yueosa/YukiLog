@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, FixedOffset};
-use serde::Serialize;
 use uuid::Uuid;
 
 use super::ServiceError;
@@ -11,7 +10,7 @@ use crate::{
     service::notifications::NotificationDto as NotificationResponse,
 };
 
-#[derive(Debug, Serialize)]
+#[derive(Debug)]
 pub struct OverviewResponse {
     pub counts: OverviewCounts,
     pub totals: OverviewTotals,
@@ -22,7 +21,7 @@ pub struct OverviewResponse {
     pub recent_notifications: Vec<NotificationResponse>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug)]
 pub struct OverviewCounts {
     pub articles: u64,
     pub articles_published: u64,
@@ -34,13 +33,13 @@ pub struct OverviewCounts {
     pub notifications_unread: u64,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug)]
 pub struct OverviewTotals {
     pub views: i64,
     pub likes: i64,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug)]
 pub struct OverviewTopArticle {
     pub id: Uuid,
     pub title: String,
@@ -48,14 +47,14 @@ pub struct OverviewTopArticle {
     pub value: i64,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug)]
 pub struct OverviewTopDynamic {
     pub id: Uuid,
     pub excerpt: String,
     pub like_count: i64,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug)]
 pub struct OverviewRecentComment {
     pub id: Uuid,
     pub display_name: String,

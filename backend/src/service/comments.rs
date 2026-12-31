@@ -1,7 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
 use chrono::{DateTime, FixedOffset};
-use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::ServiceError;
@@ -19,7 +18,7 @@ use crate::{
 const MAX_BATCH_IDS: usize = 100;
 const PARENT_EXCERPT_MAX_CHARS: usize = 120;
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug)]
 pub struct CommentImageDto {
     pub url: String,
     pub thumb_url: String,
@@ -75,23 +74,13 @@ pub(crate) fn resolve_comment_avatar(
     (primary, urls)
 }
 
-#[derive(Debug, Deserialize)]
-pub struct CommentStatusWrite {
-    pub status: String,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct CommentReplyWrite {
-    pub content: String,
-}
-
-#[derive(Debug, Deserialize)]
+#[derive(Debug)]
 pub struct CommentBatchWrite {
     pub ids: Vec<Uuid>,
     pub action: String,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug)]
 pub struct CommentBatchResult {
     pub affected: usize,
 }
@@ -116,7 +105,7 @@ impl BatchAction {
     }
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug)]
 pub struct CommentDto {
     pub id: Uuid,
     pub article_id: Option<Uuid>,
@@ -131,11 +120,9 @@ pub struct CommentDto {
     pub email: Option<String>,
     pub website: Option<String>,
     pub avatar_url: String,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub avatar_fallbacks: Vec<String>,
     pub is_owner: bool,
     pub content: String,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub images: Vec<CommentImageDto>,
     pub user_agent: Option<String>,
     pub status: String,
@@ -376,11 +363,7 @@ pub async fn reply_as_owner(
     let email = admins
         .iter()
         .find_map(|a| valid_optional_email(a.notification_email.as_deref()))
-        .or_else(|| {
-            settings
-                .as_ref()
-                .and_then(|s| extract_mailto_email(&s.social_links))
-        });
+        .or_else(|| settings.as_ref().and_then(extract_mailto_email));
 
     let website = std::env::var("YUKILOG_PUBLIC_ORIGIN")
         .ok()
