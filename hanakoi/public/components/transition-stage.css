@@ -195,20 +195,18 @@
 .reveal-ring-1 {
   border: 2.5px solid color-mix(in srgb, var(--yk-color-primary) 88%, var(--yk-color-white));
   box-shadow:
-    0 0 28px color-mix(in srgb, var(--yk-color-primary) 65%, transparent),
-    inset 0 0 22px color-mix(in srgb, var(--yk-color-primary) 38%, transparent);
+    var(--yk-shadow-stage-primary);
 }
 
 .reveal-ring-2 {
   border: 2px solid color-mix(in srgb, var(--yk-color-secondary) 82%, var(--yk-color-white));
   box-shadow:
-    0 0 24px color-mix(in srgb, var(--yk-color-secondary) 55%, transparent),
-    inset 0 0 18px color-mix(in srgb, var(--yk-color-secondary) 28%, transparent);
+    var(--yk-shadow-stage-secondary);
 }
 
 .reveal-ring-3 {
   border: 1.4px solid color-mix(in srgb, var(--yk-color-white) 72%, transparent);
-  box-shadow: 0 0 16px color-mix(in srgb, var(--yk-color-white) 42%, transparent);
+  box-shadow: var(--yk-shadow-stage-light);
 }
 
 .reveal-ripple.is-playing .reveal-glow {
@@ -307,7 +305,7 @@
   overflow: hidden;
   opacity: 0;
   background: var(--yk-color-surface-muted);
-  box-shadow: 0 22px 50px -16px color-mix(in srgb, var(--yk-color-ink) 32%, transparent);
+  box-shadow: var(--yk-shadow-stage-card);
   transform-origin: top left;
   will-change: transform, opacity;
   contain: layout paint;
@@ -322,7 +320,7 @@
 
 .trans-morph.is-portrait-flight .morph-card {
   border: 1px solid color-mix(in srgb, var(--yk-color-white) 34%, transparent);
-  box-shadow: 0 22px 48px -12px color-mix(in srgb, var(--yk-color-ink) 60%, transparent);
+  box-shadow: var(--yk-shadow-stage-cover);
 }
 
 .morph-img,

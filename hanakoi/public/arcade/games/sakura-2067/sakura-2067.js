@@ -9,8 +9,8 @@
 import { toast } from '../../../../shared/components/toast.js';
 import { YukilogElement, defineElement, loadStyleSheet } from '../../../../shared/core/element.js';
 import { html, renderInto } from '../../../../shared/core/html.js';
-import { ARCADE_2067_COPY } from '../../../../shared/copy/arcade-2067.js';
-import { formatArcadeNumber } from '../../registry.js';
+import { ARCADE_2067_COPY } from '../../copy/arcade-2067.js';
+import { formatArcadeNumber } from '../../catalog.js';
 import {
   clearGameSaveSlot,
   getGameMuted,
@@ -19,6 +19,7 @@ import {
   setGameSaveSlot,
   validateGameSlot,
 } from '../../saves.js';
+import { readSakura2067Palette, withAlpha } from '../../theme-tokens.js';
 import { LyaSpriteActor2067 } from './lya-sprites.js';
 import { SynthAudio2067 } from './sakura-2067-audio.js';
 import {
@@ -34,7 +35,7 @@ import {
 } from './turing-engine.js';
 import './workshop-modal.js';
 
-const arcadeDarkSheet = await loadStyleSheet(new URL('../../arcade-dark.css', import.meta.url));
+const arcadeDarkSheet = await loadStyleSheet(new URL('../../../../shared/tokens/game.css', import.meta.url));
 const sheet = await loadStyleSheet(new URL('./sakura-2067.css', import.meta.url));
 
 const TAU = Math.PI * 2;
@@ -104,64 +105,71 @@ function persistProgram(program) {
   }
 }
 
-function tileStyleForSymbol(sym, isActive) {
+function tileStyleForSymbol(sym, isActive, p) {
+  const { tape, whiteCh } = p;
   if (sym === '6') {
+    const s = tape.s6;
     return {
-      side: isActive ? 'rgba(222, 114, 168, 0.78)' : 'rgba(170, 92, 138, 0.48)',
-      topA: isActive ? 'rgba(255, 206, 230, 0.94)' : 'rgba(244, 168, 206, 0.58)',
-      topB: isActive ? 'rgba(232, 134, 184, 0.86)' : 'rgba(186, 108, 154, 0.48)',
-      edge: isActive ? 'rgba(255, 255, 255, 0.92)' : 'rgba(255, 212, 234, 0.58)',
-      refl: isActive ? 'rgba(246, 152, 196, 0.24)' : 'rgba(246, 152, 196, 0.1)',
-      text: isActive ? '#171C36' : 'rgba(252, 252, 255, 0.95)',
+      side: withAlpha(isActive ? s.sideA : s.sideI, isActive ? 0.78 : 0.48),
+      topA: withAlpha(isActive ? s.topA : s.topI, isActive ? 0.94 : 0.58),
+      topB: withAlpha(isActive ? s.botA : s.botI, isActive ? 0.86 : 0.48),
+      edge: withAlpha(isActive ? whiteCh : s.edgeI, isActive ? 0.92 : 0.58),
+      refl: withAlpha(s.refl, isActive ? 0.24 : 0.1),
+      text: isActive ? tape.ink : withAlpha(tape.textLightCh, 0.95),
     };
   }
   if (sym === '7') {
+    const s = tape.s7;
     return {
-      side: isActive ? 'rgba(92, 160, 232, 0.78)' : 'rgba(68, 122, 188, 0.48)',
-      topA: isActive ? 'rgba(198, 234, 255, 0.94)' : 'rgba(142, 198, 248, 0.56)',
-      topB: isActive ? 'rgba(116, 178, 242, 0.86)' : 'rgba(84, 138, 204, 0.46)',
-      edge: isActive ? 'rgba(255, 255, 255, 0.92)' : 'rgba(202, 232, 255, 0.56)',
-      refl: isActive ? 'rgba(136, 196, 250, 0.24)' : 'rgba(136, 196, 250, 0.1)',
-      text: isActive ? '#171C36' : 'rgba(252, 252, 255, 0.95)',
+      side: withAlpha(isActive ? s.sideA : s.sideI, isActive ? 0.78 : 0.48),
+      topA: withAlpha(isActive ? s.topA : s.topI, isActive ? 0.94 : 0.56),
+      topB: withAlpha(isActive ? s.botA : s.botI, isActive ? 0.86 : 0.46),
+      edge: withAlpha(isActive ? whiteCh : s.edgeI, isActive ? 0.92 : 0.56),
+      refl: withAlpha(s.refl, isActive ? 0.24 : 0.1),
+      text: isActive ? tape.ink : withAlpha(tape.textLightCh, 0.95),
     };
   }
   if (sym === '*') {
+    const s = tape.star;
     return {
-      side: 'rgba(198, 156, 78, 0.6)',
-      topA: isActive ? 'rgba(255, 234, 170, 0.94)' : 'rgba(244, 204, 122, 0.64)',
-      topB: isActive ? 'rgba(232, 180, 92, 0.86)' : 'rgba(198, 152, 74, 0.5)',
-      edge: 'rgba(255, 244, 202, 0.78)',
-      refl: 'rgba(248, 212, 136, 0.16)',
-      text: '#1C1B30',
+      side: withAlpha(s.side, 0.6),
+      topA: withAlpha(isActive ? s.topA : s.topI, isActive ? 0.94 : 0.64),
+      topB: withAlpha(isActive ? s.botA : s.botI, isActive ? 0.86 : 0.5),
+      edge: withAlpha(s.edge, 0.78),
+      refl: withAlpha(s.refl, 0.16),
+      text: tape.inkWarm,
     };
   }
   if (sym === '#') {
+    const s = tape.hash;
     return {
-      side: 'rgba(136, 102, 196, 0.56)',
-      topA: isActive ? 'rgba(222, 198, 255, 0.92)' : 'rgba(182, 152, 238, 0.58)',
-      topB: isActive ? 'rgba(164, 128, 224, 0.84)' : 'rgba(128, 98, 186, 0.46)',
-      edge: 'rgba(232, 214, 255, 0.7)',
-      refl: 'rgba(182, 152, 238, 0.15)',
-      text: isActive ? '#171C36' : '#FAF6FF',
+      side: withAlpha(s.side, 0.56),
+      topA: withAlpha(isActive ? s.topA : s.topI, isActive ? 0.92 : 0.58),
+      topB: withAlpha(isActive ? s.botA : s.botI, isActive ? 0.84 : 0.46),
+      edge: withAlpha(s.edge, 0.7),
+      refl: withAlpha(s.topI, 0.15),
+      text: isActive ? tape.ink : s.text,
     };
   }
   if (sym === 'X') {
+    const s = tape.x;
     return {
-      side: 'rgba(72, 166, 146, 0.56)',
-      topA: isActive ? 'rgba(178, 244, 226, 0.92)' : 'rgba(124, 214, 192, 0.58)',
-      topB: isActive ? 'rgba(98, 196, 172, 0.84)' : 'rgba(78, 158, 138, 0.46)',
-      edge: 'rgba(206, 252, 238, 0.7)',
-      refl: 'rgba(124, 214, 192, 0.15)',
-      text: isActive ? '#12222B' : '#F4FFFC',
+      side: withAlpha(s.side, 0.56),
+      topA: withAlpha(isActive ? s.topA : s.topI, isActive ? 0.92 : 0.58),
+      topB: withAlpha(isActive ? s.botA : s.botI, isActive ? 0.84 : 0.46),
+      edge: withAlpha(s.edge, 0.7),
+      refl: withAlpha(s.topI, 0.15),
+      text: isActive ? tape.inkTeal : s.text,
     };
   }
+  const s = tape.blank;
   return {
-    side: isActive ? 'rgba(96, 118, 168, 0.52)' : 'rgba(38, 52, 92, 0.42)',
-    topA: isActive ? 'rgba(138, 164, 218, 0.42)' : 'rgba(62, 82, 132, 0.28)',
-    topB: isActive ? 'rgba(92, 116, 170, 0.34)' : 'rgba(38, 54, 96, 0.22)',
-    edge: isActive ? 'rgba(224, 238, 255, 0.72)' : 'rgba(162, 190, 242, 0.24)',
-    refl: 'rgba(120, 154, 216, 0.06)',
-    text: 'rgba(196, 214, 246, 0.42)',
+    side: withAlpha(isActive ? s.sideA : s.sideI, isActive ? 0.52 : 0.42),
+    topA: withAlpha(isActive ? s.topA : s.topI, isActive ? 0.42 : 0.28),
+    topB: withAlpha(isActive ? s.botA : s.botI, isActive ? 0.34 : 0.22),
+    edge: withAlpha(isActive ? s.edgeA : s.edgeI, isActive ? 0.72 : 0.24),
+    refl: withAlpha(s.refl, 0.06),
+    text: withAlpha(s.text, 0.42),
   };
 }
 
@@ -169,6 +177,7 @@ export class YukilogGame2067 extends YukilogElement {
   static styles = [arcadeDarkSheet, sheet];
 
   #shellMounted = false;
+  #palette = null;
   #paused = false;
   #transitionPaused = false;
   #workshopOpen = false;
@@ -778,7 +787,7 @@ export class YukilogGame2067 extends YukilogElement {
       ? Math.PI * (0.68 + Math.random() * 0.14) // 右上向左下优雅斜划
       : Math.PI * (0.18 + Math.random() * 0.14);
     const speed = (isShower ? 480 : 420) + Math.random() * 340;
-    const tones = ['#FFFFFF', '#CBE4FF', '#FFC8E2', '#FFF0B8'];
+    const tones = this.#getPalette().meteorTones;
     this.#meteors.push({
       x: startX,
       y: startY,
@@ -971,14 +980,22 @@ export class YukilogGame2067 extends YukilogElement {
     }
   }
 
+  #getPalette() {
+    if (!this.#palette) {
+      this.#palette = readSakura2067Palette(this.#canvas || this);
+    }
+    return this.#palette;
+  }
+
   #initAmbientPools() {
+    const tones = this.#getPalette().twinkleTones;
     this.#twinkleStars = Array.from({ length: 36 }, () => ({
       nx: Math.random(),
       ny: 0.04 + Math.random() * 0.56,
       r: 0.9 + Math.random() * 1.6,
       phase: Math.random() * TAU,
       speed: 1.0 + Math.random() * 1.8,
-      tint: Math.random() < 0.35 ? '#FFD4E6' : Math.random() < 0.65 ? '#CBE4FF' : '#FFFFFF',
+      tint: Math.random() < 0.35 ? tones[0] : Math.random() < 0.65 ? tones[1] : tones[2],
     }));
 
     this.#petals = Array.from({ length: 14 }, () => ({
@@ -1021,6 +1038,8 @@ export class YukilogGame2067 extends YukilogElement {
   }
 
   #bakeNightSkyBackdrop(w, h, dpr) {
+    this.#palette = readSakura2067Palette(this.#canvas || this);
+    const p = this.#palette;
     const off = document.createElement('canvas');
     off.width = Math.round(w * dpr);
     off.height = Math.round(h * dpr);
@@ -1031,10 +1050,10 @@ export class YukilogGame2067 extends YukilogElement {
     const horizonY = Math.round(h * 0.58);
 
     const skyGrad = g.createLinearGradient(0, 0, 0, horizonY);
-    skyGrad.addColorStop(0, '#090E22');
-    skyGrad.addColorStop(0.5, '#131D3B');
-    skyGrad.addColorStop(0.86, '#1E2D58');
-    skyGrad.addColorStop(1, '#2D4172');
+    skyGrad.addColorStop(0, p.sky[0]);
+    skyGrad.addColorStop(0.5, p.sky[1]);
+    skyGrad.addColorStop(0.86, p.sky[2]);
+    skyGrad.addColorStop(1, p.sky[3]);
     g.fillStyle = skyGrad;
     g.fillRect(0, 0, w, horizonY);
 
@@ -1042,9 +1061,9 @@ export class YukilogGame2067 extends YukilogElement {
     g.translate(w * 0.5, horizonY * 0.45);
     g.rotate(-0.32);
     const milky = g.createRadialGradient(0, 0, 12, 0, 0, Math.max(w, h) * 0.48);
-    milky.addColorStop(0, 'rgba(155, 194, 255, 0.22)');
-    milky.addColorStop(0.45, 'rgba(164, 134, 218, 0.14)');
-    milky.addColorStop(1, 'rgba(15, 22, 48, 0)');
+    milky.addColorStop(0, withAlpha(p.milkyCoreCh, 0.22));
+    milky.addColorStop(0.45, withAlpha(p.milkyMidCh, 0.14));
+    milky.addColorStop(1, withAlpha(p.milkyEdgeCh, 0));
     g.fillStyle = milky;
     g.scale(1.85, 0.42);
     g.beginPath();
@@ -1053,8 +1072,8 @@ export class YukilogGame2067 extends YukilogElement {
     g.restore();
 
     const sakuraMist = g.createRadialGradient(w * 0.74, horizonY * 0.34, 10, w * 0.74, horizonY * 0.34, w * 0.32);
-    sakuraMist.addColorStop(0, 'rgba(246, 166, 206, 0.14)');
-    sakuraMist.addColorStop(1, 'rgba(246, 166, 206, 0)');
+    sakuraMist.addColorStop(0, withAlpha(p.sakuraMistCh, 0.14));
+    sakuraMist.addColorStop(1, withAlpha(p.sakuraMistCh, 0));
     g.fillStyle = sakuraMist;
     g.fillRect(0, 0, w, horizonY);
 
@@ -1068,15 +1087,13 @@ export class YukilogGame2067 extends YukilogElement {
       const sy = nextRand() * (horizonY - 18);
       const sr = 0.5 + nextRand() * 1.15;
       const sa = 0.2 + nextRand() * 0.55;
-      g.fillStyle = i % 5 === 0
-        ? `rgba(255, 214, 234, ${sa.toFixed(2)})`
-        : `rgba(220, 236, 255, ${sa.toFixed(2)})`;
+      g.fillStyle = withAlpha(i % 5 === 0 ? p.starPinkCh : p.starBlueCh, sa);
       g.beginPath();
       g.arc(sx, sy, sr, 0, TAU);
       g.fill();
     }
 
-    g.fillStyle = 'rgba(150, 182, 232, 0.11)';
+    g.fillStyle = withAlpha(p.cloudCh, 0.11);
     for (const [cx, rx, ry] of [
       [0.12, 130, 32],
       [0.24, 96, 24],
@@ -1089,21 +1106,21 @@ export class YukilogGame2067 extends YukilogElement {
     }
 
     const seaGrad = g.createLinearGradient(0, horizonY, 0, h);
-    seaGrad.addColorStop(0, '#233662');
-    seaGrad.addColorStop(0.24, '#152244');
-    seaGrad.addColorStop(0.75, '#0C142B');
-    seaGrad.addColorStop(1, '#080D1D');
+    seaGrad.addColorStop(0, p.sea[0]);
+    seaGrad.addColorStop(0.24, p.sea[1]);
+    seaGrad.addColorStop(0.75, p.sea[2]);
+    seaGrad.addColorStop(1, p.sea[3]);
     g.fillStyle = seaGrad;
     g.fillRect(0, horizonY, w, h - horizonY);
 
     const hGlow = g.createRadialGradient(w * 0.5, horizonY, 10, w * 0.5, horizonY, w * 0.44);
-    hGlow.addColorStop(0, 'rgba(195, 224, 255, 0.34)');
-    hGlow.addColorStop(0.5, 'rgba(146, 186, 245, 0.11)');
-    hGlow.addColorStop(1, 'rgba(146, 186, 245, 0)');
+    hGlow.addColorStop(0, withAlpha(p.horizonCoreCh, 0.34));
+    hGlow.addColorStop(0.5, withAlpha(p.horizonGlowCh, 0.11));
+    hGlow.addColorStop(1, withAlpha(p.horizonGlowCh, 0));
     g.fillStyle = hGlow;
     g.fillRect(0, horizonY - 24, w, 54);
 
-    g.strokeStyle = 'rgba(202, 226, 255, 0.22)';
+    g.strokeStyle = withAlpha(p.horizonLineCh, 0.22);
     g.lineWidth = 1;
     g.beginPath();
     g.moveTo(0, horizonY + 0.5);
@@ -1121,12 +1138,8 @@ export class YukilogGame2067 extends YukilogElement {
   }
 
   #spawnPointSparks(x, y, tone, count) {
-    const colors =
-      tone === 'sakura'
-        ? ['#FFB4D2', '#FFE0EE', '#FFFFFF']
-        : tone === 'ice'
-          ? ['#9AD0FF', '#D6ECFF', '#FFFFFF']
-          : ['#FFE69E', '#FFB8D6', '#AEE0FF'];
+    const sp = this.#getPalette().sparks;
+    const colors = tone === 'sakura' ? sp.sakura : tone === 'ice' ? sp.ice : sp.gold;
 
     for (let i = 0; i < count; i += 1) {
       if (this.#sparks.length >= 90) this.#sparks.shift();
@@ -1393,6 +1406,7 @@ export class YukilogGame2067 extends YukilogElement {
 
   #drawMeteors(ctx) {
     if (!this.#meteors.length) return;
+    const palette = this.#getPalette();
     ctx.save();
     ctx.lineCap = 'round';
     for (const m of this.#meteors) {
@@ -1406,9 +1420,9 @@ export class YukilogGame2067 extends YukilogElement {
 
       ctx.globalAlpha = clamp(fade, 0, 1) * 0.92;
       const grad = ctx.createLinearGradient(m.x, m.y, tailX, tailY);
-      grad.addColorStop(0, '#FFFFFF');
+      grad.addColorStop(0, palette.white);
       grad.addColorStop(0.24, m.color);
-      grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      grad.addColorStop(1, withAlpha(palette.whiteCh, 0));
       ctx.strokeStyle = grad;
       ctx.lineWidth = m.width;
       ctx.beginPath();
@@ -1417,7 +1431,7 @@ export class YukilogGame2067 extends YukilogElement {
       ctx.stroke();
 
       // 流星亮核微星芒
-      ctx.fillStyle = '#FFFFFF';
+      ctx.fillStyle = palette.white;
       ctx.beginPath();
       ctx.arc(m.x, m.y, m.width * 0.85, 0, TAU);
       ctx.fill();
@@ -1451,12 +1465,13 @@ export class YukilogGame2067 extends YukilogElement {
       }
     }
 
+    const petalColor = this.#getPalette().petal;
     for (const p of this.#petals) {
       ctx.save();
       ctx.globalAlpha = p.alpha;
       ctx.translate(p.nx * w, p.ny * h);
       ctx.rotate(p.rot);
-      ctx.fillStyle = '#FFC6DE';
+      ctx.fillStyle = petalColor;
       ctx.beginPath();
       ctx.ellipse(0, 0, p.size, p.size * 0.52, 0, 0, TAU);
       ctx.fill();
@@ -1467,10 +1482,11 @@ export class YukilogGame2067 extends YukilogElement {
 
   #drawTapeReflections(ctx, startCoord, endCoord, layout) {
     const { tapeY, tileW, tileH } = layout;
+    const palette = this.#getPalette();
     for (let c = startCoord; c <= endCoord; c += 1) {
       const x = this.#coordToScreenX(c, layout);
       if (x < -tileW || x > layout.w + tileW) continue;
-      const st = tileStyleForSymbol(this.#getCellSymbol(c), c === this.#pos);
+      const st = tileStyleForSymbol(this.#getCellSymbol(c), c === this.#pos, palette);
       ctx.fillStyle = st.refl;
       ctx.beginPath();
       ctx.roundRect(x - tileW * 0.48, tapeY + tileH * 0.62, tileW * 0.96, tileH * 0.65, 6);
@@ -1480,6 +1496,7 @@ export class YukilogGame2067 extends YukilogElement {
 
   #drawTuringTape(ctx, startCoord, endCoord, layout) {
     const { tapeY, tileW, tileH } = layout;
+    const palette = this.#getPalette();
     for (let c = startCoord; c <= endCoord; c += 1) {
       const x = this.#coordToScreenX(c, layout);
       if (x < -tileW || x > layout.w + tileW) continue;
@@ -1489,7 +1506,7 @@ export class YukilogGame2067 extends YukilogElement {
       const flipScaleX = flip ? Math.max(0.08, Math.abs(Math.cos(flip.progress * Math.PI))) : 1;
       const flipLift = flip ? Math.sin(flip.progress * Math.PI) * 5 : 0;
       const isActive = c === this.#pos;
-      const st = tileStyleForSymbol(displaySym, isActive);
+      const st = tileStyleForSymbol(displaySym, isActive, palette);
 
       ctx.save();
       ctx.translate(x, tapeY - flipLift);
@@ -1531,10 +1548,10 @@ export class YukilogGame2067 extends YukilogElement {
         ctx.textAlign = 'center';
         ctx.textBaseline = 'top';
         ctx.fillStyle = c === 0
-          ? '#FFE4A3'
+          ? palette.originGold
           : c === this.#pos
-            ? '#EEF5FF'
-            : 'rgba(186, 206, 242, 0.48)';
+            ? palette.coordActive
+            : withAlpha(palette.coordMutedCh, 0.48);
         ctx.fillText(c === 0 ? '✦ 0' : c > 0 ? `+${c}` : String(c), x, tapeY + tileH * 0.5 + 11);
         ctx.restore();
       }
@@ -1548,13 +1565,14 @@ export class YukilogGame2067 extends YukilogElement {
     const sym = this.#getCellSymbol(this.#pos);
     const pulse = 0.72 + 0.24 * Math.sin(tSec * 3.2);
 
+    const palette = this.#getPalette();
     ctx.save();
     ctx.translate(x, tapeY);
     ctx.strokeStyle = sym === '6'
-      ? `rgba(255, 186, 220, ${pulse.toFixed(2)})`
+      ? withAlpha(palette.head6Ch, pulse)
       : sym === '7'
-        ? `rgba(166, 218, 255, ${pulse.toFixed(2)})`
-        : `rgba(255, 226, 160, ${pulse.toFixed(2)})`;
+        ? withAlpha(palette.head7Ch, pulse)
+        : withAlpha(palette.headOtherCh, pulse);
     ctx.lineWidth = 1.85;
     ctx.lineCap = 'round';
     for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
@@ -1570,7 +1588,7 @@ export class YukilogGame2067 extends YukilogElement {
   #drawEditHoverFrame(ctx, x, tapeY, tileW, tileH) {
     ctx.save();
     ctx.translate(x, tapeY);
-    ctx.strokeStyle = '#FFE4A3';
+    ctx.strokeStyle = this.#getPalette().originGold;
     ctx.lineWidth = 2;
     ctx.setLineDash([4, 3]);
     ctx.beginPath();

@@ -148,7 +148,7 @@
 .reel-track.is-scrubbing .reel-thumb,
 .reel-track:hover .reel-thumb-wrap,
 .reel-track.is-scrubbing .reel-thumb-wrap {
-  box-shadow: 0 0 0 calc(var(--yk-space-1) * 0.75) color-mix(in srgb, var(--yk-color-primary) 26%, transparent);
+  box-shadow: var(--yk-shadow-ring-primary);
 }
 
 /* 移动端与矮屏：自动解除 100dvh 锁屏 */

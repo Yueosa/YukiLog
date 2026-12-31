@@ -16,13 +16,13 @@
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--yk-color-primary) 30%, var(--yk-color-border));
   border-radius: var(--yk-radius-lg);
-  background: var(--yk-color-sidebar-bg);
+  background: var(--yk-color-night);
   color: var(--yk-color-white);
   user-select: none;
   -webkit-user-select: none;
   -webkit-user-drag: none;
   -webkit-tap-highlight-color: transparent;
-  box-shadow: 0 12px 30px -18px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 38%, transparent);
+  box-shadow: var(--yk-shadow-spot);
   transition:
     transform var(--yk-dur-normal) var(--yk-ease-wave),
     box-shadow var(--yk-dur-normal) ease,
@@ -37,7 +37,7 @@
 .poster:hover {
   transform: translateY(-4px);
   border-color: color-mix(in srgb, var(--yk-color-primary) 65%, var(--yk-color-secondary));
-  box-shadow: 0 24px 48px -20px color-mix(in srgb, var(--yk-color-hero-bg-top) 46%, transparent);
+  box-shadow: var(--yk-shadow-spot-hover);
 }
 
 .poster:active {
@@ -52,7 +52,7 @@
   height: 100%;
   object-fit: cover;
   object-position: center 32%;
-  z-index: 0;
+  z-index: var(--yk-z-zero);
   transition: transform calc(var(--yk-dur-slow) * 1.48) var(--yk-ease-wave);
 }
 
@@ -64,7 +64,7 @@
 .poster-scrim {
   position: absolute;
   inset: 0;
-  z-index: 1;
+  z-index: var(--yk-z-base);
   background: linear-gradient(
     180deg,
     color-mix(in srgb, var(--yk-color-ink) 22%, transparent) 0%,
@@ -78,7 +78,7 @@
 .poster-top,
 .poster-bottom {
   position: relative;
-  z-index: 2;
+  z-index: var(--yk-z-raised);
 }
 
 .poster-top {
@@ -180,7 +180,7 @@ h3 span {
   color: var(--yk-color-ink);
   font-size: var(--yk-text-sm);
   font-weight: 700;
-  box-shadow: 0 8px 20px color-mix(in srgb, var(--yk-color-ink) 22%, transparent);
+  box-shadow: var(--yk-shadow-spot-badge);
   transition:
     background var(--yk-dur-normal) ease,
     color var(--yk-dur-normal) ease,

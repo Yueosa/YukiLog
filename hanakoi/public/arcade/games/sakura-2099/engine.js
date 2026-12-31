@@ -7,7 +7,7 @@
  *   深曜石色敌机外壳与玩家高明度光弹彻底分离、冰霜霜壳/斩杀线刻度/双卡星轨共鸣/战败 DPS 复盘。
  */
 
-import { ARCADE_2099_COPY } from '../../../../shared/copy/arcade-2099.js';
+import { ARCADE_2099_COPY } from '../../copy/arcade-2099.js';
 import {
   computeBuildStats,
   findCard2099,
@@ -16,6 +16,7 @@ import {
   rollWaveDraft,
 } from './cards.js';
 import { findWeapon2099 } from './weapons.js';
+import { readArcadePalette } from '../../theme-tokens.js';
 
 const TAU = Math.PI * 2;
 const MAX_STEP = 0.016;
@@ -59,89 +60,6 @@ function computeLeadAngle(sx, sy, target, projSpeed) {
   const px = target.x + (target.vx || 0) * t;
   const py = target.y + (target.vy || 0) * t;
   return Math.atan2(py - sy, px - sx);
-}
-
-function parseHexChannels(colorStr, fallback = [126, 182, 217]) {
-  const s = String(colorStr || '').trim();
-  const hex = s.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
-  if (hex) {
-    const raw = hex[1];
-    if (raw.length === 3) {
-      return [
-        parseInt(raw[0] + raw[0], 16),
-        parseInt(raw[1] + raw[1], 16),
-        parseInt(raw[2] + raw[2], 16),
-      ];
-    }
-    return [
-      parseInt(raw.slice(0, 2), 16),
-      parseInt(raw.slice(2, 4), 16),
-      parseInt(raw.slice(4, 6), 16),
-    ];
-  }
-  const nums = s.match(/\d+/g);
-  if (nums && nums.length >= 3) {
-    return [Number(nums[0]), Number(nums[1]), Number(nums[2])];
-  }
-  return fallback;
-}
-
-function mixRgb(colorA, colorB, weightB = 0.5) {
-  const a = parseHexChannels(colorA);
-  const b = parseHexChannels(colorB);
-  const t = clamp(weightB, 0, 1);
-  const r = Math.round(a[0] * (1 - t) + b[0] * t);
-  const g = Math.round(a[1] * (1 - t) + b[1] * t);
-  const bl = Math.round(a[2] * (1 - t) + b[2] * t);
-  return `rgb(${r}, ${g}, ${bl})`;
-}
-
-/** 预先解析真实 CSS 颜色与字体栈（修复 Canvas ctx.font 不解析 var() 的硬伤）。 */
-function readThemePalette() {
-  const cs = getComputedStyle(document.documentElement);
-  const pick = (name, fallback) => cs.getPropertyValue(name).trim() || fallback;
-  const bgTop = pick('--yk-color-hero-bg-top', '#122539');
-  const bgBottom = pick('--yk-color-hero-bg-bottom', '#0e1d30');
-  const primary = pick('--yk-color-primary', '#7eb6d9');
-  const primaryStrong = pick('--yk-color-primary-strong', '#4a93c2');
-  const secondary = pick('--yk-color-secondary', '#e8a4b4');
-  const secondaryStrong = pick('--yk-color-secondary-strong', '#d57f95');
-  const accent = pick('--yk-color-accent', '#5c7cfa');
-  const warn = pick('--yk-color-warn', '#cc7a32');
-  const highlight = pick('--yk-color-highlight', '#fff3c4');
-  const danger = pick('--yk-color-danger', '#c94a4a');
-  const success = pick('--yk-color-success', '#469661');
-  const white = pick('--yk-color-white', '#ffffff');
-  const ink = pick('--yk-color-ink', '#1c2733');
-  const inkInverse = pick('--yk-color-ink-inverse', '#f4f7fa');
-  const glow = pick('--yk-color-hero-accent-glow', '#f4b7c6');
-  return {
-    bgTop,
-    bgBottom,
-    primary,
-    primaryStrong,
-    secondary,
-    secondaryStrong,
-    accent,
-    warn,
-    highlight,
-    danger,
-    success,
-    white,
-    ink,
-    inkInverse,
-    glow,
-    burnBright: mixRgb(highlight, warn, 0.45),
-    healBright: mixRgb(success, white, 0.46),
-    dangerBright: mixRgb(danger, white, 0.4),
-    hullPrimary: mixRgb(ink, primary, 0.24),
-    hullSecondary: mixRgb(ink, secondaryStrong, 0.24),
-    hullAccent: mixRgb(ink, accent, 0.24),
-    hullDanger: mixRgb(ink, danger, 0.26),
-    hullHighlight: mixRgb(ink, highlight, 0.22),
-    fontMono: pick('--yk-font-mono', 'ui-monospace, monospace'),
-    fontSerif: pick('--yk-font-serif', 'system-ui, sans-serif'),
-  };
 }
 
 export class Sakura2099Engine {
@@ -260,7 +178,7 @@ export class Sakura2099Engine {
     this.#ctx = canvas.getContext('2d');
     this.#audio = audio;
     this.#callbacks = callbacks || {};
-    this.#palette = readThemePalette();
+    this.#palette = readArcadePalette(this.#canvas);
     document.addEventListener('visibilitychange', this.#onVisibility);
     window.addEventListener('yukilog:transition-state', this.#onTransition);
     this.resize(canvas.clientWidth || 720, canvas.clientHeight || 620);
@@ -443,7 +361,7 @@ export class Sakura2099Engine {
 
   startRun(weaponId) {
     this.#stopped = false;
-    this.#palette = readThemePalette();
+    this.#palette = readArcadePalette(this.#canvas);
     this.#rebuildBgCache();
     this.#weaponId = findWeapon2099(weaponId).id;
     this.#cardCounts = new Map();
@@ -571,7 +489,7 @@ export class Sakura2099Engine {
   restoreSnapshot(slot) {
     if (!slot) return false;
     this.#stopped = false;
-    this.#palette = readThemePalette();
+    this.#palette = readArcadePalette(this.#canvas);
     this.#rebuildBgCache();
 
     this.#weaponId = findWeapon2099(slot.weaponId).id;

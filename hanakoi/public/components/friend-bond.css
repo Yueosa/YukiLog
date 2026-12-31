@@ -20,9 +20,7 @@
     radial-gradient(40% 55% at 50% 50%, color-mix(in srgb, var(--yk-color-secondary) 11%, transparent) 0%, transparent 76%),
     var(--yk-color-surface);
   box-shadow:
-    0 12px 34px -22px color-mix(in srgb, var(--yk-color-primary-strong) 42%, transparent),
-    0 14px 36px -22px color-mix(in srgb, var(--yk-color-secondary-strong) 44%, transparent),
-    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 88%, transparent);
+    var(--yk-shadow-bond-card);
   overflow: hidden;
   isolation: isolate;
   transition:
@@ -33,9 +31,7 @@
 .bond-stage:hover {
   border-color: color-mix(in srgb, var(--yk-color-secondary) 58%, var(--yk-color-primary));
   box-shadow:
-    0 18px 42px -22px color-mix(in srgb, var(--yk-color-primary-strong) 46%, transparent),
-    0 20px 44px -22px color-mix(in srgb, var(--yk-color-secondary-strong) 52%, transparent),
-    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 92%, transparent);
+    var(--yk-shadow-bond-card-hover);
 }
 
 /* 顶部柔光氛围星点（极轻呼吸，不抢正文） */
@@ -43,11 +39,11 @@
   position: absolute;
   inset: 0;
   pointer-events: none;
-  z-index: 0;
+  z-index: var(--yk-z-zero);
   background:
     radial-gradient(circle at 26% 18%, color-mix(in srgb, var(--yk-color-primary) 18%, transparent) 0, transparent 34%),
     radial-gradient(circle at 74% 82%, color-mix(in srgb, var(--yk-color-secondary) 20%, transparent) 0, transparent 36%);
-  animation: bond-aura-breathe 7.5s ease-in-out infinite alternate;
+  animation: bond-aura-breathe var(--yk-dur-bond-aura) ease-in-out infinite alternate;
 }
 
 @keyframes bond-aura-breathe {
@@ -65,7 +61,7 @@
 .bond-glyph-layer {
   position: absolute;
   inset: 0;
-  z-index: 2;
+  z-index: var(--yk-z-raised);
   pointer-events: none;
   overflow: hidden;
 }
@@ -121,17 +117,17 @@
 /* ===== 左右飘动卡片外壳（外层负责持续轻飘，内层卡片负责悬停交互，绝不冲突） ===== */
 .bond-slot {
   position: relative;
-  z-index: 3;
+  z-index: var(--yk-z-elevated);
   min-width: 0;
   will-change: transform;
 }
 
 .bond-slot.is-left {
-  animation: bond-float-left 5.6s ease-in-out infinite;
+  animation: bond-float-left var(--yk-dur-bond-float-l) ease-in-out infinite;
 }
 
 .bond-slot.is-right {
-  animation: bond-float-right 6.2s ease-in-out -2.1s infinite;
+  animation: bond-float-right var(--yk-dur-bond-float-r) ease-in-out calc(var(--yk-dur-bond-ecg) * -1) infinite;
 }
 
 @keyframes bond-float-left {
@@ -170,7 +166,7 @@
   border: 1px solid var(--yk-color-border);
   background: color-mix(in srgb, var(--yk-color-white) 86%, transparent);
   backdrop-filter: blur(14px);
-  box-shadow: 0 10px 26px -18px color-mix(in srgb, var(--yk-color-ink) 22%, transparent);
+  box-shadow: var(--yk-shadow-bond-node);
   color: inherit;
   text-decoration: none;
   transition:
@@ -182,12 +178,12 @@
 
 .bond-card.is-mine {
   border-color: color-mix(in srgb, var(--yk-color-primary) 42%, var(--yk-color-border));
-  box-shadow: 0 14px 30px -20px color-mix(in srgb, var(--yk-color-primary-strong) 42%, transparent);
+  box-shadow: var(--yk-shadow-bond-node-primary);
 }
 
 .bond-card.is-partner {
   border-color: color-mix(in srgb, var(--yk-color-secondary) 48%, var(--yk-color-border));
-  box-shadow: 0 14px 30px -20px color-mix(in srgb, var(--yk-color-secondary-strong) 46%, transparent);
+  box-shadow: var(--yk-shadow-bond-node-secondary);
 }
 
 .bond-card:hover {
@@ -197,12 +193,12 @@
 
 .bond-card.is-mine:hover {
   border-color: var(--yk-color-primary-strong);
-  box-shadow: 0 20px 36px -18px color-mix(in srgb, var(--yk-color-primary-strong) 52%, transparent);
+  box-shadow: var(--yk-shadow-bond-node-primary-hover);
 }
 
 .bond-card.is-partner:hover {
   border-color: var(--yk-color-secondary-strong);
-  box-shadow: 0 20px 36px -18px color-mix(in srgb, var(--yk-color-secondary-strong) 56%, transparent);
+  box-shadow: var(--yk-shadow-bond-node-secondary-hover);
 }
 
 .bond-avatar {
@@ -212,14 +208,12 @@
 
 .bond-card.is-mine .bond-avatar {
   box-shadow:
-    0 0 0 3px var(--yk-color-white),
-    0 0 0 5px color-mix(in srgb, var(--yk-color-primary) 54%, transparent);
+    var(--yk-shadow-bond-avatar-primary);
 }
 
 .bond-card.is-partner .bond-avatar {
   box-shadow:
-    0 0 0 3px var(--yk-color-white),
-    0 0 0 5px color-mix(in srgb, var(--yk-color-secondary) 60%, transparent);
+    var(--yk-shadow-bond-avatar-secondary);
 }
 
 .bond-copy {
@@ -307,7 +301,7 @@
 /* ===== 中央心电图连接桥 + 复用 hero-title 弹跳节奏的跳动爱心 ===== */
 .bond-bridge {
   position: relative;
-  z-index: 2;
+  z-index: var(--yk-z-raised);
   display: grid;
   place-items: center;
   height: 124px;
@@ -344,7 +338,7 @@
   filter: blur(2.6px);
   stroke-dasharray: 24 108;
   stroke-dashoffset: 24;
-  animation: bond-ecg-sweep 2.1s cubic-bezier(0.32, 0.04, 0.28, 1) infinite;
+  animation: bond-ecg-sweep var(--yk-dur-bond-ecg) cubic-bezier(0.32, 0.04, 0.28, 1) infinite;
 }
 
 .ecg-pulse {
@@ -356,7 +350,7 @@
   vector-effect: non-scaling-stroke;
   stroke-dasharray: 24 108;
   stroke-dashoffset: 24;
-  animation: bond-ecg-sweep 2.1s cubic-bezier(0.32, 0.04, 0.28, 1) infinite;
+  animation: bond-ecg-sweep var(--yk-dur-bond-ecg) cubic-bezier(0.32, 0.04, 0.28, 1) infinite;
 }
 
 @keyframes bond-ecg-sweep {
@@ -395,8 +389,7 @@
   background: color-mix(in srgb, var(--yk-color-white) 92%, transparent);
   backdrop-filter: blur(10px);
   box-shadow:
-    0 8px 22px -10px color-mix(in srgb, var(--yk-color-secondary-strong) 62%, transparent),
-    0 0 0 4px color-mix(in srgb, var(--yk-color-secondary-soft) 72%, transparent);
+    var(--yk-shadow-bond-heart);
   cursor: pointer;
   transition: border-color var(--yk-dur-normal) ease, box-shadow var(--yk-dur-normal) ease;
 }
@@ -404,8 +397,7 @@
 .bond-heart-btn:hover {
   border-color: var(--yk-color-secondary-strong);
   box-shadow:
-    0 10px 26px -8px color-mix(in srgb, var(--yk-color-secondary-strong) 72%, transparent),
-    0 0 0 6px color-mix(in srgb, var(--yk-color-secondary-soft) 88%, transparent);
+    var(--yk-shadow-bond-heart-hover);
 }
 
 .bond-heart-ripple {

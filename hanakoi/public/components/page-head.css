@@ -51,7 +51,7 @@
   display: none;
   position: absolute;
   inset: 0;
-  z-index: 0;
+  z-index: var(--yk-z-zero);
   background-position: center;
   background-size: cover;
   pointer-events: none;
@@ -64,7 +64,7 @@
 .page-head.has-bg::after {
   position: absolute;
   inset: 0;
-  z-index: 1;
+  z-index: var(--yk-z-base);
   content: '';
   background: linear-gradient(180deg, color-mix(in srgb, var(--yk-color-ink) 24%, transparent) 0%, color-mix(in srgb, var(--yk-color-ink) 56%, transparent) 100%);
   pointer-events: none;
@@ -74,7 +74,7 @@
   display: none;
   position: absolute;
   inset: -12% -28%;
-  z-index: 2;
+  z-index: var(--yk-z-raised);
   pointer-events: none;
   opacity: 0;
   background: linear-gradient(
@@ -94,7 +94,7 @@
 .head-main,
 .head-aside {
   position: relative;
-  z-index: 3;
+  z-index: var(--yk-z-elevated);
 }
 
 .head-main {

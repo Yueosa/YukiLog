@@ -1,0 +1,367 @@
+/* YukiLog 夜航电玩厅专属域 Token（暗夜星光机台语义作用域 + OLED 省电底色 + Canvas 色板 + 机台阴影动效）
+ * 由电玩厅大厅 <yukilog-arcade-hub> 及全部游戏插件按需懒加载，公开站非电玩厅页面与管理端零负担。 */
+
+:root,
+:host,
+.arcade-dark-scope,
+.yk-arcade-dark {
+  /* ===== OLED 省电极暗底色 ===== */
+  --yk-color-oled-bg: #05080f;
+  --yk-color-oled-surface: #0c121c;
+
+  /* ===== 电玩厅专属局部层级与动效时长 ===== */
+  --yk-z-game-stage: 1;
+  --yk-z-game-layer: 2;
+  --yk-z-game-hud: 3;
+  --yk-z-game-overlay: 10;
+
+  --yk-dur-game-pulse: 1.2s;
+  --yk-dur-game-glow: 1.3s;
+  --yk-dur-game-warn: 1.4s;
+  --yk-dur-game-prism: 3.6s;
+
+  /* ===== Canvas 2D 夜空海面与星辰色板（供 arcade/theme-tokens.js 实时读取） ===== */
+  --yk-game-sky-0: #090e22;
+  --yk-game-sky-1: #131d3b;
+  --yk-game-sky-2: #1e2d58;
+  --yk-game-sky-3: #2d4172;
+  --yk-game-milky-core: #9bc2ff;
+  --yk-game-milky-mid: #a486da;
+  --yk-game-milky-edge: #0f1630;
+  --yk-game-sakura-mist: #f6a6ce;
+  --yk-game-star-pink: #ffd6ea;
+  --yk-game-star-blue: #dcecff;
+  --yk-game-cloud: #96b6e8;
+  --yk-game-sea-0: #233662;
+  --yk-game-sea-1: #152244;
+  --yk-game-sea-2: #0c142b;
+  --yk-game-sea-3: #080d1d;
+  --yk-game-horizon-core: #c3e0ff;
+  --yk-game-horizon-glow: #92baf5;
+  --yk-game-horizon-line: #cae2ff;
+  --yk-game-petal: #ffc6de;
+  --yk-game-spark-sakura: #ffb4d2;
+  --yk-game-spark-sakura-soft: #ffe0ee;
+  --yk-game-spark-ice: #9ad0ff;
+  --yk-game-spark-ice-soft: #d6ecff;
+  --yk-game-spark-gold: #ffe69e;
+  --yk-game-spark-gold-pink: #ffb8d6;
+  --yk-game-spark-gold-ice: #aee0ff;
+  --yk-game-meteor-blue: #cbe4ff;
+  --yk-game-meteor-pink: #ffc8e2;
+  --yk-game-meteor-gold: #fff0b8;
+  --yk-game-origin-gold: #ffe4a3;
+  --yk-game-coord-active: #eef5ff;
+  --yk-game-coord-muted: #bacef2;
+  --yk-game-head-6: #ffbadc;
+  --yk-game-head-7: #a6daff;
+  --yk-game-head-other: #ffe2a0;
+
+  /* 2067 图灵纸带符号色板（6 / 7 / * / # / X / 空白） */
+  --yk-game-tape-ink: #171c36;
+  --yk-game-tape-ink-warm: #1c1b30;
+  --yk-game-tape-ink-teal: #12222b;
+  --yk-game-tape-text-light: #fcfcff;
+  --yk-game-tape-6-side: #de72a8;
+  --yk-game-tape-6-side-dim: #aa5c8a;
+  --yk-game-tape-6-top: #ffcee6;
+  --yk-game-tape-6-top-dim: #f4a8ce;
+  --yk-game-tape-6-bot: #e886b8;
+  --yk-game-tape-6-bot-dim: #ba6c9a;
+  --yk-game-tape-6-refl: #f698c4;
+  --yk-game-tape-7-side: #5ca0e8;
+  --yk-game-tape-7-side-dim: #447abc;
+  --yk-game-tape-7-top: #c6eaff;
+  --yk-game-tape-7-top-dim: #8ec6f8;
+  --yk-game-tape-7-bot: #74b2f2;
+  --yk-game-tape-7-bot-dim: #548acc;
+  --yk-game-tape-7-refl: #88c4fa;
+  --yk-game-tape-star-side: #c69c4e;
+  --yk-game-tape-star-top: #ffeaaf;
+  --yk-game-tape-star-top-dim: #f4cc7a;
+  --yk-game-tape-star-bot: #e8b45c;
+  --yk-game-tape-star-bot-dim: #c6984a;
+  --yk-game-tape-star-edge: #fff4ca;
+  --yk-game-tape-star-refl: #f8d488;
+  --yk-game-tape-hash-side: #8866c4;
+  --yk-game-tape-hash-top: #dec6ff;
+  --yk-game-tape-hash-top-dim: #b698ee;
+  --yk-game-tape-hash-bot: #a480e0;
+  --yk-game-tape-hash-bot-dim: #8062ba;
+  --yk-game-tape-hash-edge: #e8d6ff;
+  --yk-game-tape-hash-text: #faf6ff;
+  --yk-game-tape-x-side: #48a692;
+  --yk-game-tape-x-top: #b2f4e2;
+  --yk-game-tape-x-top-dim: #7cd6c0;
+  --yk-game-tape-x-bot: #62c4ac;
+  --yk-game-tape-x-bot-dim: #4e9e8a;
+  --yk-game-tape-x-edge: #cefcee;
+  --yk-game-tape-x-text: #f4fffc;
+  --yk-game-tape-blank-side: #6076a8;
+  --yk-game-tape-blank-side-dim: #26345c;
+  --yk-game-tape-blank-top: #8aa4da;
+  --yk-game-tape-blank-top-dim: #3e5284;
+  --yk-game-tape-blank-bot: #5c74a6;
+  --yk-game-tape-blank-bot-dim: #2a3c68;
+  --yk-game-tape-blank-edge: #aac4f6;
+  --yk-game-tape-blank-refl: #6e8cc8;
+  --yk-game-tape-blank-text: #b8cef4;
+
+  /* ===== 机台、棋盘、卡牌与霓虹发光阴影 Token ===== */
+  --yk-game-shadow-panel:
+    0 20px 52px color-mix(in srgb, var(--yk-color-night-bottom) 74%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 10%, transparent);
+  --yk-game-shadow-panel-lg:
+    0 24px 64px color-mix(in srgb, var(--yk-color-night-bottom) 82%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 12%, transparent);
+  --yk-game-shadow-panel-warn:
+    0 24px 64px color-mix(in srgb, var(--yk-color-night-bottom) 84%, transparent),
+    0 0 36px color-mix(in srgb, var(--yk-color-warn) 24%, transparent);
+  --yk-game-shadow-panel-secondary:
+    0 20px 52px color-mix(in srgb, var(--yk-color-night-bottom) 74%, transparent),
+    0 0 28px color-mix(in srgb, var(--yk-color-secondary-strong) 34%, transparent);
+  --yk-game-shadow-panel-secondary-lg:
+    0 24px 64px color-mix(in srgb, var(--yk-color-night-bottom) 84%, transparent),
+    0 0 36px color-mix(in srgb, var(--yk-color-secondary) 18%, transparent);
+  --yk-game-shadow-panel-mid:
+    0 18px 46px color-mix(in srgb, var(--yk-color-night-bottom) 60%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 10%, transparent);
+  --yk-game-shadow-poster-board:
+    0 24px 48px color-mix(in srgb, var(--yk-color-night-bottom) 68%, transparent),
+    inset 0 1px 0 var(--yk-color-night-border);
+  --yk-game-shadow-cinema-bar: 0 8px 28px color-mix(in srgb, var(--yk-color-night-bottom) 46%, transparent);
+  --yk-game-shadow-modal:
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 18%, transparent),
+    var(--yk-shadow-lg);
+  --yk-game-shadow-hud:
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 14%, transparent),
+    var(--yk-shadow-lg);
+  --yk-game-shadow-milestone:
+    0 12px 32px color-mix(in srgb, var(--yk-color-night-bottom) 74%, transparent),
+    0 0 24px color-mix(in srgb, var(--yk-color-highlight) 32%, transparent);
+  --yk-game-shadow-micro: 0 2px 6px color-mix(in srgb, var(--yk-color-night-bottom) 38%, transparent);
+  --yk-game-shadow-micro-deep: 0 1px 4px color-mix(in srgb, var(--yk-color-night-bottom) 65%, transparent);
+  --yk-game-shadow-well:
+    inset 0 2px 6px color-mix(in srgb, var(--yk-color-night-bottom) 66%, transparent),
+    inset 0 -1px 0 color-mix(in srgb, var(--yk-color-white) 8%, transparent);
+  --yk-game-shadow-key:
+    0 5px 0 color-mix(in srgb, var(--yk-color-night-bottom) 96%, var(--yk-color-primary)),
+    0 10px 26px color-mix(in srgb, var(--yk-color-night-bottom) 72%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 22%, transparent);
+  --yk-game-shadow-key-active:
+    0 1px 0 color-mix(in srgb, var(--yk-color-night-bottom) 96%, var(--yk-color-secondary)),
+    0 4px 12px color-mix(in srgb, var(--yk-color-secondary) 32%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 24%, transparent);
+  --yk-game-shadow-overdrive:
+    inset 0 0 0 1.5px color-mix(in srgb, var(--yk-color-hero-accent-glow, #f4b7c6) 64%, transparent),
+    inset 0 0 36px color-mix(in srgb, var(--yk-color-secondary-strong) 42%, transparent);
+
+  /* 1999 棋盘与格面状态阴影 */
+  --yk-game-shadow-board-base:
+    0 20px 50px color-mix(in srgb, var(--yk-color-night-bottom) 72%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--yk-color-primary) 18%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-highlight) 22%, transparent);
+  --yk-game-shadow-board-active:
+    0 20px 50px color-mix(in srgb, var(--yk-color-night-bottom) 72%, transparent),
+    0 0 0 2px color-mix(in srgb, var(--yk-color-secondary) 28%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-highlight) 28%, transparent);
+  --yk-game-shadow-board-danger:
+    0 20px 50px color-mix(in srgb, var(--yk-color-night-bottom) 72%, transparent),
+    0 0 0 3px color-mix(in srgb, var(--yk-color-danger) 68%, transparent),
+    inset 0 0 28px color-mix(in srgb, var(--yk-color-danger) 36%, transparent);
+  --yk-game-shadow-board-victory:
+    0 20px 50px color-mix(in srgb, var(--yk-color-night-bottom) 72%, transparent),
+    0 0 0 3px color-mix(in srgb, var(--yk-color-highlight) 68%, transparent),
+    inset 0 0 32px color-mix(in srgb, var(--yk-color-highlight) 26%, transparent);
+  --yk-game-shadow-cell-cover:
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 28%, transparent),
+    inset 0 -2px 0 color-mix(in srgb, var(--yk-color-night-bottom) 82%, transparent);
+  --yk-game-shadow-cell-hover:
+    0 0 12px color-mix(in srgb, var(--yk-color-primary) 34%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 38%, transparent),
+    inset 0 -2px 0 color-mix(in srgb, var(--yk-color-night-bottom) 52%, transparent);
+  --yk-game-shadow-cell-focus:
+    0 0 0 1px color-mix(in srgb, var(--yk-color-highlight) 48%, transparent),
+    inset 0 0 10px color-mix(in srgb, var(--yk-color-highlight) 28%, transparent);
+  --yk-game-shadow-cell-safe:
+    inset 0 0 0 1px color-mix(in srgb, var(--yk-color-success) 48%, var(--yk-color-white)),
+    0 0 10px color-mix(in srgb, var(--yk-color-success) 34%, transparent);
+  --yk-game-shadow-cell-hint: inset 0 0 8px color-mix(in srgb, var(--yk-color-primary) 28%, transparent);
+  --yk-game-shadow-cell-win:
+    0 0 10px color-mix(in srgb, var(--yk-color-success) 42%, transparent),
+    inset 0 0 8px color-mix(in srgb, var(--yk-color-highlight) 26%, transparent);
+  --yk-game-shadow-cell-win-strong:
+    0 0 14px color-mix(in srgb, var(--yk-color-success) 56%, transparent),
+    inset 0 0 10px color-mix(in srgb, var(--yk-color-highlight) 36%, transparent);
+  --yk-game-shadow-cell-danger:
+    0 0 12px color-mix(in srgb, var(--yk-color-danger) 42%, transparent),
+    inset 0 0 8px color-mix(in srgb, var(--yk-color-warn) 28%, transparent);
+  --yk-game-shadow-cell-primary:
+    0 0 14px color-mix(in srgb, var(--yk-color-primary) 52%, transparent),
+    inset 0 0 8px color-mix(in srgb, var(--yk-color-highlight) 32%, transparent);
+  --yk-game-shadow-cell-boss:
+    0 0 24px color-mix(in srgb, var(--yk-color-highlight) 75%, transparent),
+    inset 0 0 18px color-mix(in srgb, var(--yk-color-secondary) 55%, transparent);
+
+  /* 语义发光点、条、胶囊与卡面 */
+  --yk-game-glow-dot-primary: 0 0 6px color-mix(in srgb, var(--yk-color-primary) 70%, transparent);
+  --yk-game-glow-dot-secondary: 0 0 6px color-mix(in srgb, var(--yk-color-secondary) 70%, transparent);
+  --yk-game-glow-dot-accent: 0 0 6px color-mix(in srgb, var(--yk-color-accent) 75%, transparent);
+  --yk-game-glow-dot-warn: 0 0 6px color-mix(in srgb, var(--yk-color-warn) 80%, transparent);
+  --yk-game-glow-primary: 0 0 10px color-mix(in srgb, var(--yk-color-primary) 55%, transparent);
+  --yk-game-glow-primary-soft: 0 0 8px var(--yk-color-primary-soft);
+  --yk-game-glow-secondary: 0 0 12px color-mix(in srgb, var(--yk-color-secondary) 55%, transparent);
+  --yk-game-glow-secondary-lg: 0 0 22px color-mix(in srgb, var(--yk-color-secondary) 46%, transparent);
+  --yk-game-glow-danger: 0 0 10px color-mix(in srgb, var(--yk-color-danger) 60%, transparent);
+  --yk-game-glow-warn: 0 0 18px color-mix(in srgb, var(--yk-color-warn) 52%, transparent);
+  --yk-game-glow-highlight: 0 0 14px color-mix(in srgb, var(--yk-color-highlight) 70%, transparent);
+  --yk-game-glow-accent-chip: 0 4px 14px color-mix(in srgb, var(--yk-color-accent) 45%, transparent);
+  --yk-game-glow-secondary-chip: 0 4px 16px color-mix(in srgb, var(--yk-color-secondary-strong) 48%, transparent);
+  --yk-game-glow-gold-tile:
+    0 0 0 2px color-mix(in srgb, var(--yk-color-highlight) 52%, transparent),
+    0 8px 22px color-mix(in srgb, var(--yk-color-warn) 56%, transparent);
+  --yk-game-ring-highlight: 0 0 0 1px color-mix(in srgb, var(--yk-color-highlight) 48%, transparent);
+  --yk-game-ring-secondary: 0 0 0 2px color-mix(in srgb, var(--yk-color-secondary) 28%, transparent);
+  --yk-game-bar-primary: inset 3px 0 0 var(--yk-color-primary);
+
+  --yk-game-card-primary:
+    0 12px 30px color-mix(in srgb, var(--yk-color-primary) 26%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-primary) 36%, transparent);
+  --yk-game-card-secondary:
+    0 12px 30px color-mix(in srgb, var(--yk-color-secondary) 28%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-secondary) 36%, transparent);
+  --yk-game-card-accent:
+    0 12px 30px color-mix(in srgb, var(--yk-color-accent) 30%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-accent) 36%, transparent);
+  --yk-game-card-warn:
+    0 12px 30px color-mix(in srgb, var(--yk-color-warn) 32%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-highlight) 32%, transparent);
+  --yk-game-card-lift-primary: 0 14px 36px color-mix(in srgb, var(--yk-color-primary) 26%, transparent);
+  --yk-game-card-lift-secondary: 0 14px 36px color-mix(in srgb, var(--yk-color-secondary) 32%, transparent);
+  --yk-game-card-lift-warn: 0 14px 38px color-mix(in srgb, var(--yk-color-warn) 38%, transparent);
+
+  /* 2048 棋盘氛围阶梯 & 方块质感阶梯阴影 */
+  --yk-game-board-glow-primary:
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 18%, transparent),
+    inset 0 -1px 0 color-mix(in srgb, var(--yk-color-night-bottom) 60%, transparent),
+    0 24px 56px color-mix(in srgb, var(--yk-color-night-bottom) 74%, transparent),
+    0 0 28px color-mix(in srgb, var(--yk-color-primary) 14%, transparent);
+  --yk-game-board-glow-secondary:
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-hero-accent-glow, #f4b7c6) 28%, transparent),
+    0 24px 56px color-mix(in srgb, var(--yk-color-night-bottom) 76%, transparent),
+    0 0 34px color-mix(in srgb, var(--yk-color-secondary) 24%, transparent);
+  --yk-game-board-glow-warn:
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-highlight) 32%, transparent),
+    0 24px 58px color-mix(in srgb, var(--yk-color-night-bottom) 78%, transparent),
+    0 0 42px color-mix(in srgb, var(--yk-color-warn) 26%, transparent);
+  --yk-game-board-glow-highlight:
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-highlight) 46%, transparent),
+    0 26px 64px color-mix(in srgb, var(--yk-color-night-bottom) 80%, transparent),
+    0 0 48px color-mix(in srgb, var(--yk-color-highlight) 32%, transparent);
+  --yk-game-board-glow-accent:
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 38%, transparent),
+    0 26px 68px color-mix(in srgb, var(--yk-color-night-bottom) 82%, transparent),
+    0 0 54px color-mix(in srgb, var(--yk-color-accent) 36%, transparent);
+  --yk-game-board-glow-danger:
+    inset 0 0 24px color-mix(in srgb, var(--yk-color-danger) 24%, transparent),
+    0 24px 56px color-mix(in srgb, var(--yk-color-night-bottom) 78%, transparent),
+    0 0 36px color-mix(in srgb, var(--yk-color-danger) 44%, transparent);
+
+  --yk-game-tile-base:
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 38%, transparent),
+    inset 0 -2px 5px color-mix(in srgb, var(--yk-color-night-bottom) 34%, transparent),
+    0 6px 14px color-mix(in srgb, var(--yk-color-night-bottom) 42%, transparent);
+  --yk-game-tile-t2:
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 88%, transparent),
+    0 4px 12px color-mix(in srgb, var(--yk-color-primary) 22%, transparent);
+  --yk-game-tile-t4:
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 84%, transparent),
+    0 4px 14px color-mix(in srgb, var(--yk-color-primary) 28%, transparent);
+  --yk-game-tile-t8:
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 64%, transparent),
+    0 5px 16px color-mix(in srgb, var(--yk-color-primary) 36%, transparent);
+  --yk-game-tile-t16:
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 52%, transparent),
+    0 6px 18px color-mix(in srgb, var(--yk-color-primary-strong) 44%, transparent);
+  --yk-game-tile-t32:
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 68%, transparent),
+    0 6px 16px color-mix(in srgb, var(--yk-color-secondary) 36%, transparent);
+  --yk-game-tile-t64:
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 56%, transparent),
+    0 6px 20px color-mix(in srgb, var(--yk-color-secondary-strong) 46%, transparent);
+  --yk-game-tile-t128:
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 52%, transparent),
+    0 0 20px color-mix(in srgb, var(--yk-color-accent) 52%, transparent);
+  --yk-game-tile-t256:
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-highlight) 62%, transparent),
+    0 0 20px color-mix(in srgb, var(--yk-color-warn) 48%, transparent);
+  --yk-game-tile-t512:
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 66%, transparent),
+    0 0 24px color-mix(in srgb, var(--yk-color-warn) 56%, transparent);
+  --yk-game-tile-t1024:
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 76%, transparent),
+    0 0 28px color-mix(in srgb, var(--yk-color-highlight) 56%, transparent);
+  --yk-game-tile-t2048:
+    inset 0 1px 0 var(--yk-color-white),
+    0 0 0 1px color-mix(in srgb, var(--yk-color-highlight) 78%, transparent),
+    0 0 30px color-mix(in srgb, var(--yk-color-highlight) 68%, transparent),
+    0 0 18px color-mix(in srgb, var(--yk-color-secondary) 48%, transparent);
+  --yk-game-tile-t4096:
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 58%, transparent),
+    0 0 28px color-mix(in srgb, var(--yk-color-accent) 60%, transparent),
+    0 0 14px color-mix(in srgb, var(--yk-color-secondary) 48%, transparent);
+  --yk-game-tile-t8192:
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 58%, transparent),
+    0 0 28px color-mix(in srgb, var(--yk-color-success) 56%, transparent),
+    0 0 14px color-mix(in srgb, var(--yk-color-primary) 54%, transparent);
+  --yk-game-tile-t16384:
+    inset 0 1px 0 var(--yk-color-white),
+    0 0 32px color-mix(in srgb, var(--yk-color-primary-soft) 64%, transparent),
+    0 0 20px color-mix(in srgb, var(--yk-color-highlight) 58%, transparent);
+  --yk-game-tile-t32768:
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-highlight) 56%, transparent),
+    0 0 32px color-mix(in srgb, var(--yk-color-danger) 68%, transparent),
+    0 0 16px color-mix(in srgb, var(--yk-color-warn) 48%, transparent);
+  --yk-game-tile-t65536:
+    inset 0 1px 0 var(--yk-color-white),
+    0 0 34px color-mix(in srgb, var(--yk-color-hero-accent-glow, #f4b7c6) 68%, transparent),
+    0 0 18px color-mix(in srgb, var(--yk-color-accent) 56%, transparent);
+}
+
+/* ===== 暗夜星光机台共享语义覆写作用域（大厅全屏顶栏 .cinema-bar 与全部游戏插件共用） ===== */
+:host(:not(yukilog-arcade-hub)),
+.arcade-dark-scope,
+.yk-arcade-dark {
+  --yk-color-ink: var(--yk-color-ink-inverse);
+  --yk-color-ink-muted: color-mix(in srgb, var(--yk-color-ink-inverse) 74%, transparent);
+  --yk-color-ink-faint: color-mix(in srgb, var(--yk-color-ink-inverse) 52%, transparent);
+  --yk-color-surface: color-mix(in srgb, var(--yk-color-primary) 11%, var(--yk-color-night-top));
+  --yk-color-surface-subtle: color-mix(in srgb, var(--yk-color-white) 7%, var(--yk-color-night-top));
+  --yk-color-surface-muted: color-mix(in srgb, var(--yk-color-night-bottom) 84%, var(--yk-color-night-top));
+  --yk-color-surface-glass: color-mix(in srgb, var(--yk-color-primary) 15%, var(--yk-color-night-top));
+  --yk-color-border: color-mix(in srgb, var(--yk-color-white) 13%, transparent);
+  --yk-color-border-strong: color-mix(in srgb, var(--yk-color-white) 24%, transparent);
+  --_arcade-danger-ink: color-mix(in srgb, var(--yk-color-danger) 48%, var(--yk-color-white));
+  --_arcade-success-ink: color-mix(in srgb, var(--yk-color-success) 52%, var(--yk-color-white));
+}
+
+.arcade-dark-scope yukilog-segmented,
+.arcade-dark-scope yukilog-button[tone='ink'],
+.yk-arcade-dark yukilog-segmented,
+.yk-arcade-dark yukilog-button[tone='ink'] {
+  --yk-color-ink: var(--yk-color-primary-strong);
+}
+
+.arcade-dark-scope yukilog-badge,
+.yk-arcade-dark yukilog-badge {
+  --yk-color-primary-strong: color-mix(in srgb, var(--yk-color-primary) 72%, var(--yk-color-white));
+  --yk-color-primary-soft: color-mix(in srgb, var(--yk-color-primary) 24%, var(--yk-color-night-top));
+  --yk-color-secondary-strong: var(--yk-color-hero-accent-glow, #f4b7c6);
+  --yk-color-secondary-soft: color-mix(in srgb, var(--yk-color-secondary) 24%, var(--yk-color-night-top));
+  --yk-color-warn: var(--yk-color-highlight);
+  --yk-color-warn-soft: color-mix(in srgb, var(--yk-color-warn) 26%, var(--yk-color-night-top));
+  --yk-color-danger: var(--_arcade-danger-ink);
+  --yk-color-danger-soft: color-mix(in srgb, var(--yk-color-danger) 28%, var(--yk-color-night-top));
+  --yk-color-success: var(--_arcade-success-ink);
+  --yk-color-success-soft: color-mix(in srgb, var(--yk-color-success) 26%, var(--yk-color-night-top));
+}

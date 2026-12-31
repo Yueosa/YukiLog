@@ -10,7 +10,13 @@ import { YukilogElement, defineElement, loadStyleSheet } from '../core/element.j
 import { formatPunctuationToken } from '../core/punctuation.js';
 import { ADMIN_COPY } from '../copy/admin.js';
 import { toast } from './toast.js';
-import { mountLianMarkupEditor } from '../lianmarkup/editor.js';
+
+let editorModulePromise = null;
+
+function loadLianMarkupEditor() {
+  editorModulePromise ??= import('../lianmarkup/editor.js');
+  return editorModulePromise;
+}
 
 const [hostSheet, editorSheet] = await Promise.all([
   loadStyleSheet(new URL('./editor.css', import.meta.url)),
@@ -45,6 +51,11 @@ export class YukilogEditor extends YukilogElement {
   static observedAttributes = ['placeholder'];
 
   #instance = null;
+  #mountSeq = 0;
+  #pendingFocus = null;
+  #pendingScrollTop = null;
+  #pendingScrollRatio = null;
+  #pendingRevealLine = null;
   #value = '';
   #marks = [];
   #markSeq = 0;
@@ -81,6 +92,10 @@ export class YukilogEditor extends YukilogElement {
   }
 
   focus({ preventScroll = false } = {}) {
+    if (!this.#instance) {
+      this.#pendingFocus = { preventScroll };
+      return;
+    }
     const contentDom = this.#instance?.view?.contentDOM;
     if (preventScroll && contentDom) {
       contentDom.focus({ preventScroll: true });
@@ -92,7 +107,11 @@ export class YukilogEditor extends YukilogElement {
   /** 定位源码行；只更新选区，不替换文档或撤销栈。 */
   revealLine(number) {
     const view = this.#instance?.view;
-    if (!view || !Number.isFinite(number)) return;
+    if (!Number.isFinite(number)) return;
+    if (!view) {
+      this.#pendingRevealLine = number;
+      return;
+    }
     const line = view.state.doc.line(Math.max(1, Math.min(view.state.doc.lines, Math.trunc(number))));
     view.dispatch({ selection: { anchor: line.from, head: line.to }, scrollIntoView: true });
     view.focus();
@@ -183,8 +202,12 @@ export class YukilogEditor extends YukilogElement {
 
   /** 还原编辑区纵向像素滚动偏移。 */
   setScrollTop(top) {
+    if (!Number.isFinite(top)) return;
     const scroller = this.#instance?.view?.scrollDOM;
-    if (!scroller || !Number.isFinite(top)) return;
+    if (!scroller) {
+      this.#pendingScrollTop = top;
+      return;
+    }
     scroller.scrollTop = Math.max(0, Math.round(top));
   }
 
@@ -276,8 +299,12 @@ export class YukilogEditor extends YukilogElement {
 
   /** 按比例恢复编辑区纵向滚动位置（0–1）。 */
   setScrollRatio(ratio) {
+    if (!Number.isFinite(ratio)) return;
     const scroller = this.#instance?.view?.scrollDOM;
-    if (!scroller || !Number.isFinite(ratio)) return;
+    if (!scroller) {
+      this.#pendingScrollRatio = ratio;
+      return;
+    }
     const clamped = Math.max(0, Math.min(1, ratio));
     const max = scroller.scrollHeight - scroller.clientHeight;
     if (max > 0) scroller.scrollTop = Math.round(max * clamped);
@@ -493,6 +520,14 @@ export class YukilogEditor extends YukilogElement {
 
     this.root.replaceChildren(host, overlay, statusBar);
 
+    const mountSeq = ++this.#mountSeq;
+    void loadLianMarkupEditor().then(({ mountLianMarkupEditor }) => {
+      if (!this.isConnected || mountSeq !== this.#mountSeq) return;
+      this.#mountEditorInstance(host, mountLianMarkupEditor);
+    });
+  }
+
+  #mountEditorInstance(host, mountLianMarkupEditor) {
     this.#instance = mountLianMarkupEditor(host, {
       value: this.#value,
       placeholder: this.getAttribute('placeholder') || '',
@@ -541,10 +576,34 @@ export class YukilogEditor extends YukilogElement {
         });
         this.#resizeObserver.observe(host);
       }
+
+      if (this.#pendingScrollTop !== null) {
+        const top = this.#pendingScrollTop;
+        this.#pendingScrollTop = null;
+        this.setScrollTop(top);
+      } else if (this.#pendingScrollRatio !== null) {
+        const ratio = this.#pendingScrollRatio;
+        this.#pendingScrollRatio = null;
+        this.setScrollRatio(ratio);
+      }
+      if (this.#pendingRevealLine !== null) {
+        const line = this.#pendingRevealLine;
+        this.#pendingRevealLine = null;
+        this.revealLine(line);
+      } else if (this.#pendingFocus !== null) {
+        const focusOpts = this.#pendingFocus;
+        this.#pendingFocus = null;
+        this.focus(focusOpts);
+      }
     }
   }
 
   onDisconnect() {
+    this.#mountSeq += 1;
+    this.#pendingFocus = null;
+    this.#pendingScrollTop = null;
+    this.#pendingScrollRatio = null;
+    this.#pendingRevealLine = null;
     if (this.#renderRaf) {
       cancelAnimationFrame(this.#renderRaf);
       this.#renderRaf = 0;

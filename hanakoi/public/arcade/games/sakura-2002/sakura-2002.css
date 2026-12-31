@@ -349,7 +349,7 @@
 .pause-desc {
   margin: 0;
   font-size: var(--yk-text-xs);
-  color: var(--yk-color-sidebar-muted);
+  color: var(--yk-color-night-muted);
 }
 
 /* ===== 战败高光结算卡（含 WPM S+/S/A/B/C 评级） ===== */
@@ -654,7 +654,7 @@
     var(--yk-color-danger),
     color-mix(in srgb, var(--yk-color-danger) 55%, var(--yk-color-highlight))
   );
-  box-shadow: 0 0 10px color-mix(in srgb, var(--yk-color-danger) 52%, transparent);
+  box-shadow: var(--yk-game-glow-danger);
 }
 
 .emp-track {
@@ -679,7 +679,7 @@
     var(--yk-color-accent),
     var(--yk-color-primary)
   );
-  animation: emp-pulse 1.2s var(--yk-ease-out) infinite alternate;
+  animation: emp-pulse var(--yk-dur-game-pulse) var(--yk-ease-out) infinite alternate;
 }
 
 @keyframes emp-pulse {
@@ -815,7 +815,7 @@
   display: inline-grid;
   place-items: center;
   min-width: 44px;
-  padding: 2px var(--yk-space-1-5);
+  padding: var(--yk-space-0-5) var(--yk-space-1-5);
   border-radius: var(--yk-radius-xs);
   border: 1px solid var(--yk-color-border-strong);
   background: var(--yk-color-surface-subtle);

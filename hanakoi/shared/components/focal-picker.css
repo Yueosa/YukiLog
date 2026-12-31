@@ -28,7 +28,7 @@
   border: 2.5px solid var(--yk-color-white);
   border-radius: 50%;
   background: color-mix(in srgb, var(--yk-color-primary-strong) 78%, transparent);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--yk-color-ink) 38%, transparent);
+  box-shadow: var(--yk-shadow-ring-ink);
   transform: translate(-50%, -50%);
   pointer-events: none;
 }

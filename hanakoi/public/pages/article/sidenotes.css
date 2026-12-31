@@ -125,11 +125,11 @@
 
 .sn-body .lm-noteref a {
   display: inline-block;
-  padding: 0 2px;
+  padding: 0 var(--yk-space-0-5);
   border-radius: var(--yk-radius-xs);
   color: var(--yk-color-secondary-strong);
   font-family: var(--yk-font-mono);
-  font-size: 0.85em;
+  font-size: var(--yk-sidenote-font-size);
   font-weight: 700;
   text-decoration: none;
   cursor: pointer;
@@ -159,15 +159,15 @@
 }
 
 .sn-body .katex {
-  font-size: 1.02em;
+  font-size: var(--yk-sidenote-heading-size);
 }
 
 .sn-body code {
-  padding: 1px var(--yk-space-1-5);
+  padding: var(--yk-space-px) var(--yk-space-1-5);
   border-radius: var(--yk-radius-xs);
   background: var(--yk-color-surface-muted);
   font-family: var(--yk-font-mono);
-  font-size: 0.9em;
+  font-size: var(--yk-sidenote-code-size);
 }
 
 .sn-body .lm-spoiler {

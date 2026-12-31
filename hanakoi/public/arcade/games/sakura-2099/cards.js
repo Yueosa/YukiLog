@@ -3,7 +3,7 @@
  * 双卡共鸣检测器与归一化实时属性计算器（纯函数，零 DOM）。
  */
 
-import { ARCADE_2099_COPY } from '../../../../shared/copy/arcade-2099.js';
+import { ARCADE_2099_COPY } from '../../copy/arcade-2099.js';
 import { findWeapon2099 } from './weapons.js';
 
 const C = ARCADE_2099_COPY.cards;

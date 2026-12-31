@@ -30,7 +30,7 @@
   border: 1px solid var(--yk-color-border);
   border-radius: var(--yk-radius-lg);
   background: var(--yk-color-surface);
-  box-shadow: 0 28px 64px -16px color-mix(in srgb, var(--yk-color-ink) 36%, transparent);
+  box-shadow: var(--yk-shadow-popover);
   animation: pop-in var(--yk-dur-normal) var(--yk-ease-wave) both;
 }
 
@@ -62,7 +62,7 @@
 }
 
 .head-badge {
-  padding: 2px var(--yk-space-2-5);
+  padding: var(--yk-space-0-5) var(--yk-space-2-5);
   border-radius: var(--yk-radius-pill);
   background: var(--yk-color-primary-soft);
   color: var(--yk-color-primary-strong);
@@ -175,7 +175,7 @@
 
 .rss-url {
   display: block;
-  margin-top: 2px;
+  margin-top: var(--yk-space-0-5);
   font-family: var(--yk-font-mono);
   font-size: var(--yk-text-xs);
   color: var(--yk-color-ink-faint);

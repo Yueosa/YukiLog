@@ -1,4 +1,4 @@
-/* 管理端运行状态页：一屏自然收口的 62:38 Bento 指挥台，100% 消费 tokens.css 与 <yukilog-*> 共享组件。 */
+/* 管理端运行状态页：一屏自然收口的 62:38 Bento 指挥台，100% 消费设计 Token 与 <yukilog-*> 共享组件。 */
 
 :host {
   display: flex;
@@ -17,7 +17,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--yk-space-3);
-  padding: 2px var(--yk-space-1);
+  padding: var(--yk-space-0-5) var(--yk-space-1);
 }
 
 .head-left {
@@ -207,7 +207,7 @@
 .kpi-kv {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--yk-space-0-5);
   min-width: 0;
 }
 
@@ -454,7 +454,7 @@
 
 .proc-dot.is-up {
   background: var(--yk-color-success);
-  box-shadow: 0 0 0 3px var(--yk-color-success-soft);
+  box-shadow: var(--yk-shadow-ring-success);
 }
 
 .proc-dot.is-limited {

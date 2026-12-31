@@ -1,4 +1,4 @@
-/* 共享文章展柜组件 <yukilog-article-shelf> 独立样式（100% 消费 tokens.css --yk-* 变量） */
+/* 共享文章展柜组件 <yukilog-article-shelf> 独立样式（100% 消费共享设计 Token --yk-* 变量） */
 
 :host {
   flex: 1 1 0;

@@ -30,7 +30,7 @@
 /* ==================== 背景舞台：滚动视差 + 光标景深 + 慢呼吸 ==================== */
 .hero-bg-stage {
   position: absolute;
-  z-index: 0;
+  z-index: var(--yk-z-zero);
   inset: 0;
   transform: translate3d(0, var(--scroll-y), 0);
   will-change: transform;
@@ -108,7 +108,7 @@
 /* ==================== 电影暗角柔光遮罩 & 樱雪流萤氛围层 ==================== */
 .hero-overlay {
   position: absolute;
-  z-index: 1;
+  z-index: var(--yk-z-base);
   inset: 0;
   background:
     radial-gradient(ellipse 76% 68% at 50% 44%, transparent 32%, color-mix(in srgb, var(--yk-color-hero-bg-bottom) 46%, transparent) 100%),
@@ -117,13 +117,13 @@
 }
 
 .hero-atmosphere {
-  z-index: 2;
+  z-index: var(--yk-z-raised);
 }
 
 /* ==================== 三层无缝流动波浪 ==================== */
 .hero-waves {
   position: absolute;
-  z-index: 3;
+  z-index: var(--yk-z-elevated);
   right: calc(var(--yk-space-8) * -1);
   bottom: 0;
   left: calc(var(--yk-space-8) * -1);
@@ -365,7 +365,7 @@
   border: 1px solid var(--yk-color-hero-glass-border);
   border-radius: var(--yk-radius-lg);
   background: var(--yk-color-hero-glass);
-  box-shadow: 0 14px 40px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 30%, transparent);
+  box-shadow: var(--yk-shadow-hero-card);
   --qx: 50%;
   --qy: 50%;
   transition:
@@ -397,7 +397,7 @@
 /* 独立内嵌光晕层：保持社交图标上方气泡不被 overflow 裁切 */
 .quote-glow {
   position: absolute;
-  inset: -1px;
+  inset: calc(var(--yk-space-px) * -1);
   border-radius: inherit;
   overflow: hidden;
   pointer-events: none;
@@ -425,7 +425,7 @@
   content: '';
   position: absolute;
   inset: 0;
-  padding: 1.5px;
+  padding: calc(var(--yk-space-px) * 1.5);
   border-radius: inherit;
   background: radial-gradient(
     220px circle at var(--qx) var(--qy),
@@ -442,7 +442,7 @@
 
 .quote-text {
   position: relative;
-  z-index: 1;
+  z-index: var(--yk-z-base);
   margin: 0;
   display: grid;
   font-family: var(--yk-font-serif);
@@ -472,7 +472,7 @@
   vertical-align: -0.15em;
   border-radius: var(--yk-radius-pill);
   background: linear-gradient(180deg, var(--yk-color-primary), var(--yk-color-secondary));
-  box-shadow: 0 0 10px color-mix(in srgb, var(--yk-color-primary) 75%, transparent);
+  box-shadow: var(--yk-shadow-hero-dot);
   animation: yk-caret-blink calc(var(--yk-dur-slow) * 2.5) ease-in-out infinite;
 }
 
@@ -492,7 +492,7 @@
 
 .social-row {
   position: relative;
-  z-index: 2;
+  z-index: var(--yk-z-raised);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -536,11 +536,18 @@
   }
 }
 
+.social-icon[data-accent='1'] { --social-glow: var(--yk-shadow-hero-accent-1); }
+.social-icon[data-accent='2'] { --social-glow: var(--yk-shadow-hero-accent-2); }
+.social-icon[data-accent='3'] { --social-glow: var(--yk-shadow-hero-accent-3); }
+.social-icon[data-accent='4'] { --social-glow: var(--yk-shadow-hero-accent-4); }
+.social-icon[data-accent='5'] { --social-glow: var(--yk-shadow-hero-accent-5); }
+.social-icon[data-accent='6'] { --social-glow: var(--yk-shadow-hero-accent-6); }
+
 .social-icon:hover {
   background: color-mix(in srgb, var(--yk-color-white) 11%, transparent);
   filter: brightness(1.26);
   transform: translate3d(var(--mx), calc(var(--my) - 2px), 0) scale(1.08);
-  box-shadow: 0 0 18px -2px color-mix(in srgb, var(--social-color, var(--yk-color-primary)) 55%, transparent);
+  box-shadow: var(--social-glow, var(--yk-shadow-hero-accent-1));
 }
 
 /* ==================== 底部 ENTER 引导（紧凑热区，周围空白点击即收起界面） ==================== */
@@ -631,7 +638,7 @@
 }
 
 .enter-guide yukilog-icon {
-  animation: enter-bob 2.4s ease-in-out infinite;
+  animation: enter-bob var(--yk-dur-hero-bob) ease-in-out infinite;
 }
 
 @keyframes enter-bob {

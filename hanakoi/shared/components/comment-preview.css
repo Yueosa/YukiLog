@@ -85,7 +85,7 @@ yukilog-badge[hidden] {
   gap: var(--yk-space-1);
   max-width: 100%;
   min-width: 0;
-  padding: 2px var(--yk-space-2);
+  padding: var(--yk-space-0-5) var(--yk-space-2);
   border-radius: var(--yk-radius-pill);
   background: var(--yk-color-surface);
   border: 1px solid var(--yk-color-border);

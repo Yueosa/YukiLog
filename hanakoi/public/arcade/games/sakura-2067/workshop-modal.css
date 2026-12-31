@@ -296,7 +296,7 @@
 
 .ws-mini-cell.is-start {
   border-color: var(--yk-color-highlight);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--yk-color-highlight) 48%, transparent);
+  box-shadow: var(--yk-game-ring-highlight);
 }
 
 .ws-mini-ptr {

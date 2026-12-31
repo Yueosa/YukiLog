@@ -16,7 +16,7 @@
   user-select: none;
   -webkit-user-select: none;
   -webkit-user-drag: none;
-  box-shadow: 0 2px 10px color-mix(in srgb, var(--yk-color-ink) 4%, transparent);
+  box-shadow: var(--yk-shadow-card);
   transition:
     transform var(--yk-dur-normal) var(--yk-ease-out),
     box-shadow var(--yk-dur-normal) ease,
@@ -47,12 +47,12 @@
 .article:hover {
   transform: translateY(-3px);
   border-color: color-mix(in srgb, var(--yk-color-primary) 48%, var(--yk-color-border));
-  box-shadow: 0 18px 36px -18px color-mix(in srgb, var(--yk-color-primary-strong) 34%, transparent);
+  box-shadow: var(--yk-shadow-primary-lift);
 }
 
 .article.is-reversed:hover {
   border-color: color-mix(in srgb, var(--yk-color-secondary) 52%, var(--yk-color-border));
-  box-shadow: 0 18px 36px -18px color-mix(in srgb, var(--yk-color-secondary-strong) 34%, transparent);
+  box-shadow: var(--yk-shadow-secondary-lift);
 }
 
 .article-cover {
@@ -77,7 +77,7 @@
   flex-direction: column;
   min-width: 0;
   min-height: 100%;
-  padding: 2px 0;
+  padding: var(--yk-space-0-5) 0;
 }
 
 .meta {

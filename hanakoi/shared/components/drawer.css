@@ -10,13 +10,13 @@
   pointer-events: none;
   visibility: hidden;
   overscroll-behavior: contain;
-  transition: visibility 0s linear var(--yk-dur-normal);
+  transition: visibility var(--yk-dur-instant) linear var(--yk-dur-normal);
 }
 
 .drawer-root.is-open {
   pointer-events: auto;
   visibility: visible;
-  transition: visibility 0s linear 0s;
+  transition: visibility var(--yk-dur-instant) linear var(--yk-dur-instant);
 }
 
 .drawer-root.placement-bottom {

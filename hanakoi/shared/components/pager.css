@@ -12,7 +12,7 @@
   border: 1px solid var(--yk-color-border);
   border-radius: var(--yk-radius-pill);
   background: color-mix(in srgb, var(--yk-color-white) 92%, transparent);
-  box-shadow: 0 8px 24px -10px color-mix(in srgb, var(--yk-color-ink) 14%, transparent);
+  box-shadow: var(--yk-shadow-float);
   backdrop-filter: blur(12px);
 }
 

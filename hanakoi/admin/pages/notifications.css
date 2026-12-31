@@ -85,7 +85,7 @@
 }
 
 .unread-pill-count {
-  padding: 1px var(--yk-space-1-5);
+  padding: var(--yk-space-px) var(--yk-space-1-5);
   border-radius: var(--yk-radius-pill);
   background: var(--yk-color-secondary-strong);
   color: var(--yk-color-white);
@@ -133,7 +133,7 @@
 .noti-card.is-unread {
   border-color: color-mix(in srgb, var(--yk-color-secondary) 54%, var(--yk-color-border));
   background: color-mix(in srgb, var(--yk-color-secondary-soft) 36%, var(--yk-color-surface));
-  box-shadow: inset 3px 0 0 var(--yk-color-secondary-strong), var(--yk-shadow-xs);
+  box-shadow: var(--yk-shadow-bar-secondary-card);
 }
 
 .noti-icon {
@@ -195,7 +195,7 @@
 }
 
 .event-count {
-  padding: 1px var(--yk-space-1-5);
+  padding: var(--yk-space-px) var(--yk-space-1-5);
   border-radius: var(--yk-radius-pill);
   background: var(--yk-color-primary-soft);
   color: var(--yk-color-primary-strong);
@@ -375,7 +375,7 @@
   gap: var(--yk-space-3);
   padding: var(--yk-space-4) var(--yk-space-5);
   border-bottom: 1px solid var(--yk-color-border);
-  border-radius: calc(var(--yk-radius-card) - 1px) calc(var(--yk-radius-card) - 1px) 0 0;
+  border-radius: calc(var(--yk-radius-card) - var(--yk-space-px)) calc(var(--yk-radius-card) - var(--yk-space-px)) 0 0;
   background: color-mix(in srgb, var(--yk-color-surface-subtle) 60%, var(--yk-color-surface));
 }
 
@@ -492,7 +492,7 @@
   justify-content: flex-end;
   padding: var(--yk-space-3-5) var(--yk-space-5);
   border-top: 1px dashed var(--yk-color-border);
-  border-radius: 0 0 calc(var(--yk-radius-card) - 1px) calc(var(--yk-radius-card) - 1px);
+  border-radius: 0 0 calc(var(--yk-radius-card) - var(--yk-space-px)) calc(var(--yk-radius-card) - var(--yk-space-px));
   background: color-mix(in srgb, var(--yk-color-surface-subtle) 45%, var(--yk-color-surface));
 }
 

@@ -25,7 +25,8 @@ import { COMMON_COPY } from '../../shared/copy/common.js';
 import { toast } from '../../shared/components/toast.js';
 import { confirmModal } from '../../shared/components/confirm-modal.js';
 import { publicApi } from '../api/client.js';
-import { ARCADE_GAMES, findArcadeGame, formatArcadeNumber } from './registry.js';
+import { formatArcadeNumber } from './catalog.js';
+import { ARCADE_GAMES, findArcadeGame } from './registry.js';
 import {
   getArcadePrefs,
   getLastVariant,
@@ -36,7 +37,7 @@ import {
   setLastVariant,
 } from './saves.js';
 
-const arcadeDarkSheet = await loadStyleSheet(new URL('./arcade-dark.css', import.meta.url));
+const arcadeDarkSheet = await loadStyleSheet(new URL('../../shared/tokens/game.css', import.meta.url));
 const sheet = await loadStyleSheet(new URL('./hub.css', import.meta.url));
 const PAGE_SIZE = 4;
 

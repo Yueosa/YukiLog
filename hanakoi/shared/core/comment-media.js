@@ -7,7 +7,7 @@
  */
 
 import { html, renderInto } from './html.js';
-import { PUBLIC_COPY } from '../copy/public.js';
+import { COMMON_COPY } from '../copy/common.js';
 
 export const MAX_COMMENT_IMAGES = 3;
 export const MAX_COMMENT_IMAGE_BYTES = 2 * 1024 * 1024;
@@ -147,7 +147,7 @@ export function buildCommentSubmitBody(fields, files = []) {
 }
 
 /** 渲染已发布评论或后台审核卡上的缩略图横排（GIF 直接加载动图 URL）。 */
-export function renderCommentImagesHtml(images, altText = PUBLIC_COPY.comments.imageAlt) {
+export function renderCommentImagesHtml(images, altText = COMMON_COPY.commentMedia.imageAlt) {
   const list = Array.isArray(images) ? images : [];
   if (!list.length) return '';
   return html`
@@ -333,7 +333,7 @@ export class CommentImagePicker {
   }
 
   addFiles(fileList) {
-    const cm = PUBLIC_COPY.comments;
+    const cm = COMMON_COPY.commentMedia;
     const incoming = Array.from(fileList || []);
     if (!incoming.length) return;
 
@@ -396,7 +396,7 @@ export class CommentImagePicker {
 
   async confirmCompress() {
     if (!this.#oversizeQueue.length || this.#compressing) return;
-    const cm = PUBLIC_COPY.comments;
+    const cm = COMMON_COPY.commentMedia;
     this.#compressing = true;
     this.render();
 
@@ -448,7 +448,7 @@ export class CommentImagePicker {
 
     const host = this.#stripHost;
     if (!host) return;
-    const cm = PUBLIC_COPY.comments;
+    const cm = COMMON_COPY.commentMedia;
 
     if (!this.#items.length && !this.#oversizeQueue.length && !this.#compressing) {
       host.replaceChildren();
@@ -502,7 +502,7 @@ export class CommentImagePicker {
                           ${cm.compressAndAdd}
                         </yukilog-button>
                         <yukilog-button size="sm" tone="secondary" pill data-cm-cancel="1">
-                          ${cm.cancel}
+                          ${COMMON_COPY.actions.cancel}
                         </yukilog-button>
                       </div>
                     `}

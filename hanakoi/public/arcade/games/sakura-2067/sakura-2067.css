@@ -117,7 +117,7 @@
 
 .btn-autoplay.is-active .auto-dot {
   background: var(--yk-color-white);
-  animation: auto-pulse 1.2s var(--yk-ease-out) infinite;
+  animation: auto-pulse var(--yk-dur-game-pulse) var(--yk-ease-out) infinite;
 }
 
 @keyframes auto-pulse {
@@ -431,9 +431,7 @@
   font-weight: 700;
   letter-spacing: 0.18em;
   box-shadow:
-    0 5px 0 color-mix(in srgb, var(--yk-color-hero-bg-bottom) 96%, var(--yk-color-primary)),
-    0 10px 26px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 72%, transparent),
-    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 22%, transparent);
+    var(--yk-game-shadow-key);
   cursor: pointer;
   transition:
     transform var(--yk-dur-fast) var(--yk-ease-out),
@@ -455,9 +453,7 @@
   transform: translateY(4px);
   border-color: var(--yk-color-secondary);
   box-shadow:
-    0 1px 0 color-mix(in srgb, var(--yk-color-hero-bg-bottom) 96%, var(--yk-color-secondary)),
-    0 4px 12px color-mix(in srgb, var(--yk-color-secondary) 32%, transparent),
-    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 24%, transparent);
+    var(--yk-game-shadow-key-active);
 }
 
 .space-keycap.is-auto {

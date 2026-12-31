@@ -370,7 +370,7 @@
 .chapter-card.is-drag-over,
 .unassigned-card.is-drag-over {
   border-color: var(--yk-color-primary-strong);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--yk-color-primary) 34%, transparent);
+  box-shadow: var(--yk-shadow-ring-primary-strong);
 }
 
 .chapter-card.is-drop-before::before,
@@ -384,7 +384,7 @@
   height: 3px;
   border-radius: var(--yk-radius-pill);
   background: var(--yk-color-primary-strong);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--yk-color-primary) 24%, transparent);
+  box-shadow: var(--yk-shadow-ring-primary-sm);
   pointer-events: none;
   z-index: calc(var(--yk-z-base) + 2);
 }
@@ -411,7 +411,7 @@
   gap: var(--yk-space-2);
   padding: var(--yk-space-2-5) var(--yk-space-3);
   border-bottom: 1px solid var(--yk-color-border);
-  border-radius: calc(var(--yk-radius-md) - 1px) calc(var(--yk-radius-md) - 1px) 0 0;
+  border-radius: calc(var(--yk-radius-md) - var(--yk-space-px)) calc(var(--yk-radius-md) - var(--yk-space-px)) 0 0;
   background: color-mix(in srgb, var(--yk-color-primary-soft) 42%, var(--yk-color-surface));
   cursor: grab;
 }
@@ -458,7 +458,7 @@
 .chapter-title-input:focus {
   border-color: var(--yk-color-primary-strong);
   background: var(--yk-color-white);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--yk-color-primary) 22%, transparent);
+  box-shadow: var(--yk-shadow-ring-primary);
 }
 
 .chapter-count {
@@ -792,7 +792,7 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--yk-space-0-5);
 }
 
 .pick-title {

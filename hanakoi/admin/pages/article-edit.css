@@ -466,7 +466,7 @@ yuki-editor[data-width-tier='sm'] .art-btn-label {
   display: inline-flex;
   align-items: center;
   gap: var(--yk-space-1);
-  padding: 2px var(--yk-space-2);
+  padding: var(--yk-space-0-5) var(--yk-space-2);
   border-radius: var(--yk-radius-pill);
   background: var(--yk-color-surface-subtle);
   color: var(--yk-color-ink-muted);

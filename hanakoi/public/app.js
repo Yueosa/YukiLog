@@ -29,11 +29,32 @@ import {
   syncPillThumb,
   triggerPageReveal,
 } from '../shared/core/motion.js';
-import { ensureCurrentNavState, getSavedScrollYForCurrent, restoreScrollForCurrent } from '../shared/core/nav-state.js';
+import {
+  ensureCurrentNavState,
+  getSavedScrollYForCurrent,
+  registerRouteOriginResolver,
+  restoreScrollForCurrent,
+  setDefaultBackLabel,
+} from '../shared/core/nav-state.js';
 import { navigatePath } from '../shared/core/router.js';
 import { PUBLIC_COPY } from '../shared/copy/public.js';
 import { COMMON_COPY } from '../shared/copy/common.js';
 import { publicApi } from './api/client.js';
+
+registerRouteOriginResolver((path) => {
+  const o = PUBLIC_COPY.navOrigins;
+  if (path === '/') return o.home;
+  if (path === '/articles') return o.articles;
+  if (path.startsWith('/articles/')) return o.article;
+  if (path === '/series') return o.series;
+  if (path.startsWith('/series/')) return o.seriesDetail;
+  if (path === '/dynamics' || path.startsWith('/dynamics/')) return o.dynamics;
+  if (path === '/friends') return o.friends;
+  if (path === '/search') return o.search;
+  if (path === '/arcade') return o.arcade;
+  return COMMON_COPY.nav.backPrev;
+});
+setDefaultBackLabel(PUBLIC_COPY.navOrigins.articles);
 
 const ROUTE_LOADERS = Object.freeze({
   home: () => import('./pages/home.js'),

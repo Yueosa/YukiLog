@@ -1,6 +1,20 @@
 /** 《夜樱 2048》UI 文案字典（简洁克制、零营销味）。 */
 
 export const ARCADE_2048_COPY = Object.freeze({
+  title: '夜樱 2048',
+  subtitle: '滑动合并相同数字，在大盘或经典棋盘里挑战更高分数',
+  tag: '益智',
+  variantLabel: '8×8 / 4×4',
+  variant8x8Label: '8×8 巨盘',
+  variant8x8Short: '8×8',
+  variant4x4Label: '4×4 经典',
+  variant4x4Short: '4×4',
+  runSummary: (score, maxTile, moves) => `当前 ${score} 分 · 最大 ${maxTile} · ${moves} 步`,
+  runSummaryIdle: '合并至少一对数字方块后，即可提交成绩',
+  movesUnit: (n) => `${n} 步`,
+  scoreUnit: (formatted) => `${formatted} 分`,
+  maxTileUnit: (n) => `方块 ${n}`,
+
   scoreLabel: '得分',
   maxTileLabel: '最大方块',
   movesLabel: '步数',

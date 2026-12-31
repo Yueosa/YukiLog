@@ -7,7 +7,7 @@
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../../../../shared/core/element.js';
 import { html, renderInto } from '../../../../shared/core/html.js';
-import { ARCADE_2002_COPY } from '../../../../shared/copy/arcade-2002.js';
+import { ARCADE_2002_COPY } from '../../copy/arcade-2002.js';
 import { toast } from '../../../../shared/components/toast.js';
 import {
   clearGameSaveSlot,
@@ -23,7 +23,7 @@ import { SynthAudio2002 } from './audio.js';
 import { Sakura2002Engine } from './engine.js';
 import { normalizeVariant2002 } from './words.js';
 
-const arcadeDarkSheet = await loadStyleSheet(new URL('../../arcade-dark.css', import.meta.url));
+const arcadeDarkSheet = await loadStyleSheet(new URL('../../../../shared/tokens/game.css', import.meta.url));
 const sheet = await loadStyleSheet(new URL('./sakura-2002.css', import.meta.url));
 
 function enemyBadgeTone(kind) {

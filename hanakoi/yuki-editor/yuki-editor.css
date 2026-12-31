@@ -1,4 +1,4 @@
-/* ===== YukiEditor（<yuki-editor>）解耦双栏写作工作台样式（100% 消费 tokens.css） ===== */
+/* ===== YukiEditor（<yuki-editor>）解耦双栏写作工作台样式（100% 消费共享设计 Token） ===== */
 
 :host {
   display: flex;

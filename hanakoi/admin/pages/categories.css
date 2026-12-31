@@ -60,7 +60,7 @@
 }
 
 .count-pill {
-  padding: 2px var(--yk-space-2);
+  padding: var(--yk-space-0-5) var(--yk-space-2);
   border-radius: var(--yk-radius-pill);
   background: var(--yk-color-surface-muted);
   font-family: var(--yk-font-mono);
@@ -113,7 +113,7 @@
 .cat-item.is-active {
   border-color: var(--yk-color-primary-strong);
   background: color-mix(in srgb, var(--yk-color-primary-soft) 52%, var(--yk-color-white));
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--yk-color-primary) 22%, transparent);
+  box-shadow: var(--yk-shadow-ring-primary-sm);
 }
 
 .cat-item-top {
@@ -182,7 +182,7 @@
 }
 
 .cat-count-pill {
-  padding: 2px var(--yk-space-2);
+  padding: var(--yk-space-0-5) var(--yk-space-2);
   border-radius: var(--yk-radius-pill);
   background: var(--yk-color-primary-soft);
   color: var(--yk-color-primary-strong);
@@ -271,7 +271,7 @@
   gap: var(--yk-space-3);
   padding: var(--yk-space-3-5) var(--yk-space-5);
   border-bottom: 1px solid var(--yk-color-border);
-  border-radius: calc(var(--yk-radius-card) - 1px) calc(var(--yk-radius-card) - 1px) 0 0;
+  border-radius: calc(var(--yk-radius-card) - var(--yk-space-px)) calc(var(--yk-radius-card) - var(--yk-space-px)) 0 0;
   background: color-mix(in srgb, var(--yk-color-surface-subtle) 55%, var(--yk-color-white));
 }
 
@@ -446,7 +446,7 @@
   gap: var(--yk-space-2-5);
   padding: var(--yk-space-2-5) var(--yk-space-5);
   border-top: 1px dashed var(--yk-color-border);
-  border-radius: 0 0 calc(var(--yk-radius-card) - 1px) calc(var(--yk-radius-card) - 1px);
+  border-radius: 0 0 calc(var(--yk-radius-card) - var(--yk-space-px)) calc(var(--yk-radius-card) - var(--yk-space-px));
   background: color-mix(in srgb, var(--yk-color-surface-subtle) 40%, var(--yk-color-white));
   min-height: 54px;
 }

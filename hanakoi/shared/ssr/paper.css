@@ -1,5 +1,5 @@
 /* YukiLog 书简版（?ssr=1）极简纯内容纸面样式
- * 复用 /static/shared/tokens/tokens.css（字体与 Token）与 /static/shared/lianmarkup/prose.css（全部最新 LianMarkup 语法），
+ * 复用 /static/shared/tokens/{base,article}.css（字体与 Token）与 /static/shared/lianmarkup/prose.css（全部最新 LianMarkup 语法），
  * 零动效、零浮层、原生 <details> 与表单交互，兼顾人类阅读、无 JS 浏览器与 AI 爬虫。 */
 
 :root {
@@ -129,7 +129,7 @@ textarea {
 .site-nav .nav-item {
   font-size: var(--yk-text-md);
   color: var(--muted);
-  padding: 2px 0;
+  padding: var(--yk-space-0-5) 0;
   border-bottom: 2px solid transparent;
 }
 
@@ -329,7 +329,7 @@ textarea {
 }
 
 .text-caption {
-  margin-top: 2px;
+  margin-top: var(--yk-space-0-5);
   color: var(--faint);
   font-family: var(--mono);
   font-size: var(--yk-text-xs);
@@ -351,7 +351,7 @@ textarea {
   padding-bottom: var(--yk-space-3);
   margin-bottom: var(--yk-space-4);
   border-bottom: 1.5px solid var(--ink);
-  scroll-margin-top: 72px;
+  scroll-margin-top: var(--yk-prose-scroll-margin-compact);
 }
 
 .masthead .kicker {
@@ -372,7 +372,7 @@ textarea {
 }
 
 .sort-tabs a {
-  padding: 2px var(--yk-space-2-5);
+  padding: var(--yk-space-0-5) var(--yk-space-2-5);
   border: 1px solid var(--line);
   border-radius: var(--yk-radius-pill);
   font-size: var(--yk-text-sm);
@@ -536,7 +536,7 @@ textarea {
   font-family: var(--mono);
   font-size: var(--yk-text-xs);
   color: var(--faint);
-  margin-bottom: 2px;
+  margin-bottom: var(--yk-space-0-5);
 }
 
 .pulse-item {
@@ -715,7 +715,7 @@ textarea {
   border-radius: var(--yk-radius-md);
   background: var(--surface);
   overflow: hidden;
-  scroll-margin-top: 76px;
+  scroll-margin-top: var(--yk-prose-scroll-margin);
 }
 
 .ssr-fold > summary,
@@ -858,7 +858,7 @@ textarea {
   margin: var(--yk-space-10) auto 0;
   padding-top: var(--yk-space-6);
   border-top: 1.5px solid var(--ink);
-  scroll-margin-top: 76px;
+  scroll-margin-top: var(--yk-prose-scroll-margin);
 }
 
 .comments-head {
@@ -1087,7 +1087,7 @@ textarea {
 }
 
 .moment {
-  scroll-margin-top: 76px;
+  scroll-margin-top: var(--yk-prose-scroll-margin);
 }
 
 .moment-card {
@@ -1123,7 +1123,7 @@ textarea {
 
 .moment-mood {
   margin-left: auto;
-  padding: 2px var(--yk-space-2-5);
+  padding: var(--yk-space-0-5) var(--yk-space-2-5);
   border: 1px solid var(--line);
   border-radius: var(--yk-radius-pill);
   background: var(--paper);
@@ -1237,7 +1237,7 @@ textarea {
 }
 
 .mc-text {
-  margin: 2px 0 0;
+  margin: var(--yk-space-0-5) 0 0;
   color: var(--muted);
   word-break: break-word;
 }
@@ -1313,7 +1313,7 @@ textarea {
 
 .furl {
   display: block;
-  margin-top: 2px;
+  margin-top: var(--yk-space-0-5);
   font-family: var(--mono);
   font-size: var(--yk-text-xs);
   color: var(--faint);

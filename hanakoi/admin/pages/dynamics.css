@@ -130,7 +130,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--yk-space-1);
-  padding: 2px var(--yk-space-2);
+  padding: var(--yk-space-0-5) var(--yk-space-2);
   border-radius: var(--yk-radius-pill);
   font-size: var(--yk-text-2xs);
   font-weight: 700;
@@ -164,7 +164,7 @@
 .mood-pill {
   display: inline-flex;
   align-items: center;
-  padding: 2px var(--yk-space-2);
+  padding: var(--yk-space-0-5) var(--yk-space-2);
   border: 1px solid color-mix(in srgb, var(--yk-color-secondary) 40%, transparent);
   border-radius: var(--yk-radius-pill);
   background: var(--yk-color-secondary-soft);
@@ -315,7 +315,7 @@
   flex: none;
   padding: var(--yk-space-2-5) var(--yk-space-3-5) var(--yk-space-3);
   border-top: 1px dashed var(--yk-color-border);
-  border-radius: 0 0 calc(var(--yk-radius-card) - 1px) calc(var(--yk-radius-card) - 1px);
+  border-radius: 0 0 calc(var(--yk-radius-card) - var(--yk-space-px)) calc(var(--yk-radius-card) - var(--yk-space-px));
   background: color-mix(in srgb, var(--yk-color-surface-subtle) 45%, var(--yk-color-white));
 }
 

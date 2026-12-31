@@ -228,7 +228,7 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
-  z-index: 0;
+  z-index: var(--yk-z-zero);
   transition: transform calc(var(--yk-dur-slow) * 1.35) var(--yk-ease-wave);
 }
 
@@ -239,7 +239,7 @@
 .cover-aurora {
   position: absolute;
   inset: 0;
-  z-index: 0;
+  z-index: var(--yk-z-zero);
   pointer-events: none;
   background:
     radial-gradient(
@@ -263,7 +263,7 @@
 .cover-scrim {
   position: absolute;
   inset: 0;
-  z-index: 1;
+  z-index: var(--yk-z-base);
   pointer-events: none;
   background:
     linear-gradient(
@@ -287,7 +287,7 @@
 .cover-stars {
   position: absolute;
   inset: 0;
-  z-index: 1;
+  z-index: var(--yk-z-base);
   pointer-events: none;
 }
 
@@ -326,7 +326,7 @@
 .cover-2048-stage {
   position: absolute;
   inset: 0;
-  z-index: 1;
+  z-index: var(--yk-z-base);
   display: grid;
   place-items: center;
   pointer-events: none;
@@ -342,10 +342,9 @@
   padding: var(--yk-space-2-5);
   border-radius: var(--yk-radius-card);
   border: 1px solid var(--yk-color-hero-glass-border);
-  background: color-mix(in srgb, var(--yk-color-hero-glass) 88%, var(--yk-color-sidebar-surface));
+  background: color-mix(in srgb, var(--yk-color-hero-glass) 88%, var(--yk-color-night-surface));
   box-shadow:
-    0 24px 48px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 68%, transparent),
-    inset 0 1px 0 var(--yk-color-hero-glass-border);
+    var(--yk-game-shadow-poster-board);
   transform: rotateX(12deg) rotateZ(-8deg) scale(1);
   transition: transform calc(var(--yk-dur-slow) * 1.1) var(--yk-ease-wave);
 }
@@ -368,12 +367,12 @@
 }
 
 .preview-tile.is-empty {
-  background: var(--yk-color-sidebar-surface);
+  background: var(--yk-color-night-surface);
   border-color: transparent;
 }
 
 .preview-tile.t-low {
-  background: color-mix(in srgb, var(--yk-color-sidebar-surface) 80%, var(--yk-color-primary) 20%);
+  background: color-mix(in srgb, var(--yk-color-night-surface) 80%, var(--yk-color-primary) 20%);
   color: var(--yk-color-ink-inverse);
 }
 
@@ -395,7 +394,7 @@
 .preview-tile.t-256 {
   background: var(--yk-color-accent);
   color: var(--yk-color-white);
-  box-shadow: 0 4px 14px color-mix(in srgb, var(--yk-color-accent) 45%, transparent);
+  box-shadow: var(--yk-game-glow-accent-chip);
 }
 
 .preview-tile.t-512 {
@@ -406,21 +405,20 @@
 .preview-tile.t-1024 {
   background: var(--yk-color-secondary-strong);
   color: var(--yk-color-white);
-  box-shadow: 0 4px 16px color-mix(in srgb, var(--yk-color-secondary-strong) 48%, transparent);
+  box-shadow: var(--yk-game-glow-secondary-chip);
 }
 
 .preview-tile.t-2048 {
   background: linear-gradient(135deg, var(--yk-color-highlight), var(--yk-color-warn));
   color: var(--yk-color-on-primary);
   box-shadow:
-    0 0 0 2px color-mix(in srgb, var(--yk-color-highlight) 52%, transparent),
-    0 8px 22px color-mix(in srgb, var(--yk-color-warn) 56%, transparent);
+    var(--yk-game-glow-gold-tile);
 }
 
 .cover-fallback-emblem {
   position: absolute;
   inset: 0;
-  z-index: 1;
+  z-index: var(--yk-z-base);
   display: grid;
   place-items: center;
   color: var(--yk-color-ink-inverse);
@@ -450,7 +448,7 @@
 .cover-2099-stage {
   position: absolute;
   inset: 0;
-  z-index: 1;
+  z-index: var(--yk-z-base);
   display: grid;
   place-items: center;
   pointer-events: none;
@@ -580,7 +578,7 @@
 /* ===== 海报顶部标签胶囊 + 磨砂琉璃榜首记录 ===== */
 .poster-top {
   position: relative;
-  z-index: 2;
+  z-index: var(--yk-z-raised);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -606,7 +604,7 @@
   font-size: var(--yk-text-xs);
   font-weight: 600;
   letter-spacing: 0.06em;
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 14%, transparent);
+  box-shadow: var(--yk-shadow-inset-top-strong);
 }
 
 .cover-chip.is-mono {
@@ -629,7 +627,7 @@
   border-radius: var(--yk-radius-pill);
   border: 1px solid color-mix(in srgb, var(--yk-color-white) 20%, transparent);
   background: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 78%, transparent);
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 14%, transparent);
+  box-shadow: var(--yk-shadow-inset-top-strong);
 }
 
 .record-loading {
@@ -669,7 +667,7 @@
 /* ===== 海报底部图文叠压信息区 + 双操作胶囊（参考系列海报卡大气排布与悬停画线） ===== */
 .poster-bottom {
   position: relative;
-  z-index: 2;
+  z-index: var(--yk-z-raised);
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
@@ -834,7 +832,7 @@
   padding: var(--yk-space-2) var(--yk-space-5);
   border-bottom: 1px solid color-mix(in srgb, var(--yk-color-white) 13%, transparent);
   background: color-mix(in srgb, var(--yk-color-hero-bg-top) 94%, var(--yk-color-hero-bg-bottom));
-  box-shadow: 0 8px 28px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 46%, transparent);
+  box-shadow: var(--yk-game-shadow-cinema-bar);
 }
 
 .cinema-left {
@@ -880,7 +878,7 @@
   border: 1px solid color-mix(in srgb, var(--yk-color-white) 16%, transparent);
   border-radius: var(--yk-radius-pill);
   background: color-mix(in srgb, var(--yk-color-white) 7%, var(--yk-color-hero-bg-top));
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 10%, transparent);
+  box-shadow: var(--yk-shadow-inset-top);
   white-space: nowrap;
 }
 

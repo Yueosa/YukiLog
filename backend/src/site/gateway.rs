@@ -108,7 +108,9 @@ pub async fn admin_page(State(state): State<AppState>) -> Result<Response, AppEr
   <meta name="robots" content="noindex,nofollow">
   {favicon}
   <title>管理台 · {}</title>
-  <link rel="stylesheet" href="/static/shared/tokens/tokens.css">
+  <link rel="stylesheet" href="/static/shared/tokens/base.css">
+  <link rel="stylesheet" href="/static/shared/tokens/admin.css">
+  <link rel="stylesheet" href="/static/shared/tokens/article.css">
   <link rel="stylesheet" href="/static/admin/styles.css">
   <script type="module" src="/static/admin/app.js"></script>
 </head>
@@ -659,8 +661,14 @@ fn load_assets(dir: &Path) -> Option<ShellAssets> {
     if dir.join("shared/tokens/fonts.css").is_file() {
         css.push("/static/shared/tokens/fonts.css".to_owned());
     }
-    if dir.join("shared/tokens/tokens.css").is_file() {
-        css.push("/static/shared/tokens/tokens.css".to_owned());
+    if dir.join("shared/tokens/base.css").is_file() {
+        css.push("/static/shared/tokens/base.css".to_owned());
+    }
+    if dir.join("shared/tokens/public.css").is_file() {
+        css.push("/static/shared/tokens/public.css".to_owned());
+    }
+    if dir.join("shared/tokens/article.css").is_file() {
+        css.push("/static/shared/tokens/article.css".to_owned());
     }
     if dir.join("public/styles.css").is_file() {
         css.push("/static/public/styles.css".to_owned());
@@ -857,7 +865,9 @@ mod tests {
         assert!(load_assets(&dir).is_none());
 
         std::fs::write(dir.join("public/app.js"), "// entry").unwrap();
-        std::fs::write(dir.join("shared/tokens/tokens.css"), ":root{}").unwrap();
+        std::fs::write(dir.join("shared/tokens/base.css"), ":root{}").unwrap();
+        std::fs::write(dir.join("shared/tokens/public.css"), ":root{}").unwrap();
+        std::fs::write(dir.join("shared/tokens/article.css"), ":root{}").unwrap();
         std::fs::write(dir.join("public/styles.css"), "body{}").unwrap();
 
         let assets = load_assets(&dir).unwrap();
@@ -866,7 +876,9 @@ mod tests {
             ShellAssets {
                 script: "/static/public/app.js".to_owned(),
                 css: vec![
-                    "/static/shared/tokens/tokens.css".to_owned(),
+                    "/static/shared/tokens/base.css".to_owned(),
+                    "/static/shared/tokens/public.css".to_owned(),
+                    "/static/shared/tokens/article.css".to_owned(),
                     "/static/public/styles.css".to_owned(),
                 ],
                 root_tag: "yukilog-app",
@@ -879,7 +891,11 @@ mod tests {
     fn shell_html_carries_meta_and_noscript_fallback() {
         let assets = ShellAssets {
             script: "/static/public/app.js".to_owned(),
-            css: vec!["/static/shared/tokens/tokens.css".to_owned()],
+            css: vec![
+                "/static/shared/tokens/base.css".to_owned(),
+                "/static/shared/tokens/public.css".to_owned(),
+                "/static/shared/tokens/article.css".to_owned(),
+            ],
             root_tag: "yukilog-app",
         };
         let html = render_shell(&site_view(), &assets, "/articles?page=2");

@@ -29,7 +29,7 @@
   border-radius: var(--yk-radius-xs);
   border: 1px solid color-mix(in srgb, var(--yk-color-warn) 68%, var(--yk-color-secondary));
   background: color-mix(in srgb, var(--yk-color-warn) 26%, transparent);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--yk-color-secondary) 22%, transparent);
+  box-shadow: var(--yk-shadow-ring-secondary);
   pointer-events: none;
 }
 

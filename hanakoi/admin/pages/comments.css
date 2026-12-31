@@ -284,7 +284,7 @@
 
 .cm-card.is-pending {
   border-color: color-mix(in srgb, var(--yk-color-warn) 50%, var(--yk-color-border));
-  box-shadow: inset 3px 0 0 var(--yk-color-warn), var(--yk-shadow-xs);
+  box-shadow: var(--yk-shadow-bar-warn);
 }
 
 .cm-card.is-hidden-cm {

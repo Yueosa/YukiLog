@@ -118,7 +118,7 @@
   bottom: var(--yk-space-2);
   left: calc(var(--yk-space-4) * -1);
   width: 3px;
-  border-radius: 2px;
+  border-radius: var(--yk-radius-2xs);
   background: var(--yk-color-primary-strong);
 }
 
@@ -157,7 +157,7 @@
 .toc-mobile-list {
   display: flex;
   flex-direction: column;
-  padding: 2px var(--yk-space-4) var(--yk-space-3-5);
+  padding: var(--yk-space-0-5) var(--yk-space-4) var(--yk-space-3-5);
 }
 
 /* 窄屏与移动端右侧滑入目录抽屉（复用 <yukilog-drawer placement="right">） */

@@ -7,24 +7,6 @@
 
 import '../shared/components/index.js';
 import './components/index.js';
-import './pages/dashboard.js';
-import './pages/articles.js';
-import './pages/article-edit.js';
-import './pages/series.js';
-import './pages/series-edit.js';
-import './pages/dynamics.js';
-import './pages/dynamic-edit.js';
-import './pages/categories.js';
-import './pages/tags.js';
-import './pages/comments.js';
-import './pages/media.js';
-import './pages/friends.js';
-import './pages/arcade.js';
-import './pages/notifications.js';
-import './pages/subscriptions.js';
-import './pages/mail.js';
-import './pages/status.js';
-import './pages/settings.js';
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../shared/core/element.js';
 import { html, renderInto } from '../shared/core/html.js';
@@ -32,13 +14,92 @@ import { animatePageEnter, syncPillThumb } from '../shared/core/motion.js';
 import {
   adoptHashNavigation,
   ensureCurrentNavState,
+  registerHashOriginResolver,
   restoreScrollForCurrent,
+  setDefaultBackLabel,
 } from '../shared/core/nav-state.js';
 import { ADMIN_COPY } from '../shared/copy/admin.js';
 import { COMMON_COPY } from '../shared/copy/common.js';
 import { confirmModal } from '../shared/components/confirm-modal.js';
+import { toast } from '../shared/components/toast.js';
 import { adminStore } from './state/store.js';
 import { cssUrl } from '../shared/core/format.js';
+
+const ROUTE_LOADERS = Object.freeze({
+  dashboard: () => import('./pages/dashboard.js'),
+  articles: () => import('./pages/articles.js'),
+  'article-edit': () => import('./pages/article-edit.js'),
+  series: () => import('./pages/series.js'),
+  'series-edit': () => import('./pages/series-edit.js'),
+  dynamics: () => import('./pages/dynamics.js'),
+  'dynamic-edit': () => import('./pages/dynamic-edit.js'),
+  categories: () => import('./pages/categories.js'),
+  tags: () => import('./pages/tags.js'),
+  comments: () => import('./pages/comments.js'),
+  media: () => import('./pages/media.js'),
+  friends: () => import('./pages/friends.js'),
+  arcade: () => import('./pages/arcade.js'),
+  notifications: () => import('./pages/notifications.js'),
+  subscriptions: () => import('./pages/subscriptions.js'),
+  mail: () => import('./pages/mail.js'),
+  status: () => import('./pages/status.js'),
+  settings: () => import('./pages/settings.js'),
+});
+
+const routeModulePromises = new Map();
+
+function ensureRouteLoaded(routeName) {
+  const key = ROUTE_LOADERS[routeName] ? routeName : 'dashboard';
+  if (!routeModulePromises.has(key)) {
+    routeModulePromises.set(key, ROUTE_LOADERS[key]());
+  }
+  return routeModulePromises.get(key);
+}
+
+registerHashOriginResolver((cleaned) => {
+  const [pathPart = '', queryPart = ''] = cleaned.split('?');
+  const [head, second] = pathPart.split('/').filter(Boolean);
+  const params = new URLSearchParams(queryPart);
+  const o = ADMIN_COPY.navOrigins;
+
+  switch (head) {
+    case undefined:
+      return o.dashboard;
+    case 'articles':
+      return second ? o.articleEdit : o.articles;
+    case 'series':
+      return second ? o.seriesEdit : o.series;
+    case 'dynamics':
+      return second ? o.dynamicEdit : o.dynamics;
+    case 'categories':
+    case 'taxonomy':
+      return o.categories;
+    case 'tags':
+      return o.tags;
+    case 'comments':
+      return o.comments;
+    case 'media':
+      return params.get('tab') === 'external' ? o.mediaExternal : o.media;
+    case 'friends':
+      return o.friends;
+    case 'arcade':
+      return o.arcade;
+    case 'notifications':
+      return o.notifications;
+    case 'subscriptions':
+      return o.subscriptions;
+    case 'mail':
+      return o.mail;
+    case 'status':
+      return o.status;
+    case 'settings':
+    case 'appearance':
+      return o.settings;
+    default:
+      return COMMON_COPY.nav.backPrev;
+  }
+});
+setDefaultBackLabel(ADMIN_COPY.navOrigins.dashboard);
 
 const NAV_ITEMS = Object.freeze([
   { key: 'dashboard', label: ADMIN_COPY.navShort.dashboard, fullLabel: ADMIN_COPY.nav.dashboard, href: '#/', icon: 'dashboard' },
@@ -126,6 +187,7 @@ export class YukilogAdmin extends YukilogElement {
   #checking = true;
   #renderedMode = '';
   #currentRouteKey = '';
+  #routeLoadSeq = 0;
   #mobileOpen = false;
   #immersive = false;
   #guardingNav = false;
@@ -173,7 +235,7 @@ export class YukilogAdmin extends YukilogElement {
     const nextNav = this.#activeNavKey();
     this.#mobileOpen = false;
     if (this.#renderedMode === 'shell') {
-      this.#syncRouteView(this.#routeDirection(prevNav, nextNav), true);
+      void this.#syncRouteView(this.#routeDirection(prevNav, nextNav), true);
       this.#syncMobileDrawer();
       this.#syncDirtyIndicator();
       if (eventType === 'popstate' && isBackOrManaged) {
@@ -276,7 +338,16 @@ export class YukilogAdmin extends YukilogElement {
 
     adminStore.addEventListener(
       'change',
-      () => {
+      (event) => {
+        if (event.detail?.kind === 'notice') {
+          const { level, message } = event.detail;
+          if (message) {
+            if (level === 'success') toast.success(message);
+            else if (level === 'error') toast.error(message);
+            else toast.info(message);
+          }
+          return;
+        }
         const nextMode = this.#desiredMode();
         if (nextMode !== this.#renderedMode) {
           this.#currentRouteKey = '';
@@ -442,7 +513,7 @@ export class YukilogAdmin extends YukilogElement {
     }
   }
 
-  #syncRouteView(direction = 0, animate = true) {
+  async #syncRouteView(direction = 0, animate = true) {
     if (this.#route.name !== 'article-edit' && this.#immersive) {
       this.#immersive = false;
     }
@@ -486,33 +557,51 @@ export class YukilogAdmin extends YukilogElement {
 
     requestAnimationFrame(() => this.#syncNavThumb());
 
-    const routeKey = `${this.#route.name}:${this.#route.id || ''}:${this.#route.tab || ''}`;
+    const routeSnapshot = this.#route;
+    const routeKey = `${routeSnapshot.name}:${routeSnapshot.id || ''}:${routeSnapshot.tab || ''}`;
     const stage = this.$('#admin-stage');
     if (!stage) return;
 
     if (routeKey === this.#currentRouteKey) {
-      stage.firstElementChild?.onRouteQueryChange?.(new URLSearchParams(this.#route.query || ''));
+      stage.firstElementChild?.onRouteQueryChange?.(new URLSearchParams(routeSnapshot.query || ''));
       return;
     }
+
+    const loadSeq = ++this.#routeLoadSeq;
+    try {
+      await ensureRouteLoaded(routeSnapshot.name);
+    } catch {
+      if (this.isConnected && loadSeq === this.#routeLoadSeq) {
+        toast.error(COMMON_COPY.status.networkError);
+      }
+      return;
+    }
+
+    if (!this.isConnected || loadSeq !== this.#routeLoadSeq || this.#renderedMode !== 'shell') {
+      return;
+    }
+
+    const liveStage = this.$('#admin-stage');
+    if (!liveStage) return;
 
     const isInitial = !this.#currentRouteKey;
     const prevName = this.#currentRouteKey.split(':')[0];
     this.#currentRouteKey = routeKey;
 
     const [tag, param] = this.#pageTagForRoute();
-    const existing = stage.firstElementChild;
+    const existing = liveStage.firstElementChild;
     const samePage = Boolean(existing && existing.tagName.toLowerCase() === tag);
     if (samePage) {
       if (param) existing.setAttribute(param.attr, param.val);
-      existing.onRouteQueryChange?.(new URLSearchParams(this.#route.query || ''));
+      existing.onRouteQueryChange?.(new URLSearchParams(routeSnapshot.query || ''));
     } else {
       const el = document.createElement(tag);
       if (param) el.setAttribute(param.attr, param.val);
-      stage.replaceChildren(el);
+      liveStage.replaceChildren(el);
     }
 
-    const page = stage.firstElementChild;
-    if (animate && !isInitial && !samePage && prevName !== this.#route.name && page) {
+    const page = liveStage.firstElementChild;
+    if (animate && !isInitial && !samePage && prevName !== routeSnapshot.name && page) {
       animatePageEnter(page, direction);
     }
     this.#syncDirtyIndicator();
@@ -796,7 +885,7 @@ export class YukilogAdmin extends YukilogElement {
 
     if (this.#renderedMode === 'shell') {
       this.#syncShellChrome();
-      this.#syncRouteView(0, false);
+      void this.#syncRouteView(0, false);
 
       this.$('[data-act="logout"]')?.addEventListener(
         'click',

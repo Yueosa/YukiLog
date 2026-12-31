@@ -42,7 +42,7 @@
 
 .chip.size-xs {
   gap: var(--yk-space-1);
-  padding: 2px var(--yk-space-2);
+  padding: var(--yk-space-0-5) var(--yk-space-2);
   font-size: var(--yk-text-2xs);
 }
 
@@ -171,7 +171,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  margin-left: 1px;
+  margin-left: var(--yk-space-px);
   font-size: var(--yk-text-sm);
   font-weight: 600;
   line-height: 1;

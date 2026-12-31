@@ -69,6 +69,24 @@ export const COMMON_COPY = Object.freeze({
     backPrev: '返回上一页',
     paginationAria: '分页导航',
   }),
+  readingPrefs: Object.freeze({
+    layouts: Object.freeze({
+      compact: Object.freeze({ label: '紧凑', hint: '720px' }),
+      wide: Object.freeze({ label: '宽松', hint: '880px' }),
+      fullCompact: Object.freeze({ label: '全宽', hint: '三栏' }),
+    }),
+    fonts: Object.freeze({
+      sm: Object.freeze({ label: '小', hint: '88%' }),
+      md: Object.freeze({ label: '标', hint: '100%' }),
+      lg: Object.freeze({ label: '大', hint: '118%' }),
+    }),
+    mediaPreload: Object.freeze({
+      auto: Object.freeze({ label: '自动', desc: '由浏览器按需加载' }),
+      p25: Object.freeze({ label: '25%', desc: '提前缓存每段音视频前 25%' }),
+      p50: Object.freeze({ label: '50%', desc: '提前缓存每段音视频前 50%' }),
+      full: Object.freeze({ label: '全量', desc: '完整预载全部正文媒体' }),
+    }),
+  }),
   picker: Object.freeze({
     selectPlaceholder: '请选择',
     mediaTitle: '从媒体库选择',

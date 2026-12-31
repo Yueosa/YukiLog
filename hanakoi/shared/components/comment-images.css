@@ -51,7 +51,7 @@
   position: absolute;
   left: var(--yk-space-1);
   bottom: var(--yk-space-1);
-  padding: 1px var(--yk-space-1);
+  padding: var(--yk-space-px) var(--yk-space-1);
   border-radius: var(--yk-radius-xs);
   background: var(--yk-color-backdrop);
   color: var(--yk-color-white);

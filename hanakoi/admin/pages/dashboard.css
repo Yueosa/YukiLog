@@ -17,7 +17,7 @@
   align-items: flex-end;
   justify-content: space-between;
   gap: var(--yk-space-5);
-  padding: var(--yk-space-1-5) 2px 2px;
+  padding: var(--yk-space-1-5) var(--yk-space-0-5) var(--yk-space-0-5);
 }
 
 .studio-greet {
@@ -52,7 +52,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--yk-space-2);
-  margin-top: 2px;
+  margin-top: var(--yk-space-0-5);
 }
 
 .alert-chip {
@@ -157,7 +157,7 @@
   left: var(--yk-space-4);
   right: var(--yk-space-4);
   height: 2px;
-  border-radius: 0 0 2px 2px;
+  border-radius: 0 0 var(--yk-radius-2xs) var(--yk-radius-2xs);
   opacity: 0;
   transition: opacity var(--yk-dur-normal) var(--yk-ease-out);
 }
@@ -341,7 +341,7 @@
 .card-more {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--yk-space-0-5);
   padding: var(--yk-space-1) var(--yk-space-2) var(--yk-space-1) var(--yk-space-2-5);
   border-radius: var(--yk-radius-pill);
   color: var(--yk-color-ink-muted);
@@ -488,7 +488,7 @@
 
 .feed-row.is-unread {
   background: color-mix(in srgb, var(--yk-color-secondary-soft) 55%, var(--yk-color-white));
-  box-shadow: inset 3px 0 0 var(--yk-color-secondary-strong);
+  box-shadow: var(--yk-shadow-bar-secondary);
 }
 
 .feed-row.is-unread:hover {

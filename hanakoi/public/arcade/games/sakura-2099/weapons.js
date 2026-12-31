@@ -2,7 +2,7 @@
  * 《夜樱 2099》6 大主武器声明式注册表（经游戏策划平衡校准，单体基准 DPS 锚定于 55–78 区间）。
  */
 
-import { ARCADE_2099_COPY } from '../../../../shared/copy/arcade-2099.js';
+import { ARCADE_2099_COPY } from '../../copy/arcade-2099.js';
 
 const W = ARCADE_2099_COPY.weapons;
 

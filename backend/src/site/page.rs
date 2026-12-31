@@ -1,4 +1,4 @@
-//! SSR 书简版整页纸面框架模板（外链 `tokens.css` / `prose.css` / `paper.css`，含 Canonical/OG/Twitter Card/JSON-LD）。
+//! SSR 书简版整页纸面框架模板（外链 `base.css` / `article.css` / `prose.css` / `paper.css`，含 Canonical/OG/Twitter Card/JSON-LD）。
 
 use askama::Template;
 use axum::{http::Uri, response::Html};
@@ -31,7 +31,8 @@ use crate::error::AppError;
   {% if json_ld != "" %}<script type="application/ld+json">{{ json_ld|safe }}</script>{% endif %}
   <link rel="alternate" type="application/rss+xml" title="{{ site.title }}" href="/feed.xml">
   {% if site.favicon_url != "" %}<link rel="icon" href="{{ site.favicon_url }}">{% endif %}
-  <link rel="stylesheet" href="/static/shared/tokens/tokens.css">
+  <link rel="stylesheet" href="/static/shared/tokens/base.css">
+  <link rel="stylesheet" href="/static/shared/tokens/article.css">
   <link rel="stylesheet" href="/static/shared/lianmarkup/prose.css">
   <link rel="stylesheet" href="/static/shared/ssr/paper.css">
   <title>{{ page_title }} · {{ site.title }}</title>

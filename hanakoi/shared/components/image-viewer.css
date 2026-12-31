@@ -90,9 +90,9 @@
   margin: 0;
   max-width: min(640px, calc(100vw - var(--yk-space-8)));
   padding: var(--yk-space-1-5) var(--yk-space-4);
-  border: 1px solid var(--yk-color-hero-glass-border);
+  border: 1px solid var(--yk-color-night-border);
   border-radius: var(--yk-radius-lg);
-  background: var(--yk-color-hero-glass);
+  background: var(--yk-color-night-glass);
   backdrop-filter: blur(12px);
   box-shadow: var(--yk-shadow-sm);
   color: var(--yk-color-ink-inverse);

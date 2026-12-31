@@ -9,14 +9,20 @@ import { loadStyleSheet } from './element.js';
 import { html, rawHtml, renderInto } from './html.js';
 import { createQrSvg } from './qrcode.js';
 import { COMMON_COPY } from '../copy/common.js';
-import { enhanceProse } from '../lianmarkup/prose-enhance.js';
 
-const TOKENS_CSS_URL = new URL('../tokens/tokens.css', import.meta.url).href;
+const BASE_TOKENS_CSS_URL = new URL('../tokens/base.css', import.meta.url).href;
+const ARTICLE_TOKENS_CSS_URL = new URL('../tokens/article.css', import.meta.url).href;
 const FONTS_CSS_URL = new URL('../tokens/fonts.css', import.meta.url).href;
 const PROSE_CSS_URL = new URL('../lianmarkup/prose.css', import.meta.url).href;
 const POSTER_CSS_URL = new URL('../components/share-poster.css', import.meta.url).href;
 const KATEX_CSS_URL = '/static/vendor/katex/katex.min.css';
 const PUBLIC_AVATAR_URL = '/api/public/avatar';
+
+let proseEnhanceModulePromise = null;
+function loadProseEnhance() {
+  proseEnhanceModulePromise ??= import('../lianmarkup/prose-enhance.js');
+  return proseEnhanceModulePromise;
+}
 
 const MAX_CANVAS_EDGE = 14000;
 const ARTICLE_SUMMARY_MAX_CHARS = 130;
@@ -423,10 +429,21 @@ async function rasterizePosterBlob({
   includeProse = false,
   renderPoster,
 }) {
-  const [tokensSheet, posterSheet, tokensRaw, posterRaw, proseSheet, proseRaw] = await Promise.all([
-    loadStyleSheet(TOKENS_CSS_URL),
+  const [
+    baseTokensSheet,
+    articleTokensSheet,
+    posterSheet,
+    baseTokensRaw,
+    articleTokensRaw,
+    posterRaw,
+    proseSheet,
+    proseRaw,
+  ] = await Promise.all([
+    loadStyleSheet(BASE_TOKENS_CSS_URL),
+    loadStyleSheet(ARTICLE_TOKENS_CSS_URL),
     loadStyleSheet(POSTER_CSS_URL),
-    fetchTextCached(TOKENS_CSS_URL),
+    fetchTextCached(BASE_TOKENS_CSS_URL),
+    fetchTextCached(ARTICLE_TOKENS_CSS_URL),
     fetchTextCached(POSTER_CSS_URL),
     includeProse ? loadStyleSheet(PROSE_CSS_URL) : Promise.resolve(null),
     includeProse ? fetchTextCached(PROSE_CSS_URL) : Promise.resolve(''),
@@ -445,8 +462,8 @@ async function rasterizePosterBlob({
   });
   const shadow = host.attachShadow({ mode: 'open' });
   shadow.adoptedStyleSheets = includeProse && proseSheet
-    ? [tokensSheet, proseSheet, posterSheet]
-    : [tokensSheet, posterSheet];
+    ? [baseTokensSheet, articleTokensSheet, proseSheet, posterSheet]
+    : [baseTokensSheet, articleTokensSheet, posterSheet];
   document.body.append(host);
 
   try {
@@ -458,6 +475,7 @@ async function rasterizePosterBlob({
     if (includeProse) {
       const proseEl = shadow.querySelector('.lm-prose');
       if (proseEl) {
+        const { enhanceProse } = await loadProseEnhance();
         await enhanceProse(proseEl, {
           buildStrips: false,
           frameMedia: true,
@@ -481,7 +499,7 @@ async function rasterizePosterBlob({
       includeProse ? buildEmbeddedKatexCss(posterEl) : Promise.resolve(''),
     ]);
 
-    const cleanTokensCss = tokensRaw
+    const cleanTokensCss = `${baseTokensRaw}\n${articleTokensRaw}`
       .replace(/@import\s+url\([^)]*\)\s*;/gi, '')
       .replace(/:root\s*\{/g, ':root, .yk-poster-root {');
 

@@ -134,8 +134,7 @@
   border-color: var(--yk-color-secondary-strong);
   background: var(--yk-color-surface);
   box-shadow:
-    0 0 0 4px color-mix(in srgb, var(--yk-color-secondary) 22%, transparent),
-    var(--yk-shadow-secondary);
+    var(--yk-shadow-ring-secondary-lg);
   outline: none;
 }
 
@@ -274,11 +273,11 @@
   background-clip: text;
   color: transparent;
   filter: drop-shadow(0 12px 24px color-mix(in srgb, var(--yk-color-primary) 22%, transparent));
-  animation: digit-float 5.2s var(--yk-ease-out) infinite;
+  animation: digit-float var(--yk-dur-digit-float) var(--yk-ease-out) infinite;
 }
 
 .digit-4.is-right {
-  animation-delay: -2.6s;
+  animation-delay: calc(var(--yk-dur-digit-float) * -0.5);
 }
 
 @keyframes digit-float {
@@ -384,7 +383,7 @@
     color-mix(in srgb, var(--yk-color-secondary-soft) 78%, transparent) 38%,
     color-mix(in srgb, var(--yk-color-primary-soft) 72%, transparent) 100%
   );
-  animation: pat-halo-rotate 24s linear infinite;
+  animation: pat-halo-rotate var(--yk-dur-halo-spin) linear infinite;
   transition:
     border-color var(--yk-dur-normal) var(--yk-ease-out),
     box-shadow var(--yk-dur-normal) var(--yk-ease-out);

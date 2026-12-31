@@ -1,8 +1,4 @@
 /** 公开站互动版（?ssr=0）UI 文案字典。 */
-import { ARCADE_1999_COPY } from './arcade-1999.js';
-import { ARCADE_2002_COPY } from './arcade-2002.js';
-import { ARCADE_2067_COPY } from './arcade-2067.js';
-import { ARCADE_2099_COPY } from './arcade-2099.js';
 
 export const PUBLIC_COPY = Object.freeze({
   nav: Object.freeze({
@@ -612,37 +608,6 @@ export const PUBLIC_COPY = Object.freeze({
       formatRelativeMins: (m) => `${m} 分钟前`,
       formatRelativeHours: (h) => `${h} 小时前`,
       formatRelativeDays: (d) => `${d} 天前`,
-    }),
-    games: Object.freeze({
-      sakura2048: Object.freeze({
-        title: '夜樱 2048',
-        subtitle: '滑动合并相同数字，在大盘或经典棋盘里挑战更高分数',
-        tag: '益智',
-        variantLabel: '8×8 / 4×4',
-        variant8x8Label: '8×8 巨盘',
-        variant8x8Short: '8×8',
-        variant4x4Label: '4×4 经典',
-        variant4x4Short: '4×4',
-        scoreLabel: '得分',
-        maxTileLabel: '最大方块',
-        movesLabel: '步数',
-        boardAria: '夜樱 2048 棋盘',
-        controlsLegend: '方向键 / WASD / 触控滑动 · Z 撤回一步',
-        gameOverTitle: '没有可移动的格子了',
-        gameOverDesc: (score, maxTile) => `本局得分 ${score} · 最大方块 ${maxTile}`,
-        gameOverSubmitBtn: '提交成绩',
-        gameOverRestartBtn: '再来一局',
-        runSummary: (score, maxTile, moves) => `当前 ${score} 分 · 最大 ${maxTile} · ${moves} 步`,
-        runSummaryIdle: '合并至少一对数字方块后，即可提交成绩',
-        movesUnit: (n) => `${n} 步`,
-        scoreUnit: (formatted) => `${formatted} 分`,
-        maxTileUnit: (n) => `方块 ${n}`,
-        undoDoneToast: '已撤回上一步',
-      }),
-      sakura2099: ARCADE_2099_COPY,
-      sakura1999: ARCADE_1999_COPY,
-      sakura2002: ARCADE_2002_COPY,
-      sakura2067: ARCADE_2067_COPY,
     }),
   }),
   footer: Object.freeze({
