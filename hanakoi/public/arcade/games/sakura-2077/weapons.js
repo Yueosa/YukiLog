@@ -27,8 +27,8 @@ export const WEAPONS_2077 = Object.freeze([
       Object.freeze({ count: 3, dmg: 33, cd: 0.78, pierce: 3, speed: 560, radius: 12 }),
       Object.freeze({ count: 4, dmg: 40, cd: 0.72, pierce: 3, speed: 580, radius: 12 }),
       Object.freeze({ count: 5, dmg: 48, cd: 0.66, pierce: 4, speed: 600, radius: 13 }),
-      // Lv.6 超武【绯樱风暴】：360° 螺旋穿透樱刃雨
-      Object.freeze({ count: 12, dmg: 64, cd: 0.44, pierce: 6, speed: 640, radius: 15, spiral: true }),
+      // Lv.6 超武【绯樱风暴】：360° 螺旋穿透樱刃雨（克制频率避免遮屏清场无脑挂机）
+      Object.freeze({ count: 9, dmg: 52, cd: 0.62, pierce: 5, speed: 620, radius: 14, spiral: true }),
     ]),
   }),
   Object.freeze({
@@ -46,7 +46,7 @@ export const WEAPONS_2077 = Object.freeze([
       Object.freeze({ count: 5, dmg: 37, orbitR: 98, orbR: 16, speed: 3.7, activeDur: 5.0, cd: 0.75, kb: 200 }),
       Object.freeze({ count: 6, dmg: 45, orbitR: 106, orbR: 17, speed: 4.1, activeDur: 5.6, cd: 0.45, kb: 215 }),
       // Lv.6 超武【永夜星轮】：永续双层巨型星环（无冷却空窗）
-      Object.freeze({ count: 6, outerCount: 7, dmg: 60, orbitR: 96, outerR: 156, orbR: 19, speed: 5.1, activeDur: 99, cd: 0, kb: 255, permanent: true }),
+      Object.freeze({ count: 5, outerCount: 6, dmg: 48, orbitR: 92, outerR: 148, orbR: 18, speed: 4.7, activeDur: 99, cd: 0, kb: 225, permanent: true }),
     ]),
   }),
   Object.freeze({
@@ -82,7 +82,7 @@ export const WEAPONS_2077 = Object.freeze([
       Object.freeze({ strikes: 5, dmg: 82, radius: 74, chains: 3, cd: 1.7 }),
       Object.freeze({ strikes: 6, dmg: 98, radius: 82, chains: 4, cd: 1.5 }),
       // Lv.6 超武【星穹雷狱】：高频多重落雷 + 感电爆炸环
-      Object.freeze({ strikes: 8, dmg: 118, radius: 102, chains: 5, cd: 0.86, shockRing: true }),
+      Object.freeze({ strikes: 6, dmg: 96, radius: 92, chains: 4, cd: 1.08, shockRing: true }),
     ]),
   }),
   Object.freeze({
@@ -94,13 +94,13 @@ export const WEAPONS_2077 = Object.freeze([
     tone: 'warn',
     starter: false,
     levels: Object.freeze([
-      Object.freeze({ count: 1, dmg: 30, radius: 22, throwDist: 235, speed: 470, hoverDur: 0.34, cd: 1.55, kb: 92, heal: 0 }),
-      Object.freeze({ count: 1, dmg: 39, radius: 25, throwDist: 265, speed: 500, hoverDur: 0.38, cd: 1.44, kb: 102, heal: 0 }),
-      Object.freeze({ count: 2, dmg: 48, radius: 28, throwDist: 295, speed: 530, hoverDur: 0.42, cd: 1.34, kb: 112, heal: 0 }),
-      Object.freeze({ count: 2, dmg: 60, radius: 31, throwDist: 325, speed: 560, hoverDur: 0.46, cd: 1.24, kb: 122, heal: 0 }),
-      Object.freeze({ count: 3, dmg: 74, radius: 35, throwDist: 355, speed: 600, hoverDur: 0.50, cd: 1.14, kb: 132, heal: 0 }),
-      // Lv.6 超武【朔月断空】：4 枚巨型绯金回旋月镰交错折返 + 回程吸血
-      Object.freeze({ count: 4, dmg: 96, radius: 44, throwDist: 410, speed: 640, hoverDur: 0.62, cd: 0.96, kb: 150, heal: 2, eclipse: true }),
+      Object.freeze({ count: 1, dmg: 26, radius: 21, throwDist: 230, speed: 460, hoverDur: 0.30, cd: 1.72, kb: 88, heal: 0 }),
+      Object.freeze({ count: 1, dmg: 34, radius: 24, throwDist: 255, speed: 490, hoverDur: 0.34, cd: 1.62, kb: 96, heal: 0 }),
+      Object.freeze({ count: 2, dmg: 41, radius: 26, throwDist: 280, speed: 520, hoverDur: 0.38, cd: 1.54, kb: 104, heal: 0 }),
+      Object.freeze({ count: 2, dmg: 50, radius: 29, throwDist: 305, speed: 545, hoverDur: 0.40, cd: 1.46, kb: 112, heal: 0 }),
+      Object.freeze({ count: 3, dmg: 60, radius: 32, throwDist: 330, speed: 575, hoverDur: 0.42, cd: 1.38, kb: 120, heal: 0 }),
+      // Lv.6 超武【朔月断空】：3 枚巨型绯金回旋月镰交错折返 + 回程吸血（克制刷屏）
+      Object.freeze({ count: 3, dmg: 76, radius: 36, throwDist: 375, speed: 605, hoverDur: 0.46, cd: 1.32, kb: 138, heal: 2, eclipse: true }),
     ]),
   }),
   Object.freeze({
@@ -118,7 +118,7 @@ export const WEAPONS_2077 = Object.freeze([
       Object.freeze({ radius: 144, dmg: 29, slow: 0.34, tick: 0.29, pull: 0 }),
       Object.freeze({ radius: 166, dmg: 38, slow: 0.38, tick: 0.26, pull: 0 }),
       // Lv.6 超武【极光圣域】：巨型引力圣域聚怪 + 高频灼烧
-      Object.freeze({ radius: 228, dmg: 54, slow: 0.45, tick: 0.19, pull: 88, aurora: true }),
+      Object.freeze({ radius: 205, dmg: 42, slow: 0.40, tick: 0.24, pull: 76, aurora: true }),
     ]),
   }),
 ]);
@@ -155,7 +155,7 @@ export function getWeaponGlyph(id, level = 1) {
   return level >= EVOLVED_LEVEL ? spec.evoGlyph : spec.glyph;
 }
 
-/** 汇总 6 种被动装备（叠加可选的祭坛绯樱狂热态）带来的全局数值倍率。 */
+/** 汇总 6 种被动装备（叠加可选的祭坛绯樱狂热态）带来的全局数值倍率（带平滑下限防后期乘区爆炸）。 */
 export function computePlayerMods(passives, furyActive = false) {
   const lv = (id) => Math.max(0, Math.min(MAX_BASE_LEVEL, Number(passives.get(id) || 0)));
   const featherLv = lv('feather');
@@ -165,20 +165,21 @@ export function computePlayerMods(passives, furyActive = false) {
   const whetstoneLv = lv('whetstone');
   const magnetLv = lv('magnet_disc');
 
-  const speedMult = (1 + catnipLv * 0.10) * (furyActive ? 1.15 : 1);
-  const dashCdMult = Math.max(0.52, (1 - catnipLv * 0.08) * (furyActive ? 0.85 : 1));
-  const atkSpeedFactor = 1 / (1 + featherLv * 0.12);
-  const cdrFactor = Math.max(0.55, 1 - coreLv * 0.09);
-  const cdMult = Math.max(0.30, atkSpeedFactor * cdrFactor * (furyActive ? 0.70 : 1));
+  const speedMult = (1 + catnipLv * 0.09) * (furyActive ? 1.12 : 1);
+  const dashCdMult = Math.max(0.58, (1 - catnipLv * 0.07) * (furyActive ? 0.88 : 1));
+  const atkSpeedFactor = 1 / (1 + featherLv * 0.09);
+  const cdrFactor = Math.max(0.66, 1 - coreLv * 0.065);
+  const baseCdMult = Math.max(0.50, atkSpeedFactor * cdrFactor);
+  const cdMult = furyActive ? Math.max(0.42, baseCdMult * 0.78) : baseCdMult;
 
   return {
-    damageMult: (1 + whetstoneLv * 0.16) * (furyActive ? 1.25 : 1),
+    damageMult: (1 + whetstoneLv * 0.12) * (furyActive ? 1.20 : 1),
     cdMult,
-    areaMult: 1 + prismLv * 0.14,
+    areaMult: 1 + prismLv * 0.10,
     moveSpeedMult: speedMult,
     dashCdMult,
-    pickupRadius: Math.round(78 * (1 + magnetLv * 0.32)),
-    xpMult: 1 + magnetLv * 0.08,
+    pickupRadius: Math.round(76 * (1 + magnetLv * 0.28)),
+    xpMult: 1 + magnetLv * 0.06,
   };
 }
 

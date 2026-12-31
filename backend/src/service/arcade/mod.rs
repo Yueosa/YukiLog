@@ -1093,7 +1093,7 @@ mod tests {
         assert_eq!(plugin_2077.tag(), "幸存者");
         assert_eq!(plugin_2077.default_variant(), "standard");
         assert_eq!(plugin_2077.variants(), &["standard", "endless"]);
-        assert_eq!(plugin_2077.variant_label("standard"), "6分钟高能");
+        assert_eq!(plugin_2077.variant_label("standard"), "10分钟标准");
         assert_eq!(plugin_2077.variant_label("endless"), "无尽夜潮");
         assert_eq!(plugin_2077.variant_label("unknown"), "");
         assert_eq!(plugin_2077.score_label(), "得分");
