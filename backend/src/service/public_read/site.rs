@@ -308,11 +308,8 @@ pub async fn viewer(
         })
         .unwrap_or("站长")
         .to_owned();
-    let email = valid_optional_email(account.notification_email.as_deref()).or_else(|| {
-        settings
-            .as_ref()
-            .and_then(|s| extract_mailto_email(&s.social_links))
-    });
+    let email = valid_optional_email(account.notification_email.as_deref())
+        .or_else(|| settings.as_ref().and_then(extract_mailto_email));
     let website = {
         let origin = public_origin.trim().trim_end_matches('/');
         (origin.starts_with("http://") || origin.starts_with("https://"))

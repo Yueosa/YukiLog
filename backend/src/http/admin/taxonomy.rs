@@ -11,33 +11,41 @@ use uuid::Uuid;
 use crate::{
     AppState,
     error::AppError,
-    http::{admin::notify_content, guard},
-    service::{
-        categories::{
-            self, CategoryDto, CategoryWrite, MigrateCategoryInput, MigrateCategoryResult,
+    http::{
+        admin::notify_content,
+        dto::taxonomy::{
+            CategoryResponse, CategoryWriteRequest, CleanUnusedTagsResponse, MergeTagRequest,
+            MergeTagResponse, MigrateCategoryRequest, MigrateCategoryResponse, TagResponse,
+            TagWriteRequest,
         },
-        tags::{self, CleanUnusedTagsResult, MergeTagInput, MergeTagResult, TagDto, TagWrite},
+        guard,
     },
+    service::{categories, tags},
 };
 
 pub async fn list_categories(
     State(state): State<AppState>,
     jar: CookieJar,
-) -> Result<Json<Vec<CategoryDto>>, AppError> {
+) -> Result<Json<Vec<CategoryResponse>>, AppError> {
     guard::authorize_read(&state, &jar).await?;
-    Ok(Json(categories::list_all(&state.db).await?))
+    let items = categories::list_all(&state.db)
+        .await?
+        .into_iter()
+        .map(CategoryResponse::from)
+        .collect();
+    Ok(Json(items))
 }
 
 pub async fn create_category(
     State(state): State<AppState>,
     headers: HeaderMap,
     jar: CookieJar,
-    Json(input): Json<CategoryWrite>,
-) -> Result<Json<CategoryDto>, AppError> {
+    Json(input): Json<CategoryWriteRequest>,
+) -> Result<Json<CategoryResponse>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    let created = categories::create(&state.db, input).await?;
+    let created = categories::create(&state.db, input.into()).await?;
     notify_content(&state, "categories");
-    Ok(Json(created))
+    Ok(Json(created.into()))
 }
 
 pub async fn update_category(
@@ -45,12 +53,12 @@ pub async fn update_category(
     Path(id): Path<Uuid>,
     headers: HeaderMap,
     jar: CookieJar,
-    Json(input): Json<CategoryWrite>,
-) -> Result<Json<CategoryDto>, AppError> {
+    Json(input): Json<CategoryWriteRequest>,
+) -> Result<Json<CategoryResponse>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    let updated = categories::update(&state.db, id, input).await?;
+    let updated = categories::update(&state.db, id, input.into()).await?;
     notify_content(&state, "categories");
-    Ok(Json(updated))
+    Ok(Json(updated.into()))
 }
 
 pub async fn delete_category(
@@ -70,34 +78,39 @@ pub async fn migrate_category_articles(
     Path(id): Path<Uuid>,
     headers: HeaderMap,
     jar: CookieJar,
-    Json(input): Json<MigrateCategoryInput>,
-) -> Result<Json<MigrateCategoryResult>, AppError> {
+    Json(input): Json<MigrateCategoryRequest>,
+) -> Result<Json<MigrateCategoryResponse>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
     let moved_count =
         categories::migrate_articles(&state.db, id, input.target_category_id).await?;
     notify_content(&state, "articles");
     notify_content(&state, "categories");
-    Ok(Json(MigrateCategoryResult { moved_count }))
+    Ok(Json(MigrateCategoryResponse { moved_count }))
 }
 
 pub async fn list_tags(
     State(state): State<AppState>,
     jar: CookieJar,
-) -> Result<Json<Vec<TagDto>>, AppError> {
+) -> Result<Json<Vec<TagResponse>>, AppError> {
     guard::authorize_read(&state, &jar).await?;
-    Ok(Json(tags::list_all(&state.db).await?))
+    let items = tags::list_all(&state.db)
+        .await?
+        .into_iter()
+        .map(TagResponse::from)
+        .collect();
+    Ok(Json(items))
 }
 
 pub async fn create_tag(
     State(state): State<AppState>,
     headers: HeaderMap,
     jar: CookieJar,
-    Json(input): Json<TagWrite>,
-) -> Result<Json<TagDto>, AppError> {
+    Json(input): Json<TagWriteRequest>,
+) -> Result<Json<TagResponse>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    let created = tags::create(&state.db, input).await?;
+    let created = tags::create(&state.db, input.into()).await?;
     notify_content(&state, "tags");
-    Ok(Json(created))
+    Ok(Json(created.into()))
 }
 
 pub async fn update_tag(
@@ -105,12 +118,12 @@ pub async fn update_tag(
     Path(id): Path<Uuid>,
     headers: HeaderMap,
     jar: CookieJar,
-    Json(input): Json<TagWrite>,
-) -> Result<Json<TagDto>, AppError> {
+    Json(input): Json<TagWriteRequest>,
+) -> Result<Json<TagResponse>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    let updated = tags::update(&state.db, id, input).await?;
+    let updated = tags::update(&state.db, id, input.into()).await?;
     notify_content(&state, "tags");
-    Ok(Json(updated))
+    Ok(Json(updated.into()))
 }
 
 pub async fn delete_tag(
@@ -130,22 +143,22 @@ pub async fn merge_tag(
     Path(id): Path<Uuid>,
     headers: HeaderMap,
     jar: CookieJar,
-    Json(input): Json<MergeTagInput>,
-) -> Result<Json<MergeTagResult>, AppError> {
+    Json(input): Json<MergeTagRequest>,
+) -> Result<Json<MergeTagResponse>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
     let moved_count = tags::merge_into(&state.db, id, input.target_tag_id).await?;
     notify_content(&state, "articles");
     notify_content(&state, "tags");
-    Ok(Json(MergeTagResult { moved_count }))
+    Ok(Json(MergeTagResponse { moved_count }))
 }
 
 pub async fn clean_unused_tags(
     State(state): State<AppState>,
     headers: HeaderMap,
     jar: CookieJar,
-) -> Result<Json<CleanUnusedTagsResult>, AppError> {
+) -> Result<Json<CleanUnusedTagsResponse>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
     let deleted_count = tags::clean_unused(&state.db).await?;
     notify_content(&state, "tags");
-    Ok(Json(CleanUnusedTagsResult { deleted_count }))
+    Ok(Json(CleanUnusedTagsResponse { deleted_count }))
 }

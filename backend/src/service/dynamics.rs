@@ -2,7 +2,6 @@ use std::collections::HashSet;
 
 use chrono::{DateTime, FixedOffset, Utc};
 use rand::{RngCore, rngs::OsRng};
-use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::ServiceError;
@@ -14,17 +13,15 @@ use crate::{
     service::articles::{PublishWrite, resolve_publish_at},
 };
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug)]
 pub struct DynamicWrite {
     pub content_markdown: String,
     pub allow_comments: bool,
-    #[serde(default)]
     pub mood: Option<String>,
-    #[serde(default)]
     pub media_ids: Option<Vec<Uuid>>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug)]
 pub struct DynamicMediaItem {
     pub id: Uuid,
     pub url: String,
@@ -39,7 +36,7 @@ pub fn short_id(id: Uuid) -> String {
     id.to_string()[..8].to_owned()
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug)]
 pub struct DynamicDto {
     pub id: Uuid,
     pub short_id: String,

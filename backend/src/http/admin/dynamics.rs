@@ -11,41 +11,50 @@ use uuid::Uuid;
 use crate::{
     AppState,
     error::AppError,
-    http::{admin::notify_content, guard},
-    ops::events::AdminEvent,
-    service::{
-        articles::PublishWrite,
-        dynamics::{self, DynamicDto, DynamicWrite},
+    http::{
+        admin::notify_content,
+        dto::{
+            articles::PublishWriteRequest,
+            dynamics::{DynamicResponse, DynamicWriteRequest},
+        },
+        guard,
     },
+    ops::events::AdminEvent,
+    service::dynamics,
 };
 
 pub async fn list_dynamics(
     State(state): State<AppState>,
     jar: CookieJar,
-) -> Result<Json<Vec<DynamicDto>>, AppError> {
+) -> Result<Json<Vec<DynamicResponse>>, AppError> {
     guard::authorize_read(&state, &jar).await?;
-    Ok(Json(dynamics::list_all(&state.db).await?))
+    let items = dynamics::list_all(&state.db)
+        .await?
+        .into_iter()
+        .map(DynamicResponse::from)
+        .collect();
+    Ok(Json(items))
 }
 
 pub async fn get_dynamic(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
     jar: CookieJar,
-) -> Result<Json<DynamicDto>, AppError> {
+) -> Result<Json<DynamicResponse>, AppError> {
     guard::authorize_read(&state, &jar).await?;
-    Ok(Json(dynamics::get(&state.db, id).await?))
+    Ok(Json(dynamics::get(&state.db, id).await?.into()))
 }
 
 pub async fn create_dynamic(
     State(state): State<AppState>,
     headers: HeaderMap,
     jar: CookieJar,
-    Json(input): Json<DynamicWrite>,
-) -> Result<Json<DynamicDto>, AppError> {
+    Json(input): Json<DynamicWriteRequest>,
+) -> Result<Json<DynamicResponse>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    let created = dynamics::create(&state.db, input).await?;
+    let created = dynamics::create(&state.db, input.into()).await?;
     notify_content(&state, "dynamics");
-    Ok(Json(created))
+    Ok(Json(created.into()))
 }
 
 pub async fn update_dynamic(
@@ -53,12 +62,12 @@ pub async fn update_dynamic(
     Path(id): Path<Uuid>,
     headers: HeaderMap,
     jar: CookieJar,
-    Json(input): Json<DynamicWrite>,
-) -> Result<Json<DynamicDto>, AppError> {
+    Json(input): Json<DynamicWriteRequest>,
+) -> Result<Json<DynamicResponse>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    let updated = dynamics::update(&state.db, id, input).await?;
+    let updated = dynamics::update(&state.db, id, input.into()).await?;
     notify_content(&state, "dynamics");
-    Ok(Json(updated))
+    Ok(Json(updated.into()))
 }
 
 pub async fn delete_dynamic(
@@ -78,13 +87,13 @@ pub async fn publish_dynamic(
     Path(id): Path<Uuid>,
     headers: HeaderMap,
     jar: CookieJar,
-    input: Option<Json<PublishWrite>>,
-) -> Result<Json<DynamicDto>, AppError> {
+    input: Option<Json<PublishWriteRequest>>,
+) -> Result<Json<DynamicResponse>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    let published = dynamics::publish(&state.db, id, input.map(|Json(v)| v)).await?;
+    let published = dynamics::publish(&state.db, id, input.map(|Json(v)| v.into())).await?;
     notify_content(&state, "dynamics");
     state.events.publish(AdminEvent::subscriber_changed());
-    Ok(Json(published))
+    Ok(Json(published.into()))
 }
 
 pub async fn withdraw_dynamic(
@@ -92,10 +101,10 @@ pub async fn withdraw_dynamic(
     Path(id): Path<Uuid>,
     headers: HeaderMap,
     jar: CookieJar,
-) -> Result<Json<DynamicDto>, AppError> {
+) -> Result<Json<DynamicResponse>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
     let withdrawn = dynamics::withdraw(&state.db, id).await?;
     notify_content(&state, "dynamics");
     state.events.publish(AdminEvent::subscriber_changed());
-    Ok(Json(withdrawn))
+    Ok(Json(withdrawn.into()))
 }

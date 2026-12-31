@@ -1,7 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
 use chrono::Utc;
-use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::ServiceError;
@@ -14,20 +13,18 @@ use crate::{
     service::{ensure_image_media, normalize_optional_text},
 };
 
-pub use crate::repo::series::ChapterGroup;
+pub use crate::repo::series::{ChapterGroup, ChapterSection};
 
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug)]
 pub struct SeriesWrite {
     pub name: String,
     pub slug: String,
     pub description: Option<String>,
-    #[serde(alias = "coverMediaId")]
     pub cover_media_id: Option<Uuid>,
     pub featured: bool,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug)]
 pub struct SeriesDto {
     pub id: Uuid,
     pub name: String,
@@ -38,23 +35,17 @@ pub struct SeriesDto {
     pub chapter_count: i64,
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug)]
 pub struct SeriesChapterWrite {
     pub article_id: Uuid,
     pub series_order: i32,
-    #[serde(default)]
     pub series_title: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug)]
 pub struct SeriesChaptersWrite {
-    #[serde(default)]
     pub chapters: Vec<SeriesChapterWrite>,
-    #[serde(default)]
     pub remove: Vec<Uuid>,
-    #[serde(default)]
     pub groups: Option<Vec<ChapterGroup>>,
 }
 
@@ -226,20 +217,4 @@ async fn to_dto(db: &Db, model: series::Model) -> Result<SeriesDto, ServiceError
         featured: model.featured_at.is_some(),
         chapter_count,
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn series_write_rejects_unknown_fields() {
-        let bad = serde_json::json!({
-            "name": "测试",
-            "slug": "test",
-            "featured": false,
-            "unknownField": 1
-        });
-        assert!(serde_json::from_value::<SeriesWrite>(bad).is_err());
-    }
 }

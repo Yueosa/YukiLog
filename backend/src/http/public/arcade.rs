@@ -8,31 +8,25 @@ use axum::{
     http::{HeaderMap, StatusCode},
 };
 use uuid::Uuid;
-use serde::Deserialize;
 
 use crate::{
     AppState,
     error::AppError,
-    http::{guard, rate_limit::client_ip},
-    ops::events::AdminEvent,
-    service::arcade::{
-        self, ArcadeCatalogResponse, ArcadeLeaderboardResponse, SubmitArcadeScoreInput,
-        SubmitArcadeScoreResponse, TOP_LIMIT,
+    http::{
+        dto::arcade::{
+            ArcadeCatalogResponse, ArcadeLeaderboardResponse, LeaderboardQuery,
+            SubmitArcadeScoreRequest, SubmitArcadeScoreResponse,
+        },
+        guard,
+        rate_limit::client_ip,
     },
+    ops::events::AdminEvent,
+    service::arcade::{self, SubmitArcadeScoreInput, TOP_LIMIT},
 };
 
 const CATALOG_COOLDOWN: Duration = Duration::from_millis(300);
 const LEADERBOARD_COOLDOWN: Duration = Duration::from_millis(300);
 const SUBMIT_COOLDOWN: Duration = Duration::from_secs(10);
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct LeaderboardQuery {
-    #[serde(default)]
-    variant: Option<String>,
-    #[serde(default, alias = "board_size")]
-    board_size: Option<i16>,
-}
 
 pub async fn list_games(
     State(state): State<AppState>,
@@ -47,7 +41,7 @@ pub async fn list_games(
     {
         return Err(AppError::RateLimited);
     }
-    Ok(Json(arcade::list_games(&state.db).await?))
+    Ok(Json(arcade::list_games(&state.db).await?.into()))
 }
 
 pub async fn get_scores(
@@ -68,7 +62,9 @@ pub async fn get_scores(
     let variant =
         arcade::resolve_query_variant(&game, query.variant.as_deref(), query.board_size)?;
     Ok(Json(
-        arcade::leaderboard(&state.db, &game, Some(variant), TOP_LIMIT).await?,
+        arcade::leaderboard(&state.db, &game, Some(variant), TOP_LIMIT)
+            .await?
+            .into(),
     ))
 }
 
@@ -77,9 +73,10 @@ pub async fn submit_score(
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Path(game): Path<String>,
-    Json(input): Json<SubmitArcadeScoreInput>,
+    Json(input): Json<SubmitArcadeScoreRequest>,
 ) -> Result<(StatusCode, Json<SubmitArcadeScoreResponse>), AppError> {
     guard::verify_public_origin(&state.auth, &headers)?;
+    let input = SubmitArcadeScoreInput::from(input);
     arcade::validate_submission(&game, &input)?;
 
     let ip = client_ip(&headers, peer);
@@ -96,5 +93,5 @@ pub async fn submit_score(
         .salted_sha256_hex("arcade-score-ip", &ip.to_string());
     let response = arcade::submit_score(&state.db, &game, input, ip_hash).await?;
     state.events.publish(AdminEvent::content_changed("arcade"));
-    Ok((StatusCode::CREATED, Json(response)))
+    Ok((StatusCode::CREATED, Json(response.into())))
 }

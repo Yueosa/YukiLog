@@ -9,47 +9,23 @@ use axum::{
     response::Html,
 };
 use uuid::Uuid;
-use serde::{Deserialize, Serialize};
 
 use crate::{
     AppState,
     error::AppError,
-    http::{guard, rate_limit::client_ip},
+    http::{
+        dto::subscriptions::{
+            SubscribeForm, SubscribeRequest, SubscriptionResponse, TokenRequest,
+        },
+        guard,
+        rate_limit::client_ip,
+    },
     ops::events::AdminEvent,
     service::subscriptions::{self as sub_service, TokenPurpose, mail_enabled},
 };
 
 const SUBSCRIBE_COOLDOWN: Duration = Duration::from_secs(60);
 const SUBSCRIBE_IP_COOLDOWN: Duration = Duration::from_secs(10);
-
-#[derive(Debug, Deserialize)]
-pub struct SubscribeRequest {
-    email: String,
-    #[serde(default)]
-    subscribe_articles: bool,
-    #[serde(default)]
-    subscribe_dynamics: bool,
-    #[serde(default)]
-    subscribe_series: bool,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct TokenRequest {
-    token: String,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct SubscribeForm {
-    email: String,
-    articles: Option<String>,
-    dynamics: Option<String>,
-    series: Option<String>,
-}
-
-#[derive(Debug, Serialize)]
-pub struct SubscriptionResponse {
-    status: &'static str,
-}
 
 pub async fn subscribe(
     State(state): State<AppState>,

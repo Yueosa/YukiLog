@@ -11,17 +11,25 @@ use uuid::Uuid;
 use crate::{
     AppState,
     error::AppError,
-    http::guard,
+    http::{
+        dto::subscriptions::{AdminDeliveryResponse, AdminSubscriberResponse},
+        guard,
+    },
     ops::events::AdminEvent,
-    service::subscriptions::{self as sub_service, AdminDeliveryDto, AdminSubscriberDto},
+    service::subscriptions as sub_service,
 };
 
 pub async fn list_subscribers(
     State(state): State<AppState>,
     jar: CookieJar,
-) -> Result<Json<Vec<AdminSubscriberDto>>, AppError> {
+) -> Result<Json<Vec<AdminSubscriberResponse>>, AppError> {
     guard::authorize_read(&state, &jar).await?;
-    Ok(Json(sub_service::list_subscribers(&state.db).await?))
+    let items = sub_service::list_subscribers(&state.db)
+        .await?
+        .into_iter()
+        .map(AdminSubscriberResponse::from)
+        .collect();
+    Ok(Json(items))
 }
 
 pub async fn delete_subscriber(
@@ -39,9 +47,14 @@ pub async fn delete_subscriber(
 pub async fn list_deliveries(
     State(state): State<AppState>,
     jar: CookieJar,
-) -> Result<Json<Vec<AdminDeliveryDto>>, AppError> {
+) -> Result<Json<Vec<AdminDeliveryResponse>>, AppError> {
     guard::authorize_read(&state, &jar).await?;
-    Ok(Json(sub_service::list_deliveries(&state.db).await?))
+    let items = sub_service::list_deliveries(&state.db)
+        .await?
+        .into_iter()
+        .map(AdminDeliveryResponse::from)
+        .collect();
+    Ok(Json(items))
 }
 
 pub async fn retry_delivery(
@@ -49,11 +62,11 @@ pub async fn retry_delivery(
     Path(id): Path<Uuid>,
     headers: HeaderMap,
     jar: CookieJar,
-) -> Result<Json<AdminDeliveryDto>, AppError> {
+) -> Result<Json<AdminDeliveryResponse>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
     let updated = sub_service::retry_delivery(&state.db, id).await?;
     state.events.publish(AdminEvent::subscriber_changed());
-    Ok(Json(updated))
+    Ok(Json(updated.into()))
 }
 
 pub async fn cancel_delivery(
@@ -61,9 +74,9 @@ pub async fn cancel_delivery(
     Path(id): Path<Uuid>,
     headers: HeaderMap,
     jar: CookieJar,
-) -> Result<Json<AdminDeliveryDto>, AppError> {
+) -> Result<Json<AdminDeliveryResponse>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
     let updated = sub_service::cancel_delivery(&state.db, id).await?;
     state.events.publish(AdminEvent::subscriber_changed());
-    Ok(Json(updated))
+    Ok(Json(updated.into()))
 }

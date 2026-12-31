@@ -3,15 +3,10 @@ use sea_orm::{
     ActiveModelTrait, ActiveValue::NotSet, ColumnTrait, EntityTrait, IntoActiveModel, QueryFilter,
     QueryOrder, Set, prelude::Uuid,
 };
-use serde::Serialize;
-
 use super::{Executor, RepoError};
-use crate::{
-    domain::settings::HeroBackground,
-    entities::{
-        articles, dynamic_media, dynamics, friend_links, media_assets, media_visual_pairs, series,
-        site_settings,
-    },
+use crate::entities::{
+    articles, dynamic_media, dynamics, friend_links, media_assets, media_visual_pairs, series,
+    site_settings,
 };
 
 pub struct InsertMediaAsset {
@@ -30,7 +25,7 @@ pub struct InsertMediaAsset {
     pub visual_fingerprint: Option<Vec<u8>>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug)]
 pub struct MediaReference {
     pub kind: &'static str,
     pub id: Option<Uuid>,
@@ -305,7 +300,7 @@ pub async fn find_references(
             });
         }
         if let Ok(heroes) =
-            serde_json::from_value::<Vec<HeroBackground>>(row.hero_background_media_ids)
+            crate::repo::settings::decode_hero_backgrounds(row.hero_background_media_ids)
         {
             if heroes.iter().any(|item| item.media_id() == id) {
                 references.push(MediaReference {

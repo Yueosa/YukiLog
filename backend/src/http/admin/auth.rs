@@ -8,45 +8,17 @@ use axum::{
     http::HeaderMap,
 };
 use axum_extra::extract::cookie::CookieJar;
-use uuid::Uuid;
-use serde::{Deserialize, Serialize};
 
 use crate::{
     AppState,
-    domain::auth::AdminIdentity,
     error::AppError,
-    http::{guard, rate_limit::client_ip},
+    http::{
+        dto::auth::{AdminResponse, ChangePasswordRequest, LoginRequest},
+        guard,
+        rate_limit::client_ip,
+    },
     service::auth as auth_service,
 };
-
-#[derive(Debug, Deserialize)]
-pub struct LoginRequest {
-    username: String,
-    password: String,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct ChangePasswordRequest {
-    current_password: String,
-    new_password: String,
-}
-
-#[derive(Debug, Serialize)]
-pub struct AdminResponse {
-    id: Uuid,
-    username: String,
-    display_name: String,
-}
-
-impl From<AdminIdentity> for AdminResponse {
-    fn from(account: AdminIdentity) -> Self {
-        Self {
-            id: account.id,
-            username: account.username,
-            display_name: account.display_name,
-        }
-    }
-}
 
 pub async fn login(
     State(state): State<AppState>,

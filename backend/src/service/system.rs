@@ -3,7 +3,6 @@
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, FixedOffset, Utc};
-use serde::{Deserialize, Serialize};
 
 use super::ServiceError;
 use crate::{
@@ -19,7 +18,7 @@ use crate::{
     },
     repo::{
         self, Db,
-        system::{CommentMediaStats, DatabaseMetrics, MailQueueStats, SaveAlertThresholds},
+        system::{DatabaseMetrics, SaveAlertThresholds},
     },
     service::{notifications, subscriptions::mail_enabled},
 };
@@ -30,7 +29,9 @@ const ALERT_MAIL_STALE_SECS: i64 = 30 * 60;
 const MONITOR_INITIAL_DELAY: Duration = Duration::from_secs(60);
 const MONITOR_INTERVAL: Duration = Duration::from_secs(15 * 60);
 
-#[derive(Clone, Debug, Serialize)]
+pub use crate::repo::system::{CommentMediaStats, MailQueueStats};
+
+#[derive(Clone, Debug)]
 pub struct StorageBreakdownDto {
     pub database_bytes: i64,
     pub media_library_count: i64,
@@ -43,7 +44,7 @@ pub struct StorageBreakdownDto {
     pub root_disk: Option<DiskUsage>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug)]
 pub struct RuntimeWorkloadDto {
     pub db_latency_ms: u64,
     pub mail_enabled: bool,
@@ -55,7 +56,7 @@ pub struct RuntimeWorkloadDto {
     pub mail_queue: MailQueueStats,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug)]
 pub struct SystemAlertDto {
     pub key: &'static str,
     pub severity: &'static str,
@@ -65,7 +66,7 @@ pub struct SystemAlertDto {
     pub action_hash: &'static str,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AlertThresholdsDto {
     pub mem_warn_percent: i16,
     pub app_rss_warn_mb: i32,
@@ -107,7 +108,7 @@ impl From<system_alert_thresholds::Model> for AlertThresholdsDto {
     }
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug)]
 pub struct SystemStatusDto {
     pub collected_at: DateTime<FixedOffset>,
     pub overall_health: &'static str,
@@ -121,7 +122,7 @@ pub struct SystemStatusDto {
     pub thresholds: AlertThresholdsDto,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug)]
 pub struct SystemAlertCheckResult {
     pub status: SystemStatusDto,
     pub triggered_alerts: usize,

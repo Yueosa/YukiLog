@@ -7,58 +7,43 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use axum_extra::extract::cookie::CookieJar;
-use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{
     AppState,
     error::AppError,
-    http::{admin::notify_content, guard},
-    ops::media::StagingWriter,
-    service::media::{
-        self, DuplicateReviewDto, ExternalRefDto, MediaDeleteOutcome, MediaDto, MediaReference,
-        MediaUploadDto, StagedMedia,
+    http::{
+        admin::notify_content,
+        dto::media::{
+            DuplicateReviewRequest, DuplicateReviewResponse, ExternalRefResponse, FetchUrlRequest,
+            MediaDeleteConflictResponse, MediaReferenceResponse, MediaResponse,
+            MediaUploadResponse, RenameMediaRequest,
+        },
+        guard,
     },
+    ops::media::StagingWriter,
+    service::media::{self, MediaDeleteOutcome, StagedMedia},
 };
-
-#[derive(Debug, Deserialize)]
-pub struct FetchUrlInput {
-    url: String,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct DuplicateReviewInput {
-    media_a_id: Uuid,
-    media_b_id: Uuid,
-    decision: String,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct RenameMediaInput {
-    original_name: String,
-}
-
-#[derive(Debug, Serialize)]
-struct MediaDeleteConflict {
-    code: &'static str,
-    message: &'static str,
-    references: Vec<MediaReference>,
-}
 
 pub async fn list_media(
     State(state): State<AppState>,
     jar: CookieJar,
-) -> Result<Json<Vec<MediaDto>>, AppError> {
+) -> Result<Json<Vec<MediaResponse>>, AppError> {
     guard::authorize_read(&state, &jar).await?;
-    Ok(Json(media::list_all(&state.db, &state.media).await?))
+    let items = media::list_all(&state.db, &state.media)
+        .await?
+        .into_iter()
+        .map(MediaResponse::from)
+        .collect();
+    Ok(Json(items))
 }
 
 pub async fn review_duplicate(
     State(state): State<AppState>,
     headers: HeaderMap,
     jar: CookieJar,
-    Json(input): Json<DuplicateReviewInput>,
-) -> Result<Json<DuplicateReviewDto>, AppError> {
+    Json(input): Json<DuplicateReviewRequest>,
+) -> Result<Json<DuplicateReviewResponse>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
     let res = media::review_duplicate_pair(
         &state.db,
@@ -68,7 +53,7 @@ pub async fn review_duplicate(
     )
     .await?;
     notify_content(&state, "media");
-    Ok(Json(res))
+    Ok(Json(res.into()))
 }
 
 pub async fn upload(
@@ -76,7 +61,7 @@ pub async fn upload(
     headers: HeaderMap,
     jar: CookieJar,
     mut multipart: Multipart,
-) -> Result<Json<MediaUploadDto>, AppError> {
+) -> Result<Json<MediaUploadResponse>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
     let mut field = multipart
         .next_field()
@@ -119,29 +104,34 @@ pub async fn upload(
     if inserted {
         notify_content(&state, "media");
     }
-    Ok(Json(dto))
+    Ok(Json(dto.into()))
 }
 
 pub async fn fetch_url(
     State(state): State<AppState>,
     headers: HeaderMap,
     jar: CookieJar,
-    Json(input): Json<FetchUrlInput>,
-) -> Result<Json<MediaUploadDto>, AppError> {
+    Json(input): Json<FetchUrlRequest>,
+) -> Result<Json<MediaUploadResponse>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
     let (dto, inserted) = media::fetch_from_url(&state.db, &state.media, &input.url).await?;
     if inserted {
         notify_content(&state, "media");
     }
-    Ok(Json(dto))
+    Ok(Json(dto.into()))
 }
 
 pub async fn external_media_refs(
     State(state): State<AppState>,
     jar: CookieJar,
-) -> Result<Json<Vec<ExternalRefDto>>, AppError> {
+) -> Result<Json<Vec<ExternalRefResponse>>, AppError> {
     guard::authorize_read(&state, &jar).await?;
-    Ok(Json(media::external_media_refs(&state.db).await?))
+    let items = media::external_media_refs(&state.db)
+        .await?
+        .into_iter()
+        .map(ExternalRefResponse::from)
+        .collect();
+    Ok(Json(items))
 }
 
 pub async fn rename(
@@ -149,12 +139,12 @@ pub async fn rename(
     AxumPath(id): AxumPath<Uuid>,
     headers: HeaderMap,
     jar: CookieJar,
-    Json(input): Json<RenameMediaInput>,
-) -> Result<Json<MediaDto>, AppError> {
+    Json(input): Json<RenameMediaRequest>,
+) -> Result<Json<MediaResponse>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
     let dto = media::rename(&state.db, id, &input.original_name).await?;
     notify_content(&state, "media");
-    Ok(Json(dto))
+    Ok(Json(dto.into()))
 }
 
 pub async fn delete(
@@ -167,10 +157,13 @@ pub async fn delete(
     match media::delete(&state.db, &state.media, id).await? {
         MediaDeleteOutcome::InUse(references) => Ok((
             StatusCode::CONFLICT,
-            Json(MediaDeleteConflict {
+            Json(MediaDeleteConflictResponse {
                 code: "media_in_use",
                 message: "媒体仍被引用，无法删除",
-                references,
+                references: references
+                    .into_iter()
+                    .map(MediaReferenceResponse::from)
+                    .collect(),
             }),
         )
             .into_response()),

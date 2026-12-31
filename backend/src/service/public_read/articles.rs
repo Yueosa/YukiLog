@@ -312,7 +312,7 @@ mod tests {
     }
 
     #[test]
-    fn assemble_comment_list_serializes_reply_to_fields_as_camel_case() {
+    fn assemble_comment_list_populates_reply_to_fields() {
         let root_id = Uuid::from_u128(1);
         let child_id = Uuid::from_u128(2);
         let grand_id = Uuid::from_u128(3);
@@ -343,10 +343,8 @@ mod tests {
             HashMap::new(),
             None,
         );
-        let json = serde_json::to_value(&resp).unwrap();
-        assert_eq!(json["total"], 3);
-        assert_eq!(json["items"][2]["replyToCommentId"], child_id.to_string());
-        assert_eq!(json["items"][2]["replyToName"], "Bob");
-        assert!(json["items"][2].get("reply_to_comment_id").is_none());
+        assert_eq!(resp.total, 3);
+        assert_eq!(resp.items[2].reply_to_comment_id, Some(child_id));
+        assert_eq!(resp.items[2].reply_to_name.as_deref(), Some("Bob"));
     }
 }

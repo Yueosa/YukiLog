@@ -2,7 +2,7 @@ use uuid::Uuid;
 
 use super::ServiceError;
 use crate::{
-    domain::settings::{HeroBackground, SiteSettings, SiteSettingsInput, SocialLink},
+    domain::settings::{HeroBackground, SiteSettings, SiteSettingsInput},
     repo::{self, Db, Executor},
     service::ensure_image_media,
 };
@@ -28,28 +28,7 @@ pub async fn update(db: &Db, input: SiteSettingsInput) -> Result<SiteSettings, S
         .await?;
     validate_hero_background_assets(db, &input.hero_background_media_ids).await?;
 
-    let hero_background_media_ids = serde_json::to_value(&input.hero_background_media_ids)
-        .map_err(|_| ServiceError::Internal("serialize hero backgrounds"))?;
-    let social_links = serde_json::to_value(&input.social_links)
-        .map_err(|_| ServiceError::Internal("serialize social links"))?;
-
-    let model = repo::settings::upsert_singleton(
-        db,
-        repo::settings::UpsertSiteSettings {
-            site_title: input.site_title,
-            site_description: input.site_description,
-            owner_name: input.owner_name,
-            avatar_media_id: input.avatar_media_id,
-            avatar_external_url: input.avatar_external_url,
-            masthead_media_id: input.masthead_media_id,
-            hero_background_media_ids,
-            hero_title: input.hero_title,
-            hero_title_accent: input.hero_title_accent,
-            hero_quote: input.hero_quote,
-            social_links,
-        },
-    )
-    .await?;
+    let model = repo::settings::upsert_singleton(db, input).await?;
     Ok(repo::settings::to_domain(model)?)
 }
 
@@ -101,9 +80,11 @@ pub(crate) async fn resolve_owner_avatar_url_from_model(
         .map(str::to_owned))
 }
 
-/// 从 `site_settings.social_links` JSON 中提取首个合法的 `mailto:` 邮箱地址（若存在）。
-pub(crate) fn extract_mailto_email(social_links: &serde_json::Value) -> Option<String> {
-    let links: Vec<SocialLink> = serde_json::from_value(social_links.clone()).ok()?;
+/// 从 `site_settings::Model` 的社交链接中提取首个合法的 `mailto:` 邮箱地址（若存在）。
+pub(crate) fn extract_mailto_email(
+    settings: &crate::entities::site_settings::Model,
+) -> Option<String> {
+    let links = repo::settings::decode_social_links(settings.social_links.clone()).ok()?;
     for link in links {
         if let Some(raw) = link.url.trim().strip_prefix("mailto:") {
             if let Some(valid) = valid_optional_email(Some(raw)) {

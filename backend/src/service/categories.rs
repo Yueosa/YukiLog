@@ -1,4 +1,3 @@
-use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::ServiceError;
@@ -7,7 +6,7 @@ use crate::{
     repo::{self, Db},
 };
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug)]
 pub struct CategoryWrite {
     pub name: String,
     pub slug: String,
@@ -15,23 +14,13 @@ pub struct CategoryWrite {
     pub sort_order: i32,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug)]
 pub struct CategoryDto {
     pub id: Uuid,
     pub name: String,
     pub slug: String,
     pub description: Option<String>,
     pub sort_order: i32,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct MigrateCategoryInput {
-    pub target_category_id: Uuid,
-}
-
-#[derive(Debug, Serialize)]
-pub struct MigrateCategoryResult {
-    pub moved_count: u64,
 }
 
 impl From<categories::Model> for CategoryDto {

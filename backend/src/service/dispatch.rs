@@ -8,7 +8,6 @@
 use std::collections::{HashMap, HashSet};
 
 use chrono::{DateTime, Duration, FixedOffset, Utc};
-use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::ServiceError;
@@ -31,24 +30,21 @@ const MAX_UPDATE_NOTE_CHARS: usize = 500;
 const DEFAULT_PAGE_SIZE: u64 = 20;
 const MAX_PAGE_SIZE: u64 = 100;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DispatchTargetType {
     Article,
     Series,
     Dynamic,
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug)]
 pub struct CreateDispatchInput {
     pub target_type: DispatchTargetType,
     pub target_id: Uuid,
-    #[serde(default)]
     pub update_note: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug)]
 pub struct PendingDispatchHintDto {
     pub id: Uuid,
     pub channel: String,
@@ -59,7 +55,7 @@ pub struct PendingDispatchHintDto {
     pub remaining_seconds: i64,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug)]
 pub struct DispatchPreviewDto {
     pub mail_enabled: bool,
     pub server_now: DateTime<FixedOffset>,
@@ -75,7 +71,7 @@ pub struct DispatchPreviewDto {
     pub pending_dispatch: Option<PendingDispatchHintDto>,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default)]
 pub struct DispatchListQuery {
     pub page: Option<u64>,
     pub page_size: Option<u64>,
@@ -85,7 +81,7 @@ pub struct DispatchListQuery {
     pub q: Option<String>,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DispatchBatchCountsDto {
     pub total: i64,
     pub sent: i64,
@@ -95,7 +91,7 @@ pub struct DispatchBatchCountsDto {
     pub cancelled: i64,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug)]
 pub struct DispatchBatchDto {
     pub batch_key: String,
     pub dispatch_id: Option<Uuid>,
@@ -125,7 +121,7 @@ pub struct DispatchBatchDto {
     pub counts: DispatchBatchCountsDto,
 }
 
-#[derive(Debug, Default, Serialize)]
+#[derive(Debug, Default)]
 pub struct DispatchStatusStatsDto {
     pub all: i64,
     pub pending: i64,
@@ -134,7 +130,7 @@ pub struct DispatchStatusStatsDto {
     pub cancelled: i64,
 }
 
-#[derive(Debug, Default, Serialize)]
+#[derive(Debug, Default)]
 pub struct DispatchChannelStatsDto {
     pub all: i64,
     pub article: i64,
@@ -144,14 +140,14 @@ pub struct DispatchChannelStatsDto {
     pub reply: i64,
 }
 
-#[derive(Debug, Default, Serialize)]
+#[derive(Debug, Default)]
 pub struct DispatchActionStatsDto {
     pub all: i64,
     pub created: i64,
     pub updated: i64,
 }
 
-#[derive(Debug, Default, Serialize)]
+#[derive(Debug, Default)]
 pub struct DispatchChannelActionStatsDto {
     pub article_created: i64,
     pub article_updated: i64,
@@ -161,7 +157,7 @@ pub struct DispatchChannelActionStatsDto {
     pub dynamic_updated: i64,
 }
 
-#[derive(Debug, Default, Serialize)]
+#[derive(Debug, Default)]
 pub struct DispatchStatsDto {
     pub total_batches: i64,
     pub total_deliveries: i64,
@@ -171,7 +167,7 @@ pub struct DispatchStatsDto {
     pub by_channel_action: DispatchChannelActionStatsDto,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug)]
 pub struct DispatchListResponse {
     pub server_now: DateTime<FixedOffset>,
     pub items: Vec<DispatchBatchDto>,
@@ -182,13 +178,13 @@ pub struct DispatchListResponse {
     pub stats: DispatchStatsDto,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug)]
 pub struct RetryDispatchBatchDto {
     pub retried_count: u64,
     pub batch: DispatchBatchDto,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug)]
 pub struct AdminDeliveryDetailDto {
     pub id: Uuid,
     pub dispatch_id: Option<Uuid>,
@@ -2054,33 +2050,5 @@ mod tests {
         assert_eq!(remaining_secs_until(future, now), 425);
         assert_eq!(remaining_secs_until(now, now), 0);
         assert_eq!(remaining_secs_until(past, now), 0);
-    }
-
-    #[test]
-    fn create_dispatch_input_deserializes_and_rejects_unknown_fields() {
-        let id = Uuid::from_u128(99);
-        let ok: CreateDispatchInput = serde_json::from_value(serde_json::json!({
-            "target_type": "series",
-            "target_id": id,
-            "update_note": "补充第三章"
-        }))
-        .unwrap();
-        assert_eq!(ok.target_type, DispatchTargetType::Series);
-        assert_eq!(ok.target_id, id);
-        assert_eq!(ok.update_note.as_deref(), Some("补充第三章"));
-
-        let no_note: CreateDispatchInput = serde_json::from_value(serde_json::json!({
-            "target_type": "article",
-            "target_id": id
-        }))
-        .unwrap();
-        assert_eq!(no_note.update_note, None);
-
-        let bad = serde_json::json!({
-            "target_type": "dynamic",
-            "target_id": id,
-            "extra": true
-        });
-        assert!(serde_json::from_value::<CreateDispatchInput>(bad).is_err());
     }
 }

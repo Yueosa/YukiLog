@@ -3,12 +3,10 @@ use sea_orm::{
     ActiveModelTrait, ActiveValue::NotSet, DatabaseBackend, EntityTrait, FromQueryResult,
     IntoActiveModel, Set, Statement,
 };
-use serde::Serialize;
-
 use super::{Executor, RepoError};
 use crate::entities::system_alert_thresholds;
 
-#[derive(Clone, Debug, Default, Serialize)]
+#[derive(Clone, Debug, Default)]
 pub struct CommentMediaStats {
     pub total_count: i64,
     pub total_bytes: i64,
@@ -20,7 +18,7 @@ pub struct CommentMediaStats {
     pub hidden_bytes: i64,
 }
 
-#[derive(Clone, Debug, Default, Serialize)]
+#[derive(Clone, Debug, Default)]
 pub struct MailQueueStats {
     pub pending: i64,
     pub sending: i64,
@@ -32,7 +30,7 @@ pub struct MailQueueStats {
     pub admin_mail_failed: i64,
 }
 
-#[derive(Clone, Debug, Default, Serialize)]
+#[derive(Clone, Debug, Default)]
 pub struct DatabaseMetrics {
     pub database_bytes: i64,
     pub media_asset_count: i64,

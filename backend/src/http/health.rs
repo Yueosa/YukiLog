@@ -1,20 +1,9 @@
 use axum::{Json, extract::State, http::StatusCode};
-use serde::Serialize;
 
-use crate::AppState;
-
-#[derive(Debug, Serialize)]
-pub struct LiveResponse {
-    service: &'static str,
-    status: &'static str,
-}
-
-#[derive(Debug, Serialize)]
-pub struct ReadyResponse {
-    service: &'static str,
-    status: &'static str,
-    database: &'static str,
-}
+use crate::{
+    AppState,
+    http::dto::system::{LiveResponse, ReadyResponse},
+};
 
 pub async fn live() -> Json<LiveResponse> {
     Json(LiveResponse {
