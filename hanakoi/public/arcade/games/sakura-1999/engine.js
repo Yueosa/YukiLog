@@ -387,11 +387,11 @@ export class SpireEngine1999 {
     return Math.max(0, dmg);
   }
 
-  /** 格式化敌方当前意图的图标、标签与悬浮说明（供 UI 直接消费）。 */
+  /** 格式化敌方当前意图的图标、标签、动作播报与悬浮说明（供 UI 直接消费）。 */
   getEnemyIntentInfo(enemy) {
     const c = ARCADE_1999_COPY;
     const intent = enemy?.intent;
-    if (!intent) return { kind: 'block', icon: '🛡', label: '…', tip: '' };
+    if (!intent) return { kind: 'block', icon: '🛡', label: '…', tip: '', actionText: c.enemyActions.fallback() };
 
     const dmg = this.previewEnemyDamage(enemy);
     const debuffParts = [];
@@ -400,14 +400,52 @@ export class SpireEngine1999 {
     const debuffText = debuffParts.join('与') || '负面状态';
 
     switch (intent.kind) {
-      case 'attack': return { kind: 'attack', icon: '⚔', ...c.intents.attack(dmg) };
-      case 'multi': return { kind: 'attack', icon: '⚔', ...c.intents.multi(dmg, intent.hits || 2) };
-      case 'attackDebuff': return { kind: 'attack', icon: '⚔', ...c.intents.attackDebuff(dmg, debuffText) };
-      case 'block': return { kind: 'block', icon: '🛡', ...c.intents.block(intent.block || 0) };
-      case 'buff': return { kind: 'buff', icon: '✦', ...c.intents.buff(intent.strength || 0, intent.block || 0) };
-      case 'debuff': return { kind: 'debuff', icon: '☣', ...c.intents.debuff(debuffText) };
-      case 'thorns': return { kind: 'block', icon: '🛡', ...c.intents.thorns(intent.block || 0, intent.thorns || 0) };
-      default: return { kind: 'block', icon: '✦', label: '蓄势', tip: '敌影正在蓄势' };
+      case 'attack':
+        return { kind: 'attack', icon: '⚔', ...c.intents.attack(dmg), actionText: c.enemyActions.attack(dmg) };
+      case 'multi':
+        return {
+          kind: 'attack',
+          icon: '⚔',
+          ...c.intents.multi(dmg, intent.hits || 2),
+          actionText: c.enemyActions.multi(dmg, intent.hits || 2),
+        };
+      case 'attackDebuff':
+        return {
+          kind: 'attack',
+          icon: '⚔',
+          ...c.intents.attackDebuff(dmg, debuffText),
+          actionText: c.enemyActions.attackDebuff(dmg, debuffText),
+        };
+      case 'block':
+        return {
+          kind: 'block',
+          icon: '🛡',
+          ...c.intents.block(intent.block || 0),
+          actionText: c.enemyActions.block(intent.block || 0),
+        };
+      case 'buff':
+        return {
+          kind: 'buff',
+          icon: '✦',
+          ...c.intents.buff(intent.strength || 0, intent.block || 0),
+          actionText: c.enemyActions.buff(intent.strength || 0, intent.block || 0),
+        };
+      case 'debuff':
+        return {
+          kind: 'debuff',
+          icon: '☣',
+          ...c.intents.debuff(debuffText),
+          actionText: c.enemyActions.debuff(debuffText),
+        };
+      case 'thorns':
+        return {
+          kind: 'block',
+          icon: '🛡',
+          ...c.intents.thorns(intent.block || 0, intent.thorns || 0),
+          actionText: c.enemyActions.thorns(intent.block || 0, intent.thorns || 0),
+        };
+      default:
+        return { kind: 'block', icon: '✦', label: '蓄势', tip: '敌影正在蓄势', actionText: c.enemyActions.fallback() };
     }
   }
 
@@ -855,112 +893,200 @@ export class SpireEngine1999 {
     return this.hp - prev;
   }
 
-  /** 结束玩家回合，结算敌方灼烧、行动意图与状态衰减，开启下一回合。 */
-  endTurn() {
-    if (this.phase !== 'combat') return { ok: false, events: [] };
+  /** 进入敌方回合：弃掉当前手牌、衰减玩家自身状态，并返回本轮依次行动的存活敌影 UID 列表。 */
+  beginEnemyTurn() {
+    if (this.phase !== 'combat') return { ok: false, enemyUids: [], events: [] };
     const events = [];
 
-    // 1. 弃掉当前手牌
     while (this.hand.length > 0) {
       this.discardPile.push(this.hand.pop());
     }
-
-    // 2. 玩家自身状态在玩家回合结束时衰减
     if (this.vulnerable > 0) this.vulnerable -= 1;
     if (this.weak > 0) this.weak -= 1;
     this.echoNext = 0;
 
-    // 3. 逐名存活敌影行动
-    for (const enemy of this.getLivingEnemies()) {
-      if (this.hp <= 0) break;
+    return {
+      ok: true,
+      enemyUids: this.getLivingEnemies().map((e) => e.uid),
+      events,
+    };
+  }
 
-      // 敌方回合开始：清除上轮格挡，触发灼烧（无视格挡）
-      enemy.block = 0;
-      if (enemy.burn > 0) {
-        const burnDmg = enemy.burn;
-        enemy.burn = Math.max(0, enemy.burn - 1);
-        const res = this.#dealDamageToEnemy(enemy, burnDmg, {
-          source: 'burn',
-          events,
-          ignoreBlock: true,
-        });
-        if (res.killed) {
-          if (this.getLivingEnemies().length === 0) {
-            this.#finishCombatVictory(events);
-            return { ok: true, events };
-          }
-          continue;
-        }
-      }
+  /** 单名敌影回合开始：清除旧护盾并触发灼烧（无视护盾）。 */
+  stepEnemyStart(enemyUid) {
+    const events = [];
+    const enemy = this.enemies.find((e) => e.uid === enemyUid && !e.dead);
+    if (!enemy || this.phase !== 'combat') {
+      return { ok: false, hadBurn: false, burnDmg: 0, killed: false, combatEnded: this.phase !== 'combat', events };
+    }
 
-      const intent = enemy.intent;
-      if (intent) {
-        if (intent.block) {
-          enemy.block += intent.block;
-          events.push({ type: 'enemy_buff', enemyUid: enemy.uid, text: `护盾 +${intent.block}` });
-        }
-        if (intent.strength) {
-          enemy.strength += intent.strength;
-          events.push({ type: 'enemy_buff', enemyUid: enemy.uid, text: `力量 +${intent.strength}` });
-        }
-        if (intent.thorns) {
-          enemy.thorns += intent.thorns;
-          events.push({ type: 'enemy_buff', enemyUid: enemy.uid, text: `反甲 +${intent.thorns}` });
-        }
-        if (intent.baseDmg != null) {
-          const hits = intent.hits || 1;
-          for (let h = 0; h < hits; h += 1) {
-            if (enemy.dead || this.hp <= 0) break;
-            const dmg = this.previewEnemyDamage(enemy);
-            this.#damagePlayer(dmg, enemy.uid, events);
-            // 玩家反甲反击
-            if (this.thorns > 0 && !enemy.dead) {
-              this.#dealDamageToEnemy(enemy, this.thorns, {
-                source: 'thorns',
-                events,
-                triggerThorns: false,
-              });
-              if (this.getLivingEnemies().length === 0) {
-                this.#finishCombatVictory(events);
-                return { ok: true, events };
-              }
-            }
-          }
-        }
-        if (!enemy.dead && this.hp > 0) {
-          if (intent.weak) {
-            this.weak += intent.weak;
-            events.push({ type: 'player_buff', text: `虚弱 +${intent.weak}`, isDebuff: true });
-          }
-          if (intent.vuln) {
-            this.vulnerable += intent.vuln;
-            events.push({ type: 'player_buff', text: `易伤 +${intent.vuln}`, isDebuff: true });
-          }
-        }
+    enemy.block = 0;
+    if (enemy.burn > 0) {
+      const burnDmg = enemy.burn;
+      enemy.burn = Math.max(0, enemy.burn - 1);
+      const res = this.#dealDamageToEnemy(enemy, burnDmg, {
+        source: 'burn',
+        events,
+        ignoreBlock: true,
+      });
+      if (res.killed && this.getLivingEnemies().length === 0) {
+        this.#finishCombatVictory(events);
+        return { ok: true, hadBurn: true, burnDmg, killed: true, combatEnded: true, events };
       }
+      return { ok: true, hadBurn: true, burnDmg, killed: res.killed, combatEnded: false, events };
+    }
 
-      // 敌方回合结束：衰减其易伤/虚弱，推进招式意图
-      if (!enemy.dead) {
-        if (enemy.vulnerable > 0) enemy.vulnerable -= 1;
-        if (enemy.weak > 0) enemy.weak -= 1;
-        enemy.moveIdx += 1;
-        enemy.intent = this.#computeNextIntent(enemy);
-      }
+    return { ok: true, hadBurn: false, burnDmg: 0, killed: false, combatEnded: false, events };
+  }
+
+  /** 单名敌影执行护盾 / 力量强化 / 反甲壁垒部分。 */
+  stepEnemyBuffs(enemyUid) {
+    const events = [];
+    const enemy = this.enemies.find((e) => e.uid === enemyUid && !e.dead);
+    const intent = enemy?.intent;
+    if (!enemy || !intent || this.phase !== 'combat') return { ok: false, acted: false, events };
+
+    let acted = false;
+    if (intent.block) {
+      enemy.block += intent.block;
+      events.push({ type: 'enemy_buff', enemyUid: enemy.uid, stat: 'block', text: `+${intent.block} 盾` });
+      acted = true;
+    }
+    if (intent.strength) {
+      enemy.strength += intent.strength;
+      events.push({ type: 'enemy_buff', enemyUid: enemy.uid, stat: 'strength', text: `力量 +${intent.strength}` });
+      acted = true;
+    }
+    if (intent.thorns) {
+      enemy.thorns += intent.thorns;
+      events.push({ type: 'enemy_buff', enemyUid: enemy.uid, stat: 'thorns', text: `反甲 +${intent.thorns}` });
+      acted = true;
+    }
+    return { ok: true, acted, events };
+  }
+
+  /** 单名敌影执行单次攻击打击（支持多段连击逐击调用，含玩家反甲反击与濒死检测）。 */
+  stepEnemyHit(enemyUid) {
+    const events = [];
+    const enemy = this.enemies.find((e) => e.uid === enemyUid && !e.dead);
+    const intent = enemy?.intent;
+    if (!enemy || !intent || intent.baseDmg == null || this.phase !== 'combat' || this.hp <= 0) {
+      return { ok: false, combatEnded: this.phase !== 'combat', enemyDied: !enemy || enemy.dead, events };
+    }
+
+    const dmg = this.previewEnemyDamage(enemy);
+    this.#damagePlayer(dmg, enemy.uid, events);
+
+    if (this.hp > 0 && this.thorns > 0 && !enemy.dead) {
+      this.#dealDamageToEnemy(enemy, this.thorns, {
+        source: 'thorns',
+        events,
+        triggerThorns: false,
+      });
     }
 
     if (this.hp <= 0) {
       this.#finishGameOver(events);
-      return { ok: true, events };
+      return { ok: true, combatEnded: true, enemyDied: enemy.dead, events };
     }
     if (this.getLivingEnemies().length === 0) {
       this.#finishCombatVictory(events);
-      return { ok: true, events };
+      return { ok: true, combatEnded: true, enemyDied: true, events };
+    }
+    return { ok: true, combatEnded: false, enemyDied: enemy.dead, events };
+  }
+
+  /** 单名敌影施加虚弱 / 易伤等负面状态。 */
+  stepEnemyDebuffs(enemyUid) {
+    const events = [];
+    const enemy = this.enemies.find((e) => e.uid === enemyUid && !e.dead);
+    const intent = enemy?.intent;
+    if (!enemy || !intent || this.phase !== 'combat' || this.hp <= 0) {
+      return { ok: false, acted: false, events };
     }
 
-    // 4. 开启玩家下一回合
+    let acted = false;
+    if (intent.weak) {
+      this.weak += intent.weak;
+      events.push({ type: 'player_buff', text: `虚弱 +${intent.weak}`, isDebuff: true });
+      acted = true;
+    }
+    if (intent.vuln) {
+      this.vulnerable += intent.vuln;
+      events.push({ type: 'player_buff', text: `易伤 +${intent.vuln}`, isDebuff: true });
+      acted = true;
+    }
+    return { ok: true, acted, events };
+  }
+
+  /** 单名敌影行动结束：衰减其易伤/虚弱并切换到下一回合意图。 */
+  finishEnemyAction(enemyUid) {
+    const enemy = this.enemies.find((e) => e.uid === enemyUid && !e.dead);
+    if (!enemy) return { ok: false };
+    if (enemy.vulnerable > 0) enemy.vulnerable -= 1;
+    if (enemy.weak > 0) enemy.weak -= 1;
+    enemy.moveIdx += 1;
+    enemy.intent = this.#computeNextIntent(enemy);
+    return { ok: true };
+  }
+
+  /** 全部敌影行动完毕：校验胜负并开启玩家下一回合。 */
+  finishEnemyTurn() {
+    const events = [];
+    if (this.phase !== 'combat') return { ok: true, combatEnded: true, events };
+
+    if (this.hp <= 0) {
+      this.#finishGameOver(events);
+      return { ok: true, combatEnded: true, events };
+    }
+    if (this.getLivingEnemies().length === 0) {
+      this.#finishCombatVictory(events);
+      return { ok: true, combatEnded: true, events };
+    }
+
     const nextEvents = this.#beginPlayerTurn(false);
     events.push(...nextEvents);
     this.getSelectedEnemy();
+    return { ok: true, combatEnded: false, events };
+  }
+
+  /** 一次性同步结算整个敌方回合（等价于逐帧编排完整走完，供单元测试与快捷逻辑复用）。 */
+  endTurn() {
+    const start = this.beginEnemyTurn();
+    if (!start.ok) return { ok: false, events: [] };
+    const events = [...start.events];
+
+    for (const uid of start.enemyUids) {
+      if (this.phase !== 'combat' || this.hp <= 0) break;
+      const burnRes = this.stepEnemyStart(uid);
+      events.push(...burnRes.events);
+      if (burnRes.combatEnded) return { ok: true, events };
+      if (burnRes.killed) continue;
+
+      const enemy = this.enemies.find((e) => e.uid === uid && !e.dead);
+      const intent = enemy?.intent;
+      if (intent) {
+        const buffRes = this.stepEnemyBuffs(uid);
+        events.push(...buffRes.events);
+
+        if (intent.baseDmg != null) {
+          const hits = intent.hits || 1;
+          for (let h = 0; h < hits; h += 1) {
+            const hitRes = this.stepEnemyHit(uid);
+            events.push(...hitRes.events);
+            if (hitRes.combatEnded) return { ok: true, events };
+            if (hitRes.enemyDied) break;
+          }
+        }
+
+        const debuffRes = this.stepEnemyDebuffs(uid);
+        events.push(...debuffRes.events);
+      }
+      this.finishEnemyAction(uid);
+    }
+
+    const endRes = this.finishEnemyTurn();
+    events.push(...endRes.events);
     return { ok: true, events };
   }
 

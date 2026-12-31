@@ -86,9 +86,17 @@ export class YukilogGame1999 extends YukilogElement {
   #accumulatedMs = 0;
   #runActiveSince = 0;
   #enemyTurnBusy = false;
+  #phaseTransitionBusy = false;
   #campfireSmithMode = false;
   #pileModalKind = '';
   #poses = { lya: 'idle', cat: 'idle' };
+  #poseTokens = { lya: 0, cat: 0 };
+  #activeEnemyUid = '';
+  #renderedArenaKey = '';
+  #enemyAnim = new Map();
+  #enemyAnimTokens = new Map();
+  #dealAnimPending = false;
+  #turnSeqId = 0;
   #timers = new Set();
   #bannerTimer = 0;
 
@@ -142,6 +150,12 @@ export class YukilogGame1999 extends YukilogElement {
     return id;
   }
 
+  #sleep(ms, seqId) {
+    return new Promise((resolve) => {
+      this.#later(() => resolve(this.isConnected && seqId === this.#turnSeqId), ms);
+    });
+  }
+
   #clearTimers() {
     for (const id of this.#timers) clearTimeout(id);
     this.#timers.clear();
@@ -150,6 +164,7 @@ export class YukilogGame1999 extends YukilogElement {
   }
 
   onDisconnect() {
+    this.#turnSeqId += 1;
     this.#dragCtrl?.destroy();
     this.#persistSave();
     this.#clearTimers();
@@ -216,12 +231,20 @@ export class YukilogGame1999 extends YukilogElement {
   }
 
   #resetUiFlags() {
+    this.#turnSeqId += 1;
     this.#dragCtrl?.cancel();
     this.#clearTimers();
     this.#enemyTurnBusy = false;
+    this.#phaseTransitionBusy = false;
     this.#campfireSmithMode = false;
     this.#pileModalKind = '';
     this.#poses = { lya: 'idle', cat: 'idle' };
+    this.#poseTokens = { lya: 0, cat: 0 };
+    this.#activeEnemyUid = '';
+    this.#renderedArenaKey = '';
+    this.#enemyAnim.clear();
+    this.#enemyAnimTokens.clear();
+    this.#dealAnimPending = false;
   }
 
   #persistSave() {
@@ -272,7 +295,7 @@ export class YukilogGame1999 extends YukilogElement {
   }
 
   #handlePlayCard(handIdx, targetUid = null) {
-    if (this.#paused || this.#enemyTurnBusy || this.#pileModalKind || this.#engine.phase !== 'combat') return;
+    if (this.#paused || this.#enemyTurnBusy || this.#phaseTransitionBusy || this.#pileModalKind || this.#engine.phase !== 'combat') return;
     this.#audio.unlock();
     const res = this.#engine.playCard(handIdx, targetUid);
     if (!res.ok) {
@@ -280,25 +303,160 @@ export class YukilogGame1999 extends YukilogElement {
       this.#processEvents(res.events);
       return;
     }
-    this.#processEvents(res.events);
+
+    const hitCount = res.events.filter((ev) => ev.type === 'enemy_hit').length;
+    const phaseEnded = this.#engine.phase !== 'combat';
+    this.#processEvents(res.events, { staggerHits: true });
+
+    if (phaseEnded) {
+      this.#phaseTransitionBusy = true;
+      this.#dragCtrl?.cancel();
+      this.#renderTopbar();
+      this.#renderArenaHeader();
+      this.#renderCombatArena();
+      this.#renderHandDock();
+      const seqId = this.#turnSeqId;
+      const settleMs = Math.min(1300, 780 + Math.max(0, hitCount - 1) * 160);
+      this.#later(() => {
+        if (seqId !== this.#turnSeqId) return;
+        this.#phaseTransitionBusy = false;
+        this.#afterAction();
+      }, settleMs);
+      return;
+    }
+
     this.#afterAction();
   }
 
   #handleEndTurn() {
-    if (this.#paused || this.#enemyTurnBusy || this.#pileModalKind || this.#engine.phase !== 'combat') return;
+    if (this.#paused || this.#enemyTurnBusy || this.#phaseTransitionBusy || this.#pileModalKind || this.#engine.phase !== 'combat') return;
     this.#dragCtrl?.cancel();
     this.#audio.unlock();
     this.#audio.playEndTurn();
-    this.#enemyTurnBusy = true;
-    this.#syncEndTurnButton();
-    for (const unit of this.$$('.enemy-unit:not(.is-dead)')) unit.classList.add('is-acting');
+    void this.#runEnemyTurnSequence();
+  }
 
-    this.#later(() => {
+  async #runEnemyTurnSequence() {
+    const c = ARCADE_1999_COPY;
+    const e = this.#engine;
+    const seqId = ++this.#turnSeqId;
+    this.#enemyTurnBusy = true;
+
+    const start = e.beginEnemyTurn();
+    if (!start.ok) {
       this.#enemyTurnBusy = false;
-      const res = this.#engine.endTurn();
-      this.#processEvents(res.events);
+      this.#syncEndTurnButton();
+      return;
+    }
+
+    this.#renderHandDock();
+    this.#renderCombatArena();
+    this.#showBanner('warn', c.enemyTurnBanner, 2200);
+    if (!(await this.#sleep(460, seqId))) return;
+
+    const intentBannerTone = (kind) =>
+      kind === 'attack' ? 'danger' : kind === 'debuff' ? 'accent' : kind === 'buff' ? 'warn' : 'primary';
+
+    for (const uid of start.enemyUids) {
+      if (e.phase !== 'combat' || e.hp <= 0) break;
+      const enemy = e.enemies.find((x) => x.uid === uid && !x.dead);
+      if (!enemy) continue;
+
+      this.#activeEnemyUid = uid;
+      this.#renderCombatArena();
+
+      // 1. 清除旧盾并结算灼烧伤害
+      const burnRes = e.stepEnemyStart(uid);
+      if (burnRes.hadBurn) {
+        this.#showBanner('danger', c.enemyBurnBanner(enemy.name, burnRes.burnDmg), 1600);
+        this.#processEvents(burnRes.events, { staggerHits: false });
+        this.#renderCombatArena();
+        this.emit('arcade-state', this.getState());
+        if (!(await this.#sleep(burnRes.killed ? 820 : 620, seqId))) return;
+        if (burnRes.combatEnded) break;
+        if (burnRes.killed) {
+          this.#activeEnemyUid = '';
+          this.#renderCombatArena();
+          continue;
+        }
+      }
+
+      // 2. 清晰播报当前敌影即将执行的动作
+      const intent = enemy.intent;
+      if (intent) {
+        const info = e.getEnemyIntentInfo(enemy);
+        this.#showBanner(intentBannerTone(info.kind), c.enemyActionBanner(enemy.name, info.actionText), 2400);
+        if (!(await this.#sleep(380, seqId))) return;
+
+        // 3. 护盾 / 蓄力强化 / 反甲壁垒
+        if (intent.block || intent.strength || intent.thorns) {
+          const animName = intent.strength ? 'acting-buff' : 'acting-defend';
+          this.#setEnemyAnim(uid, animName, 680);
+          const buffRes = e.stepEnemyBuffs(uid);
+          this.#audio.playEnemyBuff();
+          this.#processEvents(buffRes.events, { staggerHits: false });
+          this.#renderCombatArena();
+          if (!(await this.#sleep(720, seqId))) return;
+        }
+
+        // 4. 攻击 / 多段连击（逐段前扑打击 + 实时扣盾扣血）
+        if (intent.baseDmg != null) {
+          const hits = intent.hits || 1;
+          for (let h = 0; h < hits; h += 1) {
+            if (enemy.dead || e.hp <= 0 || e.phase !== 'combat') break;
+            this.#setEnemyAnim(uid, 'acting-attack', 580);
+            if (!(await this.#sleep(220, seqId))) return;
+
+            const hitRes = e.stepEnemyHit(uid);
+            this.#processEvents(hitRes.events, { staggerHits: false });
+            this.#renderCombatArena();
+            this.emit('arcade-state', this.getState());
+
+            const postBeat = hitRes.combatEnded ? 680 : h < hits - 1 ? 480 : 620;
+            if (!(await this.#sleep(postBeat, seqId))) return;
+            if (hitRes.combatEnded || hitRes.enemyDied) break;
+          }
+          if (e.phase !== 'combat' || e.hp <= 0) break;
+        }
+
+        // 5. 诅咒 / 负面状态（虚弱、易伤）
+        if (!enemy.dead && e.hp > 0 && (intent.weak || intent.vuln)) {
+          if (intent.baseDmg == null) {
+            this.#setEnemyAnim(uid, 'acting-debuff', 680);
+            if (!(await this.#sleep(220, seqId))) return;
+          }
+          const debuffRes = e.stepEnemyDebuffs(uid);
+          this.#audio.playEnemyDebuff();
+          this.#processEvents(debuffRes.events, { staggerHits: false });
+          this.#renderCombatArena();
+          if (!(await this.#sleep(640, seqId))) return;
+        }
+      }
+
+      // 6. 切换至该敌影下回合意图，留出呼吸间隙再轮到下一只
+      e.finishEnemyAction(uid);
+      this.#activeEnemyUid = '';
+      this.#renderCombatArena();
+      if (!(await this.#sleep(360, seqId))) return;
+    }
+
+    this.#activeEnemyUid = '';
+    const endRes = e.finishEnemyTurn();
+    if (endRes.combatEnded) {
+      this.#processEvents(endRes.events, { staggerHits: false });
+      this.#renderCombatArena();
+      if (!(await this.#sleep(540, seqId))) return;
+      this.#enemyTurnBusy = false;
       this.#afterAction();
-    }, 240);
+      return;
+    }
+
+    this.#dealAnimPending = true;
+    this.#enemyTurnBusy = false;
+    this.#audio.playNewTurn();
+    this.#showBanner('primary', c.playerTurnBanner(e.combatTurn), 1600);
+    this.#processEvents(endRes.events, { staggerHits: false });
+    this.#afterAction();
   }
 
   #afterAction() {
@@ -318,43 +476,115 @@ export class YukilogGame1999 extends YukilogElement {
     this.emit('arcade-state', this.getState());
   }
 
-  #processEvents(events = []) {
-    let anyEnemyHit = false;
-    let anyKilled = false;
+  #processEvents(events = [], { staggerHits = true } = {}) {
     let anyBlock = false;
     let anyRelic = false;
     let anyBossPhase2 = false;
     let cardType = '';
+    let enemyHitSeq = 0;
+    let enemyNoteSeq = 0;
+    let playerNoteSeq = 0;
+    const seqId = this.#turnSeqId;
+
+    const runAt = (delayMs, fn) => {
+      if (delayMs <= 0) {
+        fn();
+        return;
+      }
+      this.#later(() => {
+        if (seqId === this.#turnSeqId) fn();
+      }, delayMs);
+    };
 
     for (const ev of events) {
       if (ev.type === 'card_play') {
         cardType = ev.cardType;
-        this.#setActorPose('lya', ev.cardType === 'attack' ? 'attack' : 'happy', 380);
-        if (ev.cardId === 'hakimi_pounce' || ev.cardId === 'hakimi_cheer') this.#setActorPose('cat', 'pounce', 460);
+        this.#setActorPose('lya', ev.cardType === 'attack' ? 'attack' : 'happy', 560);
+        if (ev.cardId === 'hakimi_pounce' || ev.cardId === 'hakimi_cheer') this.#setActorPose('cat', 'pounce', 640);
       } else if (ev.type === 'enemy_hit') {
-        anyEnemyHit = true;
-        if (ev.killed) anyKilled = true;
-        if (ev.source === 'hakimi') this.#setActorPose('cat', 'pounce', 480);
-        const tone = ev.source === 'hakimi' ? 'hakimi' : ev.isCrit ? 'crit' : 'dmg';
-        const txt = ev.dmg > 0 ? (ev.source === 'burn' ? `灼烧 -${ev.dmg}` : ev.isCrit ? `-${ev.dmg}!` : `-${ev.dmg}`) : '格挡';
-        const idx = this.#engine.enemies.findIndex((e) => e.uid === ev.enemyUid);
-        const xPct = this.#engine.enemies.length <= 1 ? 72 : idx === 0 ? 60 : 82;
-        this.#spawnFloat(xPct, 36, txt, tone);
-        this.#flashSelector(`[data-enemy-uid="${ev.enemyUid}"]`, 'is-hit');
+        const hitIdx = enemyHitSeq;
+        const delay = staggerHits ? hitIdx * 185 : 0;
+        enemyHitSeq += 1;
+        runAt(delay, () => {
+          if (ev.source === 'hakimi') this.#setActorPose('cat', 'pounce', 640);
+          const tone =
+            ev.source === 'hakimi'
+              ? 'hakimi'
+              : ev.source === 'burn'
+                ? 'burn'
+                : ev.source === 'thorns'
+                  ? 'block'
+                  : ev.isCrit
+                    ? 'crit'
+                    : 'dmg';
+          const txt =
+            ev.dmg > 0
+              ? ev.source === 'burn'
+                ? `灼烧 -${ev.dmg}`
+                : ev.source === 'thorns'
+                  ? `反伤 -${ev.dmg}`
+                  : ev.isCrit
+                    ? `-${ev.dmg}!`
+                    : `-${ev.dmg}`
+              : '格挡';
+          const pt = this.#actorAnchorPct(ev.enemyUid);
+          this.#spawnFloat(pt.x, pt.y - Math.min(hitIdx, 3) * 4, txt, tone);
+          this.#setEnemyAnim(ev.enemyUid, 'hit', 520);
+          this.#audio.playEnemyHit(ev.killed);
+        });
+      } else if (ev.type === 'enemy_buff') {
+        const delay = enemyNoteSeq * 190;
+        const yOff = enemyNoteSeq * 5;
+        enemyNoteSeq += 1;
+        runAt(delay, () => {
+          const pt = this.#actorAnchorPct(ev.enemyUid);
+          const tone = ev.stat === 'block' || ev.stat === 'thorns' ? 'block' : 'buff';
+          this.#spawnFloat(pt.x, pt.y - yOff, ev.text, tone);
+        });
+      } else if (ev.type === 'enemy_debuff') {
+        const delay = (staggerHits && enemyHitSeq > 0 ? Math.min(enemyHitSeq, 2) * 150 : 0) + enemyNoteSeq * 170;
+        const yOff = enemyNoteSeq * 5;
+        enemyNoteSeq += 1;
+        runAt(delay, () => {
+          const pt = this.#actorAnchorPct(ev.enemyUid);
+          const tone = ev.text?.includes('灼烧') ? 'burn' : 'debuff';
+          this.#spawnFloat(pt.x, pt.y - 6 - yOff, ev.text, tone);
+        });
       } else if (ev.type === 'player_block') {
         anyBlock = true;
-        this.#spawnFloat(26, 38, `+${ev.amount} 盾`, 'block');
+        const delay = playerNoteSeq * 160;
+        const yOff = playerNoteSeq * 5;
+        playerNoteSeq += 1;
+        runAt(delay, () => {
+          const pt = this.#heroAnchorPct();
+          this.#spawnFloat(pt.x, pt.y - yOff, `+${ev.amount} 盾`, 'block');
+        });
       } else if (ev.type === 'player_heal') {
-        this.#audio.playHeal();
-        this.#setActorPose('lya', 'happy', 460);
-        this.#spawnFloat(26, 38, `+${ev.amount} 血`, 'heal');
+        const delay = playerNoteSeq * 160;
+        const yOff = playerNoteSeq * 5;
+        playerNoteSeq += 1;
+        runAt(delay, () => {
+          this.#audio.playHeal();
+          this.#setActorPose('lya', 'happy', 580);
+          const pt = this.#heroAnchorPct();
+          this.#spawnFloat(pt.x, pt.y - yOff, `+${ev.amount} 血`, 'heal');
+        });
+      } else if (ev.type === 'player_buff') {
+        const delay = playerNoteSeq * 190;
+        const yOff = playerNoteSeq * 5;
+        playerNoteSeq += 1;
+        runAt(delay, () => {
+          const pt = this.#heroAnchorPct();
+          this.#spawnFloat(pt.x, pt.y - yOff, ev.text, ev.isDebuff ? 'debuff' : 'buff');
+        });
       } else if (ev.type === 'player_hit') {
+        const pt = this.#heroAnchorPct();
         if (ev.dmg > 0) {
-          this.#setActorPose('lya', 'hurt', 460);
+          this.#setActorPose('lya', 'hurt', 560);
           this.#shakeArena();
-          this.#spawnFloat(26, 38, `-${ev.dmg}`, 'hurt');
+          this.#spawnFloat(pt.x, pt.y, `-${ev.dmg}`, 'hurt');
         } else if (ev.blocked > 0) {
-          this.#spawnFloat(26, 38, '完全格挡', 'block');
+          this.#spawnFloat(pt.x, pt.y, '完全格挡', 'block');
         }
         this.#audio.playPlayerHit(ev.dmg);
       } else if (ev.type === 'boss_phase2') {
@@ -364,7 +594,7 @@ export class YukilogGame1999 extends YukilogElement {
         anyRelic = true;
         this.#flashSelector(`[data-relic-id="${ev.relicId}"]`, 'is-pulse');
       } else if (ev.type === 'banner') {
-        this.#showBanner(ev.tone || 'warn', ev.text);
+        this.#showBanner(ev.tone || 'warn', ev.text, 2800);
       } else if (ev.type === 'floor_clear') {
         this.#audio.playFloorClear();
       } else if (ev.type === 'victory') {
@@ -375,20 +605,79 @@ export class YukilogGame1999 extends YukilogElement {
     }
 
     if (cardType) this.#audio.playCard(cardType);
-    if (anyEnemyHit) this.#audio.playEnemyHit(anyKilled);
     if (anyBlock && !cardType) this.#audio.playBlock();
     if (anyRelic) this.#audio.playRelic();
     if (anyBossPhase2) this.#audio.playBossRoar();
   }
 
+  #heroAnchorPct() {
+    const shell = this.$('#spire-shell');
+    const el = this.$('#lya-sprite');
+    if (shell && el) {
+      const sr = shell.getBoundingClientRect();
+      const er = el.getBoundingClientRect();
+      if (sr.width > 0 && sr.height > 0 && er.width > 0) {
+        return {
+          x: ((er.left + er.width * 0.52 - sr.left) / sr.width) * 100,
+          y: ((er.top + er.height * 0.16 - sr.top) / sr.height) * 100,
+        };
+      }
+    }
+    return { x: 25, y: 36 };
+  }
+
+  #actorAnchorPct(enemyUid) {
+    const shell = this.$('#spire-shell');
+    const el = enemyUid ? this.root?.querySelector(`[data-enemy-uid="${enemyUid}"] .enemy-sprite-box`) : null;
+    if (shell && el) {
+      const sr = shell.getBoundingClientRect();
+      const er = el.getBoundingClientRect();
+      if (sr.width > 0 && sr.height > 0 && er.width > 0) {
+        return {
+          x: ((er.left + er.width * 0.5 - sr.left) / sr.width) * 100,
+          y: ((er.top + er.height * 0.16 - sr.top) / sr.height) * 100,
+        };
+      }
+    }
+    const idx = this.#engine.enemies.findIndex((e) => e.uid === enemyUid);
+    return { x: this.#engine.enemies.length <= 1 ? 72 : idx === 0 ? 60 : 82, y: 36 };
+  }
+
+  #setEnemyAnim(enemyUid, animName, ms) {
+    if (!enemyUid) return;
+    const token = (this.#enemyAnimTokens.get(enemyUid) || 0) + 1;
+    this.#enemyAnimTokens.set(enemyUid, token);
+    this.#enemyAnim.set(enemyUid, animName);
+
+    const el = this.root?.querySelector(`[data-enemy-uid="${enemyUid}"]`);
+    if (el) {
+      el.classList.remove('is-hit', 'is-acting-attack', 'is-acting-defend', 'is-acting-buff', 'is-acting-debuff');
+      void el.offsetWidth;
+      el.classList.add(`is-${animName}`);
+    }
+
+    this.#later(() => {
+      if (this.#enemyAnimTokens.get(enemyUid) !== token) return;
+      this.#enemyAnim.delete(enemyUid);
+      const cur = this.root?.querySelector(`[data-enemy-uid="${enemyUid}"]`);
+      if (cur) cur.classList.remove(`is-${animName}`);
+    }, ms);
+  }
+
   #setActorPose(which, pose, ms) {
+    const token = (this.#poseTokens[which] || 0) + 1;
+    this.#poseTokens[which] = token;
     this.#poses[which] = pose;
     const baseCls = which === 'lya' ? 'lya-sprite' : 'cat-sprite';
     const sel = which === 'lya' ? '#lya-sprite' : '#cat-sprite';
     const el = this.$(sel);
-    if (el) el.className = `${baseCls}${pose !== 'idle' ? ` is-${pose}` : ''}`;
+    if (el) {
+      el.className = baseCls;
+      void el.offsetWidth;
+      el.className = `${baseCls}${pose !== 'idle' ? ` is-${pose}` : ''}`;
+    }
     this.#later(() => {
-      if (this.#poses[which] !== pose) return;
+      if (this.#poseTokens[which] !== token) return;
       this.#poses[which] = 'idle';
       const cur = this.$(sel);
       if (cur) cur.className = baseCls;
@@ -401,7 +690,7 @@ export class YukilogGame1999 extends YukilogElement {
     shell.classList.remove('is-shake');
     void shell.offsetWidth;
     shell.classList.add('is-shake');
-    this.#later(() => shell.classList.remove('is-shake'), 420);
+    this.#later(() => shell.classList.remove('is-shake'), 480);
   }
 
   #flashSelector(sel, cls) {
@@ -418,20 +707,22 @@ export class YukilogGame1999 extends YukilogElement {
     const node = document.createElement('span');
     node.className = `fx-float is-${tone}`;
     node.textContent = text;
-    node.style.setProperty('--fx-x', `${xPct + (Math.random() - 0.5) * 7}%`);
-    node.style.setProperty('--fx-y', `${yPct + (Math.random() - 0.5) * 6}%`);
+    node.style.setProperty('--fx-x', `${xPct + (Math.random() - 0.5) * 4}%`);
+    node.style.setProperty('--fx-y', `${yPct + (Math.random() - 0.5) * 3}%`);
     node.addEventListener('animationend', () => node.remove(), { once: true });
     fx.appendChild(node);
   }
 
-  #showBanner(tone, text) {
+  #showBanner(tone, text, durationMs = 2400) {
     const host = this.$('#combat-banner');
     if (!host || !text) return;
     clearTimeout(this.#bannerTimer);
     host.className = `combat-banner is-${tone}`;
     host.textContent = text;
     host.hidden = false;
-    this.#bannerTimer = setTimeout(() => this.#hideBanner(), 2100);
+    void host.offsetWidth;
+    host.classList.add('is-pop');
+    this.#bannerTimer = setTimeout(() => this.#hideBanner(), durationMs);
   }
 
   #hideBanner() {
@@ -470,7 +761,7 @@ export class YukilogGame1999 extends YukilogElement {
       this.#toggleMute();
       return;
     }
-    if (this.#pileModalKind || this.#enemyTurnBusy || this.#engine.phase !== 'combat') return;
+    if (this.#pileModalKind || this.#enemyTurnBusy || this.#phaseTransitionBusy || this.#engine.phase !== 'combat') return;
     if (event.key >= '1' && event.key <= '9') {
       const idx = Number(event.key) - 1;
       if (idx < this.#engine.hand.length) {
@@ -563,83 +854,150 @@ export class YukilogGame1999 extends YukilogElement {
     if (!host) return;
     const e = this.#engine;
     const c = ARCADE_1999_COPY;
-    if (e.phase !== 'combat' && e.phase !== 'victory' && e.phase !== 'gameover') {
+    if (e.phase !== 'combat' && e.phase !== 'victory' && e.phase !== 'gameover' && !this.#phaseTransitionBusy) {
       host.hidden = true;
+      this.#renderedArenaKey = '';
       return;
     }
 
     host.hidden = false;
-    const heroPct = e.maxHp > 0 ? Math.max(0, Math.min(100, Math.round((e.hp / e.maxHp) * 100))) : 0;
-    const selected = e.getSelectedEnemy();
-    renderInto(host, html`
-      <div class="hero-side" id="hero-drop-zone">
-        <div class="actor-stage hero-actors">
-          <span class="floor-shadow is-hero" aria-hidden="true"></span>
-          <span class="drop-ring is-hero" aria-hidden="true"></span>
-          <button type="button" class="hero-sprite-btn" id="btn-pet-lya" data-tip="${c.heroPetHint}" aria-label="${c.heroName}">
-            <span class="lya-sprite ${this.#poses.lya !== 'idle' ? `is-${this.#poses.lya}` : ''}" id="lya-sprite"></span>
-          </button>
-          <button type="button" class="hero-sprite-btn" id="btn-pet-cat" data-tip="${c.heroPetHint}" aria-label="哈基米">
-            <span class="cat-sprite ${this.#poses.cat !== 'idle' ? `is-${this.#poses.cat}` : ''}" id="cat-sprite"></span>
-          </button>
-        </div>
-        <div class="unit-hud">
-          <div class="unit-hud-head">
-            <span class="unit-name">${c.heroName}</span>
-            ${e.block > 0 ? html`<span class="block-pill" data-tip="${c.statuses.block.tip(e.block)}">🛡 ${e.block}</span>` : ''}
-          </div>
-          <div class="hp-bar-wrap">
-            <div class="hp-bar-fill ${heroPct <= 30 ? 'is-low' : ''}" data-hp-pct="${heroPct}"></div>
-            <span class="hp-bar-text">♥ ${c.hpUnit(e.hp, e.maxHp)}</span>
-          </div>
-          ${renderStatuses(e, true)}
-        </div>
-      </div>
-
-      <div class="enemy-side">
-        ${e.enemies.map((enemy) => {
-          const pct = enemy.maxHp > 0 ? Math.max(0, Math.min(100, Math.round((enemy.hp / enemy.maxHp) * 100))) : 0;
-          const isTarget = !enemy.dead && selected?.uid === enemy.uid;
-          const intent = e.getEnemyIntentInfo(enemy);
-          const isBoss = enemy.tier === 'boss';
-          return html`
-            <button
-              type="button"
-              class="enemy-unit ${isTarget ? 'is-targeted' : ''} ${enemy.dead ? 'is-dead' : ''} ${isBoss ? 'is-boss' : ''}"
-              data-enemy-uid="${enemy.uid}"
-              data-tip="${enemy.dead ? enemy.name : c.targetTip}"
-            >
-              <div class="enemy-head-float">
-                ${!enemy.dead ? html`<span class="intent-pill is-${intent.kind}" data-tip="${intent.tip}"><span>${intent.icon}</span><span>${intent.label}</span></span>` : ''}
-                ${isTarget && e.getLivingEnemies().length > 1 ? html`<span class="target-reticle">${c.targetActiveBadge}</span>` : ''}
-              </div>
-              <div class="enemy-sprite-box">
-                <span class="floor-shadow ${isBoss ? 'is-boss' : ''}" aria-hidden="true"></span>
-                <span class="drop-ring is-enemy" aria-hidden="true"></span>
-                ${renderEnemySvg(enemy.sprite, { size: isBoss ? 216 : 156 })}
-              </div>
-              <div class="unit-hud">
-                <div class="unit-hud-head">
-                  <span class="unit-name">${enemy.name}</span>
-                  ${enemy.block > 0 ? html`<span class="block-pill" data-tip="${c.statuses.block.tip(enemy.block)}">🛡 ${enemy.block}</span>` : ''}
-                </div>
-                <div class="hp-bar-wrap">
-                  <div class="hp-bar-fill is-enemy" data-hp-pct="${pct}"></div>
-                  <span class="hp-bar-text">${c.hpUnit(enemy.hp, enemy.maxHp)}</span>
-                </div>
-                ${renderStatuses(enemy, false)}
-              </div>
+    const arenaKey = `${e.floor}:${e.enemies.map((x) => x.uid).join(',')}`;
+    if (this.#renderedArenaKey !== arenaKey) {
+      this.#renderedArenaKey = arenaKey;
+      renderInto(host, html`
+        <div class="hero-side" id="hero-drop-zone">
+          <div class="actor-stage hero-actors">
+            <span class="floor-shadow is-hero" aria-hidden="true"></span>
+            <span class="drop-ring is-hero" aria-hidden="true"></span>
+            <button type="button" class="hero-sprite-btn" id="btn-pet-lya" data-tip="${c.heroPetHint}" aria-label="${c.heroName}">
+              <span class="lya-sprite ${this.#poses.lya !== 'idle' ? `is-${this.#poses.lya}` : ''}" id="lya-sprite"></span>
             </button>
-          `;
-        })}
-      </div>
-    `);
-    for (const fill of host.querySelectorAll('[data-hp-pct]')) fill.style.width = `${fill.dataset.hpPct}%`;
+            <button type="button" class="hero-sprite-btn" id="btn-pet-cat" data-tip="${c.heroPetHint}" aria-label="哈基米">
+              <span class="cat-sprite ${this.#poses.cat !== 'idle' ? `is-${this.#poses.cat}` : ''}" id="cat-sprite"></span>
+            </button>
+          </div>
+          <div class="unit-hud">
+            <div class="unit-hud-head">
+              <span class="unit-name">${c.heroName}</span>
+              <span id="hero-block-slot"></span>
+            </div>
+            <div class="hp-bar-wrap">
+              <div class="hp-bar-fill" id="hero-hp-fill"></div>
+              <span class="hp-bar-text" id="hero-hp-text"></span>
+            </div>
+            <div id="hero-status-slot"></div>
+          </div>
+        </div>
+
+        <div class="enemy-side">
+          ${e.enemies.map((enemy) => {
+            const isBoss = enemy.tier === 'boss';
+            return html`
+              <button
+                type="button"
+                class="enemy-unit ${isBoss ? 'is-boss' : ''}"
+                data-enemy-uid="${enemy.uid}"
+                data-tip="${c.targetTip}"
+              >
+                <div class="enemy-head-float" data-slot="intent"></div>
+                <div class="enemy-sprite-box">
+                  <span class="floor-shadow ${isBoss ? 'is-boss' : ''}" aria-hidden="true"></span>
+                  <span class="drop-ring is-enemy" aria-hidden="true"></span>
+                  ${renderEnemySvg(enemy.sprite, { size: isBoss ? 216 : 156 })}
+                </div>
+                <div class="unit-hud">
+                  <div class="unit-hud-head">
+                    <span class="unit-name">${enemy.name}</span>
+                    <span data-slot="block"></span>
+                  </div>
+                  <div class="hp-bar-wrap">
+                    <div class="hp-bar-fill is-enemy" data-slot="hp-fill"></div>
+                    <span class="hp-bar-text" data-slot="hp-text"></span>
+                  </div>
+                  <div data-slot="statuses"></div>
+                </div>
+              </button>
+            `;
+          })}
+        </div>
+      `);
+    }
+
+    // 原地增量更新血条、护盾、状态与聚焦态，绝不重建精灵节点以免打断动画与血条缓动
+    const heroPct = e.maxHp > 0 ? Math.max(0, Math.min(100, Math.round((e.hp / e.maxHp) * 100))) : 0;
+    const heroFill = this.$('#hero-hp-fill');
+    if (heroFill) {
+      heroFill.style.width = `${heroPct}%`;
+      heroFill.classList.toggle('is-low', heroPct <= 30);
+    }
+    const heroHpText = this.$('#hero-hp-text');
+    if (heroHpText) heroHpText.textContent = `♥ ${c.hpUnit(e.hp, e.maxHp)}`;
+    const heroBlock = this.$('#hero-block-slot');
+    if (heroBlock) {
+      renderInto(
+        heroBlock,
+        e.block > 0 ? html`<span class="block-pill" data-tip="${c.statuses.block.tip(e.block)}">🛡 ${e.block}</span>` : html``,
+      );
+    }
+    const heroStatus = this.$('#hero-status-slot');
+    if (heroStatus) renderInto(heroStatus, renderStatuses(e, true));
+
+    const selected = e.getSelectedEnemy();
+    const livingCount = e.getLivingEnemies().length;
+    for (const enemy of e.enemies) {
+      const unit = host.querySelector(`[data-enemy-uid="${enemy.uid}"]`);
+      if (!unit) continue;
+      const pct = enemy.maxHp > 0 ? Math.max(0, Math.min(100, Math.round((enemy.hp / enemy.maxHp) * 100))) : 0;
+      const isTarget = !enemy.dead && selected?.uid === enemy.uid;
+      const intent = e.getEnemyIntentInfo(enemy);
+
+      unit.classList.toggle('is-targeted', isTarget);
+      unit.classList.toggle('is-dead', enemy.dead);
+      unit.classList.toggle('is-turn-active', this.#activeEnemyUid === enemy.uid && !enemy.dead);
+      unit.classList.toggle('is-turn-waiting', Boolean(this.#activeEnemyUid) && this.#activeEnemyUid !== enemy.uid && !enemy.dead);
+      unit.setAttribute('data-tip', enemy.dead ? enemy.name : c.targetTip);
+
+      const intentSlot = unit.querySelector('[data-slot="intent"]');
+      if (intentSlot) {
+        const intentSig = enemy.dead
+          ? 'dead'
+          : `${intent.kind}|${intent.icon}|${intent.label}|${intent.tip}|${isTarget && livingCount > 1 ? 1 : 0}`;
+        if (intentSlot.dataset.sig !== intentSig) {
+          intentSlot.dataset.sig = intentSig;
+          renderInto(
+            intentSlot,
+            html`
+              ${!enemy.dead ? html`<span class="intent-pill is-${intent.kind}" data-tip="${intent.tip}"><span>${intent.icon}</span><span>${intent.label}</span></span>` : ''}
+              ${isTarget && livingCount > 1 ? html`<span class="target-reticle">${c.targetActiveBadge}</span>` : ''}
+            `,
+          );
+        }
+      }
+
+      const blkSlot = unit.querySelector('[data-slot="block"]');
+      if (blkSlot) {
+        renderInto(
+          blkSlot,
+          enemy.block > 0 ? html`<span class="block-pill" data-tip="${c.statuses.block.tip(enemy.block)}">🛡 ${enemy.block}</span>` : html``,
+        );
+      }
+
+      const fill = unit.querySelector('[data-slot="hp-fill"]');
+      if (fill) fill.style.width = `${pct}%`;
+      const hpTxt = unit.querySelector('[data-slot="hp-text"]');
+      if (hpTxt) hpTxt.textContent = c.hpUnit(enemy.hp, enemy.maxHp);
+      const stSlot = unit.querySelector('[data-slot="statuses"]');
+      if (stSlot) renderInto(stSlot, renderStatuses(enemy, false));
+    }
   }
 
   #renderInterlude() {
     const host = this.$('#interlude-panel');
     if (!host) return;
+    if (this.#phaseTransitionBusy) {
+      host.hidden = true;
+      return;
+    }
     const e = this.#engine;
     const c = ARCADE_1999_COPY;
 
@@ -777,12 +1135,19 @@ export class YukilogGame1999 extends YukilogElement {
       const arcStep = n <= 1 ? 0 : Math.min(4.5, 22 / Math.max(4, n));
       const overlap = n <= 5 ? -6 : -Math.min(48, 8 + (n - 5) * 10);
       tray.style.setProperty('--fan-overlap', `${overlap}px`);
+      const shouldDeal = this.#dealAnimPending;
+      this.#dealAnimPending = false;
       const cards = tray.querySelectorAll('.card-item[data-hand-idx]');
       cards.forEach((el, idx) => {
         const offset = idx - mid;
         el.style.setProperty('--fan-rot', `${(offset * angleStep).toFixed(2)}deg`);
         el.style.setProperty('--fan-y', `${(offset * offset * arcStep).toFixed(1)}px`);
         el.style.setProperty('--fan-idx', String(idx));
+        if (shouldDeal) {
+          el.style.setProperty('--deal-delay', `${idx * 65}ms`);
+          el.classList.add('is-dealing');
+          el.addEventListener('animationend', () => el.classList.remove('is-dealing'), { once: true });
+        }
       });
     }
   }
@@ -792,8 +1157,8 @@ export class YukilogGame1999 extends YukilogElement {
     if (!btn) return;
     const e = this.#engine;
     const hasPlayable = e.hand.some((_, idx) => e.canPlayHandIndex(idx));
-    btn.disabled = this.#enemyTurnBusy || e.phase !== 'combat';
-    btn.classList.toggle('is-ready-highlight', !hasPlayable && !this.#enemyTurnBusy);
+    btn.disabled = this.#enemyTurnBusy || this.#phaseTransitionBusy || e.phase !== 'combat';
+    btn.classList.toggle('is-ready-highlight', !hasPlayable && !this.#enemyTurnBusy && !this.#phaseTransitionBusy);
     const lbl = btn.querySelector('.end-turn-text');
     if (lbl) lbl.textContent = this.#enemyTurnBusy ? ARCADE_1999_COPY.enemyTurnLabel : ARCADE_1999_COPY.endTurnBtn;
   }
@@ -976,7 +1341,7 @@ export class YukilogGame1999 extends YukilogElement {
       getRoot: () => this.root,
       getShell: () => this.$('#spire-shell'),
       getHandTray: () => this.$('#hand-tray'),
-      canDrag: () => !this.#paused && !this.#enemyTurnBusy && !this.#pileModalKind && this.#engine.phase === 'combat',
+      canDrag: () => !this.#paused && !this.#enemyTurnBusy && !this.#phaseTransitionBusy && !this.#pileModalKind && this.#engine.phase === 'combat',
       getCardMeta: (handIdx) => {
         if (!this.#engine.canPlayHandIndex(handIdx)) return null;
         const card = this.#engine.hand[handIdx];

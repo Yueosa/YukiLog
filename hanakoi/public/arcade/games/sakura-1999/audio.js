@@ -131,10 +131,31 @@ export class SynthAudio1999 {
     this.#harp(1318.5, { duration: 0.28, gain: 0.034, delay: 0.055 });
   }
 
-  /** 回合结束 / 新回合抽牌轻拨 */
+  /** 回合结束轻拨 */
   playEndTurn() {
     if (!this.#canPlay('endturn', 90)) return;
-    this.#tone({ type: 'sine', freqStart: 440, freqEnd: 330, duration: 0.11, gain: 0.028 });
+    this.#tone({ type: 'sine', freqStart: 440, freqEnd: 330, duration: 0.13, gain: 0.028 });
+  }
+
+  /** 新回合开始星铃 */
+  playNewTurn() {
+    if (!this.#canPlay('newturn', 120)) return;
+    this.#harp(587.33, { duration: 0.18, gain: 0.032, delay: 0 });
+    this.#harp(880.0, { duration: 0.24, gain: 0.03, delay: 0.065 });
+  }
+
+  /** 敌方护盾 / 蓄力强化 */
+  playEnemyBuff() {
+    if (!this.#canPlay('ebuff', 90)) return;
+    this.#tone({ type: 'triangle', freqStart: 330, freqEnd: 493.88, duration: 0.18, gain: 0.034 });
+    this.#tone({ type: 'sine', freqStart: 659.25, freqEnd: 783.99, duration: 0.2, gain: 0.022, delay: 0.05 });
+  }
+
+  /** 敌方施放诅咒 / 减益 */
+  playEnemyDebuff() {
+    if (!this.#canPlay('edebuff', 90)) return;
+    this.#tone({ type: 'sawtooth', freqStart: 370, freqEnd: 207.65, duration: 0.24, gain: 0.028 });
+    this.#tone({ type: 'triangle', freqStart: 277.18, freqEnd: 174.61, duration: 0.22, gain: 0.024, delay: 0.06 });
   }
 
   /** 篝火小憩柔暖和弦 */

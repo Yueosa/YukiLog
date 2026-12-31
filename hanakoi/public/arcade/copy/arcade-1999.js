@@ -244,6 +244,22 @@ export const ARCADE_1999_COPY = Object.freeze({
     }),
   }),
 
+  enemyTurnBanner: '敌方回合',
+  playerTurnBanner: (turn) => `你的回合 · 第 ${turn} 回合`,
+  enemyBurnBanner: (name, dmg) => `${name} 受到 ${dmg} 点灼烧伤害`,
+  enemyActionBanner: (name, action) => `${name} · ${action}`,
+  enemyActions: Object.freeze({
+    attack: (dmg) => `发动攻击（${dmg} 伤害）`,
+    multi: (dmg, hits) => `${hits} 连击（${dmg}×${hits}）`,
+    attackDebuff: (dmg, debuffText) => `攻击 ${dmg} 并施加${debuffText}`,
+    block: (blk) => `凝结护盾 +${blk}`,
+    buff: (str, blk) =>
+      blk > 0 ? `蓄力强化（力量 +${str} · 护盾 +${blk}）` : `蓄力强化（力量 +${str}）`,
+    debuff: (debuffText) => `施放诅咒（${debuffText}）`,
+    thorns: (blk, th) => `构筑反甲壁垒（护盾 +${blk} · 反甲 +${th}）`,
+    fallback: () => '正在蓄势',
+  }),
+
   statuses: Object.freeze({
     strength: Object.freeze({ name: '力量', tip: (v) => `力量 +${v}：每次攻击伤害额外 +${v}` }),
     vulnerable: Object.freeze({ name: '易伤', tip: (v) => `易伤 ${v} 回合：受到的攻击伤害 +50%` }),

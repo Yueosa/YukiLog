@@ -34,7 +34,7 @@
 }
 
 .spire-shell.is-shake {
-  animation: yk1999-arena-shake var(--yk-dur-slow) var(--yk-ease-out);
+  animation: yk1999-arena-shake 460ms var(--yk-ease-out);
 }
 
 /* 全屏手绘夜樱石桥背景 + 顶底柔和暗角保证浮层清晰 */
@@ -402,17 +402,17 @@
 
 .lya-sprite.is-attack {
   background-position: 100% 0%;
-  animation: yk1999-hero-lunge var(--yk-dur-normal) var(--yk-ease-spring);
+  animation: yk1999-hero-lunge 520ms var(--yk-ease-spring);
 }
 
 .lya-sprite.is-happy {
   background-position: 33.333% 100%;
-  animation: yk1999-happy-hop var(--yk-dur-normal) var(--yk-ease-spring);
+  animation: yk1999-happy-hop 560ms var(--yk-ease-spring);
 }
 
 .lya-sprite.is-hurt {
   background-position: 66.666% 100%;
-  animation: yk1999-hit-flash var(--yk-dur-normal) var(--yk-ease-out);
+  animation: yk1999-hit-flash 540ms var(--yk-ease-out);
 }
 
 .lya-sprite.is-rest {
@@ -435,7 +435,7 @@
 
 .cat-sprite.is-pounce {
   background-position: 50% 0%;
-  animation: yk1999-cat-pounce var(--yk-dur-slow) var(--yk-ease-spring);
+  animation: yk1999-cat-pounce 620ms var(--yk-ease-spring);
 }
 
 .cat-sprite.is-rest {
@@ -500,7 +500,7 @@
   width: 100%;
   border-radius: inherit;
   background: linear-gradient(90deg, var(--yk-color-secondary-strong), var(--yk-color-secondary));
-  transition: width var(--yk-dur-normal) var(--yk-ease-out);
+  transition: width 460ms var(--yk-ease-out);
 }
 
 .hp-bar-fill.is-enemy {
@@ -574,7 +574,10 @@
   background: transparent;
   cursor: pointer;
   outline: none;
-  transition: transform var(--yk-dur-fast) var(--yk-ease-spring), opacity var(--yk-dur-fast);
+  transition:
+    transform 320ms var(--yk-ease-spring),
+    opacity 420ms var(--yk-ease-out),
+    filter 320ms var(--yk-ease-out);
 }
 
 .enemy-unit:hover:not(.is-dead) {
@@ -589,11 +592,50 @@
 }
 
 .enemy-unit.is-hit {
-  animation: yk1999-hit-flash var(--yk-dur-normal) var(--yk-ease-out);
+  animation: yk1999-hit-flash 500ms var(--yk-ease-out);
 }
 
-.enemy-unit.is-acting {
-  animation: yk1999-enemy-lunge var(--yk-dur-normal) var(--yk-ease-spring);
+.enemy-unit.is-turn-waiting:not(.is-dead) {
+  opacity: 0.56;
+  filter: saturate(0.72);
+}
+
+.enemy-unit.is-turn-active:not(.is-dead) {
+  transform: translateY(-6px) scale(1.04);
+}
+
+.enemy-unit.is-turn-active .intent-pill {
+  transform: scale(1.12);
+  box-shadow: var(--yk-game-glow-highlight);
+  animation: yk1999-intent-pulse 680ms var(--yk-ease-out) infinite;
+}
+
+.enemy-unit.is-turn-active .drop-ring.is-enemy {
+  opacity: 1;
+  transform: translateX(-50%) scale(1.08);
+  border-color: var(--yk-color-highlight);
+  background: radial-gradient(
+    ellipse at center,
+    color-mix(in srgb, var(--yk-color-highlight) 42%, transparent) 0%,
+    transparent 74%
+  );
+  box-shadow: var(--yk-game-glow-highlight);
+}
+
+.enemy-unit.is-acting-attack {
+  animation: yk1999-enemy-lunge 560ms var(--yk-ease-out);
+}
+
+.enemy-unit.is-acting-defend {
+  animation: yk1999-enemy-defend 640ms var(--yk-ease-out);
+}
+
+.enemy-unit.is-acting-buff {
+  animation: yk1999-enemy-buff 640ms var(--yk-ease-spring);
+}
+
+.enemy-unit.is-acting-debuff {
+  animation: yk1999-enemy-debuff 640ms var(--yk-ease-out);
 }
 
 .enemy-head-float {
@@ -809,22 +851,27 @@
 /* 战斗提示横幅 & 飘字层 */
 .combat-banner {
   position: absolute;
-  top: 56px;
+  top: 58px;
   left: 50%;
   transform: translateX(-50%);
   z-index: var(--yk-z-game-overlay);
   max-width: calc(100% - var(--yk-space-6));
-  padding: var(--yk-space-1-5) var(--yk-space-4);
+  padding: var(--yk-space-2) var(--yk-space-5);
   border-radius: var(--yk-radius-pill);
-  border: 1px solid color-mix(in srgb, var(--yk-color-highlight) 68%, transparent);
+  border: 1.5px solid color-mix(in srgb, var(--yk-color-highlight) 72%, transparent);
   background: color-mix(in srgb, var(--yk-color-night-bottom) 92%, var(--yk-color-night-top));
   color: var(--yk-color-highlight);
-  font-size: var(--yk-text-sm);
-  font-weight: 700;
+  font-family: var(--yk-font-serif);
+  font-size: var(--yk-text-md);
+  font-weight: 800;
+  letter-spacing: 0.02em;
   white-space: nowrap;
   pointer-events: none;
-  box-shadow: var(--yk-shadow-md);
-  animation: yk1999-banner-pop var(--yk-dur-normal) var(--yk-ease-spring);
+  box-shadow: var(--yk-game-shadow-panel);
+}
+
+.combat-banner.is-pop {
+  animation: yk1999-banner-pop 320ms var(--yk-ease-spring);
 }
 
 .combat-banner[hidden] {
@@ -832,8 +879,28 @@
 }
 
 .combat-banner.is-danger {
-  border-color: color-mix(in srgb, var(--yk-color-danger) 80%, var(--yk-color-highlight));
-  background: color-mix(in srgb, var(--yk-color-danger) 44%, var(--yk-color-night-bottom));
+  border-color: color-mix(in srgb, var(--yk-color-danger) 85%, var(--yk-color-highlight));
+  background: color-mix(in srgb, var(--yk-color-danger) 48%, var(--yk-color-night-bottom));
+  color: var(--yk-color-white);
+  box-shadow: var(--yk-game-glow-danger);
+}
+
+.combat-banner.is-primary {
+  border-color: var(--yk-color-primary-soft);
+  background: color-mix(in srgb, var(--yk-color-primary-strong) 52%, var(--yk-color-night-bottom));
+  color: var(--yk-color-white);
+  box-shadow: var(--yk-game-glow-primary);
+}
+
+.combat-banner.is-accent {
+  border-color: var(--yk-color-accent-soft);
+  background: color-mix(in srgb, var(--yk-color-accent-strong) 52%, var(--yk-color-night-bottom));
+  color: var(--yk-color-white);
+}
+
+.combat-banner.is-secondary {
+  border-color: var(--yk-color-secondary-soft);
+  background: color-mix(in srgb, var(--yk-color-secondary-strong) 48%, var(--yk-color-night-bottom));
   color: var(--yk-color-white);
 }
 
@@ -854,8 +921,10 @@
   font-size: var(--yk-text-xl);
   font-weight: 900;
   white-space: nowrap;
-  text-shadow: 0 3px 10px var(--yk-color-night-bottom);
-  animation: yk1999-float-up var(--yk-dur-enter) var(--yk-ease-out) forwards;
+  text-shadow:
+    0 2px 6px var(--yk-color-night-bottom),
+    0 4px 14px var(--yk-color-night-bottom);
+  animation: yk1999-float-up 1350ms var(--yk-ease-out) forwards;
 }
 
 .fx-float.is-dmg { color: var(--yk-color-highlight); }
@@ -864,6 +933,9 @@
 .fx-float.is-heal { color: color-mix(in srgb, var(--yk-color-success) 62%, var(--yk-color-white)); }
 .fx-float.is-hurt { color: color-mix(in srgb, var(--yk-color-danger) 56%, var(--yk-color-white)); }
 .fx-float.is-hakimi { color: var(--yk-color-secondary-soft); }
+.fx-float.is-buff { color: var(--yk-color-highlight); font-size: var(--yk-text-lg); }
+.fx-float.is-debuff { color: var(--yk-color-accent-soft); font-size: var(--yk-text-lg); }
+.fx-float.is-burn { color: color-mix(in srgb, var(--yk-color-warn) 68%, var(--yk-color-danger)); font-size: var(--yk-text-lg); }
 
 /* ===== 屏幕底部浮空星能 / 弧形扇面手牌 / 结束回合（彻底无底栏大框！） ===== */
 .combat-bottom-hud {
@@ -1069,6 +1141,10 @@
   margin-left: var(--fan-overlap, -6px);
   transform: translateY(var(--fan-y, 0px)) rotate(var(--fan-rot, 0deg));
   z-index: calc(var(--yk-z-game-hud) + 1);
+}
+
+.card-item.is-hand-card.is-dealing {
+  animation: yk1999-card-deal 420ms var(--yk-ease-spring) var(--deal-delay, 0ms) backwards;
 }
 
 .card-item.is-hand-card:first-child {
@@ -1664,46 +1740,91 @@
 
 @keyframes yk1999-hero-lunge {
   0% { transform: translateX(0) scale(1); }
-  40% { transform: translateX(34px) scale(1.08); }
+  22% { transform: translateX(-10px) scale(0.97); }
+  48% { transform: translateX(40px) scale(1.09); }
+  68% { transform: translateX(30px) scale(1.05); }
   100% { transform: translateX(0) scale(1); }
 }
 
 @keyframes yk1999-enemy-lunge {
-  0% { transform: translateX(0); }
-  40% { transform: translateX(-28px) scale(1.06); }
-  100% { transform: translateX(0); }
+  0% { transform: translateY(-6px) translateX(0) scale(1.04); }
+  26% { transform: translateY(-6px) translateX(16px) scale(1.02); }
+  46% { transform: translateY(-10px) translateX(-44px) scale(1.12); }
+  68% { transform: translateY(-8px) translateX(-28px) scale(1.06); }
+  100% { transform: translateY(-6px) translateX(0) scale(1.04); }
+}
+
+@keyframes yk1999-enemy-defend {
+  0%, 100% { transform: translateY(-6px) scale(1.04); filter: brightness(1); }
+  40% { transform: translateY(-10px) scale(1.11); filter: brightness(1.35) drop-shadow(0 0 18px var(--yk-color-primary-soft)); }
+  70% { transform: translateY(-7px) scale(1.07); filter: brightness(1.18); }
+}
+
+@keyframes yk1999-enemy-buff {
+  0%, 100% { transform: translateY(-6px) scale(1.04); filter: brightness(1); }
+  38% { transform: translateY(-20px) scale(1.13); filter: brightness(1.42) drop-shadow(0 0 20px var(--yk-color-highlight)); }
+  68% { transform: translateY(-12px) scale(1.08); filter: brightness(1.22); }
+}
+
+@keyframes yk1999-enemy-debuff {
+  0%, 100% { transform: translateY(-6px) rotate(0deg) scale(1.04); filter: brightness(1); }
+  28% { transform: translateY(-14px) rotate(-5deg) scale(1.1); filter: brightness(1.32) drop-shadow(0 0 20px var(--yk-color-accent-soft)); }
+  60% { transform: translateY(-10px) rotate(5deg) scale(1.08); filter: brightness(1.25) drop-shadow(0 0 16px var(--yk-color-accent)); }
+}
+
+@keyframes yk1999-intent-pulse {
+  0%, 100% { transform: scale(1.1); }
+  50% { transform: scale(1.2); }
 }
 
 @keyframes yk1999-happy-hop {
   0%, 100% { transform: translateY(0) scale(1); }
-  45% { transform: translateY(-16px) scale(1.06); }
+  40% { transform: translateY(-18px) scale(1.07); }
+  68% { transform: translateY(-6px) scale(1.02); }
 }
 
 @keyframes yk1999-cat-pounce {
   0%, 100% { transform: translate(0, 0) scale(1); }
-  45% { transform: translate(26px, -18px) scale(1.14); }
+  38% { transform: translate(30px, -22px) scale(1.15); }
+  65% { transform: translate(16px, -8px) scale(1.07); }
 }
 
 @keyframes yk1999-hit-flash {
   0%, 100% { transform: translateX(0); filter: brightness(1); }
-  25% { transform: translateX(-8px); filter: brightness(1.5); }
-  65% { transform: translateX(6px); filter: brightness(1.22); }
+  22% { transform: translateX(-11px); filter: brightness(1.65); }
+  48% { transform: translateX(9px); filter: brightness(1.32); }
+  74% { transform: translateX(-5px); filter: brightness(1.12); }
 }
 
 @keyframes yk1999-arena-shake {
   0%, 100% { transform: translate(0, 0); }
-  22% { transform: translate(-6px, 2px); }
-  48% { transform: translate(5px, -2px); }
-  74% { transform: translate(-3px, 1px); }
+  20% { transform: translate(-7px, 2px); }
+  44% { transform: translate(6px, -2px); }
+  68% { transform: translate(-4px, 1px); }
+  84% { transform: translate(2px, -1px); }
 }
 
 @keyframes yk1999-float-up {
-  0% { opacity: 1; transform: translate(-50%, -20%) scale(0.92); }
-  100% { opacity: 0; transform: translate(-50%, -185%) scale(1.14); }
+  0% { opacity: 0; transform: translate(-50%, 8%) scale(0.76); }
+  14% { opacity: 1; transform: translate(-50%, -32%) scale(1.16); }
+  26% { opacity: 1; transform: translate(-50%, -48%) scale(1.02); }
+  70% { opacity: 1; transform: translate(-50%, -118%) scale(1.04); }
+  100% { opacity: 0; transform: translate(-50%, -185%) scale(1.08); }
+}
+
+@keyframes yk1999-card-deal {
+  0% {
+    opacity: 0;
+    transform: translateY(72px) scale(0.84) rotate(var(--fan-rot, 0deg));
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(var(--fan-y, 0px)) rotate(var(--fan-rot, 0deg));
+  }
 }
 
 @keyframes yk1999-banner-pop {
-  0% { opacity: 0; transform: translate(-50%, -8px) scale(0.96); }
+  0% { opacity: 0; transform: translate(-50%, -10px) scale(0.94); }
   100% { opacity: 1; transform: translate(-50%, 0) scale(1); }
 }
 
@@ -1789,6 +1910,10 @@
     min-height: 158px;
     margin-left: 0;
     transform: none;
+  }
+
+  .card-item.is-hand-card.is-dealing {
+    animation: none;
   }
 
   .card-art { height: 36px; }
