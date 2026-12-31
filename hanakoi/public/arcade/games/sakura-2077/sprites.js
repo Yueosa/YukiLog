@@ -354,9 +354,9 @@ export class SurvivorRenderer2077 {
       this.#drawShrineBeacon(ctx, state.shrine, camX, camY, viewW, viewH, state.time, pal, state.shrineLabel);
     }
 
-    // 13. Boss 顶部血条（画在画布上方留出 XP 条空间）
-    if (state.activeBoss) {
-      this.#drawBossBar(ctx, viewW, state.activeBoss, pal, state.bossPrefix);
+    // 13. 多 Boss 顶部堆叠血条（自动避开顶栏计时器、狂热胶囊与移动端两行武器栏）
+    if (state.activeBosses?.length > 0) {
+      this.#drawBossBars(ctx, viewW, state.activeBosses, pal, state.bossPrefix, state.bossEnragedTag);
     }
 
     // 14. 移动端/鼠标拖拽虚拟摇杆反馈
@@ -410,8 +410,9 @@ export class SurvivorRenderer2077 {
     this.#tileParallax(ctx, this.#tileCanvas, viewW, viewH, camX, camY);
 
     // 四角动态渐晕（血月狂潮 / Boss 在场 / 祭坛狂热时渲染鲜明氛围边缘）
-    const edgeCh = blood > 0.05 || state.activeBoss
-      ? mixChannels(pal.ch.bgBottom, pal.ch.danger, 0.32 * Math.max(blood, state.activeBoss ? 0.65 : 0))
+    const hasBoss = Boolean(state.activeBosses?.length > 0);
+    const edgeCh = blood > 0.05 || hasBoss
+      ? mixChannels(pal.ch.bgBottom, pal.ch.danger, 0.32 * Math.max(blood, hasBoss ? 0.65 : 0))
       : state.furyActive
         ? mixChannels(pal.ch.bgBottom, pal.ch.warn, 0.24)
         : pal.ch.bgBottom;
@@ -1802,44 +1803,61 @@ export class SurvivorRenderer2077 {
     }
   }
 
-  #drawBossBar(ctx, viewW, boss, pal, prefix) {
-    const bw = Math.min(420, Math.max(200, viewW - 44));
+  /** 多 Boss 堆叠血条：彻底避开顶部时钟胶囊与狂热标签，同屏多个首领各自清晰可读。 */
+  #drawBossBars(ctx, viewW, bosses, pal, prefix, enragedTag = '') {
+    const bw = Math.min(400, Math.max(210, viewW - 44));
     const bx = (viewW - bw) * 0.5;
-    const by = 54;
-    const ratio = Math.max(0, Math.min(1, boss.hp / Math.max(1, boss.maxHp)));
+    const baseTop = viewW <= 560 ? 88 : 84;
+    const rowH = 34;
+    const gap = 8;
+    const visibleCount = Math.min(bosses.length, 4);
 
     ctx.save();
-    ctx.fillStyle = withAlpha(pal.ch.bgBottom, 0.84);
-    ctx.beginPath();
-    ctx.roundRect(bx - 6, by - 22, bw + 12, 36, 10);
-    ctx.fill();
-    ctx.strokeStyle = withAlpha(pal.ch.danger, 0.55);
-    ctx.lineWidth = 1.4;
-    ctx.stroke();
+    for (let i = 0; i < visibleCount; i += 1) {
+      const boss = bosses[i];
+      const boxTop = baseTop + i * (rowH + gap);
+      const barY = boxTop + 20;
+      const ratio = Math.max(0, Math.min(1, boss.hp / Math.max(1, boss.maxHp)));
+      const isLord = boss.kind === 'boss_lord';
 
-    ctx.font = `700 12px ${pal.fontSans}`;
-    ctx.fillStyle = pal.highlight;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(`${prefix} · ${boss.name}`, bx + 2, by - 10);
+      ctx.fillStyle = withAlpha(pal.ch.bgBottom, 0.86);
+      ctx.beginPath();
+      ctx.roundRect(bx - 8, boxTop, bw + 16, rowH, 10);
+      ctx.fill();
+      ctx.strokeStyle = withAlpha(isLord ? pal.ch.danger : pal.ch.secondary, boss.enraged ? 0.88 : 0.58);
+      ctx.lineWidth = boss.enraged ? 1.8 : 1.3;
+      ctx.stroke();
 
-    ctx.font = `700 11px ${pal.fontMono}`;
-    ctx.fillStyle = pal.inkInverse;
-    ctx.textAlign = 'right';
-    ctx.fillText(`${Math.ceil(boss.hp)} / ${Math.ceil(boss.maxHp)}`, bx + bw - 2, by - 10);
+      const tag = boss.enraged && enragedTag ? ` · ${enragedTag}` : '';
+      ctx.font = `700 11.5px ${pal.fontSans}`;
+      ctx.fillStyle = isLord ? pal.highlight : pal.secondary;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`${prefix} · ${boss.name}${tag}`, bx + 2, boxTop + 10.5);
 
-    ctx.fillStyle = withAlpha(pal.ch.white, 0.14);
-    ctx.beginPath();
-    ctx.roundRect(bx, by, bw, 8, 4);
-    ctx.fill();
+      ctx.font = `700 10.5px ${pal.fontMono}`;
+      ctx.fillStyle = pal.inkInverse;
+      ctx.textAlign = 'right';
+      ctx.fillText(`${Math.ceil(boss.hp)} / ${Math.ceil(boss.maxHp)}`, bx + bw - 2, boxTop + 10.5);
 
-    const grad = ctx.createLinearGradient(bx, by, bx + bw, by);
-    grad.addColorStop(0, pal.danger);
-    grad.addColorStop(1, pal.secondaryStrong);
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.roundRect(bx, by, Math.max(4, bw * ratio), 8, 4);
-    ctx.fill();
+      ctx.fillStyle = withAlpha(pal.ch.white, 0.14);
+      ctx.beginPath();
+      ctx.roundRect(bx, barY, bw, 7.5, 4);
+      ctx.fill();
+
+      const grad = ctx.createLinearGradient(bx, barY, bx + bw, barY);
+      if (isLord) {
+        grad.addColorStop(0, pal.danger);
+        grad.addColorStop(1, boss.enraged ? pal.highlight : pal.secondaryStrong);
+      } else {
+        grad.addColorStop(0, pal.accent);
+        grad.addColorStop(1, pal.secondary);
+      }
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.roundRect(bx, barY, Math.max(4, bw * ratio), 7.5, 4);
+      ctx.fill();
+    }
     ctx.restore();
   }
 

@@ -212,7 +212,7 @@ export class YukilogGame2077 extends YukilogElement {
     el.hidden = false;
     el.animate?.(
       [
-        { opacity: 0, transform: 'translate(-50%, -10px) scale(0.96)' },
+        { opacity: 0, transform: 'translate(-50%, 10px) scale(0.96)' },
         { opacity: 1, transform: 'translate(-50%, 0) scale(1)' },
       ],
       { duration: 240, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'backwards' },

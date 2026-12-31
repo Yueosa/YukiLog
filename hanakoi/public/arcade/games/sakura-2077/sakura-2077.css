@@ -237,10 +237,10 @@
   color: var(--yk-color-ink-faint);
 }
 
-/* ===== 事件横幅提示 ===== */
+/* ===== 事件横幅提示（底部居中，彻底避让顶栏时钟与多 Boss 堆叠血条） ===== */
 .wave-banner {
   position: absolute;
-  top: calc(var(--yk-space-16) + var(--yk-space-6));
+  bottom: calc(var(--yk-space-16) + var(--yk-space-5));
   left: 50%;
   transform: translateX(-50%);
   z-index: var(--yk-z-game-hud);

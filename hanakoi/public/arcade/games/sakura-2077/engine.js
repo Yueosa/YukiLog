@@ -991,11 +991,13 @@ export class Sakura2077Engine {
       this.#spawnEncirclementRing(t >= BLOOD_MOON_TIME ? 36 : 24);
     }
 
-    // 精英怪（约每 105 秒一只，10 分钟内配合中 Boss 共 5~6 个金色宝箱，节奏从容）
+    // 精英怪（约每 105 秒一只；标准模式终局魔王在场时暂停额外随机精英，避免喧宾夺主）
     if (t >= d.nextEliteTime) {
       d.nextEliteTime = t + (t >= BLOOD_MOON_TIME ? 78 : 105);
-      const kind = t >= 180 && Math.random() < 0.55 ? 'armored' : t >= 140 && Math.random() < 0.35 ? 'splitter' : 'slime';
-      this.#spawnEdgeEnemy(kind, { isElite: true });
+      if (!(this.variant === 'standard' && d.finalBossSpawned)) {
+        const kind = t >= 180 && Math.random() < 0.55 ? 'armored' : t >= 140 && Math.random() < 0.35 ? 'splitter' : 'slime';
+        this.#spawnEdgeEnemy(kind, { isElite: true });
+      }
     }
 
     // 05:00 中盘 Boss 与 10:00 终局 Boss（无尽每 4 分钟刷新更强 Boss）
@@ -1015,7 +1017,7 @@ export class Sakura2077Engine {
       d.endlessBossCount += 1;
       const isLord = d.endlessBossCount % 2 === 0;
       const name = isLord ? c.bossNames.nightLord : c.bossNames.hunter;
-      const tier = 1 + (d.endlessBossCount - 1) * 0.85;
+      const tier = 1 + (d.endlessBossCount - 1) * 0.48;
       this.#spawnBoss(isLord ? 'boss_lord' : 'boss_hunter', name, tier);
       this.#callbacks.onBanner?.(c.banners.endlessBoss(d.endlessBossCount, name));
     }
@@ -1355,10 +1357,10 @@ export class Sakura2077Engine {
     const y = this.player.y + Math.sin(a) * dist;
     const isLord = kind === 'boss_lord';
     const evos = this.getEvolutionCount();
-    const lvScale = 1 + Math.max(0, this.level - 16) * 0.018;
-    const evoScale = 1 + evos * (isLord ? 0.42 : 0.34);
-    const hpScale = (1 + (this.elapsedSec / STANDARD_BOSS_TIME) * 1.15) * tierScale * evoScale * lvScale;
-    const maxHp = Math.round((isLord ? 26000 : 8400) * hpScale);
+    const lvScale = 1 + Math.min(0.45, Math.max(0, this.level - 16) * 0.011);
+    const evoScale = 1 + evos * (isLord ? 0.18 : 0.15);
+    const timeScale = 1 + (this.elapsedSec / STANDARD_BOSS_TIME) * 0.62;
+    const maxHp = Math.round((isLord ? 15500 : 5400) * timeScale * tierScale * evoScale * lvScale);
 
     this.enemies.push({
       id: this.#nextId++,
@@ -2514,15 +2516,15 @@ export class Sakura2077Engine {
   #damageEnemy(e, dmg, { knockback = 0, sourceX = 0, sourceY = 0, crit = false, silent = false } = {}) {
     if (!e || e.dead) return;
     let realDmg = Math.max(1, Math.round(dmg));
-    // Boss 每秒爆发伤害软上限（超过单秒 4.2% 血量部分按 26% 折减，杜绝满超武 5 秒融化魔王）
+    // Boss 每秒爆发伤害软上限（单秒超过 6.5% 血量部分按 38% 折减：防 5 秒秒杀，又不拖成刮痧持久战）
     if (e.isBoss) {
-      const capPerSec = Math.max(180, e.maxHp * 0.042);
+      const capPerSec = Math.max(240, e.maxHp * 0.065);
       const prev = e.secDmgAccum || 0;
       if (prev >= capPerSec) {
-        realDmg = Math.max(1, Math.round(realDmg * 0.26));
+        realDmg = Math.max(1, Math.round(realDmg * 0.38));
       } else if (prev + realDmg > capPerSec) {
         const normalPart = capPerSec - prev;
-        const dampedPart = (realDmg - normalPart) * 0.26;
+        const dampedPart = (realDmg - normalPart) * 0.38;
         realDmg = Math.max(1, Math.round(normalPart + dampedPart));
       }
       e.secDmgAccum = prev + realDmg;
@@ -3002,11 +3004,17 @@ export class Sakura2077Engine {
     return vis[Math.floor(Math.random() * vis.length)];
   }
 
-  #findActiveBoss() {
+  #findActiveBosses() {
+    const out = [];
     for (let i = 0; i < this.enemies.length; i += 1) {
-      if (this.enemies[i].isBoss && !this.enemies[i].dead) return this.enemies[i];
+      if (this.enemies[i].isBoss && !this.enemies[i].dead) out.push(this.enemies[i]);
     }
-    return null;
+    // 终局魔王优先置顶，其次按剩余血量降序排列
+    out.sort((a, b) => {
+      if (a.kind !== b.kind) return a.kind === 'boss_lord' ? -1 : 1;
+      return b.hp - a.hp;
+    });
+    return out;
   }
 
   #buildRecap() {
@@ -3071,7 +3079,7 @@ export class Sakura2077Engine {
         }
       : null;
 
-    const activeBoss = this.#findActiveBoss();
+    const activeBosses = this.#findActiveBosses();
     const bloodMoon = this.elapsedSec >= BLOOD_MOON_TIME
       ? clamp((this.elapsedSec - BLOOD_MOON_TIME) / 18, 0, 1)
       : 0;
@@ -3112,8 +3120,9 @@ export class Sakura2077Engine {
       floaters: this.floaters,
       petals: this.petals,
       joystick: this.joystick,
-      activeBoss,
+      activeBosses,
       bossPrefix: ARCADE_2077_COPY.hudBossPrefix,
+      bossEnragedTag: ARCADE_2077_COPY.hudBossEnragedTag,
       chestLabel: ARCADE_2077_COPY.hudChestBeacon,
       shrineLabel: ARCADE_2077_COPY.hudShrineBeacon,
     });

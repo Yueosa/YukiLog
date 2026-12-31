@@ -50,6 +50,7 @@ export const ARCADE_2077_COPY = Object.freeze({
   hudSlotEmptyWeapon: '空武器槽',
   hudSlotEmptyPassive: '空被动槽',
   hudBossPrefix: 'BOSS',
+  hudBossEnragedTag: '狂暴',
   hudChestBeacon: '宝箱',
   hudShrineBeacon: '祭坛',
   hudFuryTag: (sec) => `狂热 ${sec}s`,
