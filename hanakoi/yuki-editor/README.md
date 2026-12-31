@@ -9,7 +9,7 @@ YukiLog 独立解耦的纯原生双栏实时 LianMarkup 写作引擎（`hanakoi/
   - **竖屏上下分栏（`data-split-axis="vertical"`）**：当容器高度大于宽度（竖屏平板、手机、旋转竖屏显示器）或窄宽（`< 760px`）时，自动切换为「上方源码 + 横向拖拽分隔条（`20%–78%`，默认 `44%:56%`）+ 下方实时预览」，绝不退化砍掉分栏；
   - 非活跃面板以 `visibility: hidden` + `inert` 原位叠放（非 `display: none`），切换模式永不丢失 CodeMirror 光标、撤销历史与滚动位置。
 - **与公开正文 100% 同构的比例三栏实时预览**：
-  - `preview-stage.{js,css}` 采用比例流式三栏网格（预览可用宽度 `>= 720px` 即激活完整 **左粘性目录轨 + 中间 740px 正文 + 右 Tufte 挂边旁注**，在桌面/笔记本左右分栏以及竖屏平板/竖屏显示器上下分栏中均完整呈现三栏）；
+  - `preview-stage.{js,css}` 采用比例流式三栏网格（预览可用宽度 `>= 680px` 激活完整 **左粘性目录轨 + 中间 740px 正文 + 右 Tufte 挂边旁注**，单侧轨宽阈值 `>= 540px`，在桌面/笔记本左右分栏以及竖屏平板/竖屏显示器上下分栏中均自适应呈现）；
   - 目录点击平滑滚动与多级 Top-Layer 旁注浮卡全程在预览容器内完成，零 URL hash 污染；旁注双向悬停高亮零盒模型边距抖动。
 - **单向指数阻尼滚动跟随（`scroll-sync.js`）**：
   - 基于解析器产出的 `[data-lm-source-start][data-lm-source-end]` 源码行映射（精确处理闭合 `<details>` 摘要、`.imgstrip` 与带行号代码块 `.lm-code-line`，并在顶部半屏平滑融合封面刊头高度差）；
@@ -29,3 +29,5 @@ YukiLog 独立解耦的纯原生双栏实时 LianMarkup 写作引擎（`hanakoi/
 - **属性 / Property**：`value`、`placeholder`、`mode`（`'write' | 'split' | 'preview'`）、`immersive`（布尔属性）、`chromeless`（普通模式内嵌单栏画布：隐藏内置顶栏/状态栏并禁用分栏）、`syncScroll`、`renderer`（`async (source, { signal }) => ({ html, headings, notes, frontMatter })`）、`uploadFiles`（`async (files, { fromPaste, editor }) => void`）、`diagnostics`（`{ state, errors, warnings }`）、`extraShortcuts`
 - **插槽（Slots）**：`toolbar-left`、`toolbar-tools`、`toolbar-actions`、`banner`、`preview-masthead`、`status-extra`
 - **事件（CustomEvents）**：`input` / `change`（`{ value }`）、`mode-change`（`{ mode, previousMode }`）、`immersive-change`（`{ immersive }`）、`preview-rendered`（`{ source, result }`）、`diagnostics-click`、`save`
+
+更多前端整体分层与样式约束见 [前端架构文档](../../docs/dev/frontend.md)。

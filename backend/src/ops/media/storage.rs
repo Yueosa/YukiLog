@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 use tokio::fs;
 
 use super::staging::{StagedUpload, StagingFileGuard};
-use crate::{entities::media_assets, ops::OpsError};
+use crate::ops::OpsError;
 
 pub const MAX_UPLOAD_BYTES: usize = 200 * 1024 * 1024;
 pub const SNIFF_BYTES: usize = 16 * 1024;
@@ -93,8 +93,8 @@ pub async fn write_staging_bytes(
 
 /// 封面/卡片等无灯箱场景优先用 card 变体，无变体时回退原图。
 /// hero 首屏背景不在此列（1200 不够，继续用原图）。
-pub(crate) fn card_or_original(media: &media_assets::Model) -> String {
-    let key = media.card_key.as_deref().unwrap_or(&media.storage_key);
+pub(crate) fn card_or_original(card_key: Option<&str>, storage_key: &str) -> String {
+    let key = card_key.unwrap_or(storage_key);
     format!("/media/{key}")
 }
 

@@ -80,7 +80,7 @@ pub(super) async fn dynamic_items(
             .collect();
         let media_card_urls: Vec<String> = assets
             .iter()
-            .map(crate::ops::media::card_or_original)
+            .map(|media| crate::ops::media::card_or_original(media.card_key.as_deref(), &media.storage_key))
             .collect();
         items.push(DynamicItem {
             id: model.id,

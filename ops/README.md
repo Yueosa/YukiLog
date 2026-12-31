@@ -1,87 +1,87 @@
-# Operations（构建、部署与运维）
+# Operations（构建、部署、同步与门禁脚本）
 
-YukiLog 全程**零 Node.js、零前端构建工具**：构建只编译 4 个 Rust 二进制并将纯原生前端 `hanakoi/` 原样打包。
+YukiLog 全程**零 Node.js、零前端构建工具**：构建只编译 Rust 二进制（`yukilog-server`、`yukilog-admin`、`yukilog-mailer`、`yukilog-migration`）并将纯原生前端 `hanakoi/` 原样打包。
 
-## 生产目录
-
-- Nginx 终止 TLS、高速分发 `/static/`（`current/hanakoi/`）与 `/media/`，其余路由反代至 `127.0.0.1:3000`；
-- systemd 分别管理 Web 服务（`yukilog-server.service`）和 SMTP worker（`yukilog-mailer.service`）；
-- `/var/www/yukilog/releases/<release>` 保存不可变发布产物；
-- `/var/www/yukilog/current` 原子软链指向当前生效版本；
-- `/var/lib/yukilog/media` 保存上传媒体；
-- `/var/backups/yukilog` 保存数据库、媒体与环境文件备份；
-- `/etc/yukilog/yukilog.env` 保存 root 只读的运行配置。
-
-每个发布包包含 4 个 Rust 二进制（`yukilog-server`、`yukilog-admin`、`yukilog-mailer`、`yukilog-migration`）、纯原生前端 `hanakoi/` 和 `MANIFEST.sha256` 清单，不包含密钥、媒体或数据库。
+完整生产部署步骤与配置说明见 [部署与运维指南](../docs/guide/deployment.md) 与 [环境变量与服务器配置](../docs/guide/configuration.md)；测试与门禁架构见 [测试体系与架构门禁](../docs/dev/testing.md)。
 
 ---
 
-## 推荐方式：云端 Git Pull 一键安装 / 平滑更新（`deploy-from-git.sh`）
+## 一、生产部署与更新脚本
 
-在云端服务器克隆本仓库后，无论是全新机器还是已运行生产站，都只需跑同一个脚本：
+- **`deploy-from-git.sh` / 全局命令 `yukilog-update`**：
+  - 首次部署自动引导 `bootstrap-host.sh` 初始化依赖、用户、PostgreSQL、`/etc/yukilog/yukilog.env`、systemd（`yukilog-server.service` / `yukilog-mailer.service`）与 Nginx，并注册 `/usr/local/sbin/yukilog-update` 与 `/usr/local/sbin/yukilog-admin`；
+  - 平滑更新默认以原仓库属主 `git pull --ff-only`（脚本自身更新后自动热重载），随后同步运维脚本、systemd 与 Nginx 配置（变更前 `nginx -t` 校验并自动回滚保护）、增量编译发布包，并调用 `yukilog-deploy` 完成「自动备份 → 顺序 SQL 迁移 → 原子切换 `current` → `/health/ready` 探活（失败自动回滚）→ reload Nginx」。
 
 ```bash
-# 本地开发完 git push 后，在云端任意目录一行完成拉取 + 平滑更新：
-# （首次安装或更新完成后会自动注册全局命令 /usr/local/sbin/yukilog-update）
+# 任意目录一键拉取并平滑更新
 sudo yukilog-update
 
-# 或直接运行仓库内脚本（默认自动以原仓库属主执行 git pull --ff-only，脚本更新后自动热重载自身）：
-sudo ~/YukiLog/ops/deploy-from-git.sh
-
-# 如需跳过自动拉取、直接部署当前工作区提交：
+# 跳过自动拉取，直接部署当前工作区提交
 sudo yukilog-update --no-pull
+
+# 如手工定制过 Nginx 配置可跳过同步
+sudo yukilog-update --no-nginx-sync
 ```
 
-脚本自动通过 `/etc/yukilog/yukilog.env` 是否存在判断运行模式：
-
-1. **首次安装模式**（`/etc/yukilog/yukilog.env` 不存在）：
-   - 引导执行 `./ops/bootstrap-host.sh`（询问域名、证书邮箱、是否安装本机 PostgreSQL，生成密钥、systemd 与 Nginx 配置）；
-   - 调用 `./ops/build-release.sh` 编译 Rust 并打包 `hanakoi/`（零 Node.js）；
-   - 调用 `/usr/local/sbin/yukilog-deploy` 首次建库迁移并上线，随后提示创建首个管理员和执行 `sudo yukilog-enable-https`。
-2. **平滑更新模式**（`/etc/yukilog/yukilog.env` 已存在）：
-   - 自动同步升级 `/usr/local/sbin/yukilog-*`、systemd unit 与 Nginx 模板（变更前做 `nginx -t` 校验，失败自动还原旧配置；如手工改过 Nginx 可传 `--no-nginx-sync`）；
-   - 自动确保 `/etc/yukilog/yukilog.env` 配置了 `YUKILOG_WEB_DIR=/var/www/yukilog/current/hanakoi`；
-   - 复用 `/var/www/yukilog/build-cache` 增量编译发布包（按核数限制默认并发 1~2 防小内存 OOM，可用 `--jobs N` 调整）；
-   - 调用 `/usr/local/sbin/yukilog-deploy`：**自动备份 → 顺序执行未应用的 SQL 迁移 → 原子切换 `current` → 重启服务 + `/health/ready` 探针（失败自动回滚上一版本）→ reload Nginx**。
-
----
-
-## 离线构建与手动发布（可选）
-
-如果云端不装 Rust 工具链，也可以在本地/构建机打出 tar.gz 后 `scp` 到服务器发布：
+- **离线构建与手动发布**：
 
 ```bash
-# 本地打包
 VERSION="$(date -u +%Y%m%dT%H%M%SZ)-$(git rev-parse --short=12 HEAD)"
 ./ops/build-release.sh "$VERSION"
-
-# 上传到服务器 /var/www/yukilog/incoming/ 后执行
+# 上传至 /var/www/yukilog/incoming/ 后执行：
 sudo yukilog-deploy /var/www/yukilog/incoming/yukilog-"$VERSION".tar.gz
 ```
 
-## 本地全栈隔离开发（`dev-local.sh`）
-
-```bash
-./ops/dev-local.sh pull-snapshot   # 只读 SSH 拉取线上库与媒体快照到 .build-tmp/snapshots/
-./ops/dev-local.sh start           # 独立临时 PG (:54329) + 单后端 (:3000) 托管 hanakoi/
-./ops/dev-local.sh start --no-build # 复用已有二进制秒启
-./ops/dev-local.sh stop            # 自动停止所有进程、关闭临时 PG 并清空临时运行目录
-```
-
-## 备份、恢复与空间清理
+- **备份、恢复与宿主机空间清理**：
 
 ```bash
 sudo yukilog-backup
-sudo yukilog-restore 20261004T150000Z --confirm-restore
+sudo yukilog-restore <timestamp> --confirm-restore
 
-# 宿主机空间清理（默认只读预览 dry-run，绝不触碰线上媒体与 current 指向版本）
+# 默认只读预览（dry-run），加 --apply 执行实际清理（始终保护 current 指向版本）
 sudo yukilog-admin cleanup-storage
-# 确认预览清单后执行实际清理（默认保留最新 3 份备份与 2 个发布，清空 incoming 与 24h 前孤立 staging，journalctl 压至 200M，保留 build-cache）
-sudo yukilog-admin cleanup-storage --apply
-# 按需自定义保留份数或顺带清理编译缓存：
-sudo yukilog-admin cleanup-storage --apply --keep-backups 2 --keep-releases 2 --include-build-cache
+sudo yukilog-admin cleanup-storage --apply --keep-backups 2 --keep-releases 2
 ```
 
-`deploy-from-git.sh` / `bootstrap-host.sh` 会同步注册全局入口 `/usr/local/sbin/yukilog-admin`（自动加载 `/etc/yukilog/yukilog.env` 并转交 `current/bin/yukilog-admin`），无需手工 `source` 或拼写完整二进制路径。
+---
 
-备份目录包含 PostgreSQL custom dump、媒体压缩包、环境文件副本、release 路径与校验清单；恢复会先导入临时数据库校验成功后才原子交换，旧库与旧媒体均保留不删。
+## 二、开发、测试与架构防漂移门禁脚本
+
+- **`check-architecture.sh`（架构防漂移一键门禁）**：
+  - 一次性校验后端五层数据流边界、`cargo clippy` 生产代码零 `unwrap`/`expect`、`hanakoi/` 零 `.mjs`、全量 `node --check` 语法、ESM 断链与静态入口闭包、四层组件依赖、电玩厅无环依赖、页面 `< 1,000` 行上限与 CSS Token 合规性；
+  - 任意新功能提交合入前必须返回 `exit 0`（设 `YUKILOG_SKIP_CLIPPY=1` 可跳过 Clippy 做秒级前端与边界快检）。
+
+```bash
+./ops/check-architecture.sh
+```
+
+- **`test-integration.sh`（隔离 PostgreSQL 集成测试运行器）**：
+  - 在 `.build-tmp/test-pg/` 自动寻址空闲端口启动临时用户态 PostgreSQL（`fsync=off`），运行 `cargo test --workspace --offline -- --ignored`（透传任意过滤参数），退出或 `Ctrl-C` 时自动停库并彻底清理临时目录，绝不碰系统数据库或本地开发库。
+
+```bash
+./ops/test-integration.sh
+./ops/test-integration.sh --test mail_worker
+```
+
+- **`dev-local.sh`（本地全栈隔离联调）**：
+
+```bash
+./ops/dev-local.sh pull-snapshot        # 只读 SSH 拉取线上库与媒体快照到 .build-tmp/snapshots/
+./ops/dev-local.sh start [--no-build]   # 独立临时 PG (:54329) + 单后端 (:3000) 直出 hanakoi/
+./ops/dev-local.sh create-admin <user> "<显示名>"
+./ops/dev-local.sh stop                 # 优雅停服并删除临时运行目录
+```
+
+---
+
+## 三、上游 LianMarkup 单向同步脚本（`sync-lianmarkup.sh`）
+
+遵循双仓库规则，上游 `../LianMarkup` 是语法、解析器、正文增强与 `vendor/` 的唯一修改点：
+
+```bash
+# 从 ../LianMarkup 单向同步至 lianmarkup/、hanakoi/shared/lianmarkup/ 与 hanakoi/vendor/，并校验解析器单测与刷新 VERSIONS.txt
+./ops/sync-lianmarkup.sh
+
+# 无需本地存在 ../LianMarkup，基于当前 lianmarkup/UPSTREAM_REV 离线重建 hanakoi/vendor/VERSIONS.txt 校验清单
+./ops/sync-lianmarkup.sh --regen-manifest
+```

@@ -1,87 +1,83 @@
 <div align="center">
 
-## YukiLog ❄️
+# YukiLog ❄️
+
+**重构 · 叙事 · 幻想**
 
 </div>
 
-**YukiLog** 是一个追求完全自控力的全栈个人博客系统（[blog.yeastar.xin](https://blog.yeastar.xin)）。
-Rust 后端 + 纯原生零构建 Web Components 前端（`hanakoi/`） + Askama SSR 书简版 + 顺序版本化 PostgreSQL，正文采用自研标记语言 **LianMarkup (`.ly`)** 渲染。
+**YukiLog** 是一个追求完全自控力的全栈个人博客系统（线上实例：[blog.yeastar.xin](https://blog.yeastar.xin)）。
+项目采用 **Rust 后端** + **纯原生零构建前端（`hanakoi/`）** + **渐进增强 Askama SSR 书简版（`?ssr=1`）** + **顺序版本化 PostgreSQL**，正文由自研标记语言 **LianMarkup（`.ly`）** 驱动，内置独立解耦的双栏写作引擎 **YukiEditor**、双事务无锁 **邮件系统 V2** 与可插拔 **夜航电玩厅（`/arcade`）**。
 
-> 仓库只提供 CMS 源代码：不附带任何默认背景、封面或图片素材，站点用到的全部媒体请在部署后通过管理后台自行上传。
-
----
-
-## 仓库三端结构
-
-```text
-YukiLog/
-├── backend/       # Rust 后端（Axum API + ?ssr=1 书简版 + mailer/admin CLI）
-├── database/      # 顺序版本化 SQL 迁移（000_base.sql、001_*.sql…）与迁移工具
-├── hanakoi/       # 纯原生零构建前端（HTML + CSS + 原生 ESM JS + <yukilog-*> 组件）
-├── lianmarkup/    # 上游 ../LianMarkup 只读同步副本
-├── ops/           # 本地隔离开发脚本、零 Node 打包与云端一键安装/平滑更新脚本
-└── docs/          # 架构、接口与运维文档
-```
+> 本仓库仅提供博客系统源码，不附带默认壁纸、封面或头像素材；部署后请通过管理后台自行上传媒体资产。
 
 ---
 
-## 技术栈
+## 核心特性
 
-**Backend (`backend/`)**
-* Framework / Runtime: `Axum` + `Tokio`
-* ORM / DB: `SeaORM` + `PostgreSQL`（顺序版本化 SQL 迁移，零 Redis）
-* SSR: `Askama`（给爬虫与无 JS 访客提供 `?ssr=1` 书简版）
-* Auth: `Argon2` + HttpOnly 会话 Cookie + 双提交 CSRF
-* Markup: 自研 `LianMarkup`（`.ly`）+ `syntect` 高亮 + `ammonia` 消毒
-
-**Frontend (`hanakoi/`)**
-* **彻底零 Node.js、零 npm/pnpm、零 Vite/Webpack/框架**：纯标准 HTML + CSS + 原生 ES Modules JS + 原生 `<yukilog-*>` Web Components
-* 统一设计 Token（`shared/tokens/`）、集中文案（`shared/copy/`）、静态 SVG 图标（`shared/assets/icons/`）与 21 个高内聚组件
-* 共享上游 `LianMarkup` 正文排版增强与自研原生 `.ly` 源码编辑器；KaTeX / Mermaid 仅按需懒加载
-
-**Infrastructure (`ops/`)**
-* PostgreSQL + Nginx + systemd
-* 一键云端 Git Pull 自动安装 / 平滑更新（`ops/deploy-from-git.sh`）
-* 本地独立用户态 PG 隔离联调（`ops/dev-local.sh`）
-* systemd-nspawn 隔离部署演练（`ops/rehearsal/`）
+- **Rust 严格分层后端（`backend/`）**：基于 `Axum` + `Tokio` + `SeaORM`（PostgreSQL，零 Redis），严格隔离 `entities → domain → repo → service → http/site` 五层数据流，生产代码零 `unwrap`/`expect`。
+- **纯原生零构建前端（`hanakoi/`）**：彻底零 Node.js、零打包器、零第三方前端框架；采用标准 HTML、分域 CSS Design Token、原生 ES Modules 与 `<yukilog-*>` Web Components，按路由与按功能懒加载。
+- **双前端协同**：现代浏览器访问沉浸版 SPA（`?ssr=0`），爬虫、无 JS 或低兼容环境自动落入 Askama 书简版（`?ssr=1`），完整保留语义 HTML、OG/JSON-LD、搜索与无 JS 评论/点赞/订阅表单。
+- **LianMarkup 与 YukiEditor**：支持旁注、折叠块、画廊图带、数学公式（KaTeX）、图表（Mermaid）与代码高亮（`syntect`），管理后台搭载独立解耦的双栏实时预览写作引擎 `<yuki-editor>`。
+- **邮件系统 V2 与统一推送管理器**：支持 STARTTLS（587）与 SMTPS（465）、RFC 8058 一键退订头、10 分钟滑动蓄水池合批防风暴、自定义安全模板与管理端邮件中心（`#/mail`）。
+- **媒体管线与夜航电玩厅**：支持图片/视频/音频上传、流式 RAII 暂存、有损 WebP 变体、FFmpeg 视频 `faststart` 与首帧封面、三级视觉查重，以及内置多款可插拔小游戏与跨设备短存档码的 `/arcade`。
 
 ---
 
-## 本地开发
+## 快速开始
+
+### 本地隔离开发
+
+`ops/dev-local.sh` 会在 `.build-tmp/local-dev/` 下启动独立用户态 PostgreSQL 与单进程后端（直出 `hanakoi/`，修改前端文件刷新浏览器即时生效），停止时自动清理临时运行目录：
 
 ```bash
-# 一键启动本地隔离全栈（独立临时 PostgreSQL :54329 + Rust 后端 :3000 直出 hanakoi/）
+# 1. 一键构建并启动本地隔离环境（PostgreSQL :54329 + Web :3000）
 ./ops/dev-local.sh start
-# 访问：
-#   公开站互动版：http://127.0.0.1:3000/
-#   公开站书简版：http://127.0.0.1:3000/?ssr=1
-#   管理后台：    http://127.0.0.1:3000/admin
-# 修改 hanakoi/ 下任意前端文件刷新浏览器即刻生效！
 
-# 结束联调（自动停服并删除临时数据库目录）
+# 2. 创建本地管理员账号
+./ops/dev-local.sh create-admin admin "站长"
+
+# 3. 浏览器访问
+#    公开站沉浸版：http://127.0.0.1:3000/
+#    公开站书简版：http://127.0.0.1:3000/?ssr=1
+#    管理后台：    http://127.0.0.1:3000/admin
+
+# 4. 结束联调（优雅停服并清理临时目录）
 ./ops/dev-local.sh stop
+```
 
-# 全工作区测试（backend + database + lianmarkup）
-cargo test --workspace
+### 云端首次安装与平滑更新
+
+在 Linux VPS 上克隆仓库后，首次安装与后续更新共用同一入口：
+
+```bash
+# 首次安装或手动触发部署（自动识别首次安装 / 平滑更新模式）
+sudo ./ops/deploy-from-git.sh
+
+# 首次部署后会自动注册全局命令，后续更新只需一行：
+sudo yukilog-update
 ```
 
 ---
 
-## 云端部署（自动判断首次安装 / 平滑更新）
+## 文档导航
 
-本地 `git push` 后，在云端仓库目录直接拉取并运行一键脚本：
+YukiLog 文档分为两条清晰主线：
 
-```bash
-git pull && sudo ./ops/deploy-from-git.sh
-# 或一行完成拉取并部署：
-sudo ./ops/deploy-from-git.sh --pull
-```
+### 1. 使用与运维指南（站长 / 部署者）
 
-脚本根据 `/etc/yukilog/yukilog.env` 自动识别环境：
-* **首次安装模式**：引导 `bootstrap-host.sh` 初始化主机、PostgreSQL 与 Nginx → 零 Node 编译打包 → 首次迁移并上线；
-* **平滑更新模式**：自动同步运维脚本与 Nginx 配置 → 增量编译发布包 → 备份 + 顺序执行 SQL 迁移 + 原子切换 + 健康检查（失败自动回滚）。
+- [部署与运维指南](docs/guide/deployment.md)：VPS 首次安装、一键更新、备份恢复、`yukilog-admin` 运维命令、FFmpeg 媒体增强、systemd 服务与本地隔离开发。
+- [环境变量与服务器配置](docs/guide/configuration.md)：全部 `YUKILOG_*` / `DATABASE_URL` / `RUST_LOG` 参数的权威参考（含 [`.env.example`](.env.example)）及 Nginx 1.18 反代/SSE/MIME 配置要点。
+- [站点与后台使用指南](docs/guide/usage.md)：LianMarkup 写作、YukiEditor 分栏与快捷键、系列与章节、动态、评论与友链、邮件中心与订阅推送、电玩厅存档码及 `?ssr=1` 书简版。
 
-详见 [运维指南](./ops/README.md) 与 [文档目录](./docs/architecture.md)。
+### 2. 开发者与架构文档（贡献者 / Agent）
+
+- [开发者与 Agent 总手册（`AGENTS.md`）](AGENTS.md)：核心红线、双仓库规范、架构门禁与按需文档索引。
+- [新功能前后端开发规范（Playbook）](docs/dev/new-feature-playbook.md)：开发任意后端或前端新功能的标准步骤、反模式清单与合入前门禁。
+- [系统架构与 ADR](docs/dev/architecture.md)：五层数据流闸门、五级错误链、`repo::Db/Tx`、认证/CSRF/限流与关键架构决策记录。
+- [数据库与版本化迁移](docs/dev/database.md) · [公开与管理 REST API](docs/dev/api.md) · [邮件系统 V2 与订阅推送](docs/dev/mail-and-subscriptions.md) · [零构建前端架构](docs/dev/frontend.md) · [媒体与视觉查重管线](docs/dev/media.md) · [测试体系与架构门禁](docs/dev/testing.md)。
+
+模块级速查：[数据库工具](database/README.md) · [前端目录](hanakoi/README.md) · [YukiEditor](hanakoi/yuki-editor/README.md) · [运维脚本](ops/README.md)。
 
 ---
 
@@ -89,5 +85,5 @@ sudo ./ops/deploy-from-git.sh --pull
 
 本项目采用组合授权协议：
 
-* Source Code is licensed under GNU AGPL-3.0
-* Blog Content and Creative Materials are licensed under CC BY-NC-SA 4.0
+- Source Code: [GNU AGPL-3.0](LICENSE)
+- Blog Content & Creative Materials: [CC BY-NC-SA 4.0](LICENSE-CONTENT)

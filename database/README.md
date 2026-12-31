@@ -26,6 +26,7 @@ database/
     016_arcade_game_manager.sql        # 可插拔多游戏变体与 JSONB 扩展成绩结构
     017_arcade_best_score_per_player.sql # 单玩家同游戏同模式最高分去重唯一约束
     018_arcade_game_configs.sql        # 电玩厅游戏上下架开关、排序权重与 LianMarkup 玩法说明配置表
+    019_mail_system_v2.sql             # 邮件系统 V2（模板库、事件规则、双事务冻结快照与外键 SET NULL 审计留存）
   scripts/
     migrate.sh                     # 纯 psql 按序执行脚本（无需 Rust 也可直接运行）
   src/
@@ -52,3 +53,5 @@ DATABASE_URL=postgresql://... cargo run -p yukilog-migration -- verify
 DATABASE_URL=postgresql://... ./database/scripts/migrate.sh status
 DATABASE_URL=postgresql://... ./database/scripts/migrate.sh up
 ```
+
+完整表结构总览与完整性约束设计见 [数据库架构文档](../docs/dev/database.md)，新增迁移流程见 [新功能开发规范](../docs/dev/new-feature-playbook.md)。

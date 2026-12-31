@@ -1036,7 +1036,7 @@ impl<S: SmtpSender> MailWorker<S> {
                                 format!(
                                     "{}{}",
                                     self.public_origin,
-                                    ops::media::card_or_original(media)
+                                    ops::media::card_or_original(media.card_key.as_deref(), &media.storage_key)
                                 )
                             })
                             .collect::<Vec<_>>()
@@ -1081,7 +1081,7 @@ impl<S: SmtpSender> MailWorker<S> {
                 format!(
                     "{}{}",
                     self.public_origin,
-                    ops::media::card_or_original(&media)
+                    ops::media::card_or_original(media.card_key.as_deref(), &media.storage_key)
                 )
             }))
     }

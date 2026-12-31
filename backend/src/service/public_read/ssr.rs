@@ -355,7 +355,7 @@ async fn build_ssr_dynamics(
         let mut media = Vec::with_capacity(assets.len());
         for asset in assets {
             media.push(SsrDynamicMedia {
-                url: crate::ops::media::card_or_original(&asset),
+                url: crate::ops::media::card_or_original(asset.card_key.as_deref(), &asset.storage_key),
                 alt: asset.original_name,
                 width: asset.width,
                 height: asset.height,
@@ -452,7 +452,7 @@ async fn cover_url_and_ratio(
         }
         _ => None,
     };
-    Ok((crate::ops::media::card_or_original(&media), ratio))
+    Ok((crate::ops::media::card_or_original(media.card_key.as_deref(), &media.storage_key), ratio))
 }
 
 #[cfg(test)]
