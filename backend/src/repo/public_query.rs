@@ -66,6 +66,39 @@ pub fn series_chapters_query(series_id: Uuid, now: DateTime<FixedOffset>) -> Sel
         .order_by_asc(articles::Column::PublishedAt)
 }
 
+#[derive(Debug, Default, Clone)]
+pub struct PublishedArticleFilter {
+    pub category_id: Option<Uuid>,
+    pub tag_id: Option<Uuid>,
+    pub published_from: Option<DateTime<FixedOffset>>,
+    pub published_before: Option<DateTime<FixedOffset>>,
+}
+
+fn filtered_published_articles_query(
+    now: DateTime<FixedOffset>,
+    filter: &PublishedArticleFilter,
+) -> Select<articles::Entity> {
+    let mut query = published_articles_query(now);
+    if let Some(category_id) = filter.category_id {
+        query = query.filter(articles::Column::CategoryId.eq(category_id));
+    }
+    if let Some(tag_id) = filter.tag_id {
+        let tag_articles = SeaQuery::select()
+            .column(article_tags::Column::ArticleId)
+            .from(article_tags::Entity)
+            .and_where(Expr::col(article_tags::Column::TagId).eq(tag_id))
+            .to_owned();
+        query = query.filter(articles::Column::Id.in_subquery(tag_articles));
+    }
+    if let Some(from) = filter.published_from {
+        query = query.filter(articles::Column::PublishedAt.gte(from));
+    }
+    if let Some(before) = filter.published_before {
+        query = query.filter(articles::Column::PublishedAt.lt(before));
+    }
+    query
+}
+
 pub async fn list_published_articles_page(
     db: &impl ConnectionTrait,
     sort: ArticleSort,
@@ -74,18 +107,12 @@ pub async fn list_published_articles_page(
     offset: u64,
     limit: u64,
 ) -> Result<(Vec<articles::Model>, u64), AppError> {
-    let mut query = published_articles_query(Utc::now().fixed_offset());
-    if let Some(category_id) = category_id {
-        query = query.filter(articles::Column::CategoryId.eq(category_id));
-    }
-    if let Some(tag_id) = tag_id {
-        let tag_articles = sea_orm::sea_query::Query::select()
-            .column(article_tags::Column::ArticleId)
-            .from(article_tags::Entity)
-            .and_where(Expr::col(article_tags::Column::TagId).eq(tag_id))
-            .to_owned();
-        query = query.filter(articles::Column::Id.in_subquery(tag_articles));
-    }
+    let filter = PublishedArticleFilter {
+        category_id,
+        tag_id,
+        ..Default::default()
+    };
+    let query = filtered_published_articles_query(Utc::now().fixed_offset(), &filter);
     let total = query.clone().count(db).await?;
     let models = apply_article_sort(query, sort)
         .offset(offset)
@@ -93,6 +120,21 @@ pub async fn list_published_articles_page(
         .all(db)
         .await?;
     Ok((models, total))
+}
+
+pub async fn list_published_articles_filtered(
+    db: &impl ConnectionTrait,
+    sort: ArticleSort,
+    filter: &PublishedArticleFilter,
+    offset: u64,
+    limit: u64,
+) -> Result<Vec<articles::Model>, AppError> {
+    let query = filtered_published_articles_query(Utc::now().fixed_offset(), filter);
+    Ok(apply_article_sort(query, sort)
+        .offset(offset)
+        .limit(limit)
+        .all(db)
+        .await?)
 }
 
 pub async fn find_published_article_by_slug(
@@ -148,6 +190,20 @@ pub async fn find_first_published_series_chapter(
     Ok(series_chapters_query(series_id, Utc::now().fixed_offset())
         .limit(1)
         .one(db)
+        .await?)
+}
+
+pub async fn list_published_dynamics(
+    db: &impl ConnectionTrait,
+    offset: u64,
+    limit: u64,
+) -> Result<Vec<dynamics::Model>, AppError> {
+    Ok(published_dynamics_query(Utc::now().fixed_offset())
+        .order_by_desc(dynamics::Column::PublishedAt)
+        .order_by_desc(dynamics::Column::Id)
+        .offset(offset)
+        .limit(limit)
+        .all(db)
         .await?)
 }
 

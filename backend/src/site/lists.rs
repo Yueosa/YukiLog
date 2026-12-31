@@ -4,21 +4,19 @@ use axum::{
     http::Uri,
     response::Html,
 };
-use chrono::{TimeZone, Utc};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, prelude::Uuid};
 use serde::Deserialize;
 
 use crate::{
     AppState,
-    entities::{categories, friend_links, tags},
     error::AppError,
+    service::public_read::{self, SearchQueryInput, ssr::SsrArticleFilter},
 };
 
 use super::{
-    ARTICLE_PAGE_SIZE, ArticleFilter, ArticleSort, DynamicCard, PageMeta, SEARCH_ARTICLE_LIMIT,
-    absolute_url, avatar_fallback, cover_class, escape_html, host_of, load_articles,
-    load_dynamic_by_key, load_dynamics, load_moment_comments, load_site, media_url,
-    moment_comment_count, moment_comments_html, page, page_head, plain_excerpt,
+    ARTICLE_PAGE_SIZE, ArticleSort, DynamicCard, PageMeta, SEARCH_ARTICLE_LIMIT, absolute_url,
+    avatar_fallback, cover_class, escape_html, load_articles, load_dynamic_by_key, load_dynamics,
+    load_moment_comments, load_site, moment_comment_count, moment_comments_html, page, page_head,
+    plain_excerpt,
 };
 
 struct FriendCard {
@@ -75,12 +73,15 @@ pub async fn article_list(
 ) -> Result<Html<String>, AppError> {
     let site = load_site(&state).await?;
     let page_number = query.page.clamp(1, 10_000);
-    let filter = resolve_article_filter(&state, &query).await?;
+    let filter = SsrArticleFilter {
+        category_slug: query.category.as_deref(),
+        tag_slug: query.tag.as_deref(),
+        year: query.year,
+    };
     let mut articles = load_articles(
         &state,
         ARTICLE_PAGE_SIZE + 1,
         (page_number - 1) * ARTICLE_PAGE_SIZE,
-        None,
         &filter,
         ArticleSort::Recent,
     )
@@ -123,10 +124,15 @@ pub async fn article_list(
                     escape_html(&article.cover_url)
                 )
             };
+            let month_day = article
+                .published
+                .get(5..)
+                .unwrap_or(&article.published)
+                .replace('-', ".");
             content.push_str(&format!(
                 r#"<a class="archive-row" data-reveal href="/articles/{}"><time>{}</time><h3><span>{}</span></h3><div class="meta"><span class="cat {}">{}</span><span>{} 阅读</span></div><div class="archive-more"><div class="archive-more-in">{}<p class="archive-summary">{}</p></div></div></a>"#,
                 escape_html(&article.slug),
-                escape_html(&article.published[5..].replace('-', ".")),
+                escape_html(&month_day),
                 escape_html(&article.title),
                 category_class,
                 escape_html(&article.category),
@@ -290,32 +296,16 @@ pub async fn friend_list(
 ) -> Result<Html<String>, AppError> {
     let site = load_site(&state).await?;
     let friend_applied = has_query_pair(uri.query(), "applied=1");
-    let models = friend_links::Entity::find()
-        .filter(friend_links::Column::IsVisible.eq(true))
-        .order_by_asc(friend_links::Column::SortOrder)
-        .order_by_asc(friend_links::Column::Name)
-        .all(&state.database)
-        .await?;
-    let mut friends = Vec::with_capacity(models.len());
-    for (index, model) in models.into_iter().enumerate() {
-        let avatar_url = match model.avatar_url {
-            Some(url) => url,
-            None => {
-                let local = media_url(&state, model.avatar_media_id).await?;
-                if local.is_empty() {
-                    format!("https://{}/favicon.ico", host_of(&model.url))
-                } else {
-                    local
-                }
-            }
-        };
+    let response = public_read::friends(&state.database).await?;
+    let mut friends = Vec::with_capacity(response.items.len());
+    for (index, item) in response.items.into_iter().enumerate() {
         friends.push(FriendCard {
-            initial: model.name.chars().next().unwrap_or('雪').to_string(),
-            host: host_of(&model.url),
-            name: model.name,
-            url: model.url,
-            description: model.description.unwrap_or_default(),
-            avatar_url,
+            initial: item.name.chars().next().unwrap_or('雪').to_string(),
+            host: item.host,
+            name: item.name,
+            url: item.url,
+            description: item.description,
+            avatar_url: item.avatar_url,
             cover_class: cover_class(index).to_owned(),
         });
     }
@@ -353,20 +343,11 @@ pub async fn search(
         "检索公开文章、连载系列与日常动态（不含评论与友链）。",
         false,
     );
-    let hint_tags = tags::Entity::find()
-        .order_by_asc(tags::Column::Name)
-        .limit(4)
-        .all(&state.database)
-        .await?;
+    let hint_tags = public_read::ssr::search_hint_tags(&state.database, 4).await?;
     let placeholder = if hint_tags.is_empty() {
         "输入关键词，回车搜索（支持空格多词）".to_owned()
     } else {
-        let words = hint_tags
-            .iter()
-            .map(|tag| tag.name.as_str())
-            .collect::<Vec<_>>()
-            .join("、");
-        format!("试着搜搜：{words}……")
+        format!("试着搜搜：{}……", hint_tags.join("、"))
     };
     content.push_str(&format!(
         r#"<form class="search-box" method="get" action="/search"><input name="q" value="{}" maxlength="100" aria-label="搜索关键词" placeholder="{}"><button type="submit">搜索</button></form><p class="search-hint">回车搜索 · 支持多词空格组合，范围覆盖文章 / 系列 / 动态</p>"#,
@@ -374,9 +355,9 @@ pub async fn search(
         escape_html(&placeholder)
     ));
     if !term.is_empty() {
-        let resp = crate::service::public_read::search(
+        let resp = public_read::search(
             &state.database,
-            crate::service::public_read::SearchQueryInput {
+            SearchQueryInput {
                 query: Some(term),
                 page_size: Some(SEARCH_ARTICLE_LIMIT),
                 ..Default::default()
@@ -473,78 +454,6 @@ fn first_page() -> u64 {
     1
 }
 
-async fn resolve_article_filter(
-    state: &AppState,
-    query: &ArticleListQuery,
-) -> Result<ArticleFilter, AppError> {
-    let category_id = if let Some(slug) = query.category.as_deref() {
-        validate_filter_slug(slug)?;
-        Some(
-            categories::Entity::find()
-                .filter(categories::Column::Slug.eq(slug))
-                .one(&state.database)
-                .await?
-                .map(|category| category.id)
-                .unwrap_or(Uuid::nil()),
-        )
-    } else {
-        None
-    };
-    let tag_id = if let Some(slug) = query.tag.as_deref() {
-        validate_filter_slug(slug)?;
-        Some(
-            tags::Entity::find()
-                .filter(tags::Column::Slug.eq(slug))
-                .one(&state.database)
-                .await?
-                .map(|tag| tag.id)
-                .unwrap_or(Uuid::nil()),
-        )
-    } else {
-        None
-    };
-    let (published_from, published_before) = if let Some(year) = query.year {
-        if !(1970..=9998).contains(&year) {
-            return Err(AppError::InvalidRequest("归档年份无效"));
-        }
-        (
-            Some(
-                Utc.with_ymd_and_hms(year, 1, 1, 0, 0, 0)
-                    .single()
-                    .ok_or(AppError::InvalidRequest("归档年份无效"))?
-                    .fixed_offset(),
-            ),
-            Some(
-                Utc.with_ymd_and_hms(year + 1, 1, 1, 0, 0, 0)
-                    .single()
-                    .ok_or(AppError::InvalidRequest("归档年份无效"))?
-                    .fixed_offset(),
-            ),
-        )
-    } else {
-        (None, None)
-    };
-    Ok(ArticleFilter {
-        category_id,
-        tag_id,
-        published_from,
-        published_before,
-    })
-}
-
-fn validate_filter_slug(value: &str) -> Result<(), AppError> {
-    let valid = !value.is_empty()
-        && value.len() <= 80
-        && value
-            .split('-')
-            .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_alphanumeric()));
-    if valid && value.bytes().all(|byte| !byte.is_ascii_uppercase()) {
-        Ok(())
-    } else {
-        Err(AppError::InvalidRequest("筛选 slug 无效"))
-    }
-}
-
 fn pagination_html(query: &ArticleListQuery, page: u64, has_next: bool) -> String {
     if page == 1 && !has_next {
         return String::new();
@@ -589,15 +498,9 @@ fn article_list_url(query: &ArticleListQuery, page: u64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use uuid::Uuid;
 
-    #[test]
-    fn validates_filter_slugs() {
-        assert!(validate_filter_slug("rust-notes").is_ok());
-        assert!(validate_filter_slug("Rust").is_err());
-        assert!(validate_filter_slug("rust--notes").is_err());
-        assert!(validate_filter_slug("rust?next=evil").is_err());
-    }
+    use super::*;
 
     #[test]
     fn pagination_preserves_filters() {

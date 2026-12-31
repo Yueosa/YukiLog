@@ -11,6 +11,12 @@ rust-version = "1.85"
 # 保留 panic 与堆栈的文件名和精确行号，同时将 debug 二进制体积与链接峰值内存降低 ~70%，避免本地开发卡顿。
 debug = "line-tables-only"
 
+[profile.release]
+# 开启 ThinLTO 与单代码生成单元，消除 service/repo 薄封装边界在发布构建中的跨模块调用开销。
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+
 [workspace.dependencies]
 argon2 = "0.5"
 ammonia = "4"

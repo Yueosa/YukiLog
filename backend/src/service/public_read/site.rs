@@ -14,6 +14,7 @@ use super::{
     PulseItem, PulseResponse, host_of, media_url,
 };
 use crate::{
+    domain::settings::SiteSettingsInput,
     error::AppError,
     ops::media::{MediaStorage, detect_media, download_remote},
     repo,
@@ -25,6 +26,57 @@ use crate::{
         subscriptions,
     },
 };
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SiteStats {
+    pub articles: i64,
+    pub dynamics: i64,
+    pub friends: i64,
+    pub views: i64,
+}
+
+pub(super) struct SiteBasics {
+    pub settings: SiteSettingsInput,
+    pub hero_backgrounds: Vec<(String, Option<String>, Option<String>)>,
+    pub avatar_url: String,
+    pub favicon_url: String,
+    pub mail_enabled: bool,
+}
+
+pub(super) async fn load_site_basics(db: &DatabaseConnection) -> Result<SiteBasics, AppError> {
+    let settings = settings_service::get_public_required(db).await?.fields;
+    let hero_backgrounds =
+        media_service::hero_background_urls(db, &settings.hero_background_media_ids).await;
+    let avatar_media_url = media_url(db, settings.avatar_media_id).await?;
+    let avatar_external_url = settings.avatar_external_url.clone().unwrap_or_default();
+    let avatar_url = if avatar_media_url.is_empty() {
+        avatar_external_url.clone()
+    } else {
+        avatar_media_url.clone()
+    };
+    let favicon_url = if avatar_external_url.is_empty() {
+        avatar_media_url
+    } else {
+        avatar_external_url
+    };
+    Ok(SiteBasics {
+        settings,
+        hero_backgrounds,
+        avatar_url,
+        favicon_url,
+        mail_enabled: subscriptions::mail_enabled(),
+    })
+}
+
+pub async fn site_stats(db: &DatabaseConnection) -> Result<SiteStats, AppError> {
+    let now = Utc::now().fixed_offset();
+    Ok(SiteStats {
+        articles: repo::articles::count_published(db, now).await?,
+        dynamics: repo::dynamics::count_published(db, now).await?,
+        friends: repo::friend_links::count_visible(db).await?,
+        views: repo::articles::total_views(db).await?,
+    })
+}
 
 const AVATAR_CACHE_TTL: Duration = Duration::from_secs(300);
 
@@ -92,47 +144,35 @@ pub async fn avatar_bytes(
 }
 
 pub async fn site(db: &DatabaseConnection) -> Result<PublicSiteResponse, AppError> {
-    let settings = settings_service::get_public_required(db).await?.fields;
-    let hero_backgrounds =
-        media_service::hero_background_urls(db, &settings.hero_background_media_ids)
-            .await
-            .into_iter()
-            .map(|(url, position, size)| HeroBackgroundJson {
-                url,
-                position,
-                size,
-            })
-            .collect();
-    let avatar_media_url = media_url(db, settings.avatar_media_id).await?;
-    let avatar_external_url = settings.avatar_external_url.clone().unwrap_or_default();
-    let avatar_url = if avatar_media_url.is_empty() {
-        avatar_external_url
-    } else {
-        avatar_media_url
-    };
-    let masthead_url = media_url(db, settings.masthead_media_id).await?;
-    let now = Utc::now().fixed_offset();
-    let article_count = repo::articles::count_published(db, now).await?;
-    let dynamic_count = repo::dynamics::count_published(db, now).await?;
-    let friend_count = repo::friend_links::count_visible(db).await?;
-    let total_views = repo::articles::total_views(db).await?;
+    let basics = load_site_basics(db).await?;
+    let masthead_url = media_url(db, basics.settings.masthead_media_id).await?;
+    let stats = site_stats(db).await?;
+    let hero_backgrounds = basics
+        .hero_backgrounds
+        .into_iter()
+        .map(|(url, position, size)| HeroBackgroundJson {
+            url,
+            position,
+            size,
+        })
+        .collect();
 
     Ok(PublicSiteResponse {
-        site_title: settings.site_title,
-        site_description: settings.site_description,
-        owner_name: settings.owner_name,
-        avatar_url,
+        site_title: basics.settings.site_title,
+        site_description: basics.settings.site_description,
+        owner_name: basics.settings.owner_name,
+        avatar_url: basics.avatar_url,
         masthead_url,
-        social_links: settings.social_links,
-        mail_enabled: subscriptions::mail_enabled(),
-        article_count,
-        dynamic_count,
-        friend_count,
-        total_views,
+        social_links: basics.settings.social_links,
+        mail_enabled: basics.mail_enabled,
+        article_count: stats.articles,
+        dynamic_count: stats.dynamics,
+        friend_count: stats.friends,
+        total_views: stats.views,
         hero_backgrounds,
-        hero_title: settings.hero_title,
-        hero_title_accent: settings.hero_title_accent,
-        hero_quote: settings.hero_quote,
+        hero_title: basics.settings.hero_title,
+        hero_title_accent: basics.settings.hero_title_accent,
+        hero_quote: basics.settings.hero_quote,
     })
 }
 

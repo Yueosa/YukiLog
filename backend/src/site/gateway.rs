@@ -414,7 +414,7 @@ fn is_non_page_path(path: &str) -> bool {
 }
 
 async fn load_site_or_fallback(state: &AppState) -> SiteView {
-    if !matches!(state.database, sea_orm::DatabaseConnection::Disconnected) {
+    if state.has_database() {
         match load_site(state).await {
             Ok(site) => return site,
             Err(error) => {
