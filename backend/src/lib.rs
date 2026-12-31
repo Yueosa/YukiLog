@@ -86,8 +86,7 @@ impl AppState {
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn with_shell_dir(mut self, dir: std::path::PathBuf) -> Self {
+    pub fn with_shell_dir(mut self, dir: std::path::PathBuf) -> Self {
         self.shell = site::gateway::ShellState::from_dir(dir);
         self
     }

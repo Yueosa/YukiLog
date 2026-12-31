@@ -243,27 +243,3 @@ async fn rate_limit(
         Err(AppError::RateLimited)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn viewer_returns_http_200_guest_when_unauthenticated() {
-        let state = AppState::for_test();
-        let (headers, Json(body)) = viewer(State(state), CookieJar::new()).await.unwrap();
-        assert_eq!(headers[0].0, CACHE_CONTROL);
-        assert_eq!(body, PublicViewerResponse::guest());
-        let json = serde_json::to_value(&body).unwrap();
-        assert_eq!(
-            json,
-            serde_json::json!({
-                "isOwner": false,
-                "displayName": null,
-                "email": null,
-                "website": null,
-                "avatarUrl": null
-            })
-        );
-    }
-}

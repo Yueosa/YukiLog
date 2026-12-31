@@ -65,7 +65,6 @@ impl ShellState {
         self.web_dir.join("public/app.js").is_file() || self.native_admin
     }
 
-    #[cfg(test)]
     pub(crate) fn from_dir(web_dir: std::path::PathBuf) -> Self {
         let assets = load_assets(&web_dir);
         let native_admin = web_dir.join("admin/app.js").is_file();

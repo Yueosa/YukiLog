@@ -103,6 +103,15 @@ async fn check_and_record(
     model: friend_links::Model,
 ) -> Result<friend_links::Model, AppError> {
     let probe = probe_url(&model.url).await;
+    record_probe_result(db, model, probe).await
+}
+
+/// 将单次探测结果按策略落盘并按需生成自动下架/恢复站内通知。
+pub async fn record_probe_result(
+    db: &DatabaseConnection,
+    model: friend_links::Model,
+    probe: ProbeOutcome,
+) -> Result<friend_links::Model, AppError> {
     let now = Utc::now().fixed_offset();
     let next_check_at = now + ChronoDuration::hours(CHECK_INTERVAL_HOURS);
     let was_visible = model.is_visible;

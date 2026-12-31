@@ -58,7 +58,7 @@ pub async fn send_direct(recipient: &str, content: &MailContent) -> Result<(), S
     send_with_transport(&config.transport, config.from, recipient, content).await
 }
 
-async fn send_with_transport(
+pub async fn send_with_transport(
     transport: &AsyncSmtpTransport<Tokio1Executor>,
     from: Mailbox,
     recipient: &str,
@@ -78,7 +78,7 @@ async fn send_with_transport(
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum SmtpFailureDisposition {
+pub enum SmtpFailureDisposition {
     Retry,
     Permanent,
     Uncertain,
@@ -100,7 +100,7 @@ pub(super) fn multipart_message(
         )
 }
 
-pub(super) fn smtp_failure_disposition(error: &SmtpError) -> SmtpFailureDisposition {
+pub fn smtp_failure_disposition(error: &SmtpError) -> SmtpFailureDisposition {
     smtp_failure_policy(error.is_transient(), error.is_permanent())
 }
 
@@ -123,76 +123,9 @@ pub(super) fn retry_delay(attempt: i16) -> u64 {
 }
 
 #[cfg(test)]
-pub(super) mod test_helpers {
-    use tokio::{
-        io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
-        net::TcpListener,
-    };
-
-    #[derive(Clone, Copy)]
-    pub(crate) enum FakeSmtpOutcome {
-        Respond(&'static str),
-        DisconnectAfterData,
-    }
-
-    pub(crate) async fn fake_smtp(
-        outcome: FakeSmtpOutcome,
-    ) -> (u16, tokio::task::JoinHandle<()>) {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let task = tokio::spawn(async move {
-            let (stream, _) = listener.accept().await.unwrap();
-            let (reader, mut writer) = stream.into_split();
-            let mut lines = BufReader::new(reader).lines();
-            writer.write_all(b"220 localhost ESMTP\r\n").await.unwrap();
-            while let Some(line) = lines.next_line().await.unwrap() {
-                if line.starts_with("EHLO ") {
-                    writer
-                        .write_all(b"250-localhost\r\n250 PIPELINING\r\n")
-                        .await
-                        .unwrap();
-                } else if line.starts_with("MAIL FROM:") || line.starts_with("RCPT TO:") {
-                    writer.write_all(b"250 2.1.0 ok\r\n").await.unwrap();
-                } else if line == "DATA" {
-                    writer
-                        .write_all(b"354 end with <CRLF>.<CRLF>\r\n")
-                        .await
-                        .unwrap();
-                    while lines.next_line().await.unwrap().as_deref() != Some(".") {}
-                    match outcome {
-                        FakeSmtpOutcome::Respond(final_response) => {
-                            writer.write_all(final_response.as_bytes()).await.unwrap();
-                            if final_response.starts_with('4') || final_response.starts_with('5') {
-                                break;
-                            }
-                        }
-                        FakeSmtpOutcome::DisconnectAfterData => break,
-                    }
-                } else if line == "QUIT" {
-                    writer.write_all(b"221 2.0.0 bye\r\n").await.unwrap();
-                    break;
-                }
-            }
-        });
-        (port, task)
-    }
-}
-
-#[cfg(test)]
 mod tests {
-    use lettre::{AsyncSmtpTransport, AsyncTransport, Tokio1Executor};
-
-    use super::{test_helpers::*, *};
+    use super::*;
     use crate::ops::mail::templates::confirm_subscription_content;
-
-    fn test_message() -> Message {
-        Message::builder()
-            .from("YukiLog <sender@example.com>".parse().unwrap())
-            .to("reader@example.com".parse().unwrap())
-            .subject("test")
-            .body("test body".to_owned())
-            .unwrap()
-    }
 
     #[test]
     fn retries_only_explicit_transient_smtp_rejections() {
@@ -208,61 +141,6 @@ mod tests {
             smtp_failure_policy(false, false),
             SmtpFailureDisposition::Uncertain
         );
-    }
-
-    #[tokio::test]
-    async fn fake_smtp_accepts_one_message() {
-        let (port, server) = fake_smtp(FakeSmtpOutcome::Respond("250 2.0.0 queued\r\n")).await;
-        let transport = AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous("127.0.0.1")
-            .port(port)
-            .build();
-        transport.send(test_message()).await.unwrap();
-        server.await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn fake_smtp_transient_rejection_is_retryable() {
-        let (port, server) = fake_smtp(FakeSmtpOutcome::Respond("451 4.3.0 try later\r\n")).await;
-        let transport = AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous("127.0.0.1")
-            .port(port)
-            .build();
-        let error = transport.send(test_message()).await.unwrap_err();
-        assert_eq!(
-            smtp_failure_disposition(&error),
-            SmtpFailureDisposition::Retry
-        );
-        server.await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn fake_smtp_permanent_rejection_is_not_retried() {
-        let (port, server) = fake_smtp(FakeSmtpOutcome::Respond(
-            "550 5.1.1 mailbox unavailable\r\n",
-        ))
-        .await;
-        let transport = AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous("127.0.0.1")
-            .port(port)
-            .build();
-        let error = transport.send(test_message()).await.unwrap_err();
-        assert_eq!(
-            smtp_failure_disposition(&error),
-            SmtpFailureDisposition::Permanent
-        );
-        server.await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn fake_smtp_disconnect_after_data_is_uncertain() {
-        let (port, server) = fake_smtp(FakeSmtpOutcome::DisconnectAfterData).await;
-        let transport = AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous("127.0.0.1")
-            .port(port)
-            .build();
-        let error = transport.send(test_message()).await.unwrap_err();
-        assert_eq!(
-            smtp_failure_disposition(&error),
-            SmtpFailureDisposition::Uncertain
-        );
-        server.await.unwrap();
     }
 
     #[test]
@@ -290,47 +168,5 @@ mod tests {
         assert_eq!(retry_delay(2), 120);
         assert_eq!(retry_delay(10), 15_360);
         assert!(retry_delay(20) <= 6 * 60 * 60);
-    }
-
-    #[tokio::test]
-    async fn send_with_transport_delivers_and_captures_errors() {
-        let content = crate::ops::mail::templates::friend_link_rejected_content(
-            "YukiLog",
-            "https://blog.example.com",
-            "TestBlog",
-            "https://test.example",
-            Some("站点暂不可访问"),
-        );
-        let from: Mailbox = "YukiLog <sender@example.com>".parse().unwrap();
-
-        let (port, server) = fake_smtp(FakeSmtpOutcome::Respond("250 2.0.0 queued\r\n")).await;
-        let transport = AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous("127.0.0.1")
-            .port(port)
-            .build();
-        assert!(
-            send_with_transport(&transport, from.clone(), "applicant@example.com", &content)
-                .await
-                .is_ok()
-        );
-        server.await.unwrap();
-
-        let invalid = send_with_transport(&transport, from.clone(), "not-an-email", &content)
-            .await
-            .unwrap_err();
-        assert!(invalid.contains("收件人邮箱无效"));
-
-        let (fail_port, fail_server) = fake_smtp(FakeSmtpOutcome::Respond(
-            "550 5.1.1 mailbox unavailable\r\n",
-        ))
-        .await;
-        let fail_transport = AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous("127.0.0.1")
-            .port(fail_port)
-            .build();
-        let failed =
-            send_with_transport(&fail_transport, from, "applicant@example.com", &content)
-                .await
-                .unwrap_err();
-        assert!(failed.contains("邮件发送失败"));
-        fail_server.await.unwrap();
     }
 }
