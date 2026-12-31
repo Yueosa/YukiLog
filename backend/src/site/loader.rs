@@ -159,9 +159,9 @@ async fn article_card(state: &AppState, article: articles::Model) -> Result<Arti
         }
     }
     let cover_url = cover_media_url(state, article.cover_media_id).await?;
-    let published_at = article
-        .published_at
-        .expect("published article has timestamp");
+    let Some(published_at) = article.published_at else {
+        return Err(AppError::Internal("已发布文章缺少发布时间"));
+    };
     Ok(ArticleCard {
         title: article.title,
         slug: article.slug,
@@ -284,39 +284,39 @@ async fn build_dynamic_cards(
     let optimized_htmls =
         crate::service::media::optimize_prose_html_batch(&state.database, raw_htmls).await;
     let now = Utc::now().fixed_offset();
-    Ok(models
-        .into_iter()
-        .zip(optimized_htmls)
-        .map(|(item, content_html)| {
-            let published_at = item.published_at.expect("published dynamic has timestamp");
-            let media = media_map
-                .remove(&item.id)
-                .unwrap_or_default()
-                .into_iter()
-                .map(|asset| DynamicMediaCard {
-                    url: crate::ops::media::card_or_original(&asset),
-                    alt: asset.original_name,
-                    width: asset.width,
-                    height: asset.height,
-                })
-                .collect();
-            DynamicCard {
-                id: item.id,
-                short_id: crate::service::dynamics::short_id(item.id),
-                content_html,
-                mood: item.mood,
-                published: date(published_at),
-                time_iso: published_at.to_rfc3339(),
-                rel: relative_time(now, published_at),
-                likes: likes.get(&item.id).copied().unwrap_or(0),
-                allow_comments: item.allow_comments,
-                media,
-                comments: Vec::new(),
-                comment_count: 0,
-                comments_html: String::new(),
-            }
-        })
-        .collect())
+    let mut cards = Vec::with_capacity(models.len());
+    for (item, content_html) in models.into_iter().zip(optimized_htmls) {
+        let Some(published_at) = item.published_at else {
+            return Err(AppError::Internal("已发布动态缺少发布时间"));
+        };
+        let media = media_map
+            .remove(&item.id)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|asset| DynamicMediaCard {
+                url: crate::ops::media::card_or_original(&asset),
+                alt: asset.original_name,
+                width: asset.width,
+                height: asset.height,
+            })
+            .collect();
+        cards.push(DynamicCard {
+            id: item.id,
+            short_id: crate::service::dynamics::short_id(item.id),
+            content_html,
+            mood: item.mood,
+            published: date(published_at),
+            time_iso: published_at.to_rfc3339(),
+            rel: relative_time(now, published_at),
+            likes: likes.get(&item.id).copied().unwrap_or(0),
+            allow_comments: item.allow_comments,
+            media,
+            comments: Vec::new(),
+            comment_count: 0,
+            comments_html: String::new(),
+        });
+    }
+    Ok(cards)
 }
 
 pub(super) async fn load_moment_comments(

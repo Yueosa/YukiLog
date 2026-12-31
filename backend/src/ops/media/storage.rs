@@ -98,11 +98,11 @@ pub fn random_suffix() -> String {
 }
 
 pub fn hex_lower(bytes: &[u8]) -> String {
-    use std::fmt::Write;
-
+    const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut output = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        write!(&mut output, "{byte:02x}").expect("writing to String cannot fail");
+    for &byte in bytes {
+        output.push(HEX[(byte >> 4) as usize] as char);
+        output.push(HEX[(byte & 0x0f) as usize] as char);
     }
     output
 }

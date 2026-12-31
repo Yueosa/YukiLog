@@ -1,3 +1,5 @@
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used))]
+
 use std::{env, io, path::PathBuf};
 
 use sea_orm::{ActiveModelTrait, ActiveValue::NotSet, ColumnTrait, EntityTrait, QueryFilter, Set};
@@ -250,17 +252,17 @@ fn parse_args() -> Result<Command, io::Error> {
     match args.next().as_deref() {
         Some("-h" | "--help" | "help") => Ok(Command::Help),
         Some("create-admin") => {
-            let username = args.next();
-            let display_name = args.next();
-            if username.as_deref().is_none_or(str::is_empty)
-                || display_name.as_deref().is_none_or(str::is_empty)
-                || args.next().is_some()
-            {
+            let (Some(username), Some(display_name), None) =
+                (args.next(), args.next(), args.next())
+            else {
+                return Err(io::Error::other(USAGE));
+            };
+            if username.is_empty() || display_name.is_empty() {
                 return Err(io::Error::other(USAGE));
             }
             Ok(Command::CreateAdmin {
-                username: username.unwrap(),
-                display_name: display_name.unwrap(),
+                username,
+                display_name,
             })
         }
         Some("media-backfill-variants") => match args.next().as_deref() {

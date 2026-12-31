@@ -236,7 +236,9 @@ pub async fn search(
         let mut scored: Vec<(i32, i64, DateTime<FixedOffset>, SearchArticleHit)> =
             Vec::with_capacity(candidates.len());
         for model in candidates {
-            let published_at = model.published_at.expect("published article has timestamp");
+            let Some(published_at) = model.published_at else {
+                return Err(AppError::Internal("已发布文章缺少发布时间"));
+            };
             let body_ly = model.body_markdown.clone();
             let raw_summary = model.summary.clone();
             let series_ref = model
@@ -388,19 +390,17 @@ pub async fn search(
             MAX_CANDIDATES,
         )
         .await?;
-        let raw_sources: HashMap<Uuid, (String, Option<String>, DateTime<FixedOffset>)> = candidates
-            .iter()
-            .map(|m| {
-                (
-                    m.id,
-                    (
-                        m.content_markdown.clone(),
-                        m.mood.clone(),
-                        m.published_at.expect("published dynamic has timestamp"),
-                    ),
-                )
-            })
-            .collect();
+        let mut raw_sources: HashMap<Uuid, (String, Option<String>, DateTime<FixedOffset>)> =
+            HashMap::with_capacity(candidates.len());
+        for m in &candidates {
+            let Some(published_at) = m.published_at else {
+                return Err(AppError::Internal("已发布动态缺少发布时间"));
+            };
+            raw_sources.insert(
+                m.id,
+                (m.content_markdown.clone(), m.mood.clone(), published_at),
+            );
+        }
         let items_all = dynamic_items(db, candidates).await?;
 
         let mut scored: Vec<(i32, i64, DateTime<FixedOffset>, SearchDynamicHit)> =

@@ -82,9 +82,9 @@ pub async fn series_detail(
     let mut labels = series_service::section_labels(db, model.id).await?;
     let mut chapter_items = Vec::with_capacity(chapters.len());
     for chapter in chapters {
-        let published_at = chapter
-            .published_at
-            .expect("published article has timestamp");
+        let Some(published_at) = chapter.published_at else {
+            return Err(AppError::Internal("已发布文章缺少发布时间"));
+        };
         let cover_url = cover_media_url(db, chapter.cover_media_id).await?;
         let metrics = repo::articles::find_metrics(db, chapter.id).await?;
         let (chapter_label, section_number) = labels.remove(&chapter.id).unzip();

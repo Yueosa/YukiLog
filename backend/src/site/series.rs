@@ -183,9 +183,9 @@ pub async fn series_detail(
     let mut previous = None;
     for (index, chapter) in chapters.iter().enumerate() {
         let display_title = chapter.series_title.as_deref().unwrap_or(&chapter.title);
-        let published = chapter
-            .published_at
-            .expect("published article has timestamp");
+        let Some(published) = chapter.published_at else {
+            return Err(AppError::Internal("已发布文章缺少发布时间"));
+        };
         let label = labels.get(&chapter.id);
         let group = label.map(|(name, _)| name.as_str()).unwrap_or("未分章");
         if !labels.is_empty() && previous != Some(group) {

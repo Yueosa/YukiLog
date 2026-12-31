@@ -1,3 +1,5 @@
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used))]
+
 //! YukiLog 顺序版本化 PostgreSQL 迁移引擎。
 //!
 //! 迁移文件位于 `database/migrations/`，按 `NNN_name.sql` 顺序编号并严格递增：
