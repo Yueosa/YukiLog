@@ -3,7 +3,47 @@ use sea_orm::{
     prelude::Uuid,
 };
 
-use crate::{entities::site_settings, error::AppError};
+use crate::{
+    domain::settings::{SiteSettings, SiteSettingsInput},
+    entities::site_settings,
+    error::AppError,
+};
+
+/// 将 ORM `site_settings::Model` 翻译为纯领域 `SiteSettings`（映射归口在 `repo`，不污染 `domain`）。
+pub fn to_domain(model: site_settings::Model) -> Result<SiteSettings, AppError> {
+    let social_links = match serde_json::from_value(model.social_links) {
+        Ok(links) => links,
+        Err(_) => return Err(AppError::Internal("stored social links do not match schema")),
+    };
+    let hero_background_media_ids = match serde_json::from_value(model.hero_background_media_ids) {
+        Ok(items) => items,
+        Err(_) => {
+            return Err(AppError::Internal(
+                "stored hero backgrounds do not match schema",
+            ));
+        }
+    };
+    let fields = SiteSettingsInput {
+        site_title: model.site_title,
+        site_description: model.site_description,
+        owner_name: model.owner_name,
+        avatar_media_id: model.avatar_media_id,
+        avatar_external_url: model.avatar_external_url,
+        masthead_media_id: model.masthead_media_id,
+        hero_background_media_ids,
+        hero_title: model.hero_title,
+        hero_title_accent: model.hero_title_accent,
+        hero_quote: model.hero_quote,
+        social_links,
+    };
+    if fields.validate().is_err() {
+        return Err(AppError::Internal("stored site settings failed validation"));
+    }
+    Ok(SiteSettings {
+        fields,
+        updated_at: model.updated_at,
+    })
+}
 
 pub struct UpsertSiteSettings {
     pub site_title: String,

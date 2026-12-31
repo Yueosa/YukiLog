@@ -3,7 +3,7 @@ use sea_orm::{DatabaseConnection, TransactionTrait, prelude::Uuid};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    domain::settings::validate_http_url,
+    domain::url::validate_http_url,
     entities::friend_links,
     error::AppError,
     ops::mail,

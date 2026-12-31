@@ -11,14 +11,14 @@ pub async fn get(db: &DatabaseConnection) -> Result<SiteSettings, AppError> {
     let model = repo::settings::get_singleton(db)
         .await?
         .ok_or(AppError::NotFound)?;
-    model.try_into()
+    repo::settings::to_domain(model)
 }
 
 pub async fn get_public_required(db: &DatabaseConnection) -> Result<SiteSettings, AppError> {
     let model = repo::settings::get_singleton(db)
         .await?
         .ok_or(AppError::NotConfigured)?;
-    model.try_into()
+    repo::settings::to_domain(model)
 }
 
 pub async fn update(
@@ -53,7 +53,7 @@ pub async fn update(
         },
     )
     .await?;
-    model.try_into()
+    repo::settings::to_domain(model)
 }
 
 async fn validate_hero_background_assets(

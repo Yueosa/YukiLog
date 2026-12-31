@@ -487,3 +487,65 @@ async fn delivery_kind_delivery_status_and_dispatch_enums_match_pg_constraints()
 
     test_db.cleanup().await;
 }
+
+/// 0x08 regression test: `repo::system::database_metrics` must count permanently failed rows
+/// (`status = 'failed' AND attempt_count >= MAX_DELIVERY_ATTEMPTS`) rather than querying
+/// nonexistent `'failed_permanent'` magic strings.
+#[tokio::test]
+#[ignore = "requires YUKILOG_TEST_DATABASE_URL"]
+async fn system_mail_queue_metrics_count_permanent_failures_accurately() {
+    use yukilog_server::domain::status::MAX_DELIVERY_ATTEMPTS;
+
+    let test_db = TestDb::new().await;
+    let db = test_db.conn();
+
+    let admin = seed_admin(db, AdminSeed::basic("sys_mail_admin", "valid-password-1234")).await;
+    let cat = seed_category(db, "队列状态分类", "sys-mail-cat").await;
+    let article = seed_article(db, ArticleSeed::published(cat.id, "文章", "sys-mail-art")).await;
+    let sub_perm = seed_subscriber(db, SubscriberSeed::active("perm@example.com", true, false, false)).await;
+    let sub_retry = seed_subscriber(db, SubscriberSeed::active("retry@example.com", true, false, false)).await;
+
+    // 1 permanent failure + 1 retryable failure in email_deliveries
+    db.execute(Statement::from_sql_and_values(
+        DatabaseBackend::Postgres,
+        "INSERT INTO email_deliveries (subscriber_id, kind, article_id, status, attempt_count) \
+         VALUES ($1, 'article_published', $2, 'failed', $3)",
+        [sub_perm.id.into(), article.id.into(), MAX_DELIVERY_ATTEMPTS.into()],
+    ))
+    .await
+    .unwrap();
+    db.execute(Statement::from_sql_and_values(
+        DatabaseBackend::Postgres,
+        "INSERT INTO email_deliveries (subscriber_id, kind, article_id, status, attempt_count) \
+         VALUES ($1, 'article_published', $2, 'failed', 2)",
+        [sub_retry.id.into(), article.id.into()],
+    ))
+    .await
+    .unwrap();
+
+    // 1 permanent failure + 1 retryable failure in admin_notifications
+    db.execute(Statement::from_sql_and_values(
+        DatabaseBackend::Postgres,
+        "INSERT INTO admin_notifications (account_id, kind, title, message, target_url, email_status, email_attempt_count) \
+         VALUES ($1, 'system_alert', 'perm fail', 'msg', '/admin/#/status', 'failed', $2)",
+        [admin.id.into(), MAX_DELIVERY_ATTEMPTS.into()],
+    ))
+    .await
+    .unwrap();
+    db.execute(Statement::from_sql_and_values(
+        DatabaseBackend::Postgres,
+        "INSERT INTO admin_notifications (account_id, kind, title, message, target_url, email_status, email_attempt_count) \
+         VALUES ($1, 'system_alert', 'retryable fail', 'msg', '/admin/#/status', 'failed', 3)",
+        [admin.id.into()],
+    ))
+    .await
+    .unwrap();
+
+    let metrics = yukilog_server::repo::system::fetch_database_metrics(db)
+        .await
+        .unwrap();
+    assert_eq!(metrics.mail_queue.failed_permanent, 1);
+    assert_eq!(metrics.mail_queue.admin_mail_failed, 1);
+
+    test_db.cleanup().await;
+}

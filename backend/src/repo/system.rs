@@ -146,20 +146,26 @@ JOIN comments c ON c.id = cm.comment_id
         hidden_bytes: 0,
     });
 
-    let mail = MailQueueRow::find_by_statement(Statement::from_string(
+    let mail = MailQueueRow::find_by_statement(Statement::from_sql_and_values(
         DatabaseBackend::Postgres,
         r#"
 SELECT
-    (SELECT COUNT(*)::bigint FROM email_deliveries WHERE status = 'pending') AS pending,
-    (SELECT COUNT(*)::bigint FROM email_deliveries WHERE status = 'sending') AS sending,
-    (SELECT COUNT(*)::bigint FROM email_deliveries WHERE status = 'failed_permanent') AS failed_permanent,
-    (SELECT COUNT(*)::bigint FROM email_deliveries WHERE status = 'sent' AND sent_at >= now() - interval '24 hours') AS sent_last_24h,
-    (SELECT MAX(sent_at) FROM email_deliveries WHERE status = 'sent') AS last_sent_at,
-    (SELECT MIN(created_at) FROM email_deliveries WHERE status = 'pending') AS oldest_pending_at,
-    (SELECT COUNT(*)::bigint FROM admin_notifications WHERE email_status = 'pending') AS admin_mail_pending,
-    (SELECT COUNT(*)::bigint FROM admin_notifications WHERE email_status = 'failed_permanent') AS admin_mail_failed
-"#
-        .to_owned(),
+    (SELECT COUNT(*)::bigint FROM email_deliveries WHERE status = $1) AS pending,
+    (SELECT COUNT(*)::bigint FROM email_deliveries WHERE status = $2) AS sending,
+    (SELECT COUNT(*)::bigint FROM email_deliveries WHERE status = $3 AND attempt_count >= $5) AS failed_permanent,
+    (SELECT COUNT(*)::bigint FROM email_deliveries WHERE status = $4 AND sent_at >= now() - interval '24 hours') AS sent_last_24h,
+    (SELECT MAX(sent_at) FROM email_deliveries WHERE status = $4) AS last_sent_at,
+    (SELECT MIN(created_at) FROM email_deliveries WHERE status = $1) AS oldest_pending_at,
+    (SELECT COUNT(*)::bigint FROM admin_notifications WHERE email_status = $1) AS admin_mail_pending,
+    (SELECT COUNT(*)::bigint FROM admin_notifications WHERE email_status = $3 AND email_attempt_count >= $5) AS admin_mail_failed
+"#,
+        [
+            crate::domain::status::DeliveryStatus::Pending.as_str().into(),
+            crate::domain::status::DeliveryStatus::Sending.as_str().into(),
+            crate::domain::status::DeliveryStatus::Failed.as_str().into(),
+            crate::domain::status::DeliveryStatus::Sent.as_str().into(),
+            crate::domain::status::MAX_DELIVERY_ATTEMPTS.into(),
+        ],
     ))
     .one(db)
     .await?

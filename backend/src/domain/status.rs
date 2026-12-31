@@ -1,7 +1,10 @@
-//! 领域强类型枚举：统一约束文章、动态、评论、订阅、投递与通知状态，杜绝魔法字符串。
+//! 领域强类型枚举与状态机规则：统一约束文章、动态、评论、订阅、投递与通知状态，杜绝魔法字符串。
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+
+/// 邮件投递与管理员邮件通知的最大重试次数（达到该值且状态为 `failed` 即视为永久失败）。
+pub const MAX_DELIVERY_ATTEMPTS: i16 = 10;
 
 #[derive(Debug, Error, PartialEq, Eq)]
 #[error("invalid enum value '{value}' for {kind}")]
@@ -57,6 +60,15 @@ impl CommentStatus {
             Self::Hidden => "hidden",
         }
     }
+
+    pub const fn is_visible(self) -> bool {
+        matches!(self, Self::Visible)
+    }
+
+    /// 仅当评论从非可见态审核通过为可见态时，才应触发回复提醒。
+    pub const fn triggers_reply_notification(previous: Self, next: Self) -> bool {
+        !matches!(previous, Self::Visible) && matches!(next, Self::Visible)
+    }
 }
 
 impl TryFrom<&str> for CommentStatus {
@@ -90,6 +102,14 @@ impl SubscriberStatus {
             Self::Active => "active",
             Self::Unsubscribed => "unsubscribed",
         }
+    }
+
+    pub const fn is_active(self) -> bool {
+        matches!(self, Self::Active)
+    }
+
+    pub const fn is_pending(self) -> bool {
+        matches!(self, Self::Pending)
     }
 }
 
@@ -310,6 +330,42 @@ impl DeliveryStatus {
             Self::Uncertain => "uncertain",
         }
     }
+
+    pub const fn is_terminal(self) -> bool {
+        matches!(self, Self::Sent | Self::Cancelled)
+    }
+
+    pub const fn is_permanent_failure(self, attempt_count: i16) -> bool {
+        matches!(self, Self::Failed) && attempt_count >= MAX_DELIVERY_ATTEMPTS
+    }
+
+    pub const fn can_auto_claim(self, attempt_count: i16) -> bool {
+        matches!(self, Self::Pending)
+            || (matches!(self, Self::Failed) && attempt_count < MAX_DELIVERY_ATTEMPTS)
+    }
+
+    pub const fn can_manual_retry(self) -> bool {
+        matches!(self, Self::Failed | Self::Uncertain)
+    }
+}
+
+impl TryFrom<&str> for DeliveryStatus {
+    type Error = InvalidEnumValue;
+
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
+        match value {
+            "pending" => Ok(Self::Pending),
+            "sending" => Ok(Self::Sending),
+            "sent" => Ok(Self::Sent),
+            "failed" => Ok(Self::Failed),
+            "cancelled" => Ok(Self::Cancelled),
+            "uncertain" => Ok(Self::Uncertain),
+            _ => Err(InvalidEnumValue {
+                kind: "DeliveryStatus",
+                value: value.to_owned(),
+            }),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -412,6 +468,33 @@ mod tests {
             Ok(ArticleSort::Popular)
         );
         assert!(ArticleSort::try_from("random").is_err());
+
+        for (status, text) in [
+            (DeliveryStatus::Pending, "pending"),
+            (DeliveryStatus::Sending, "sending"),
+            (DeliveryStatus::Sent, "sent"),
+            (DeliveryStatus::Failed, "failed"),
+            (DeliveryStatus::Cancelled, "cancelled"),
+            (DeliveryStatus::Uncertain, "uncertain"),
+        ] {
+            assert_eq!(status.as_str(), text);
+            assert_eq!(DeliveryStatus::try_from(text), Ok(status));
+        }
+        assert!(DeliveryStatus::try_from("failed_permanent").is_err());
+        assert!(DeliveryStatus::Failed.is_permanent_failure(MAX_DELIVERY_ATTEMPTS));
+        assert!(!DeliveryStatus::Failed.is_permanent_failure(MAX_DELIVERY_ATTEMPTS - 1));
+        assert!(DeliveryStatus::Failed.can_auto_claim(1));
+        assert!(!DeliveryStatus::Failed.can_auto_claim(MAX_DELIVERY_ATTEMPTS));
+        assert!(!DeliveryStatus::Uncertain.can_auto_claim(0));
+        assert!(DeliveryStatus::Uncertain.can_manual_retry());
+        assert!(CommentStatus::triggers_reply_notification(
+            CommentStatus::Pending,
+            CommentStatus::Visible
+        ));
+        assert!(!CommentStatus::triggers_reply_notification(
+            CommentStatus::Visible,
+            CommentStatus::Visible
+        ));
     }
 
     #[test]
