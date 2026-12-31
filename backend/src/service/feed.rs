@@ -40,20 +40,21 @@ pub async fn render_xml(
 
     if matches!(kind, FeedKind::All | FeedKind::Articles) {
         let models = repo::articles::list_published_recent(db, now, Some(FEED_LIMIT)).await?;
-        items.extend(models.into_iter().map(|article| {
+        for article in models {
+            let Some(published_at) = article.published_at else {
+                return Err(AppError::Internal("已发布文章缺少发布时间"));
+            };
             let link = format!("{origin}/articles/{}", article.slug);
-            FeedItem {
+            items.push(FeedItem {
                 title: article.title,
                 link,
                 guid: format!("urn:uuid:{}", article.id),
                 description_html: article
                     .summary
                     .unwrap_or_else(|| markup::render(&excerpt(&article.body_markdown, 500)).html),
-                published_at: article
-                    .published_at
-                    .expect("published article has timestamp"),
-            }
-        }));
+                published_at,
+            });
+        }
     }
 
     if matches!(kind, FeedKind::All | FeedKind::Dynamics) {
@@ -75,26 +76,26 @@ pub async fn render_xml(
                 );
             }
         }
-        items.extend(models.into_iter().map(|dynamic| {
+        for dynamic in models {
+            let Some(published_at) = dynamic.published_at else {
+                return Err(AppError::Internal("已发布动态缺少发布时间"));
+            };
             let link = format!(
                 "{origin}/dynamics/{}",
                 crate::service::dynamics::short_id(dynamic.id)
             );
-            let published_at = dynamic
-                .published_at
-                .expect("published dynamic has timestamp");
             let mut description_html = markup::render(&dynamic.content_markdown).html;
             if let Some(image_html) = first_images.get(&dynamic.id) {
                 description_html.push_str(image_html);
             }
-            FeedItem {
+            items.push(FeedItem {
                 title: format!("动态 · {}", published_at.format("%Y-%m-%d %H:%M")),
                 link,
                 guid: format!("urn:uuid:{}", dynamic.id),
                 description_html,
                 published_at,
-            }
-        }));
+            });
+        }
     }
 
     if matches!(kind, FeedKind::All | FeedKind::AllSeries) {
@@ -144,9 +145,9 @@ pub async fn render_xml(
         }
         let chapters = repo::public_query::list_published_series_chapters(db, model.id).await?;
         for article in chapters {
-            let published_at = article
-                .published_at
-                .expect("published article has timestamp");
+            let Some(published_at) = article.published_at else {
+                return Err(AppError::Internal("已发布文章缺少发布时间"));
+            };
             let title = article.series_title.unwrap_or(article.title);
             items.push(FeedItem {
                 title,

@@ -182,3 +182,94 @@ async fn public_ssr_and_feed_endpoints_round_trip_cleanly_on_valid_data() {
 
     test_db.cleanup().await;
 }
+
+/// 0x11: Even if historical data/migrations corrupt `published_at = NULL` on a published row,
+/// none of the public API, SSR, or RSS/Atom endpoints may panic; they must either skip or return
+/// a controlled error response.
+#[tokio::test]
+#[ignore = "requires YUKILOG_TEST_DATABASE_URL"]
+async fn corrupted_null_published_at_returns_controlled_response_without_panic() {
+    let test_db = TestDb::new().await;
+    let db = test_db.conn();
+    clear_seed_content(db).await;
+
+    let category = seed_category(db, "异常数据分类", "corrupt-cat").await;
+    let series = seed_series(
+        db,
+        "损坏系列",
+        "corrupt-series",
+        Some("用于验证无 panic"),
+        None,
+    )
+    .await;
+
+    db.execute_unprepared(
+        "ALTER TABLE articles DROP CONSTRAINT articles_publish_state_valid; \
+         ALTER TABLE dynamics DROP CONSTRAINT dynamics_publish_state_valid;",
+    )
+    .await
+    .unwrap();
+
+    db.execute(Statement::from_sql_and_values(
+        DatabaseBackend::Postgres,
+        "INSERT INTO articles (category_id, series_id, series_order, title, slug, body_markdown, status, published_at) \
+         VALUES ($1, $2, 1, '损坏文章', 'corrupt-article', '正文', 'published', NULL)",
+        [category.id.into(), series.id.into()],
+    ))
+    .await
+    .unwrap();
+
+    db.execute_unprepared(
+        "INSERT INTO dynamics (content_markdown, status, published_at) \
+         VALUES ('损坏动态', 'published', NULL)",
+    )
+    .await
+    .unwrap();
+
+    let app = TestApp::new(test_db.clone_conn()).await;
+
+    for path in [
+        "/api/public/articles",
+        "/api/public/articles/corrupt-article",
+        "/api/public/dynamics",
+        "/api/public/series",
+        "/api/public/series/corrupt-series",
+        "/api/public/search?q=%E6%8D%9F%E5%9D%8F",
+        "/feed.xml",
+        "/feeds/articles.xml",
+        "/feeds/dynamics.xml",
+        "/feeds/series.xml",
+        "/feeds/series/corrupt-series",
+        "/sitemap.xml",
+    ] {
+        let resp = app.get(path).await;
+        assert!(
+            matches!(
+                resp.status,
+                StatusCode::OK | StatusCode::NOT_FOUND | StatusCode::INTERNAL_SERVER_ERROR
+            ),
+            "unexpected status {} for {path}",
+            resp.status
+        );
+    }
+
+    for path in [
+        "/",
+        "/articles",
+        "/articles/corrupt-article",
+        "/dynamics",
+        "/series/corrupt-series",
+    ] {
+        let resp = app.get_ssr(path).await;
+        assert!(
+            matches!(
+                resp.status,
+                StatusCode::OK | StatusCode::NOT_FOUND | StatusCode::INTERNAL_SERVER_ERROR
+            ),
+            "unexpected SSR status {} for {path}",
+            resp.status
+        );
+    }
+
+    test_db.cleanup().await;
+}

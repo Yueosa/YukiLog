@@ -1,3 +1,5 @@
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used))]
+
 use tracing_subscriber::EnvFilter;
 use yukilog_server::{database, ops::mail};
 

@@ -175,8 +175,11 @@ pub async fn outline(
                 sections: Vec::new(),
             });
         }
-        if let Some(article_id) = row.try_get::<Option<Uuid>>("", "article_id")? {
-            chapters.last_mut().unwrap().sections.push(ChapterSection {
+        if let (Some(article_id), Some(current)) = (
+            row.try_get::<Option<Uuid>>("", "article_id")?,
+            chapters.last_mut(),
+        ) {
+            current.sections.push(ChapterSection {
                 article_id,
                 number: row.try_get("", "section_number")?,
             });

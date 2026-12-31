@@ -63,31 +63,31 @@ pub(super) async fn dynamic_items(
         .collect();
     let optimized_htmls = crate::service::media::optimize_prose_html_batch(db, raw_htmls).await;
 
-    Ok(models
-        .into_iter()
-        .zip(optimized_htmls)
-        .map(|(model, content_html)| {
-            let published_at = model.published_at.expect("published dynamic has timestamp");
-            let assets = media_map.remove(&model.id).unwrap_or_default();
-            let media_urls: Vec<String> = assets
-                .iter()
-                .map(|asset| format!("/media/{}", asset.storage_key))
-                .collect();
-            let media_card_urls: Vec<String> = assets
-                .iter()
-                .map(crate::ops::media::card_or_original)
-                .collect();
-            DynamicItem {
-                id: model.id,
-                short_id: crate::service::dynamics::short_id(model.id),
-                content_html,
-                mood: model.mood,
-                media_urls,
-                media_card_urls,
-                likes: likes.get(&model.id).copied().unwrap_or(0),
-                comment_count: comment_counts.get(&model.id).copied().unwrap_or(0),
-                created_at: published_at.to_rfc3339(),
-            }
-        })
-        .collect())
+    let mut items = Vec::with_capacity(models.len());
+    for (model, content_html) in models.into_iter().zip(optimized_htmls) {
+        let Some(published_at) = model.published_at else {
+            return Err(AppError::Internal("已发布动态缺少发布时间"));
+        };
+        let assets = media_map.remove(&model.id).unwrap_or_default();
+        let media_urls: Vec<String> = assets
+            .iter()
+            .map(|asset| format!("/media/{}", asset.storage_key))
+            .collect();
+        let media_card_urls: Vec<String> = assets
+            .iter()
+            .map(crate::ops::media::card_or_original)
+            .collect();
+        items.push(DynamicItem {
+            id: model.id,
+            short_id: crate::service::dynamics::short_id(model.id),
+            content_html,
+            mood: model.mood,
+            media_urls,
+            media_card_urls,
+            likes: likes.get(&model.id).copied().unwrap_or(0),
+            comment_count: comment_counts.get(&model.id).copied().unwrap_or(0),
+            created_at: published_at.to_rfc3339(),
+        });
+    }
+    Ok(items)
 }

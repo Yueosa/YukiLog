@@ -89,9 +89,9 @@ pub async fn article_detail(
     let article = require(repo::public_query::find_published_article_by_slug(db, slug).await?)?;
     let rendered = markup::render(&article.body_markdown);
     let optimized_html = crate::service::media::optimize_prose_html(db, rendered.html).await;
-    let published_at = article
-        .published_at
-        .expect("published article has timestamp");
+    let Some(published_at) = article.published_at else {
+        return Err(AppError::Internal("已发布文章缺少发布时间"));
+    };
     let (prev, next) =
         repo::public_query::find_adjacent_published_articles(db, published_at).await?;
     let updated_at = article.updated_at.to_rfc3339();
@@ -202,9 +202,9 @@ pub(super) async fn article_item(
         }
     }
     let cover_url = cover_media_url(db, article.cover_media_id).await?;
-    let published_at = article
-        .published_at
-        .expect("published article has timestamp");
+    let Some(published_at) = article.published_at else {
+        return Err(AppError::Internal("已发布文章缺少发布时间"));
+    };
     Ok(ArticleItem {
         id: article.id,
         slug: article.slug,

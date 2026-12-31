@@ -90,7 +90,9 @@ pub fn month_range_bounds(
             end_ym = Some(a);
         }
     }
-    let tz = FixedOffset::east_opt(8 * 3600).expect("valid +08:00 offset");
+    let Some(tz) = FixedOffset::east_opt(8 * 3600) else {
+        return (None, None);
+    };
     let start = start_ym.and_then(|(y, m)| {
         let date = NaiveDate::from_ymd_opt(y, m, 1)?.and_hms_opt(0, 0, 0)?;
         tz.from_local_datetime(&date).single()

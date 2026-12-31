@@ -239,11 +239,10 @@ pub async fn article_detail(
     let rendered = markup::render(&article.body_markdown);
     let optimized_html =
         crate::service::media::optimize_prose_html(&state.database, rendered.html).await;
-    let published = date(
-        article
-            .published_at
-            .expect("published article has timestamp"),
-    );
+    let Some(published_at) = article.published_at else {
+        return Err(AppError::Internal("已发布文章缺少发布时间"));
+    };
+    let published = date(published_at);
     let series_nav = series_nav_html(&state, &article).await?;
     let notes = ordered_notes(&rendered.notes);
     let content = ArticleDetailTemplate {
