@@ -12,6 +12,7 @@ import { html, renderInto } from '../../shared/core/html.js';
 import { formatDate } from '../../shared/core/format.js';
 import { animateStagger } from '../../shared/core/motion.js';
 import { navigateHash } from '../../shared/core/router.js';
+import { confirmModal } from '../../shared/components/confirm-modal.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
 import { adminApi } from '../api/client.js';
@@ -505,8 +506,19 @@ export class YukilogAdminNotifications extends YukilogElement {
     }
 
     for (const btn of scope.querySelectorAll('[data-retry]')) {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         const id = btn.dataset.retry;
+        const item = adminStore.notifications.find((n) => n.id === id);
+        if (item?.email_status === 'uncertain') {
+          const ok = await confirmModal({
+            title: c.retryUncertainTitle,
+            message: c.retryUncertainMsg,
+            confirmText: c.retryUncertainConfirm,
+            cancelText: COMMON_COPY.actions.cancel,
+            tone: 'danger',
+          });
+          if (!ok) return;
+        }
         btn.setAttribute('loading', '');
         void adminStore
           .runQuiet(async () => {
@@ -728,13 +740,17 @@ export class YukilogAdminNotifications extends YukilogElement {
     const s = this.#settingsDraft;
     if (!s) return;
     const c = ADMIN_COPY.notifications;
+    const globalOff = s.mail_enabled === false;
     const enabled = Boolean(s.email_notifications_enabled);
-    const tone = enabled ? 'success' : 'default';
-    const label = enabled ? c.emailEnabledOn : c.emailEnabledOff;
+    const tone = globalOff ? 'warn' : enabled ? 'success' : 'default';
+    const label = globalOff ? c.emailEnabledGlobalOff : enabled ? c.emailEnabledOn : c.emailEnabledOff;
 
     const topBadge = this.$('#mail-state-badge');
     const topText = this.$('#mail-state-text');
-    if (topBadge) topBadge.setAttribute('tone', tone);
+    if (topBadge) {
+      topBadge.setAttribute('tone', tone);
+      topBadge.setAttribute('data-tip', globalOff ? c.emailGlobalOffTip : c.tabSettings);
+    }
     if (topText) topText.textContent = label;
 
     const panelBadge = this.$('#mail-panel-badge');
@@ -743,6 +759,7 @@ export class YukilogAdminNotifications extends YukilogElement {
       panelBadge.textContent = label;
     }
 
+    this.$('#mail-global-off-banner')?.classList.toggle('is-hidden', !globalOff);
     this.$('#mail-fields')?.classList.toggle('is-dimmed', !enabled);
   }
 
@@ -791,7 +808,16 @@ export class YukilogAdminNotifications extends YukilogElement {
     btn?.setAttribute('loading', '');
     try {
       await adminStore.runQuiet(async () => {
-        const updated = await adminApi.putNotificationSettings(this.#settingsDraft);
+        const payload = {
+          notification_email: this.#settingsDraft.notification_email || null,
+          email_notifications_enabled: Boolean(this.#settingsDraft.email_notifications_enabled),
+          notify_on_comments: Boolean(this.#settingsDraft.notify_on_comments),
+          notify_on_friend_links: Boolean(this.#settingsDraft.notify_on_friend_links),
+          notify_on_likes: Boolean(this.#settingsDraft.notify_on_likes),
+          notify_on_system_alerts: this.#settingsDraft.notify_on_system_alerts !== false,
+          notification_frequency: this.#settingsDraft.notification_frequency || 'immediate',
+        };
+        const updated = await adminApi.putNotificationSettings(payload);
         this.#settingsDraft = structuredClone(updated);
         this.#savedSettingsSnapshot = snapshotSettings(this.#settingsDraft);
         adminStore.setNotificationSettings(updated);
@@ -878,6 +904,17 @@ export class YukilogAdminNotifications extends YukilogElement {
           </header>
 
           <div class="mail-body">
+            <div class="mail-global-banner is-hidden" id="mail-global-off-banner" role="status">
+              <span class="mail-global-banner-icon" aria-hidden="true">
+                <yukilog-icon name="bolt" size="15"></yukilog-icon>
+              </span>
+              <p class="mail-global-banner-text">${c.emailGlobalOffBanner}</p>
+              <yukilog-button id="btn-go-mail-center" size="xs" tone="secondary" pill>
+                <span>${c.emailGlobalOffLink}</span>
+                <yukilog-icon name="arrow-up-right" size="12"></yukilog-icon>
+              </yukilog-button>
+            </div>
+
             <div class="mail-master-row">
               <yukilog-toggle label="${c.fieldEnabled}" data-sf="enabled"></yukilog-toggle>
             </div>
@@ -1122,6 +1159,7 @@ export class YukilogAdminNotifications extends YukilogElement {
     );
 
     this.$('#btn-save-settings')?.addEventListener('click', () => void this.#saveSettings(), { signal: this.signal });
+    this.$('#btn-go-mail-center')?.addEventListener('click', () => navigateHash('#/mail'), { signal: this.signal });
   }
 }
 

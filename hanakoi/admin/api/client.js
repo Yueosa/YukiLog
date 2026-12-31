@@ -152,6 +152,54 @@ export const adminApi = Object.freeze({
   retryFailedDispatch: (id) =>
     apiRequest(`/api/admin/dispatches/${id}/retry-failed`, { method: 'POST' }),
 
+  /* 邮件中心（总览、事件触发规则、模板工坊、实时预览、测试发信与统一发件箱） */
+  getMailOverview: () => apiRequest('/api/admin/mail/overview'),
+  updateMailRule: (eventKey, enabled) =>
+    apiRequest(`/api/admin/mail/rules/${encodeURIComponent(eventKey)}`, {
+      method: 'PUT',
+      body: { enabled: Boolean(enabled) },
+    }),
+  listMailTemplates: () => apiRequest('/api/admin/mail/templates'),
+  saveMailTemplate: (key, body) =>
+    apiRequest(`/api/admin/mail/templates/${encodeURIComponent(key)}`, {
+      method: 'PUT',
+      body,
+    }),
+  resetMailTemplate: (key) =>
+    apiRequest(`/api/admin/mail/templates/${encodeURIComponent(key)}/reset`, {
+      method: 'POST',
+    }),
+  previewMailTemplate: (key, body = {}, signal) =>
+    apiRequest(`/api/admin/mail/templates/${encodeURIComponent(key)}/preview`, {
+      method: 'POST',
+      body,
+      signal,
+    }),
+  sendTestMail: (key, body) =>
+    apiRequest(`/api/admin/mail/templates/${encodeURIComponent(key)}/test`, {
+      method: 'POST',
+      body,
+    }),
+  listMailOutbox: (params = {}, signal) => {
+    const sp = new URLSearchParams();
+    if (params.page && Number(params.page) > 1) sp.set('page', String(params.page));
+    if (params.page_size) sp.set('page_size', String(params.page_size));
+    if (params.kind && params.kind !== 'all') sp.set('kind', params.kind);
+    if (params.status && params.status !== 'all') sp.set('status', params.status);
+    if (params.q && String(params.q).trim()) sp.set('q', String(params.q).trim());
+    const qs = sp.toString();
+    return apiRequest(`/api/admin/mail/outbox${qs ? `?${qs}` : ''}`, { signal });
+  },
+  retryMailOutbox: (id, confirmUncertain = false) =>
+    apiRequest(`/api/admin/mail/outbox/${encodeURIComponent(id)}/retry`, {
+      method: 'POST',
+      body: { confirm_uncertain: Boolean(confirmUncertain) },
+    }),
+  cancelMailOutbox: (id) =>
+    apiRequest(`/api/admin/mail/outbox/${encodeURIComponent(id)}/cancel`, {
+      method: 'POST',
+    }),
+
   /* 站点设置（精简版，已移除过时外观机制） */
   getSettings: () => apiRequest('/api/admin/settings'),
   putSettings: (body) => apiRequest('/api/admin/settings', { method: 'PUT', body }),

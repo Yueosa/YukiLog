@@ -22,6 +22,7 @@ import './pages/friends.js';
 import './pages/arcade.js';
 import './pages/notifications.js';
 import './pages/subscriptions.js';
+import './pages/mail.js';
 import './pages/status.js';
 import './pages/settings.js';
 
@@ -51,7 +52,8 @@ const NAV_ITEMS = Object.freeze([
   { key: 'friends', label: ADMIN_COPY.navShort.friends, fullLabel: ADMIN_COPY.nav.friends, href: '#/friends', icon: 'link' },
   { key: 'arcade', label: ADMIN_COPY.navShort.arcade, fullLabel: ADMIN_COPY.nav.arcade, href: '#/arcade', icon: 'gamepad' },
   { key: 'notifications', label: ADMIN_COPY.navShort.notifications, fullLabel: ADMIN_COPY.nav.notifications, href: '#/notifications', icon: 'bell' },
-  { key: 'subscriptions', label: ADMIN_COPY.navShort.subscriptions, fullLabel: ADMIN_COPY.nav.subscriptions, href: '#/subscriptions', icon: 'mail' },
+  { key: 'subscriptions', label: ADMIN_COPY.navShort.subscriptions, fullLabel: ADMIN_COPY.nav.subscriptions, href: '#/subscriptions', icon: 'rss' },
+  { key: 'mail', label: ADMIN_COPY.navShort.mail, fullLabel: ADMIN_COPY.nav.mail, href: '#/mail', icon: 'mail' },
   { key: 'status', label: ADMIN_COPY.navShort.status, fullLabel: ADMIN_COPY.nav.status, href: '#/status', icon: 'activity' },
   { key: 'settings', label: ADMIN_COPY.navShort.settings, fullLabel: ADMIN_COPY.nav.settings, href: '#/settings', icon: 'settings' },
 ]);
@@ -98,6 +100,8 @@ function parseHash(rawHash = location.hash) {
       return { name: 'notifications', tab: params.get('tab') || '', query: queryPart };
     case 'subscriptions':
       return { name: 'subscriptions', tab: params.get('tab') || '', query: queryPart };
+    case 'mail':
+      return { name: 'mail', tab: params.get('tab') || '', query: queryPart };
     case 'status':
       return { name: 'status', query: queryPart };
     case 'settings':
@@ -431,6 +435,7 @@ export class YukilogAdmin extends YukilogElement {
       case 'arcade': return ['yukilog-admin-arcade', null];
       case 'notifications': return ['yukilog-admin-notifications', null];
       case 'subscriptions': return ['yukilog-admin-subscriptions', null];
+      case 'mail': return ['yukilog-admin-mail', null];
       case 'status': return ['yukilog-admin-status', null];
       case 'settings': return ['yukilog-admin-settings', null];
       default: return ['yukilog-admin-dashboard', null];
@@ -471,6 +476,7 @@ export class YukilogAdmin extends YukilogElement {
         this.#route.name === 'arcade' ||
         this.#route.name === 'notifications' ||
         this.#route.name === 'subscriptions' ||
+        this.#route.name === 'mail' ||
         this.#route.name === 'status' ||
         this.#route.name === 'settings' ||
         this.#route.name === 'media';
@@ -742,7 +748,7 @@ export class YukilogAdmin extends YukilogElement {
 
         <div id="mobile-drawer-host"></div>
 
-        <main class="admin-main ${this.#route.name === 'article-edit' || this.#route.name === 'series-edit' || this.#route.name === 'dynamic-edit' ? 'is-editor' : ''} ${this.#route.name === 'articles' || this.#route.name === 'series' || this.#route.name === 'dynamics' || this.#route.name === 'categories' || this.#route.name === 'tags' || this.#route.name === 'comments' || this.#route.name === 'friends' || this.#route.name === 'notifications' || this.#route.name === 'subscriptions' || this.#route.name === 'settings' || this.#route.name === 'media' ? 'is-showcase' : ''}">
+        <main class="admin-main ${this.#route.name === 'article-edit' || this.#route.name === 'series-edit' || this.#route.name === 'dynamic-edit' ? 'is-editor' : ''} ${this.#route.name === 'articles' || this.#route.name === 'series' || this.#route.name === 'dynamics' || this.#route.name === 'categories' || this.#route.name === 'tags' || this.#route.name === 'comments' || this.#route.name === 'friends' || this.#route.name === 'arcade' || this.#route.name === 'notifications' || this.#route.name === 'subscriptions' || this.#route.name === 'mail' || this.#route.name === 'status' || this.#route.name === 'settings' || this.#route.name === 'media' ? 'is-showcase' : ''}">
           <div class="admin-stage" id="admin-stage"></div>
         </main>
       </div>
