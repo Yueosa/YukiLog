@@ -13,6 +13,7 @@ const GAME_LOADERS = Object.freeze({
   '1999': () => import('./games/sakura-1999/sakura-1999.js'),
   '2002': () => import('./games/sakura-2002/sakura-2002.js'),
   '2067': () => import('./games/sakura-2067/sakura-2067.js'),
+  '2077': () => import('./games/sakura-2077/sakura-2077.js'),
 });
 
 export { formatArcadeNumber };

@@ -4,6 +4,7 @@ pub mod sakura_1999;
 pub mod sakura_2002;
 pub mod sakura_2048;
 pub mod sakura_2067;
+pub mod sakura_2077;
 pub mod sakura_2099;
 
 use std::collections::HashMap;
@@ -74,6 +75,7 @@ pub static PLUGINS: &[&dyn ArcadeGamePlugin] = &[
     &sakura_1999::SAKURA_1999_PLUGIN,
     &sakura_2002::SAKURA_2002_PLUGIN,
     &sakura_2067::SAKURA_2067_PLUGIN,
+    &sakura_2077::SAKURA_2077_PLUGIN,
 ];
 
 /// 按游戏 ID 查找已注册插件；未知游戏返回 `404 NotFound`。
@@ -1081,6 +1083,22 @@ mod tests {
         assert_eq!(plugin_2067.score_label(), "步数");
         assert_eq!(plugin_2067.score_unit(), "步");
 
+        let plugin_2077 = find_plugin(sakura_2077::GAME_2077).expect("2077 plugin must be registered");
+        assert_eq!(plugin_2077.id(), "2077");
+        assert_eq!(plugin_2077.name(), "夜樱 2077");
+        assert_eq!(
+            plugin_2077.subtitle(),
+            "小恋与哈基米在星夜里走位割草，捡经验升级、开宝箱合超武"
+        );
+        assert_eq!(plugin_2077.tag(), "幸存者");
+        assert_eq!(plugin_2077.default_variant(), "standard");
+        assert_eq!(plugin_2077.variants(), &["standard", "endless"]);
+        assert_eq!(plugin_2077.variant_label("standard"), "10分钟标准");
+        assert_eq!(plugin_2077.variant_label("endless"), "无尽夜潮");
+        assert_eq!(plugin_2077.variant_label("unknown"), "");
+        assert_eq!(plugin_2077.score_label(), "得分");
+        assert_eq!(plugin_2077.score_unit(), "分");
+
         let err = find_plugin("unknown-game").err().expect("unknown game must fail");
         assert!(matches!(err, ServiceError::NotFound));
     }
@@ -1092,6 +1110,14 @@ mod tests {
         assert_eq!(resolve_query_variant("2048", Some("8x8"), Some(8)).unwrap(), "8x8");
         assert_eq!(resolve_query_variant("2048", None, Some(4)).unwrap(), "4x4");
         assert_eq!(resolve_query_variant("2048", Some("   "), Some(4)).unwrap(), "4x4");
+        assert_eq!(resolve_query_variant("2077", None, None).unwrap(), "standard");
+        assert_eq!(resolve_query_variant("2077", Some("standard"), None).unwrap(), "standard");
+        assert_eq!(resolve_query_variant("2077", Some("endless"), None).unwrap(), "endless");
+
+        assert!(matches!(
+            resolve_query_variant("2077", Some("nightmare"), None),
+            Err(ServiceError::BadRequest("不支持的游戏模式"))
+        ));
 
         assert!(matches!(
             resolve_query_variant("unknown", None, None),
