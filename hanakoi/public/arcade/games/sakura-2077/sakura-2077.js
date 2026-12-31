@@ -1,6 +1,6 @@
 /**
  * 《夜樱 2077》吸血鬼幸存者（小恋 & 哈基米）游戏插件：<yukilog-game-2077>
- * - 支持「10分钟标准」（击败 10:00 终局魔王通关，可提交或无缝切入无尽冲榜）与「无尽夜潮」双模式；
+ * - 支持「6分钟高能」（击败 06:00 终局魔王通关，可提交或无缝切入无尽冲榜）与「无尽夜潮」双模式；
  * - 桌面端 WASD/方向键/鼠标拖拽 + 空格樱闪，移动端浮动触控摇杆 + 右下专属樱闪按钮；
  * - 持久化外壳 + 局部 renderInto，严格零原生 <select>、零 title、零内联静态 style。
  */
@@ -299,6 +299,16 @@ export class YukilogGame2077 extends YukilogElement {
 
     const clockLv = this.$('#hud-lv');
     if (clockLv) clockLv.textContent = `${c.hudLevelPrefix}${snap.level}`;
+
+    const furyPill = this.$('#hud-fury');
+    if (furyPill) {
+      if (snap.furySec > 0) {
+        furyPill.hidden = false;
+        furyPill.textContent = c.hudFuryTag(snap.furySec);
+      } else {
+        furyPill.hidden = true;
+      }
+    }
 
     const hpRatio = Math.max(0, Math.min(100, (snap.hp / Math.max(1, snap.maxHp)) * 100));
     const hpFill = this.$('#hp-fill');
@@ -615,6 +625,7 @@ export class YukilogGame2077 extends YukilogElement {
               <span class="clock-time" id="hud-time">00:00</span>
               <span class="clock-lv" id="hud-lv">${c.hudLevelPrefix}1</span>
             </div>
+            <span class="fury-pill" id="hud-fury" hidden></span>
           </div>
           <div class="hud-right">
             <button type="button" class="hud-icon-btn" id="btn-pause" data-tip="${c.hudPauseTip}" data-tip-pos="bottom" aria-label="${c.hudPauseTip}">II</button>

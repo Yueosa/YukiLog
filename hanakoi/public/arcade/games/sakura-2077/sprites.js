@@ -16,7 +16,15 @@ const LYA_CELL = 256;
 const LYA_FOOT_Y = 244;
 const CAT_CELL = 192;
 const CAT_FOOT_Y = 178;
-const TILE_SIZE = 256;
+const TILE_SIZE = 512;
+const LANDMARK_CELL = 620;
+
+/** 轻量确定性哈希：按世界区块 (gx, gy) 生成稳定地标（零数组分配）。 */
+function hashCell(gx, gy, salt = 0) {
+  let h = (Math.imul(gx, 374761393) + Math.imul(gy, 668265263) + Math.imul(salt, 1442695041)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
 
 /* @palette-exception: character pixel art */
 const SPRITE_ART = Object.freeze({
@@ -52,7 +60,105 @@ function isLoaded(img) {
   return Boolean(img?.complete && img.naturalWidth > 0);
 }
 
-/** 构造离屏星空夜樱庭院地砖（256×256 无缝循环）。 */
+/** Layer 0 远景深空星云与繁星瓦片（512×512 透明底，0.14× 视差缓移）。 */
+function buildStarNebulaTile(pal) {
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = TILE_SIZE;
+  c.height = TILE_SIZE;
+  const g = c.getContext('2d');
+  if (!g) return null;
+
+  // 柔和深空星云团（无锯齿，给整个庭院底层带来空间纵深）
+  const nebulae = [
+    [130, 120, 165, pal.ch.primary, 0.085],
+    [390, 210, 190, pal.ch.secondary, 0.075],
+    [250, 405, 175, pal.ch.accent, 0.08],
+    [450, 440, 140, pal.ch.primary, 0.06],
+  ];
+  for (const [nx, ny, r, ch, a] of nebulae) {
+    const grad = g.createRadialGradient(nx, ny, r * 0.08, nx, ny, r);
+    grad.addColorStop(0, withAlpha(ch, a));
+    grad.addColorStop(0.55, withAlpha(ch, a * 0.42));
+    grad.addColorStop(1, withAlpha(ch, 0));
+    g.fillStyle = grad;
+    g.beginPath();
+    g.arc(nx, ny, r, 0, TAU);
+    g.fill();
+  }
+
+  // 远景繁星与十字微光星
+  for (let i = 0; i < 48; i += 1) {
+    const sx = hashCell(i, 11, 3) * TILE_SIZE;
+    const sy = hashCell(i, 29, 7) * TILE_SIZE;
+    const sr = 0.8 + hashCell(i, 47, 13) * 1.6;
+    const ch = i % 5 === 0 ? pal.ch.secondary : i % 3 === 0 ? pal.ch.highlight : pal.ch.white;
+    const alpha = 0.24 + hashCell(i, 61, 19) * 0.48;
+    g.fillStyle = withAlpha(ch, alpha);
+    g.beginPath();
+    g.arc(sx, sy, sr, 0, TAU);
+    g.fill();
+
+    if (i % 9 === 0) {
+      g.strokeStyle = withAlpha(ch, alpha * 0.6);
+      g.lineWidth = 1;
+      g.beginPath();
+      g.moveTo(sx - 5.5, sy);
+      g.lineTo(sx + 5.5, sy);
+      g.moveTo(sx, sy - 5.5);
+      g.lineTo(sx, sy + 5.5);
+      g.stroke();
+    }
+  }
+  return c;
+}
+
+/** Layer 1 中景浮岚与萤火星点瓦片（512×512 透明底，0.38× 视差飘动）。 */
+function buildMistBokehTile(pal) {
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = TILE_SIZE;
+  c.height = TILE_SIZE;
+  const g = c.getContext('2d');
+  if (!g) return null;
+
+  // 斜向夜岚雾带
+  g.save();
+  g.rotate(-0.22);
+  const wisps = [
+    [60, 140, 210, 46, pal.ch.primary, 0.045],
+    [240, 340, 240, 52, pal.ch.secondary, 0.04],
+    [-40, 410, 190, 42, pal.ch.accent, 0.042],
+  ];
+  for (const [wx, wy, rx, ry, ch, a] of wisps) {
+    const grad = g.createRadialGradient(wx, wy, 6, wx, wy, rx);
+    grad.addColorStop(0, withAlpha(ch, a));
+    grad.addColorStop(1, withAlpha(ch, 0));
+    g.fillStyle = grad;
+    g.beginPath();
+    g.ellipse(wx, wy, rx, ry, 0, 0, TAU);
+    g.fill();
+  }
+  g.restore();
+
+  // 中景柔焦星萤光斑
+  for (let i = 0; i < 16; i += 1) {
+    const bx = hashCell(i, 71, 23) * TILE_SIZE;
+    const by = hashCell(i, 89, 31) * TILE_SIZE;
+    const br = 4 + hashCell(i, 103, 37) * 9;
+    const ch = i % 2 === 0 ? pal.ch.secondary : pal.ch.primary;
+    const grad = g.createRadialGradient(bx, by, 1, bx, by, br);
+    grad.addColorStop(0, withAlpha(ch, 0.16));
+    grad.addColorStop(1, withAlpha(ch, 0));
+    g.fillStyle = grad;
+    g.beginPath();
+    g.arc(bx, by, br, 0, TAU);
+    g.fill();
+  }
+  return c;
+}
+
+/** Layer 2 错落夜樱庭院石板纹理（512×512 半透石板，隐约透出底层星光与夜岚）。 */
 function buildCourtyardTile(pal) {
   if (typeof document === 'undefined') return null;
   const c = document.createElement('canvas');
@@ -61,79 +167,86 @@ function buildCourtyardTile(pal) {
   const g = c.getContext('2d');
   if (!g) return null;
 
-  const baseCh = mixChannels(pal.ch.bgBottom, pal.ch.bgTop, 0.22);
-  g.fillStyle = `rgb(${baseCh[0]}, ${baseCh[1]}, ${baseCh[2]})`;
-  g.fillRect(0, 0, TILE_SIZE, TILE_SIZE);
+  const stoneDark = mixChannels(pal.ch.bgBottom, pal.ch.bgTop, 0.18);
+  const stoneMid = mixChannels(pal.ch.bgBottom, pal.ch.bgTop, 0.34);
+  const stoneTint = mixChannels(stoneMid, pal.ch.accent, 0.12);
 
-  // 柔和星靛石砖格线（64px 子格）
-  g.strokeStyle = withAlpha(pal.ch.primary, 0.065);
-  g.lineWidth = 1;
-  for (let p = 0; p < TILE_SIZE; p += 64) {
-    g.beginPath();
-    g.moveTo(p + 0.5, 0);
-    g.lineTo(p + 0.5, TILE_SIZE);
-    g.moveTo(0, p + 0.5);
-    g.lineTo(TILE_SIZE, p + 0.5);
-    g.stroke();
+  // 错缝砌筑 4×4 大块庭院石板（每块有微弱明暗层次与倒角高光，彻底告别死板方格纸）
+  const rows = 4;
+  const rowH = TILE_SIZE / rows;
+  for (let r = 0; r < rows; r += 1) {
+    const shift = (r % 2) * 64;
+    const cols = 4;
+    const colW = TILE_SIZE / cols;
+    for (let k = -1; k <= cols; k += 1) {
+      const x = k * colW + shift;
+      const y = r * rowH;
+      const toneRoll = hashCell(k + 8, r + 3, 5);
+      const ch = toneRoll < 0.36 ? stoneDark : toneRoll < 0.74 ? stoneMid : stoneTint;
+      const alpha = 0.44 + toneRoll * 0.16;
+
+      g.fillStyle = withAlpha(ch, alpha);
+      g.fillRect(x + 2.5, y + 2.5, colW - 5, rowH - 5);
+
+      // 石板顶边微冷月光倒角
+      g.strokeStyle = withAlpha(pal.ch.primary, 0.07);
+      g.lineWidth = 1;
+      g.beginPath();
+      g.moveTo(x + 3.5, y + 3.5);
+      g.lineTo(x + colW - 3.5, y + 3.5);
+      g.stroke();
+
+      // 偶发细微古石刻纹
+      if (toneRoll > 0.78) {
+        g.strokeStyle = withAlpha(pal.ch.secondary, 0.055);
+        g.strokeRect(x + 12, y + 12, colW - 24, rowH - 24);
+      }
+    }
   }
 
-  // 主庭院石板交点菱形星纹
-  g.fillStyle = withAlpha(pal.ch.primary, 0.12);
-  const corners = [
-    [0, 0], [128, 0], [0, 128], [128, 128],
-    [64, 64], [192, 64], [64, 192], [192, 192],
+  // 主交汇点精雕星菱与细圆环
+  const medallions = [
+    [128, 128],
+    [384, 384],
   ];
-  for (const [cx, cy] of corners) {
+  for (const [cx, cy] of medallions) {
+    g.strokeStyle = withAlpha(pal.ch.primary, 0.11);
+    g.lineWidth = 1.1;
     g.beginPath();
-    g.moveTo(cx, cy - 4);
-    g.lineTo(cx + 4, cy);
-    g.lineTo(cx, cy + 4);
-    g.lineTo(cx - 4, cy);
+    g.arc(cx, cy, 22, 0, TAU);
+    g.stroke();
+    g.fillStyle = withAlpha(pal.ch.primary, 0.13);
+    g.beginPath();
+    g.moveTo(cx, cy - 6);
+    g.lineTo(cx + 6, cy);
+    g.lineTo(cx, cy + 6);
+    g.lineTo(cx - 6, cy);
     g.closePath();
     g.fill();
   }
 
-  // 点缀静谧地面星尘与零星落樱
-  const dots = [
-    [34, 42, 1.3, pal.ch.primary, 0.18],
-    [164, 28, 1.6, pal.ch.secondary, 0.16],
-    [96, 152, 1.2, pal.ch.highlight, 0.18],
-    [214, 118, 1.4, pal.ch.primary, 0.15],
-    [48, 212, 1.5, pal.ch.secondary, 0.18],
-    [186, 226, 1.2, pal.ch.highlight, 0.15],
-    [122, 86, 1.1, pal.ch.white, 0.14],
-  ];
-  for (const [x, y, r, ch, a] of dots) {
-    g.fillStyle = withAlpha(ch, a);
-    g.beginPath();
-    g.arc(x, y, r, 0, TAU);
-    g.fill();
-  }
-
-  // 几片轻落在庭院地砖上的樱花剪影
-  g.save();
-  g.fillStyle = withAlpha(pal.ch.secondary, 0.13);
-  const petals = [
-    [76, 36, 0.6],
-    [206, 174, -0.8],
-    [142, 232, 1.1],
-  ];
-  for (const [px, py, rot] of petals) {
+  // 石缝间零星落樱与星尘
+  for (let i = 0; i < 18; i += 1) {
+    const px = hashCell(i, 17, 41) * TILE_SIZE;
+    const py = hashCell(i, 37, 43) * TILE_SIZE;
+    const rot = hashCell(i, 53, 47) * TAU;
     g.save();
     g.translate(px, py);
     g.rotate(rot);
+    g.fillStyle = withAlpha(i % 3 === 0 ? pal.ch.highlight : pal.ch.secondary, 0.14);
     g.beginPath();
-    g.ellipse(0, 0, 5.2, 2.5, 0, 0, TAU);
+    g.ellipse(0, 0, 4.8, 2.2, 0, 0, TAU);
     g.fill();
     g.restore();
   }
-  g.restore();
 
   return c;
 }
 
 export class SurvivorRenderer2077 {
   #palette = null;
+  #starTile = null;
+  #mistTile = null;
   #tileCanvas = null;
 
   constructor(hostEl = null) {
@@ -143,6 +256,8 @@ export class SurvivorRenderer2077 {
 
   refreshPalette(hostEl = null) {
     this.#palette = readArcadePalette(hostEl);
+    this.#starTile = buildStarNebulaTile(this.#palette);
+    this.#mistTile = buildMistBokehTile(this.#palette);
     this.#tileCanvas = buildCourtyardTile(this.#palette);
   }
 
@@ -166,19 +281,28 @@ export class SurvivorRenderer2077 {
       ctx.translate(sx, sy);
     }
 
-    // 1. 无限星空庭院背景
-    this.#drawBackground(ctx, viewW, viewH, camX, camY, pal);
+    // 1. 四层视差夜樱星空庭院背景（深空星云 + 浮岚萤火 + 半透石板 + 动态夜色氛围）
+    this.#drawBackground(ctx, viewW, viewH, camX, camY, state, pal);
 
     // 世界坐标系变换
     ctx.save();
     ctx.translate(Math.round(halfW - camX), Math.round(halfH - camY));
 
-    // 2. 脚下星火领域 / 极光圣域（最底层地面光环）
+    // 1.5 世界空间确定性庭院地标（石灯笼暖光 / 月映水镜池 / 星轨石刻 / 汀步落樱）
+    this.#drawWorldLandmarks(ctx, camX, camY, halfW, halfH, state.time, pal);
+
+    // 2. 夜樱祭坛法阵 & 脚下星火领域 / 极光圣域
+    if (state.shrine) {
+      this.#drawShrine(ctx, state.shrine, state.shrineTitle, state.time, pal);
+    }
     if (state.emberField) {
       this.#drawEmberField(ctx, state.player, state.emberField, state.time, pal);
     }
 
-    // 3. Boss 冲锋预警线
+    // 3. 蝙蝠墙预警通道 & Boss 冲锋预警线
+    if (state.batWallWarnings?.length > 0) {
+      this.#drawBatWallWarnings(ctx, state.batWallWarnings, state.time, pal);
+    }
     for (const e of state.enemies) {
       if (e.telegraphTimer > 0) {
         this.#drawBossTelegraph(ctx, e, pal);
@@ -189,25 +313,28 @@ export class SurvivorRenderer2077 {
     this.#drawGems(ctx, state.gems, camX, camY, halfW, halfH, state.time, pal);
     this.#drawPickups(ctx, state.pickups, camX, camY, halfW, halfH, state.time, pal);
 
-    // 5. 地面冲击波（爪印波 / 感电环 / 樱吹雪清屏波）
+    // 5. 地面冲击波（爪印波 / 感电环 / 自爆波 / 樱吹雪清屏波）
     this.#drawShockwaves(ctx, state.shockwaves, pal);
 
-    // 6. 敌群渲染
+    // 6. 敌群渲染（含分裂史莱姆 / 自爆预警红圈 / 蝙蝠墙）
     this.#drawEnemies(ctx, state.enemies, camX, camY, halfW, halfH, state.time, pal);
 
-    // 7. 哈基米伙伴 + 小恋残影 + 小恋本体 + 脚下迷你血条
+    // 7. 哈基米伙伴 + 小恋残影 + 小恋本体 + 狂热光环 + 脚下迷你血条
     this.#drawDashGhosts(ctx, state.dashGhosts, state.time, pal);
     this.#drawCatSidekick(ctx, state.cat, state.time);
     this.#drawOverclockCats(ctx, state.overclockCats, state.time, pal);
-    this.#drawLya(ctx, state.player, state.time, pal);
+    this.#drawLya(ctx, state.player, state.time, pal, state.furyActive);
 
     // 8. 护身星环 / 永夜星轮
     if (state.starRingOrbs.length > 0) {
       this.#drawStarRing(ctx, state.player, state.starRingOrbs, state.starRingEvolved, state.time, pal);
     }
 
-    // 9. 飞刃、月华斩弧、落雷星柱与敌方暗影弹幕
+    // 9. 飞刃、回旋月轮、落雷星柱与敌方暗影弹幕
     this.#drawProjectiles(ctx, state.projectiles, pal);
+    if (state.boomerangs?.length > 0) {
+      this.#drawBoomerangs(ctx, state.boomerangs, pal);
+    }
     this.#drawEnemyBullets(ctx, state.enemyBullets, pal);
     this.#drawSlashes(ctx, state.slashes, pal);
     this.#drawBolts(ctx, state.bolts, pal);
@@ -218,11 +345,14 @@ export class SurvivorRenderer2077 {
 
     ctx.restore();
 
-    // 11. 屏幕前景飘落夜樱花瓣
-    this.#drawAmbientPetals(ctx, state.petals, viewW, viewH, pal);
+    // 11. 前景纵深飘落夜樱花瓣 + 血月/狂热风丝
+    this.#drawAmbientPetals(ctx, state.petals, viewW, viewH, camX, camY, state, pal);
 
-    // 12. 屏外金色宝箱方向指示器
+    // 12. 屏外金色宝箱 & 夜樱祭坛方向指示器
     this.#drawChestBeacons(ctx, state.pickups, camX, camY, viewW, viewH, state.time, pal, state.chestLabel);
+    if (state.shrine) {
+      this.#drawShrineBeacon(ctx, state.shrine, camX, camY, viewW, viewH, state.time, pal, state.shrineLabel);
+    }
 
     // 13. Boss 顶部血条（画在画布上方留出 XP 条空间）
     if (state.activeBoss) {
@@ -246,33 +376,311 @@ export class SurvivorRenderer2077 {
     ctx.restore();
   }
 
-  #drawBackground(ctx, viewW, viewH, camX, camY, pal) {
-    if (this.#tileCanvas) {
-      const offX = -(((camX % TILE_SIZE) + TILE_SIZE) % TILE_SIZE);
-      const offY = -(((camY % TILE_SIZE) + TILE_SIZE) % TILE_SIZE);
-      for (let x = offX; x < viewW; x += TILE_SIZE) {
-        for (let y = offY; y < viewH; y += TILE_SIZE) {
-          ctx.drawImage(this.#tileCanvas, Math.floor(x), Math.floor(y));
-        }
+  #tileParallax(ctx, tile, viewW, viewH, ox, oy) {
+    if (!tile) return;
+    const startX = -(((ox % TILE_SIZE) + TILE_SIZE) % TILE_SIZE);
+    const startY = -(((oy % TILE_SIZE) + TILE_SIZE) % TILE_SIZE);
+    for (let x = startX; x < viewW; x += TILE_SIZE) {
+      for (let y = startY; y < viewH; y += TILE_SIZE) {
+        ctx.drawImage(tile, Math.floor(x), Math.floor(y));
       }
-    } else {
-      ctx.fillStyle = pal.bgBottom;
-      ctx.fillRect(0, 0, viewW, viewH);
     }
+  }
 
-    // 四角微暗渐晕聚焦主角与战况
+  #drawBackground(ctx, viewW, viewH, camX, camY, state, pal) {
+    const phase = Math.min(1, state.nightPhase || 0);
+    const blood = Math.min(1, state.bloodMoon || 0);
+
+    // Layer 0a: 深空底色（随对局进程从清冷星靛渐变到绯樱血月夜色）
+    const deepBase = mixChannels(pal.ch.bgBottom, pal.ch.accent, phase * 0.14);
+    const topCh = mixChannels(pal.ch.bgTop, pal.ch.secondaryStrong, blood * 0.24 + phase * 0.08);
+    const bgGrad = ctx.createLinearGradient(0, 0, 0, viewH);
+    bgGrad.addColorStop(0, `rgb(${topCh[0]}, ${topCh[1]}, ${topCh[2]})`);
+    bgGrad.addColorStop(1, `rgb(${deepBase[0]}, ${deepBase[1]}, ${deepBase[2]})`);
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, viewW, viewH);
+
+    // Layer 0b: 0.14× 远景星云繁星（走动时呈现真实深空视差）
+    this.#tileParallax(ctx, this.#starTile, viewW, viewH, camX * 0.14 + state.time * 2.2, camY * 0.14);
+
+    // Layer 1: 0.38× 中景浮岚与萤火星点
+    this.#tileParallax(ctx, this.#mistTile, viewW, viewH, camX * 0.38 - state.time * 6, camY * 0.38 + state.time * 2);
+
+    // Layer 2: 1.0× 半透夜樱庭院石板（石缝微透底层星海）
+    this.#tileParallax(ctx, this.#tileCanvas, viewW, viewH, camX, camY);
+
+    // 四角动态渐晕（血月狂潮 / Boss 在场 / 祭坛狂热时渲染鲜明氛围边缘）
+    const edgeCh = blood > 0.05 || state.activeBoss
+      ? mixChannels(pal.ch.bgBottom, pal.ch.danger, 0.32 * Math.max(blood, state.activeBoss ? 0.65 : 0))
+      : state.furyActive
+        ? mixChannels(pal.ch.bgBottom, pal.ch.warn, 0.24)
+        : pal.ch.bgBottom;
     const vignette = ctx.createRadialGradient(
       viewW * 0.5,
       viewH * 0.5,
-      Math.min(viewW, viewH) * 0.28,
+      Math.min(viewW, viewH) * 0.26,
       viewW * 0.5,
       viewH * 0.5,
-      Math.hypot(viewW, viewH) * 0.62,
+      Math.hypot(viewW, viewH) * 0.64,
     );
     vignette.addColorStop(0, 'rgba(0, 0, 0, 0)');
-    vignette.addColorStop(1, withAlpha(pal.ch.bgBottom, 0.52));
+    vignette.addColorStop(1, withAlpha(edgeCh, 0.56));
     ctx.fillStyle = vignette;
     ctx.fillRect(0, 0, viewW, viewH);
+  }
+
+  /** 世界空间确定性庭院地标：石灯笼暖光池 / 月映水镜池 / 星轨石刻 / 汀步落樱，跑图时有真实景深与地标感。 */
+  #drawWorldLandmarks(ctx, camX, camY, halfW, halfH, time, pal) {
+    const pad = 160;
+    const minGx = Math.floor((camX - halfW - pad) / LANDMARK_CELL);
+    const maxGx = Math.floor((camX + halfW + pad) / LANDMARK_CELL);
+    const minGy = Math.floor((camY - halfH - pad) / LANDMARK_CELL);
+    const maxGy = Math.floor((camY + halfH + pad) / LANDMARK_CELL);
+
+    for (let gx = minGx; gx <= maxGx; gx += 1) {
+      for (let gy = minGy; gy <= maxGy; gy += 1) {
+        // 出生点正中心保持清爽开阔
+        if (gx === 0 && gy === 0) continue;
+        const ox = (0.2 + hashCell(gx, gy, 1) * 0.6) * LANDMARK_CELL;
+        const oy = (0.2 + hashCell(gx, gy, 2) * 0.6) * LANDMARK_CELL;
+        const x = gx * LANDMARK_CELL + ox;
+        const y = gy * LANDMARK_CELL + oy;
+        const kind = Math.floor(hashCell(gx, gy, 3) * 4);
+
+        if (kind === 0) {
+          // 1. 夜庭石灯笼 + 微微摇曳的暖金灯影
+          const flicker = 0.94 + Math.sin(time * 4.2 + gx * 1.7 + gy) * 0.06;
+          const glowR = 88 * flicker;
+          const grad = ctx.createRadialGradient(x, y, 6, x, y, glowR);
+          grad.addColorStop(0, withAlpha(pal.ch.highlight, 0.24));
+          grad.addColorStop(0.5, withAlpha(pal.ch.warn, 0.11));
+          grad.addColorStop(1, withAlpha(pal.ch.warn, 0));
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(x, y, glowR, 0, TAU);
+          ctx.fill();
+
+          // 石灯笼俯视底座与顶盖
+          ctx.fillStyle = withAlpha(pal.ch.bgBottom, 0.55);
+          ctx.beginPath();
+          ctx.ellipse(x + 3, y + 6, 17, 11, 0, 0, TAU);
+          ctx.fill();
+          ctx.fillStyle = withAlpha(pal.ch.ink, 0.72);
+          ctx.strokeStyle = withAlpha(pal.ch.primary, 0.32);
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.roundRect(x - 11, y - 11, 22, 22, 5);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = withAlpha(pal.ch.highlight, 0.85 * flicker);
+          ctx.beginPath();
+          ctx.arc(x, y, 4.5, 0, TAU);
+          ctx.fill();
+        } else if (kind === 1) {
+          // 2. 月映夜樱水镜池（深蓝水盘 + 涟漪 + 倒影月牙 + 浮樱）
+          const rx = 68;
+          const ry = 46;
+          ctx.fillStyle = withAlpha(pal.ch.bgBottom, 0.56);
+          ctx.beginPath();
+          ctx.ellipse(x, y, rx + 5, ry + 5, 0.12, 0, TAU);
+          ctx.fill();
+
+          const waterGrad = ctx.createRadialGradient(x - 12, y - 8, 8, x, y, rx);
+          waterGrad.addColorStop(0, withAlpha(pal.ch.primary, 0.24));
+          waterGrad.addColorStop(0.7, withAlpha(pal.ch.bgTop, 0.62));
+          waterGrad.addColorStop(1, withAlpha(pal.ch.bgBottom, 0.76));
+          ctx.fillStyle = waterGrad;
+          ctx.beginPath();
+          ctx.ellipse(x, y, rx, ry, 0.12, 0, TAU);
+          ctx.fill();
+          ctx.strokeStyle = withAlpha(pal.ch.primary, 0.24);
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+
+          // 水中微光月影与扩散涟漪
+          const ripple = ((time * 0.32 + hashCell(gx, gy, 9)) % 1);
+          ctx.strokeStyle = withAlpha(pal.ch.white, (1 - ripple) * 0.22);
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.ellipse(x + 6, y - 4, 10 + ripple * 34, 6 + ripple * 22, 0.12, 0, TAU);
+          ctx.stroke();
+
+          ctx.fillStyle = withAlpha(pal.ch.highlight, 0.26);
+          ctx.beginPath();
+          ctx.arc(x - 16, y - 6, 11, 0, TAU);
+          ctx.fill();
+          ctx.fillStyle = withAlpha(pal.ch.bgTop, 0.7);
+          ctx.beginPath();
+          ctx.arc(x - 11, y - 9, 9.5, 0, TAU);
+          ctx.fill();
+
+          for (let p = 0; p < 4; p += 1) {
+            const pa = p * 1.6 + time * 0.22;
+            ctx.fillStyle = withAlpha(pal.ch.secondary, 0.42);
+            ctx.beginPath();
+            ctx.ellipse(x + Math.cos(pa) * 32, y + Math.sin(pa) * 18, 4.5, 2.2, pa, 0, TAU);
+            ctx.fill();
+          }
+        } else if (kind === 2) {
+          // 3. 古庭星轨罗盘石刻
+          const r = 64;
+          ctx.save();
+          ctx.translate(x, y);
+          ctx.strokeStyle = withAlpha(pal.ch.primary, 0.16);
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.arc(0, 0, r, 0, TAU);
+          ctx.stroke();
+          ctx.setLineDash([7, 9]);
+          ctx.beginPath();
+          ctx.arc(0, 0, r * 0.68, 0, TAU);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          for (let k = 0; k < 4; k += 1) {
+            const a = (k * Math.PI) / 2;
+            ctx.beginPath();
+            ctx.moveTo(Math.cos(a) * (r * 0.28), Math.sin(a) * (r * 0.28));
+            ctx.lineTo(Math.cos(a) * (r * 0.92), Math.sin(a) * (r * 0.92));
+            ctx.stroke();
+          }
+          ctx.fillStyle = withAlpha(pal.ch.secondary, 0.18);
+          ctx.beginPath();
+          ctx.arc(0, 0, 7, 0, TAU);
+          ctx.fill();
+          ctx.restore();
+        } else {
+          // 4. 曲线汀步石径 + 绯樱落瓣簇
+          for (let s = 0; s < 5; s += 1) {
+            const sx = x + (s - 2) * 34;
+            const sy = y + Math.sin(s * 1.1 + gx) * 20;
+            ctx.fillStyle = withAlpha(pal.ch.primary, 0.12);
+            ctx.strokeStyle = withAlpha(pal.ch.white, 0.1);
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.ellipse(sx, sy, 15, 11, s * 0.2, 0, TAU);
+            ctx.fill();
+            ctx.stroke();
+          }
+          for (let p = 0; p < 9; p += 1) {
+            const pa = hashCell(gx + p, gy, 15) * TAU;
+            const pr = 18 + hashCell(gx, gy + p, 16) * 58;
+            ctx.save();
+            ctx.translate(x + Math.cos(pa) * pr, y + Math.sin(pa) * pr);
+            ctx.rotate(pa);
+            ctx.fillStyle = withAlpha(pal.ch.secondary, 0.24);
+            ctx.beginPath();
+            ctx.ellipse(0, 0, 5.2, 2.5, 0, 0, TAU);
+            ctx.fill();
+            ctx.restore();
+          }
+        }
+      }
+    }
+  }
+
+  /** 夜樱祭坛守阵目标法阵（圈内坚守 3.4 秒触发伏击与高额赐福）。 */
+  #drawShrine(ctx, s, title, time, pal) {
+    const ch = s.kind === 'fury'
+      ? pal.ch.highlight
+      : s.kind === 'blessing'
+        ? pal.ch.primary
+        : pal.ch.secondary;
+    const pulse = 1 + Math.sin(time * (s.inside ? 7.5 : 3.5)) * 0.035;
+    const r = s.radius * pulse;
+
+    // 祭坛底光晕
+    const grad = ctx.createRadialGradient(s.x, s.y, r * 0.15, s.x, s.y, r * 1.15);
+    grad.addColorStop(0, withAlpha(ch, s.inside ? 0.26 : 0.14));
+    grad.addColorStop(0.75, withAlpha(ch, s.inside ? 0.16 : 0.08));
+    grad.addColorStop(1, withAlpha(ch, 0));
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, r * 1.15, 0, TAU);
+    ctx.fill();
+
+    // 外围旋转虚线阵环
+    ctx.save();
+    ctx.translate(s.x, s.y);
+    ctx.rotate(time * (s.inside ? 1.1 : 0.4));
+    ctx.strokeStyle = withAlpha(ch, s.inside ? 0.85 : 0.52);
+    ctx.lineWidth = s.inside ? 2.6 : 1.8;
+    ctx.setLineDash([14, 10]);
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, TAU);
+    ctx.stroke();
+    ctx.restore();
+
+    // 坚守进度弧（0% -> 100% 亮金填充）
+    if (s.progress > 0.005) {
+      ctx.save();
+      ctx.strokeStyle = withAlpha(pal.ch.highlight, 0.95);
+      ctx.lineWidth = 5.5;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, r - 4, -Math.PI * 0.5, -Math.PI * 0.5 + TAU * s.progress);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 中心小鸟居浮印
+    const floatY = s.y - 4 + Math.sin(time * 4) * 3;
+    ctx.save();
+    ctx.strokeStyle = `rgb(${ch[0]}, ${ch[1]}, ${ch[2]})`;
+    ctx.lineWidth = 2.6;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(s.x - 16, floatY - 10);
+    ctx.lineTo(s.x + 16, floatY - 10);
+    ctx.moveTo(s.x - 12, floatY - 4);
+    ctx.lineTo(s.x + 12, floatY - 4);
+    ctx.moveTo(s.x - 8, floatY - 10);
+    ctx.lineTo(s.x - 9, floatY + 12);
+    ctx.moveTo(s.x + 8, floatY - 10);
+    ctx.lineTo(s.x + 9, floatY + 12);
+    ctx.stroke();
+
+    // 赐福标签 + 进度百分比
+    const pct = Math.round(s.progress * 100);
+    const label = s.inside || pct > 0 ? `${title} ${pct}%` : title;
+    ctx.font = `700 11.5px ${pal.fontSans}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = withAlpha(pal.ch.bgBottom, 0.78);
+    ctx.beginPath();
+    ctx.roundRect(s.x - 42, s.y + 20, 84, 19, 9);
+    ctx.fill();
+    ctx.fillStyle = `rgb(${ch[0]}, ${ch[1]}, ${ch[2]})`;
+    ctx.fillText(label, s.x, s.y + 29.5);
+    ctx.restore();
+  }
+
+  /** 高速夜翼蝠穿屏墙 0.92s 预警通道。 */
+  #drawBatWallWarnings(ctx, warnings, time, pal) {
+    for (let i = 0; i < warnings.length; i += 1) {
+      const w = warnings[i];
+      const flash = 0.45 + Math.abs(Math.sin(time * 16)) * 0.45;
+      ctx.save();
+      ctx.fillStyle = withAlpha(pal.ch.danger, 0.08 * flash);
+      ctx.strokeStyle = withAlpha(pal.ch.secondary, 0.58 * flash);
+      ctx.lineWidth = 2;
+      ctx.setLineDash([14, 10]);
+      if (w.horizontal) {
+        const left = w.cx - w.halfW;
+        const width = w.halfW * 2;
+        const top = w.cy - w.bandHalf;
+        const height = w.bandHalf * 2;
+        ctx.fillRect(left, top, width, height);
+        ctx.strokeRect(left, top, width, height);
+      } else {
+        const left = w.cx - w.bandHalf;
+        const width = w.bandHalf * 2;
+        const top = w.cy - w.halfH;
+        const height = w.halfH * 2;
+        ctx.fillRect(left, top, width, height);
+        ctx.strokeRect(left, top, width, height);
+      }
+      ctx.restore();
+    }
   }
 
   #drawEmberField(ctx, player, field, time, pal) {
@@ -480,7 +888,9 @@ export class SurvivorRenderer2077 {
           ? pal.ch.accent
           : w.tone === 'warn'
             ? pal.ch.highlight
-            : pal.ch.secondary;
+            : w.tone === 'danger'
+              ? pal.ch.danger
+              : pal.ch.secondary;
 
       ctx.save();
       ctx.strokeStyle = withAlpha(ch, alpha);
@@ -521,6 +931,27 @@ export class SurvivorRenderer2077 {
       const hit = e.hitFlash > 0;
       const wobble = Math.sin(time * 7 + e.phase) * 0.08;
 
+      // 星蚀自爆怪原地锁定预警红圈（先画在怪物脚下，一目了然逼走位）
+      if (e.kind === 'bomber' && e.arming) {
+        const prog = 1 - Math.max(0, e.armTimer / Math.max(0.01, e.armDur));
+        ctx.save();
+        ctx.fillStyle = withAlpha(pal.ch.danger, 0.12 + prog * 0.2);
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, e.blastR, 0, TAU);
+        ctx.fill();
+        ctx.fillStyle = withAlpha(pal.ch.danger, 0.16 + prog * 0.24);
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, e.blastR * prog, 0, TAU);
+        ctx.fill();
+        ctx.strokeStyle = withAlpha(pal.ch.danger, 0.72 + prog * 0.28);
+        ctx.lineWidth = 2.2;
+        ctx.setLineDash([8, 6]);
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, e.blastR, 0, TAU);
+        ctx.stroke();
+        ctx.restore();
+      }
+
       // 脚下影子
       ctx.fillStyle = SPRITE_ART.shadow;
       ctx.beginPath();
@@ -548,8 +979,15 @@ export class SurvivorRenderer2077 {
       const sy = 1 - wobble;
       ctx.scale(e.vx < -8 ? -sx : sx, sy);
 
-      if (e.kind === 'slime') {
-        const bodyCh = hit ? pal.ch.white : e.isElite ? pal.ch.warn : mixChannels(pal.ch.accent, pal.ch.bgTop, 0.35);
+      if (e.kind === 'slime' || e.kind === 'mini_slime') {
+        const isMini = e.kind === 'mini_slime';
+        const bodyCh = hit
+          ? pal.ch.white
+          : e.isElite
+            ? pal.ch.warn
+            : isMini
+              ? mixChannels(pal.ch.primary, pal.ch.accent, 0.42)
+              : mixChannels(pal.ch.accent, pal.ch.bgTop, 0.35);
         ctx.fillStyle = `rgb(${bodyCh[0]}, ${bodyCh[1]}, ${bodyCh[2]})`;
         ctx.beginPath();
         ctx.arc(0, 2, r, Math.PI, 0, false);
@@ -557,19 +995,80 @@ export class SurvivorRenderer2077 {
         ctx.quadraticCurveTo(-r, r * 0.85, -r, 2);
         ctx.closePath();
         ctx.fill();
-        ctx.strokeStyle = withAlpha(pal.ch.primary, 0.52);
+        ctx.strokeStyle = withAlpha(isMini ? pal.ch.highlight : pal.ch.primary, 0.56);
         ctx.lineWidth = 1.5;
         ctx.stroke();
 
         // 萌系星光眼
         ctx.fillStyle = SPRITE_ART.slimeEye;
         ctx.beginPath();
-        ctx.arc(r * 0.25, 0, Math.max(2, r * 0.14), 0, TAU);
-        ctx.arc(-r * 0.18, 0, Math.max(2, r * 0.14), 0, TAU);
+        ctx.arc(r * 0.25, 0, Math.max(1.8, r * 0.14), 0, TAU);
+        ctx.arc(-r * 0.18, 0, Math.max(1.8, r * 0.14), 0, TAU);
         ctx.fill();
-      } else if (e.kind === 'bat') {
-        const flap = Math.sin(time * 16 + e.phase) * r * 0.48;
-        const bodyCh = hit ? pal.ch.white : mixChannels(pal.ch.secondaryStrong, pal.ch.accent, 0.48);
+      } else if (e.kind === 'splitter') {
+        // 分裂史莱姆：半透青紫果冻体 + 双核心闪动（直观预告死后一分二）
+        const bodyCh = hit ? pal.ch.white : mixChannels(pal.ch.primary, pal.ch.secondaryStrong, 0.48);
+        ctx.fillStyle = withAlpha(bodyCh, 0.86);
+        ctx.beginPath();
+        ctx.arc(0, 1, r, Math.PI, 0, false);
+        ctx.quadraticCurveTo(r * 1.08, r * 0.86, 0, r * 0.84);
+        ctx.quadraticCurveTo(-r * 1.08, r * 0.86, -r, 1);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = pal.highlight;
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+
+        // 双胞胎亮核
+        const sep = r * 0.34 + Math.sin(time * 9 + e.phase) * 1.6;
+        ctx.fillStyle = pal.primary;
+        ctx.beginPath();
+        ctx.arc(-sep, 1, r * 0.26, 0, TAU);
+        ctx.arc(sep, 1, r * 0.26, 0, TAU);
+        ctx.fill();
+        ctx.fillStyle = pal.white;
+        ctx.beginPath();
+        ctx.arc(-sep, 0, r * 0.11, 0, TAU);
+        ctx.arc(sep, 0, r * 0.11, 0, TAU);
+        ctx.fill();
+      } else if (e.kind === 'bomber') {
+        // 星蚀自爆怪：暗红尖刺星核，锁定引爆时高频膨胀闪烁
+        const pulse = e.arming ? 1 + Math.sin(time * 28) * 0.16 : 1 + Math.sin(time * 7 + e.phase) * 0.06;
+        const bodyCh = hit || (e.arming && Math.floor(time * 18) % 2 === 0)
+          ? pal.ch.highlight
+          : mixChannels(pal.ch.danger, pal.ch.bgTop, 0.22);
+        ctx.fillStyle = `rgb(${bodyCh[0]}, ${bodyCh[1]}, ${bodyCh[2]})`;
+        ctx.beginPath();
+        for (let k = 0; k < 12; k += 1) {
+          const a = (k * Math.PI) / 6 + time * (e.arming ? 3.2 : 0.9);
+          const rad = (k % 2 === 0 ? r * 1.15 : r * 0.68) * pulse;
+          const px = Math.cos(a) * rad;
+          const py = Math.sin(a) * rad;
+          if (k === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = pal.highlight;
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+
+        ctx.fillStyle = pal.bgBottom;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.32, 0, TAU);
+        ctx.fill();
+        ctx.fillStyle = pal.danger;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.18, 0, TAU);
+        ctx.fill();
+      } else if (e.kind === 'bat' || e.kind === 'wall_bat') {
+        const isWall = e.kind === 'wall_bat';
+        const flap = Math.sin(time * (isWall ? 22 : 16) + e.phase) * r * 0.48;
+        const bodyCh = hit
+          ? pal.ch.white
+          : isWall
+            ? mixChannels(pal.ch.danger, pal.ch.secondaryStrong, 0.5)
+            : mixChannels(pal.ch.secondaryStrong, pal.ch.accent, 0.48);
         ctx.fillStyle = `rgb(${bodyCh[0]}, ${bodyCh[1]}, ${bodyCh[2]})`;
         ctx.beginPath();
         ctx.moveTo(0, -r * 0.4);
@@ -579,8 +1078,13 @@ export class SurvivorRenderer2077 {
         ctx.quadraticCurveTo(-r * 0.8, -r * 0.9 - flap, 0, -r * 0.4);
         ctx.closePath();
         ctx.fill();
+        if (isWall) {
+          ctx.strokeStyle = withAlpha(pal.ch.highlight, 0.72);
+          ctx.lineWidth = 1.3;
+          ctx.stroke();
+        }
 
-        ctx.fillStyle = SPRITE_ART.batEye;
+        ctx.fillStyle = isWall ? pal.highlight : SPRITE_ART.batEye;
         ctx.beginPath();
         ctx.arc(r * 0.22, -1, 2.2, 0, TAU);
         ctx.arc(-r * 0.22, -1, 2.2, 0, TAU);
@@ -732,7 +1236,7 @@ export class SurvivorRenderer2077 {
     }
   }
 
-  #drawLya(ctx, player, time, pal) {
+  #drawLya(ctx, player, time, pal, furyActive = false) {
     const drawSize = 70;
     const footFrac = LYA_FOOT_Y / LYA_CELL;
     const footY = player.y + 20;
@@ -742,6 +1246,19 @@ export class SurvivorRenderer2077 {
     ctx.beginPath();
     ctx.ellipse(player.x, footY, 18, 6, 0, 0, TAU);
     ctx.fill();
+
+    // 祭坛绯樱狂热护体光环
+    if (furyActive) {
+      const pulse = 1 + Math.sin(time * 9) * 0.08;
+      ctx.save();
+      ctx.strokeStyle = withAlpha(pal.ch.highlight, 0.72);
+      ctx.lineWidth = 2.4;
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      ctx.arc(player.x, player.y + 2, 34 * pulse, 0, TAU);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     // 樱闪冲刺护体光环
     if (player.dashTimer > 0) {
@@ -979,6 +1496,71 @@ export class SurvivorRenderer2077 {
     }
   }
 
+  /** 回旋月轮 / 【朔月断空】旋转月牙镰 + 柔光轨带。 */
+  #drawBoomerangs(ctx, boomerangs, pal) {
+    for (let i = 0; i < boomerangs.length; i += 1) {
+      const b = boomerangs[i];
+      const evolved = b.evolved;
+      const bodyCh = evolved ? pal.ch.secondaryStrong : pal.ch.highlight;
+      const rimCh = evolved ? pal.ch.highlight : pal.ch.primary;
+
+      // 飞行光轨拖尾
+      if (b.trail && b.trail.length > 1) {
+        ctx.save();
+        ctx.lineCap = 'round';
+        for (let k = 1; k < b.trail.length; k += 1) {
+          const frac = k / b.trail.length;
+          ctx.strokeStyle = withAlpha(bodyCh, frac * (evolved ? 0.42 : 0.3));
+          ctx.lineWidth = b.radius * 0.55 * frac;
+          ctx.beginPath();
+          ctx.moveTo(b.trail[k - 1].x, b.trail[k - 1].y);
+          ctx.lineTo(b.trail[k].x, b.trail[k].y);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      ctx.save();
+      ctx.translate(b.x, b.y);
+      ctx.rotate(b.spin);
+
+      // 悬停锯切或回程暴击时的外圈旋光
+      if (b.phase === 'hover' || b.phase === 'return') {
+        ctx.strokeStyle = withAlpha(rimCh, b.phase === 'hover' ? 0.55 : 0.4);
+        ctx.lineWidth = evolved ? 4 : 2.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, b.radius * 1.06, 0, TAU);
+        ctx.stroke();
+      }
+
+      // 双弯月回旋镰本体（对称双刃，旋转时视觉辨识度极强）
+      for (const flip of [0, Math.PI]) {
+        ctx.save();
+        ctx.rotate(flip);
+        ctx.fillStyle = `rgb(${bodyCh[0]}, ${bodyCh[1]}, ${bodyCh[2]})`;
+        ctx.beginPath();
+        ctx.arc(0, 0, b.radius, -1.05, 1.05, false);
+        ctx.arc(-b.radius * 0.32, 0, b.radius * 0.78, 0.92, -0.92, true);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.strokeStyle = withAlpha(pal.ch.white, 0.9);
+        ctx.lineWidth = evolved ? 2.4 : 1.7;
+        ctx.beginPath();
+        ctx.arc(0, 0, b.radius * 0.96, -0.95, 0.95, false);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 中心星芒核
+      ctx.fillStyle = pal.white;
+      ctx.beginPath();
+      ctx.arc(0, 0, Math.max(3.5, b.radius * 0.18), 0, TAU);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
   #drawSlashes(ctx, slashes, pal) {
     for (let i = 0; i < slashes.length; i += 1) {
       const s = slashes[i];
@@ -1079,19 +1661,93 @@ export class SurvivorRenderer2077 {
     ctx.restore();
   }
 
-  #drawAmbientPetals(ctx, petals, viewW, viewH, pal) {
+  #drawAmbientPetals(ctx, petals, viewW, viewH, camX, camY, state, pal) {
+    const pxShift = camX * 0.18;
+    const pyShift = camY * 0.18;
+    const w = viewW + 40;
+    const h = viewH + 40;
     ctx.save();
     for (let i = 0; i < petals.length; i += 1) {
       const p = petals[i];
+      const depth = i % 3 === 0 ? 1.35 : 0.85;
+      const sx = ((((p.x - pxShift * depth) % w) + w) % w) - 20;
+      const sy = ((((p.y - pyShift * depth) % h) + h) % h) - 20;
       ctx.save();
-      ctx.translate(p.x % (viewW + 40), p.y % (viewH + 40));
+      ctx.translate(sx, sy);
       ctx.rotate(p.rot);
-      ctx.fillStyle = withAlpha(pal.ch.secondary, p.alpha);
+      ctx.fillStyle = withAlpha(
+        state.bloodMoon > 0.3 && i % 4 === 0 ? pal.ch.danger : pal.ch.secondary,
+        p.alpha * (depth > 1 ? 1.1 : 0.85),
+      );
       ctx.beginPath();
-      ctx.ellipse(0, 0, p.size, p.size * 0.46, 0, 0, TAU);
+      ctx.ellipse(0, 0, p.size * depth, p.size * 0.46 * depth, 0, 0, TAU);
       ctx.fill();
       ctx.restore();
     }
+
+    // 血月狂潮或狂热态时增添斜向夜风丝增强动势
+    if (state.bloodMoon > 0.25 || state.furyActive) {
+      const streakAlpha = state.furyActive ? 0.16 : state.bloodMoon * 0.14;
+      const streakCh = state.furyActive ? pal.ch.highlight : pal.ch.secondary;
+      ctx.strokeStyle = withAlpha(streakCh, streakAlpha);
+      ctx.lineWidth = 1.4;
+      for (let i = 0; i < 8; i += 1) {
+        const rx = (((state.time * 420 + i * 213) % (viewW + 180)) - 90);
+        const ry = ((i * 117 + state.time * 65) % viewH);
+        ctx.beginPath();
+        ctx.moveTo(rx, ry);
+        ctx.lineTo(rx - 72, ry + 18);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  /** 屏外夜樱祭坛方向标（与金色宝箱区分，粉蓝菱形箭头引导玩家主动奔赴目标）。 */
+  #drawShrineBeacon(ctx, shrine, camX, camY, viewW, viewH, time, pal, label) {
+    const halfW = viewW * 0.5;
+    const halfH = viewH * 0.5;
+    const dx = shrine.x - camX;
+    const dy = shrine.y - camY;
+    if (Math.abs(dx) < halfW - 36 && Math.abs(dy) < halfH - 36) return;
+
+    const margin = 42;
+    const angle = Math.atan2(dy, dx);
+    const scale = Math.min(
+      (halfW - margin) / Math.max(1, Math.abs(Math.cos(angle))),
+      (halfH - margin - 26) / Math.max(1, Math.abs(Math.sin(angle))),
+    );
+    const bx = halfW + Math.cos(angle) * scale;
+    const by = halfH + Math.sin(angle) * scale;
+    const pulse = 1 + Math.sin(time * 6.2) * 0.1;
+    const ch = shrine.kind === 'fury' ? pal.ch.highlight : shrine.kind === 'blessing' ? pal.ch.primary : pal.ch.secondary;
+
+    ctx.save();
+    ctx.translate(bx, by);
+    ctx.fillStyle = withAlpha(ch, 0.92);
+    ctx.beginPath();
+    ctx.arc(0, 0, 16 * pulse, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = pal.white;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.save();
+    ctx.rotate(angle);
+    ctx.fillStyle = pal.white;
+    ctx.beginPath();
+    ctx.moveTo(22, 0);
+    ctx.lineTo(14, -5);
+    ctx.lineTo(14, 5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    ctx.fillStyle = pal.bgBottom;
+    ctx.font = `700 10px ${pal.fontSans}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label || '祭坛', 0, 0.5);
     ctx.restore();
   }
 

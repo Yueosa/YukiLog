@@ -124,7 +124,7 @@ impl ArcadeGamePlugin for Sakura2077Plugin {
 
     fn variant_label(&self, variant: &str) -> &'static str {
         match variant {
-            "standard" => "10分钟标准",
+            "standard" => "6分钟高能",
             "endless" => "无尽夜潮",
             _ => "",
         }

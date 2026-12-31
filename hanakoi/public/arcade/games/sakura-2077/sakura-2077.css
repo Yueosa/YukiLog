@@ -184,6 +184,22 @@
   color: var(--yk-color-hero-accent-glow);
 }
 
+.fury-pill {
+  font-family: var(--yk-font-mono);
+  font-size: var(--yk-text-2xs);
+  font-weight: 700;
+  padding: var(--yk-space-0-5) var(--yk-space-2-5);
+  border-radius: var(--yk-radius-pill);
+  border: 1px solid color-mix(in srgb, var(--yk-color-highlight) 72%, var(--yk-color-warn));
+  background: color-mix(in srgb, var(--yk-color-warn) 32%, var(--yk-color-night-bottom));
+  color: var(--yk-color-highlight);
+  box-shadow: var(--yk-game-glow-warn);
+}
+
+.fury-pill[hidden] {
+  display: none;
+}
+
 .hud-right {
   display: flex;
   align-items: center;

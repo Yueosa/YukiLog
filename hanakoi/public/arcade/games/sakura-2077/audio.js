@@ -131,12 +131,22 @@ export class SynthAudio2077 {
         break;
       case 'moon_slash':
         if (!this.#canPlay('slash', 120)) return;
+        // 回旋月轮呼啸破风双音
         this.#tone({
           type: 'triangle',
-          freqStart: evolved ? 420 : 340,
-          freqEnd: evolved ? 130 : 115,
-          duration: 0.13,
-          gain: evolved ? 0.045 : 0.036,
+          freqStart: evolved ? 540 : 460,
+          freqEnd: evolved ? 220 : 190,
+          duration: 0.11,
+          gain: evolved ? 0.044 : 0.034,
+          delay: 0,
+        });
+        this.#tone({
+          type: 'sine',
+          freqStart: evolved ? 340 : 280,
+          freqEnd: evolved ? 660 : 540,
+          duration: 0.12,
+          gain: evolved ? 0.026 : 0.02,
+          delay: 0.06,
         });
         break;
       case 'ember_field':
@@ -228,6 +238,44 @@ export class SynthAudio2077 {
         delay: idx * 0.075,
       });
     });
+  }
+
+  playShrinePulse() {
+    if (!this.#canPlay('shrinePulse', 320)) return;
+    this.#tone({ type: 'sine', freqStart: 440, freqEnd: 659.25, duration: 0.22, gain: 0.04 });
+    this.#tone({ type: 'triangle', freqStart: 329.63, freqEnd: 440, duration: 0.24, gain: 0.03, delay: 0.05 });
+  }
+
+  playShrineComplete() {
+    if (!this.#canPlay('shrineDone', 360)) return;
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.51];
+    notes.forEach((f, idx) => {
+      this.#tone({
+        type: idx % 2 === 0 ? 'triangle' : 'sine',
+        freqStart: f,
+        freqEnd: f * 1.015,
+        duration: idx === notes.length - 1 ? 0.34 : 0.13,
+        gain: 0.048,
+        delay: idx * 0.055,
+      });
+    });
+  }
+
+  playBomberWarn() {
+    if (!this.#canPlay('bomberWarn', 260)) return;
+    this.#tone({ type: 'square', freqStart: 580, freqEnd: 880, duration: 0.07, gain: 0.022 });
+  }
+
+  playBomberExplode() {
+    if (!this.#canPlay('bomberBoom', 160)) return;
+    this.#tone({ type: 'sawtooth', freqStart: 165, freqEnd: 46, duration: 0.24, gain: 0.062 });
+    this.#tone({ type: 'triangle', freqStart: 320, freqEnd: 78, duration: 0.18, gain: 0.042, delay: 0.02 });
+  }
+
+  playBatWall() {
+    if (!this.#canPlay('batWall', 500)) return;
+    this.#tone({ type: 'sawtooth', freqStart: 780, freqEnd: 310, duration: 0.22, gain: 0.035 });
+    this.#tone({ type: 'triangle', freqStart: 520, freqEnd: 240, duration: 0.26, gain: 0.03, delay: 0.09 });
   }
 
   destroy() {

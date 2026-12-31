@@ -1,7 +1,7 @@
 /**
- * 《夜樱 2077》纯原生 60fps 吸血鬼幸存者核心模拟引擎（Spatial Hash Grid + 6武器6超武 + 10分钟/无尽刷怪导演）。
- * - 零逐帧 GC 尖峰，空间哈希 O(N) 碰撞与软分离，200+ 同屏敌人稳定 60fps；
- * - 经验宝石超过 180 颗自动合并为高阶紫/金宝石防卡顿；
+ * 《夜樱 2077》纯原生 60fps 吸血鬼幸存者核心模拟引擎（Spatial Hash Grid + 6武器6超武 + 6分钟高能/无尽刷怪导演）。
+ * - 零逐帧 GC 尖峰，空间哈希 O(N) 碰撞与软分离，220+ 同屏敌人稳定 60fps；
+ * - 支持回旋月轮（去程/悬停锯切/回程折返）、夜樱祭坛守阵伏击、蝙蝠穿屏墙、分裂史莱姆与星蚀自爆怪；
  * - 支持键盘 WASD/方向键、鼠标按住拖拽、移动端浮动虚拟摇杆与樱闪冲刺。
  */
 
@@ -22,15 +22,16 @@ import { SurvivorRenderer2077 } from './sprites.js';
 
 const TAU = Math.PI * 2;
 const CELL_SIZE = 96;
-const MAX_ENEMIES = 195;
+const MAX_ENEMIES = 220;
 const MAX_GEMS = 180;
-const MAX_PARTICLES = 180;
-const MAX_FLOATERS = 48;
-const BASE_MOVE_SPEED = 206;
-const BASE_DASH_CD = 2.8;
+const MAX_PARTICLES = 190;
+const MAX_FLOATERS = 52;
+const BASE_MOVE_SPEED = 208;
+const BASE_DASH_CD = 2.75;
 const DASH_DURATION = 0.21;
 const DASH_INVULN = 0.38;
-const STANDARD_BOSS_TIME = 600; // 10:00
+const STANDARD_BOSS_TIME = 360; // 06:00 高能终局
+const BLOOD_MOON_TIME = 255; // 04:15 绯樱血月狂潮
 
 function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
@@ -45,9 +46,9 @@ export function formatClock(sec) {
 
 export function xpRequiredForLevel(level) {
   const lv = Math.max(1, Math.floor(level || 1));
-  if (lv <= 10) return Math.round(6 + lv * 5);
-  if (lv <= 25) return Math.round(56 + (lv - 10) * 11);
-  return Math.round(221 + (lv - 25) * 18);
+  if (lv <= 8) return Math.round(5 + lv * 4);
+  if (lv <= 20) return Math.round(37 + (lv - 8) * 8.5);
+  return Math.round(139 + (lv - 20) * 14);
 }
 
 /** 轻量空间哈希网格：每帧 O(N) 重建，加速索敌、命中判定与软分离。 */
@@ -208,13 +209,19 @@ export class Sakura2077Engine {
 
   // 实体池
   #nextId = 1;
+  #shrineKindIndex = 0;
+  #moonHealCd = 0;
   enemies = [];
   projectiles = [];
+  boomerangs = [];
   enemyBullets = [];
   slashes = [];
   bolts = [];
   shockwaves = [];
   dashGhosts = [];
+  batWallWarnings = [];
+  shrine = null;
+  furyTimer = 0;
   gems = [];
   pickups = [];
   particles = [];
@@ -236,13 +243,15 @@ export class Sakura2077Engine {
     auroraPulse: 0,
   };
 
-  // 刷怪导演状态
+  // 刷怪导演状态（6 分钟高能结构）
   #director = {
     spawnAccum: 0,
-    pickupAccum: 26,
-    nextEliteTime: 105,
-    nextBossTime: 300,
-    nextRingTime: 105,
+    pickupAccum: 24,
+    nextEliteTime: 65,
+    nextBossTime: 180,
+    nextRingTime: 135,
+    nextBatWallTime: 50,
+    nextShrineTime: 75,
     finalBossSpawned: false,
     endlessBossCount: 0,
     milestonesFired: new Set(),
@@ -368,7 +377,7 @@ export class Sakura2077Engine {
       this.player.dashDy = Math.sin(this.player.moveAngle);
     }
 
-    const mods = computePlayerMods(this.passives);
+    const mods = computePlayerMods(this.passives, this.furyTimer > 0);
     this.player.dashMaxCd = BASE_DASH_CD * mods.dashCdMult;
     this.player.dashCd = this.player.dashMaxCd;
     this.player.dashTimer = DASH_DURATION;
@@ -457,15 +466,16 @@ export class Sakura2077Engine {
     this.#emitUiTick();
   }
 
-  /** 通关 10:00 标准模式后一键切入无尽夜潮继续冲榜！ */
+  /** 通关 06:00 高能模式后一键切入无尽夜潮继续冲榜！ */
   continueEndlessFromVictory() {
     if (this.phase !== 'victory') return;
     this.variant = 'endless';
     this.phase = 'playing';
     this.player.hp = Math.min(this.player.maxHp, this.player.hp + 45);
     this.player.invulnTimer = 2.0;
-    this.#director.nextBossTime = Math.floor(this.elapsedSec / 300) * 300 + 300;
-    this.#director.nextEliteTime = this.elapsedSec + 55;
+    this.#director.nextBossTime = Math.floor(this.elapsedSec / 180) * 180 + 180;
+    this.#director.nextEliteTime = this.elapsedSec + 45;
+    this.#director.nextShrineTime = this.elapsedSec + 40;
     this.#callbacks.onBanner?.(ARCADE_2077_COPY.banners.switchedEndless);
     this.#callbacks.onCheckpoint?.(this.exportSnapshot());
     this.#emitHubState();
@@ -626,13 +636,16 @@ export class Sakura2077Engine {
     this.player.invulnTimer = 2.0;
 
     this.#resetDirector();
-    this.#director.nextBossTime = Math.max(this.elapsedSec + 20, Number(slot.nextBossTime || 300));
-    this.#director.nextEliteTime = Math.max(this.elapsedSec + 18, Number(slot.nextEliteTime || 105));
-    this.#director.nextRingTime = this.elapsedSec + 45;
-    if (this.elapsedSec >= 45) this.#director.milestonesFired.add('bats');
-    if (this.elapsedSec >= 105) this.#director.milestonesFired.add('ringAndElite');
-    if (this.elapsedSec >= 180) this.#director.milestonesFired.add('heavyAndArcher');
-    if (this.elapsedSec >= 420) this.#director.milestonesFired.add('horde');
+    this.#director.nextBossTime = Math.max(this.elapsedSec + 20, Number(slot.nextBossTime || 180));
+    this.#director.nextEliteTime = Math.max(this.elapsedSec + 18, Number(slot.nextEliteTime || 65));
+    this.#director.nextRingTime = this.elapsedSec + 40;
+    this.#director.nextBatWallTime = this.elapsedSec + 28;
+    this.#director.nextShrineTime = this.elapsedSec + 32;
+    if (this.elapsedSec >= 30) this.#director.milestonesFired.add('bats');
+    if (this.elapsedSec >= 65) this.#director.milestonesFired.add('ringAndElite');
+    if (this.elapsedSec >= 95) this.#director.milestonesFired.add('splittersAndBombers');
+    if (this.elapsedSec >= 120) this.#director.milestonesFired.add('heavyAndArcher');
+    if (this.elapsedSec >= BLOOD_MOON_TIME) this.#director.milestonesFired.add('horde');
     if (this.cleared) this.#director.finalBossSpawned = true;
 
     this.#resetWeaponTimers();
@@ -657,11 +670,16 @@ export class Sakura2077Engine {
   #clearEntities() {
     this.enemies.length = 0;
     this.projectiles.length = 0;
+    this.boomerangs.length = 0;
     this.enemyBullets.length = 0;
     this.slashes.length = 0;
     this.bolts.length = 0;
     this.shockwaves.length = 0;
     this.dashGhosts.length = 0;
+    this.batWallWarnings.length = 0;
+    this.shrine = null;
+    this.furyTimer = 0;
+    this.#moonHealCd = 0;
     this.gems.length = 0;
     this.pickups.length = 0;
     this.particles.length = 0;
@@ -703,10 +721,12 @@ export class Sakura2077Engine {
 
   #resetDirector() {
     this.#director.spawnAccum = 0;
-    this.#director.pickupAccum = 28;
-    this.#director.nextEliteTime = 105; // 1:45
-    this.#director.nextBossTime = 300; // 5:00
-    this.#director.nextRingTime = 105; // 1:45
+    this.#director.pickupAccum = 24;
+    this.#director.nextEliteTime = 65; // 1:05
+    this.#director.nextBossTime = 180; // 3:00 中 Boss
+    this.#director.nextRingTime = 135; // 2:15
+    this.#director.nextBatWallTime = 50; // 0:50 首次蝙蝠墙
+    this.#director.nextShrineTime = 75; // 1:15 首座夜樱祭坛
     this.#director.finalBossSpawned = false;
     this.#director.endlessBossCount = 0;
     this.#director.milestonesFired.clear();
@@ -782,7 +802,9 @@ export class Sakura2077Engine {
   }
 
   #stepSimulation(dt) {
-    const mods = computePlayerMods(this.passives);
+    if (this.furyTimer > 0) this.furyTimer = Math.max(0, this.furyTimer - dt);
+    if (this.#moonHealCd > 0) this.#moonHealCd = Math.max(0, this.#moonHealCd - dt);
+    const mods = computePlayerMods(this.passives, this.furyTimer > 0);
     this.elapsedSec += dt;
 
     // 存活时间每秒 +5 分（自然平滑累加）
@@ -799,16 +821,19 @@ export class Sakura2077Engine {
     // 2. 重建空间哈希网格
     this.#rebuildGrid();
 
-    // 3. 刷怪导演与事件波次
+    // 3. 刷怪导演、蝙蝠穿屏墙与夜樱祭坛
     this.#stepDirector(dt);
+    this.#stepBatWallWarnings(dt);
+    this.#stepShrine(dt);
 
     // 4. 全部 6 种武器 / 超武自动开火与判定
     this.#stepWeapons(dt, mods);
 
-    // 5. 弹幕、哈基米扑击、特效与粒子
+    // 5. 弹幕、回旋月轮、哈基米扑击、特效与粒子
     this.#stepProjectiles(dt);
+    this.#stepBoomerangs(dt);
     this.#stepCatSidekick(dt, mods);
-    this.#stepOverclockCats(dt, mods);
+    this.#stepOverclockCats(dt);
     this.#stepEnemyBullets(dt);
     this.#stepVfx(dt);
 
@@ -915,39 +940,60 @@ export class Sakura2077Engine {
     const d = this.#director;
     const c = ARCADE_2077_COPY;
 
-    // 里程碑横幅提示
-    if (t >= 45 && !d.milestonesFired.has('bats')) {
+    // 6 分钟高能结构里程碑（每分钟都有新威胁与新节奏）
+    if (t >= 30 && !d.milestonesFired.has('bats')) {
       d.milestonesFired.add('bats');
       this.#callbacks.onBanner?.(c.banners.bats);
-      this.#spawnBatFlock(12);
+      this.#spawnBatFlock(14);
     }
-    if (t >= 105 && !d.milestonesFired.has('ringAndElite')) {
+    if (t >= 65 && !d.milestonesFired.has('ringAndElite')) {
       d.milestonesFired.add('ringAndElite');
       this.#callbacks.onBanner?.(c.banners.ringAndElite);
     }
-    if (t >= 180 && !d.milestonesFired.has('heavyAndArcher')) {
+    if (t >= 95 && !d.milestonesFired.has('splittersAndBombers')) {
+      d.milestonesFired.add('splittersAndBombers');
+      this.#callbacks.onBanner?.(c.banners.splittersAndBombers);
+      for (let i = 0; i < 3; i += 1) this.#spawnEdgeEnemy('splitter');
+      for (let i = 0; i < 2; i += 1) this.#spawnEdgeEnemy('bomber');
+    }
+    if (t >= 120 && !d.milestonesFired.has('heavyAndArcher')) {
       d.milestonesFired.add('heavyAndArcher');
       this.#callbacks.onBanner?.(c.banners.heavyAndArcher);
     }
-    if (t >= 420 && !d.milestonesFired.has('horde')) {
+    if (t >= BLOOD_MOON_TIME && !d.milestonesFired.has('horde')) {
       d.milestonesFired.add('horde');
       this.#callbacks.onBanner?.(c.banners.horde);
+      this.screenFlash = 0.55;
+      this.screenFlashKind = 'hurt';
+      this.#addShake(0.28, 5);
     }
 
-    // 1:45 起周期触发 360° 暗影包围环
+    // 0:50 起周期触发高速夜翼蝠穿屏墙（需找缺口走位或樱闪穿过）
+    if (t >= d.nextBatWallTime) {
+      d.nextBatWallTime = t + (t >= BLOOD_MOON_TIME ? 46 : 64);
+      this.#queueBatWall();
+    }
+
+    // 1:15 起周期刷新「夜樱祭坛」地图目标点（守阵 3.4s 触发伏击换高额赐福）
+    if (t >= d.nextShrineTime && !this.shrine) {
+      d.nextShrineTime = t + 66;
+      this.#spawnShrine();
+    }
+
+    // 2:15 起周期触发 360° 暗影包围环
     if (t >= d.nextRingTime) {
-      d.nextRingTime = t + (t >= 420 ? 78 : 115);
-      this.#spawnEncirclementRing(t >= 420 ? 30 : 22);
+      d.nextRingTime = t + (t >= BLOOD_MOON_TIME ? 58 : 76);
+      this.#spawnEncirclementRing(t >= BLOOD_MOON_TIME ? 34 : 24);
     }
 
-    // 精英怪（保底掉落金色宝箱）
+    // 精英怪（保底掉落金色宝箱，6 分钟内约 4~5 只确保能合出 2~3 把超武）
     if (t >= d.nextEliteTime) {
-      d.nextEliteTime = t + (t >= 420 ? 72 : 95);
-      const kind = t >= 180 && Math.random() < 0.55 ? 'armored' : 'slime';
+      d.nextEliteTime = t + (t >= BLOOD_MOON_TIME ? 48 : 62);
+      const kind = t >= 120 && Math.random() < 0.55 ? 'armored' : t >= 95 && Math.random() < 0.35 ? 'splitter' : 'slime';
       this.#spawnEdgeEnemy(kind, { isElite: true });
     }
 
-    // 5:00 中盘 Boss 与 10:00 终局 Boss（无尽每 5 分钟刷新强力 Boss）
+    // 03:00 中盘 Boss 与 06:00 终局 Boss（无尽每 3 分钟刷新更强 Boss）
     if (this.variant === 'standard') {
       if (t >= d.nextBossTime && d.nextBossTime < STANDARD_BOSS_TIME) {
         d.nextBossTime = STANDARD_BOSS_TIME + 9999;
@@ -960,27 +1006,28 @@ export class Sakura2077Engine {
         this.#callbacks.onBanner?.(c.banners.finalBoss);
       }
     } else if (t >= d.nextBossTime) {
-      d.nextBossTime += 300;
+      d.nextBossTime += 180;
       d.endlessBossCount += 1;
       const isLord = d.endlessBossCount % 2 === 0;
       const name = isLord ? c.bossNames.nightLord : c.bossNames.hunter;
-      const tier = 1 + (d.endlessBossCount - 1) * 0.55;
+      const tier = 1 + (d.endlessBossCount - 1) * 0.6;
       this.#spawnBoss(isLord ? 'boss_lord' : 'boss_hunter', name, tier);
       this.#callbacks.onBanner?.(c.banners.endlessBoss(d.endlessBossCount, name));
     }
 
-    // 持续涌出的普通夜潮敌群
+    // 持续高压夜潮（配合祭坛收益拉高整体密度与压力）
     const minutes = t / 60;
-    let targetPop = 22 + minutes * 14;
-    if (t >= 420) targetPop = Math.min(MAX_ENEMIES - 12, 118 + (minutes - 7) * 18);
-    const spawnInterval = t >= 420 ? 0.16 : t >= 180 ? 0.28 : t >= 45 ? 0.42 : 0.62;
+    let targetPop = 28 + minutes * 24;
+    if (t >= BLOOD_MOON_TIME) targetPop = Math.min(MAX_ENEMIES - 8, 138 + (minutes - 4.25) * 32);
+    const spawnInterval =
+      t >= BLOOD_MOON_TIME ? 0.12 : t >= 180 ? 0.17 : t >= 95 ? 0.24 : t >= 30 ? 0.34 : 0.48;
 
     d.spawnAccum += dt;
     while (d.spawnAccum >= spawnInterval) {
       d.spawnAccum -= spawnInterval;
       if (this.enemies.length >= Math.min(MAX_ENEMIES, targetPop)) break;
 
-      const batch = t >= 420 ? 3 : t >= 180 ? 2 : 1;
+      const batch = t >= BLOOD_MOON_TIME ? 3 : t >= 120 ? 2 : 1;
       for (let b = 0; b < batch; b += 1) {
         if (this.enemies.length >= MAX_ENEMIES) break;
         const kind = this.#pickEnemyKind(t);
@@ -988,13 +1035,13 @@ export class Sakura2077Engine {
       }
     }
 
-    // 定期在视野外不远处刷出地面补给品（樱花大福 / 全图磁铁 / 樱吹雪炸弹）
+    // 定期刷出少量地面补给品
     d.pickupAccum -= dt;
     if (d.pickupAccum <= 0) {
-      d.pickupAccum = 42 + Math.random() * 18;
+      d.pickupAccum = 44 + Math.random() * 18;
       if (this.pickups.length < 10) {
         const roll = Math.random();
-        const kind = roll < 0.45 ? 'daifuku' : roll < 0.78 ? 'magnet' : 'sakura_bomb';
+        const kind = roll < 0.48 ? 'daifuku' : roll < 0.80 ? 'magnet' : 'sakura_bomb';
         const a = Math.random() * TAU;
         const dist = 280 + Math.random() * 160;
         this.pickups.push({
@@ -1008,18 +1055,241 @@ export class Sakura2077Engine {
 
   #pickEnemyKind(t) {
     const r = Math.random();
-    if (t < 45) return 'slime';
-    if (t < 180) return r < 0.52 ? 'slime' : 'bat';
-    if (t < 420) {
-      if (r < 0.34) return 'slime';
-      if (r < 0.62) return 'bat';
-      if (r < 0.84) return 'armored';
+    if (t < 30) return 'slime';
+    if (t < 95) return r < 0.56 ? 'slime' : 'bat';
+    if (t < 120) {
+      if (r < 0.38) return 'slime';
+      if (r < 0.66) return 'bat';
+      if (r < 0.88) return 'splitter';
+      return 'bomber';
+    }
+    if (t < BLOOD_MOON_TIME) {
+      if (r < 0.24) return 'slime';
+      if (r < 0.44) return 'bat';
+      if (r < 0.62) return 'splitter';
+      if (r < 0.74) return 'bomber';
+      if (r < 0.88) return 'armored';
       return 'shooter';
     }
-    if (r < 0.30) return 'slime';
-    if (r < 0.58) return 'bat';
-    if (r < 0.82) return 'armored';
+    // 4:15+ 血月狂潮：全兵种混编 + 更高自爆/分裂比例
+    if (r < 0.16) return 'slime';
+    if (r < 0.34) return 'bat';
+    if (r < 0.54) return 'splitter';
+    if (r < 0.70) return 'bomber';
+    if (r < 0.85) return 'armored';
     return 'shooter';
+  }
+
+  /** 触发高速夜翼蝠穿屏墙（先在屏幕绘制 0.92s 预警通道，随后整排飞越）。 */
+  #queueBatWall() {
+    const horizontal = Math.random() < 0.62;
+    const dir = Math.random() < 0.5 ? 1 : -1;
+    const halfW = this.#width * 0.5 + 58;
+    const halfH = this.#height * 0.5 + 58;
+    const count = this.elapsedSec >= BLOOD_MOON_TIME ? 16 : 12;
+    const offset = (Math.random() - 0.5) * (horizontal ? this.#height * 0.42 : this.#width * 0.42);
+    const bandHalf = horizontal ? Math.min(185, this.#height * 0.28) : Math.min(220, this.#width * 0.28);
+
+    this.batWallWarnings.push({
+      horizontal,
+      dir,
+      cx: this.player.x + (horizontal ? 0 : offset),
+      cy: this.player.y + (horizontal ? offset : 0),
+      halfW,
+      halfH,
+      bandHalf,
+      count,
+      timer: 0.92,
+      maxTimer: 0.92,
+    });
+    this.#audio?.playBatWall();
+    this.#callbacks.onBanner?.(ARCADE_2077_COPY.banners.batWall);
+  }
+
+  #stepBatWallWarnings(dt) {
+    for (let i = this.batWallWarnings.length - 1; i >= 0; i -= 1) {
+      const w = this.batWallWarnings[i];
+      w.timer -= dt;
+      if (w.timer <= 0) {
+        this.batWallWarnings.splice(i, 1);
+        this.#spawnBatWallLine(w);
+      }
+    }
+  }
+
+  #spawnBatWallLine(w) {
+    const speed = this.elapsedSec >= BLOOD_MOON_TIME ? 278 : 246;
+    const gapIdx = Math.floor(Math.random() * Math.max(1, w.count - 3)) + 1;
+    for (let i = 0; i < w.count; i += 1) {
+      // 预留自然穿行缺口，给玩家有判定的走位空间
+      if (i === gapIdx) continue;
+      if (this.enemies.length >= MAX_ENEMIES + 18) break;
+      const frac = w.count > 1 ? (i / (w.count - 1)) * 2 - 1 : 0;
+      const x = w.horizontal ? w.cx - w.dir * (w.halfW + 18) : w.cx + frac * w.bandHalf;
+      const y = w.horizontal ? w.cy + frac * w.bandHalf : w.cy - w.dir * (w.halfH + 18);
+      const e = this.#spawnEnemy('wall_bat', x, y);
+      if (e) {
+        e.wallVx = w.horizontal ? w.dir * speed : 0;
+        e.wallVy = w.horizontal ? 0 : w.dir * speed;
+        e.wallLife = 4.6;
+      }
+    }
+  }
+
+  /** 刷新一座夜樱祭坛目标点（站在圈内坚守 3.4 秒触发伏击并夺取赐福）。 */
+  #spawnShrine() {
+    const kinds = ['fury', 'blessing', 'nova'];
+    const kind = kinds[this.#shrineKindIndex % kinds.length];
+    this.#shrineKindIndex += 1;
+    const a = Math.random() * TAU;
+    const dist = 360 + Math.random() * 115;
+    this.shrine = {
+      x: this.player.x + Math.cos(a) * dist,
+      y: this.player.y + Math.sin(a) * dist,
+      radius: 92,
+      kind,
+      progress: 0,
+      holdDur: 3.4,
+      life: 55,
+      maxLife: 55,
+      ambushStage: 0,
+      inside: false,
+    };
+    this.#audio?.playShrinePulse();
+    this.#callbacks.onBanner?.(ARCADE_2077_COPY.banners.shrineSpawn);
+  }
+
+  #stepShrine(dt) {
+    const s = this.shrine;
+    if (!s) return;
+
+    const dx = this.player.x - s.x;
+    const dy = this.player.y - s.y;
+    const inside = dx * dx + dy * dy <= s.radius * s.radius;
+    s.inside = inside;
+
+    if (inside) {
+      s.progress = Math.min(1, s.progress + dt / s.holdDur);
+      // 入阵立刻惊动伏击怪群，50% 时再来一波高压突袭（高收益配高承压）
+      if (s.ambushStage === 0) {
+        s.ambushStage = 1;
+        this.#spawnShrineAmbush(s, 11);
+        this.#audio?.playShrinePulse();
+        this.#callbacks.onBanner?.(ARCADE_2077_COPY.banners.shrineAmbush);
+      } else if (s.ambushStage === 1 && s.progress >= 0.5) {
+        s.ambushStage = 2;
+        this.#spawnShrineAmbush(s, 9);
+      }
+
+      if (s.progress >= 1) {
+        this.#claimShrine(s);
+        this.shrine = null;
+      }
+      return;
+    }
+
+    if (s.progress > 0) {
+      s.progress = Math.max(0, s.progress - dt * 0.14);
+    }
+    s.life -= dt;
+    if (s.life <= 0) {
+      this.shrine = null;
+    }
+  }
+
+  #spawnShrineAmbush(shrine, count) {
+    const ringR = 265;
+    this.shockwaves.push({
+      x: shrine.x,
+      y: shrine.y,
+      r0: 28,
+      r1: shrine.radius * 1.65,
+      life: 0.45,
+      maxLife: 0.45,
+      tone: 'secondary',
+      lineWidth: 4,
+    });
+    for (let i = 0; i < count; i += 1) {
+      if (this.enemies.length >= MAX_ENEMIES + 14) break;
+      const a = (i / count) * TAU + Math.random() * 0.25;
+      let kind = i % 2 === 0 ? 'bat' : 'slime';
+      if (this.elapsedSec >= 95 && i === 0) kind = 'bomber';
+      else if (this.elapsedSec >= 95 && i % 4 === 1) kind = 'splitter';
+      const e = this.#spawnEnemy(kind, shrine.x + Math.cos(a) * ringR, shrine.y + Math.sin(a) * ringR);
+      if (e) e.speed *= 1.12;
+    }
+  }
+
+  #claimShrine(shrine) {
+    const c = ARCADE_2077_COPY;
+    this.score += 350;
+    this.player.celebrateTimer = 1.0;
+    this.#audio?.playShrineComplete();
+    this.screenFlash = 0.52;
+    this.screenFlashKind = 'sakura';
+    this.#addShake(0.24, 5);
+    this.#spawnBurst(shrine.x, shrine.y, 18, this.#renderer.palette.highlight, 210);
+    this.shockwaves.push({
+      x: shrine.x,
+      y: shrine.y,
+      r0: 18,
+      r1: shrine.kind === 'nova' ? 360 : 210,
+      life: 0.52,
+      maxLife: 0.52,
+      tone: shrine.kind === 'fury' ? 'warn' : shrine.kind === 'blessing' ? 'primary' : 'secondary',
+      lineWidth: 7,
+    });
+
+    if (shrine.kind === 'fury') {
+      this.furyTimer = 10.0;
+      this.#healPlayer(15);
+      this.#callbacks.onBanner?.(c.banners.shrineFury);
+    } else if (shrine.kind === 'blessing') {
+      const candidates = [];
+      for (const [id, lv] of this.weapons.entries()) {
+        if (lv < MAX_BASE_LEVEL) candidates.push({ kind: 'weapon', id, lv });
+      }
+      for (const [id, lv] of this.passives.entries()) {
+        if (lv < MAX_BASE_LEVEL) candidates.push({ kind: 'passive', id, lv });
+      }
+      if (candidates.length > 0) {
+        const pick = candidates[Math.floor(Math.random() * candidates.length)];
+        const nextLv = pick.lv + 1;
+        if (pick.kind === 'weapon') {
+          this.weapons.set(pick.id, nextLv);
+          this.#callbacks.onBanner?.(c.banners.shrineUpgrade(c.weapons[pick.id]?.name || pick.id, nextLv));
+        } else {
+          this.passives.set(pick.id, nextLv);
+          this.#callbacks.onBanner?.(c.banners.shrineUpgrade(c.passives[pick.id]?.name || pick.id, nextLv));
+        }
+        this.#healPlayer(12, true);
+      } else {
+        for (let i = 0; i < this.gems.length; i += 1) {
+          this.gems[i].magnetized = true;
+          this.gems[i].speed = 340;
+        }
+        this.score += 600;
+        this.#healPlayer(25);
+        this.#callbacks.onBanner?.(c.banners.shrineUpgradeMax);
+      }
+    } else {
+      const blastR = 360;
+      this.enemyBullets.length = 0;
+      const hits = this.#grid.queryRadius(shrine.x, shrine.y, blastR, []);
+      for (let i = 0; i < hits.length; i += 1) {
+        const e = hits[i];
+        if (e.isBoss || e.isElite) {
+          this.#damageEnemy(e, Math.round(e.maxHp * 0.14), { crit: true, knockback: 180, sourceX: shrine.x, sourceY: shrine.y });
+        } else {
+          this.#killEnemy(e);
+        }
+      }
+      this.#healPlayer(22);
+      this.#callbacks.onBanner?.(c.banners.shrineNova);
+    }
+
+    this.#emitHubState();
+    this.#emitUiTick();
   }
 
   #spawnEdgeEnemy(kind, { isElite = false } = {}) {
@@ -1073,8 +1343,8 @@ export class Sakura2077Engine {
     const x = this.player.x + Math.cos(a) * dist;
     const y = this.player.y + Math.sin(a) * dist;
     const isLord = kind === 'boss_lord';
-    const hpScale = (1 + (this.elapsedSec / 600) * 1.1) * tierScale;
-    const maxHp = Math.round((isLord ? 6800 : 2800) * hpScale);
+    const hpScale = (1 + (this.elapsedSec / STANDARD_BOSS_TIME) * 1.15) * tierScale;
+    const maxHp = Math.round((isLord ? 8400 : 3400) * hpScale);
 
     this.enemies.push({
       id: this.#nextId++,
@@ -1088,20 +1358,20 @@ export class Sakura2077Engine {
       vy: 0,
       kbX: 0,
       kbY: 0,
-      radius: isLord ? 34 : 28,
+      radius: isLord ? 35 : 29,
       hp: maxHp,
       maxHp,
-      speed: isLord ? 102 : 114,
-      contactDmg: isLord ? 22 : 17,
-      scoreVal: isLord ? 5000 : 2500,
-      xpVal: isLord ? 160 : 90,
+      speed: isLord ? 112 : 124,
+      contactDmg: isLord ? 24 : 18,
+      scoreVal: isLord ? 5500 : 2600,
+      xpVal: isLord ? 180 : 100,
       phase: Math.random() * TAU,
       hitFlash: 0,
       slowTimer: 0,
       slowFactor: 1,
       ringHitCd: 0,
       pawHitCd: 0,
-      aiTimer: 2.4,
+      aiTimer: 2.1,
       aiCycle: 0,
       telegraphTimer: 0,
       chargeTimer: 0,
@@ -1114,50 +1384,71 @@ export class Sakura2077Engine {
 
   #spawnEnemy(kind, x, y, { isElite = false } = {}) {
     const minutes = this.elapsedSec / 60;
-    const hpMult = 1 + minutes * 0.34 + (minutes > 10 ? (minutes - 10) * 0.55 : 0);
-    const spdMult = 1 + Math.min(0.45, minutes * 0.032);
+    const hpMult = 1 + minutes * 0.54 + (minutes > 6 ? (minutes - 6) * 0.72 : 0);
+    const spdMult = 1 + Math.min(0.55, minutes * 0.065);
 
-    let baseHp = 26;
-    let speed = 78;
+    let baseHp = 28;
+    let speed = 84;
     let radius = 14;
-    let contactDmg = 8;
+    let contactDmg = 9;
     let scoreVal = 12;
     let xpVal = 2;
 
-    if (kind === 'bat') {
-      baseHp = 18;
-      speed = 124;
-      radius = 12;
-      contactDmg = 7;
-      scoreVal = 14;
+    if (kind === 'mini_slime') {
+      baseHp = 15;
+      speed = 136;
+      radius = 9.5;
+      contactDmg = 6;
+      scoreVal = 8;
       xpVal = 2;
+    } else if (kind === 'bat' || kind === 'wall_bat') {
+      baseHp = kind === 'wall_bat' ? 22 : 19;
+      speed = 134;
+      radius = 12;
+      contactDmg = 8;
+      scoreVal = 15;
+      xpVal = 2;
+    } else if (kind === 'splitter') {
+      baseHp = 60;
+      speed = 76;
+      radius = 17;
+      contactDmg = 11;
+      scoreVal = 24;
+      xpVal = 4;
+    } else if (kind === 'bomber') {
+      baseHp = 44;
+      speed = 114;
+      radius = 15;
+      contactDmg = 10;
+      scoreVal = 30;
+      xpVal = 5;
     } else if (kind === 'armored') {
-      baseHp = 92;
-      speed = 62;
+      baseHp = 98;
+      speed = 68;
       radius = 18;
-      contactDmg = 13;
+      contactDmg = 14;
       scoreVal = 28;
       xpVal = 6;
     } else if (kind === 'shooter') {
-      baseHp = 44;
-      speed = 76;
+      baseHp = 48;
+      speed = 82;
       radius = 15;
-      contactDmg = 9;
-      scoreVal = 24;
+      contactDmg = 10;
+      scoreVal = 26;
       xpVal = 5;
     }
 
     if (isElite) {
-      baseHp *= 7.5;
+      baseHp *= 7.8;
       radius = Math.round(radius * 1.42);
       contactDmg = Math.round(contactDmg * 1.35);
-      scoreVal = 450;
-      xpVal = 45;
-      speed *= 1.06;
+      scoreVal = 480;
+      xpVal = 48;
+      speed *= 1.08;
     }
 
     const maxHp = Math.round(baseHp * hpMult);
-    this.enemies.push({
+    const enemy = {
       id: this.#nextId++,
       kind,
       name: '',
@@ -1182,12 +1473,21 @@ export class Sakura2077Engine {
       slowFactor: 1,
       ringHitCd: 0,
       pawHitCd: 0,
-      shootCd: kind === 'shooter' ? 1.8 + Math.random() * 1.6 : 0,
+      shootCd: kind === 'shooter' ? 1.6 + Math.random() * 1.4 : 0,
+      arming: false,
+      armTimer: 0,
+      armDur: 0.92,
+      blastR: 88,
+      wallVx: 0,
+      wallVy: 0,
+      wallLife: 0,
       telegraphTimer: 0,
       chargeTimer: 0,
       chargeAngle: 0,
       dead: false,
-    });
+    };
+    this.enemies.push(enemy);
+    return enemy;
   }
 
   /* ==================== 6 种武器 + 6 种超武战斗执行 ==================== */
@@ -1726,53 +2026,164 @@ export class Sakura2077Engine {
     return pts;
   }
 
+  /** 回旋月轮 / 【朔月断空】：自动瞄准最密怪群掷出回旋月牙，远端高速锯切后再折返追踪小恋。 */
   #fireMoonSlash(spec, evolved, mods) {
-    const baseAngle = this.player.moveAngle;
-    const angles = spec.bothSides ? [baseAngle, baseAngle + Math.PI] : [baseAngle];
-    const range = spec.range * mods.areaMult;
+    const px = this.player.x;
+    const py = this.player.y;
+    const baseAngle = this.#findDenseClusterAngle(px, py, 460);
+    const count = spec.count || 1;
+    const radius = spec.radius * Math.min(1.55, 0.72 + mods.areaMult * 0.28);
+    const throwDist = spec.throwDist * Math.min(1.35, 0.8 + mods.areaMult * 0.2);
     const dmg = Math.round(spec.dmg * mods.damageMult);
-    let hitAny = false;
+    const spread = count === 2 ? 0.34 : count === 3 ? 0.38 : 0.44;
 
-    for (const angle of angles) {
-      this.slashes.push({
-        x: this.player.x,
-        y: this.player.y,
-        angle,
-        range,
-        arc: spec.arc,
-        life: 0.24,
-        maxLife: 0.24,
+    for (let i = 0; i < count; i += 1) {
+      const a = count === 1 ? baseAngle : baseAngle + (i - (count - 1) * 0.5) * spread;
+      const dx = Math.cos(a);
+      const dy = Math.sin(a);
+      this.boomerangs.push({
+        x: px + dx * 18,
+        y: py + dy * 18,
+        dirX: dx,
+        dirY: dy,
+        traveled: 0,
+        maxDist: throwDist,
+        speed: spec.speed,
+        radius,
+        dmg,
+        kb: spec.kb,
+        heal: spec.heal || 0,
         evolved,
+        phase: 'out', // out | hover | return
+        hoverLeft: spec.hoverDur,
+        hoverTick: 0.04,
+        spin: a,
+        outHitIds: new Set(),
+        retHitIds: new Set(),
+        hitCount: 0,
+        trail: [],
+        life: 4.5,
       });
+    }
 
-      const candidates = this.#grid.queryRadius(this.player.x, this.player.y, range + 14, this.#queryBuf);
-      const halfArc = spec.arc * 0.52;
-      for (let i = 0; i < candidates.length; i += 1) {
-        const e = candidates[i];
-        const dx = e.x - this.player.x;
-        const dy = e.y - this.player.y;
-        const ea = Math.atan2(dy, dx);
-        let diff = ea - angle;
-        while (diff > Math.PI) diff -= TAU;
-        while (diff < -Math.PI) diff += TAU;
-        if (Math.abs(diff) <= halfArc) {
-          hitAny = true;
-          const isCrit = evolved || Math.random() < 0.22;
-          this.#damageEnemy(e, isCrit ? Math.round(dmg * 1.45) : dmg, {
-            knockback: spec.kb,
-            sourceX: this.player.x,
-            sourceY: this.player.y,
-            crit: isCrit,
+    this.#audio?.playWeapon('moon_slash', evolved);
+    if (evolved) this.#addShake(0.08, 2.2);
+  }
+
+  #findDenseClusterAngle(px, py, maxR) {
+    const nearby = this.#findNearestEnemies(px, py, maxR, 30);
+    if (nearby.length === 0) return this.player.moveAngle;
+    let best = nearby[0];
+    let bestScore = -1;
+    for (let i = 0; i < nearby.length; i += 1) {
+      const a = nearby[i];
+      let neighbors = 0;
+      for (let j = 0; j < nearby.length; j += 1) {
+        if (i === j) continue;
+        const dx = nearby[j].x - a.x;
+        const dy = nearby[j].y - a.y;
+        if (dx * dx + dy * dy <= 115 * 115) neighbors += 1;
+      }
+      const distBias = 1 - Math.min(1, Math.hypot(a.x - px, a.y - py) / maxR) * 0.45;
+      const score = (neighbors + 1) * distBias + (a.isBoss || a.isElite ? 1.5 : 0);
+      if (score > bestScore) {
+        bestScore = score;
+        best = a;
+      }
+    }
+    return Math.atan2(best.y - py, best.x - px);
+  }
+
+  #stepBoomerangs(dt) {
+    const px = this.player.x;
+    const py = this.player.y;
+    for (let i = this.boomerangs.length - 1; i >= 0; i -= 1) {
+      const b = this.boomerangs[i];
+      b.life -= dt;
+      if (b.life <= 0) {
+        this.boomerangs.splice(i, 1);
+        continue;
+      }
+
+      b.trail.push({ x: b.x, y: b.y });
+      if (b.trail.length > 6) b.trail.shift();
+      b.spin += (b.phase === 'hover' ? 24 : 16.5) * dt;
+
+      if (b.phase === 'out') {
+        const ratio = clamp(b.traveled / Math.max(1, b.maxDist), 0, 1);
+        const curSpd = b.speed * Math.max(0.30, 1 - ratio * 0.70);
+        const step = curSpd * dt;
+        b.x += b.dirX * step;
+        b.y += b.dirY * step;
+        b.traveled += step;
+
+        const hits = this.#grid.queryRadius(b.x, b.y, b.radius + 6, this.#queryBuf);
+        for (let j = 0; j < hits.length; j += 1) {
+          const e = hits[j];
+          if (b.outHitIds.has(e.id)) continue;
+          b.outHitIds.add(e.id);
+          b.hitCount += 1;
+          this.#damageEnemy(e, b.dmg, { knockback: b.kb, sourceX: b.x, sourceY: b.y });
+        }
+
+        if (b.traveled >= b.maxDist) {
+          b.phase = 'hover';
+        }
+      } else if (b.phase === 'hover') {
+        b.hoverLeft -= dt;
+        b.hoverTick -= dt;
+        b.x += -b.dirY * 34 * dt;
+        b.y += b.dirX * 34 * dt;
+        if (b.hoverTick <= 0) {
+          b.hoverTick = 0.17;
+          const hits = this.#grid.queryRadius(b.x, b.y, b.radius + 9, this.#queryBuf);
+          for (let j = 0; j < hits.length; j += 1) {
+            b.hitCount += 1;
+            this.#damageEnemy(hits[j], Math.round(b.dmg * 0.56), {
+              knockback: 45,
+              sourceX: b.x,
+              sourceY: b.y,
+            });
+          }
+          if (hits.length > 0) {
+            this.#spawnBurst(b.x, b.y, 4, this.#renderer.palette.highlight, 110);
+          }
+        }
+        if (b.hoverLeft <= 0) {
+          b.phase = 'return';
+        }
+      } else {
+        const dx = px - b.x;
+        const dy = py - b.y;
+        const dist = Math.hypot(dx, dy) || 1;
+        const retSpd = b.speed * 1.2;
+        const step = retSpd * dt;
+        b.x += (dx / dist) * step;
+        b.y += (dy / dist) * step;
+
+        const hits = this.#grid.queryRadius(b.x, b.y, b.radius + 8, this.#queryBuf);
+        for (let j = 0; j < hits.length; j += 1) {
+          const e = hits[j];
+          if (b.retHitIds.has(e.id)) continue;
+          b.retHitIds.add(e.id);
+          b.hitCount += 1;
+          this.#damageEnemy(e, Math.round(b.dmg * 1.25), {
+            knockback: b.kb * 0.85,
+            sourceX: b.x,
+            sourceY: b.y,
+            crit: true,
           });
+        }
+
+        if (dist <= step + 26) {
+          if (b.evolved && b.heal > 0 && b.hitCount > 0 && this.#moonHealCd <= 0) {
+            this.#healPlayer(b.heal, true);
+            this.#moonHealCd = 0.55;
+          }
+          this.boomerangs.splice(i, 1);
         }
       }
     }
-
-    // 超武【朔月断空】命中吸血回血
-    if (hitAny && spec.heal > 0) {
-      this.#healPlayer(spec.heal, true);
-    }
-    this.#audio?.playWeapon('moon_slash', evolved);
   }
 
   /* ==================== 弹幕、敌人、宝石与掉落更新 ==================== */
@@ -1864,6 +2275,24 @@ export class Sakura2077Engine {
       const dy = py - e.y;
       const dist = Math.hypot(dx, dy) || 1;
 
+      // 穿屏蝙蝠墙：沿直线高速横扫整个视野，到期自动退场
+      if (e.kind === 'wall_bat') {
+        e.wallLife -= dt;
+        if (e.wallLife <= 0) {
+          this.enemies.splice(i, 1);
+          continue;
+        }
+        e.vx = e.wallVx;
+        e.vy = e.wallVy;
+        e.x += e.vx * dt;
+        e.y += e.vy * dt;
+        const hitR = e.radius + 14;
+        if (dist <= hitR) {
+          this.#hurtPlayer(e.contactDmg);
+        }
+        continue;
+      }
+
       // 离小恋过远的普通小怪瞬间折叠回前方视野外，保持战场密度
       if (!e.isBoss && !e.isElite && dist > despawnR) {
         const a = Math.random() * TAU;
@@ -1871,6 +2300,42 @@ export class Sakura2077Engine {
         e.x = px + Math.cos(a) * r;
         e.y = py + Math.sin(a) * r;
         continue;
+      }
+
+      // 星蚀自爆怪：靠近小恋后原地锁定 0.92s 膨胀红圈，倒计时结束原地自爆
+      if (e.kind === 'bomber' && !e.isElite) {
+        if (!e.arming && dist <= 112) {
+          e.arming = true;
+          e.armTimer = e.armDur;
+          this.#audio?.playBomberWarn();
+        }
+        if (e.arming) {
+          e.vx = 0;
+          e.vy = 0;
+          e.armTimer -= dt;
+          if (e.armTimer <= 0) {
+            e.dead = true;
+            this.enemies.splice(i, 1);
+            this.#audio?.playBomberExplode();
+            this.#addShake(0.22, 5.5);
+            this.#spawnBurst(e.x, e.y, 14, this.#renderer.palette.danger, 210);
+            this.shockwaves.push({
+              x: e.x,
+              y: e.y,
+              r0: 14,
+              r1: e.blastR,
+              life: 0.32,
+              maxLife: 0.32,
+              tone: 'danger',
+              lineWidth: 6,
+            });
+            if (dist <= e.blastR + 10) {
+              this.#hurtPlayer(18);
+            }
+            continue;
+          }
+          continue;
+        }
       }
 
       // Boss 专属多阶段技能 AI（冲锋预警线 + 环形慢速弹幕 + 召唤蝙蝠环）
@@ -2054,7 +2519,7 @@ export class Sakura2077Engine {
       }
       this.pickups.push({ kind: 'chest', x: e.x, y: e.y });
 
-      // 标准模式击败 10:00「永夜魔王」直接通关！
+      // 标准模式击败 06:00「永夜魔王」直接通关！
       if (this.variant === 'standard' && e.kind === 'boss_lord' && !this.cleared) {
         this.cleared = true;
         this.score += 8000;
@@ -2076,6 +2541,20 @@ export class Sakura2077Engine {
       this.#spawnGem(e.x, e.y, e.xpVal);
       this.pickups.push({ kind: 'chest', x: e.x + 14, y: e.y });
       return;
+    }
+
+    // 分裂史莱姆死亡时一分为二，吐出两只高速迷你史莱姆制造压迫感
+    if (e.kind === 'splitter' && !e.isElite && this.enemies.length < MAX_ENEMIES + 12) {
+      const baseA = Math.atan2(this.player.y - e.y, this.player.x - e.x);
+      for (const side of [-1, 1]) {
+        const a = baseA + side * 1.15;
+        const mini = this.#spawnEnemy('mini_slime', e.x + Math.cos(a) * 16, e.y + Math.sin(a) * 16);
+        if (mini) {
+          mini.kbX = Math.cos(a) * 120;
+          mini.kbY = Math.sin(a) * 120;
+        }
+      }
+      this.#spawnBurst(e.x, e.y, 8, this.#renderer.palette.primary, 155);
     }
 
     // 普通敌群掉落经验宝石与低概率特殊道具
@@ -2502,6 +2981,7 @@ export class Sakura2077Engine {
       dashReady: this.player.dashCd <= 0,
       dashCdLeft: this.player.dashCd,
       dashPct,
+      furySec: this.furyTimer > 0 ? Math.ceil(this.furyTimer) : 0,
       weapons: this.weapons,
       passives: this.passives,
       enemyCount: this.enemies.length,
@@ -2516,7 +2996,7 @@ export class Sakura2077Engine {
     ctx.setTransform(this.#dpr, 0, 0, this.#dpr, 0, 0);
 
     const emberLv = this.weapons.get('ember_field') || 0;
-    const mods = computePlayerMods(this.passives);
+    const mods = computePlayerMods(this.passives, this.furyTimer > 0);
     const emberField = emberLv > 0
       ? {
           radius: getWeaponLevelSpec('ember_field', emberLv).radius * mods.areaMult,
@@ -2524,8 +3004,18 @@ export class Sakura2077Engine {
         }
       : null;
 
+    const activeBoss = this.#findActiveBoss();
+    const bloodMoon = this.elapsedSec >= BLOOD_MOON_TIME
+      ? clamp((this.elapsedSec - BLOOD_MOON_TIME) / 18, 0, 1)
+      : 0;
+    const shrineTitle = this.shrine ? ARCADE_2077_COPY.shrineLabels[this.shrine.kind] || '' : '';
+
     this.#renderer.render(ctx, this.#width, this.#height, {
       time: this.time,
+      elapsedSec: this.elapsedSec,
+      nightPhase: clamp(this.elapsedSec / STANDARD_BOSS_TIME, 0, 1.5),
+      bloodMoon,
+      furyActive: this.furyTimer > 0,
       camX: this.camX,
       camY: this.camY,
       shakeTime: this.shakeTime,
@@ -2540,20 +3030,25 @@ export class Sakura2077Engine {
       starRingEvolved: (this.weapons.get('star_ring') || 0) >= EVOLVED_LEVEL,
       enemies: this.enemies,
       projectiles: this.projectiles,
+      boomerangs: this.boomerangs,
       enemyBullets: this.enemyBullets,
       slashes: this.slashes,
       bolts: this.bolts,
       shockwaves: this.shockwaves,
       dashGhosts: this.dashGhosts,
+      batWallWarnings: this.batWallWarnings,
+      shrine: this.shrine,
+      shrineTitle,
       gems: this.gems,
       pickups: this.pickups,
       particles: this.particles,
       floaters: this.floaters,
       petals: this.petals,
       joystick: this.joystick,
-      activeBoss: this.#findActiveBoss(),
+      activeBoss,
       bossPrefix: ARCADE_2077_COPY.hudBossPrefix,
       chestLabel: ARCADE_2077_COPY.hudChestBeacon,
+      shrineLabel: ARCADE_2077_COPY.hudShrineBeacon,
     });
 
     ctx.restore();

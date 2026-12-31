@@ -94,13 +94,13 @@ export const WEAPONS_2077 = Object.freeze([
     tone: 'warn',
     starter: false,
     levels: Object.freeze([
-      Object.freeze({ dmg: 38, range: 118, arc: 2.0, cd: 1.42, bothSides: false, kb: 175, heal: 0 }),
-      Object.freeze({ dmg: 50, range: 134, arc: 2.25, cd: 1.30, bothSides: false, kb: 195, heal: 0 }),
-      Object.freeze({ dmg: 60, range: 148, arc: 2.42, cd: 1.20, bothSides: true, kb: 215, heal: 0 }),
-      Object.freeze({ dmg: 76, range: 164, arc: 2.6, cd: 1.08, bothSides: true, kb: 235, heal: 0 }),
-      Object.freeze({ dmg: 94, range: 184, arc: 2.8, cd: 0.96, bothSides: true, kb: 260, heal: 0 }),
-      // Lv.6 超武【朔月断空】：超大绯金双月吸血弧
-      Object.freeze({ dmg: 136, range: 232, arc: 3.15, cd: 0.74, bothSides: true, kb: 310, heal: 2, eclipse: true }),
+      Object.freeze({ count: 1, dmg: 30, radius: 22, throwDist: 235, speed: 470, hoverDur: 0.34, cd: 1.55, kb: 92, heal: 0 }),
+      Object.freeze({ count: 1, dmg: 39, radius: 25, throwDist: 265, speed: 500, hoverDur: 0.38, cd: 1.44, kb: 102, heal: 0 }),
+      Object.freeze({ count: 2, dmg: 48, radius: 28, throwDist: 295, speed: 530, hoverDur: 0.42, cd: 1.34, kb: 112, heal: 0 }),
+      Object.freeze({ count: 2, dmg: 60, radius: 31, throwDist: 325, speed: 560, hoverDur: 0.46, cd: 1.24, kb: 122, heal: 0 }),
+      Object.freeze({ count: 3, dmg: 74, radius: 35, throwDist: 355, speed: 600, hoverDur: 0.50, cd: 1.14, kb: 132, heal: 0 }),
+      // Lv.6 超武【朔月断空】：4 枚巨型绯金回旋月镰交错折返 + 回程吸血
+      Object.freeze({ count: 4, dmg: 96, radius: 44, throwDist: 410, speed: 640, hoverDur: 0.62, cd: 0.96, kb: 150, heal: 2, eclipse: true }),
     ]),
   }),
   Object.freeze({
@@ -155,8 +155,8 @@ export function getWeaponGlyph(id, level = 1) {
   return level >= EVOLVED_LEVEL ? spec.evoGlyph : spec.glyph;
 }
 
-/** 汇总 6 种被动装备带来的全局数值倍率（清晰、无爆表）。 */
-export function computePlayerMods(passives) {
+/** 汇总 6 种被动装备（叠加可选的祭坛绯樱狂热态）带来的全局数值倍率。 */
+export function computePlayerMods(passives, furyActive = false) {
   const lv = (id) => Math.max(0, Math.min(MAX_BASE_LEVEL, Number(passives.get(id) || 0)));
   const featherLv = lv('feather');
   const prismLv = lv('prism');
@@ -165,14 +165,14 @@ export function computePlayerMods(passives) {
   const whetstoneLv = lv('whetstone');
   const magnetLv = lv('magnet_disc');
 
-  const speedMult = 1 + catnipLv * 0.10;
-  const dashCdMult = Math.max(0.56, 1 - catnipLv * 0.08);
+  const speedMult = (1 + catnipLv * 0.10) * (furyActive ? 1.15 : 1);
+  const dashCdMult = Math.max(0.52, (1 - catnipLv * 0.08) * (furyActive ? 0.85 : 1));
   const atkSpeedFactor = 1 / (1 + featherLv * 0.12);
   const cdrFactor = Math.max(0.55, 1 - coreLv * 0.09);
-  const cdMult = Math.max(0.36, atkSpeedFactor * cdrFactor);
+  const cdMult = Math.max(0.30, atkSpeedFactor * cdrFactor * (furyActive ? 0.70 : 1));
 
   return {
-    damageMult: 1 + whetstoneLv * 0.16,
+    damageMult: (1 + whetstoneLv * 0.16) * (furyActive ? 1.25 : 1),
     cdMult,
     areaMult: 1 + prismLv * 0.14,
     moveSpeedMult: speedMult,
