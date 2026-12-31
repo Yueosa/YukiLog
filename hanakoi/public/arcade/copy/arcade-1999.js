@@ -322,7 +322,11 @@ export const ARCADE_1999_COPY = Object.freeze({
   overlayRetryBtn: '再攀一塔',
   overlaySwitchModeBtn: (label) => `换${label}`,
 
-  // 底部简明提示
-  footHintDesktop: '快捷键：1–9 出牌 · E / 空格 结束回合 · 点击敌影切换目标 · M 静音',
-  footHintMobile: '点选卡牌出牌 · 点敌影切换目标',
+  // 拖拽释放提示与底部简明提示
+  dragHintEnemy: '拖到敌影身上释放攻击',
+  dragHintSelf: '拖到小恋身上或战场释放',
+  dragHintAll: '拖入战场横扫全体敌影',
+  dragReadyRelease: '松手释放',
+  footHintDesktop: '拖牌到敌影 / 小恋身上释放 · 快捷键 1–9 出牌 · E / 空格 结束回合 · M 静音',
+  footHintMobile: '拖拽或点选卡牌释放 · 点敌影切换目标',
 });

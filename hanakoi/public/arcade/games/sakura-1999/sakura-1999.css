@@ -1,4 +1,4 @@
-/* 《夜樱 1999 · 星夜尖塔》十层肉鸽构筑卡牌沉浸舞台样式
+/* 《夜樱 1999 · 星夜尖塔》全屏夜樱石桥剧场舞台 + 底部扇面高辨识度实体手牌 + 拖拽瞄准样式
  * 100% 消费 --yk-* 设计 Token（base.css / public.css / game.css），零裸 hex、零野生 z-index。 */
 
 :host {
@@ -9,33 +9,86 @@
   color: var(--yk-color-ink-inverse);
 }
 
+/* ===== 单一全屏沉浸舞台（彻底打破三段卡片箱体割裂） ===== */
 .spire-shell {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: var(--yk-space-2-5);
   width: min(var(--yk-container-wide), 100%);
   height: 100%;
   min-height: 0;
   min-width: 0;
   margin: 0 auto;
+  border-radius: var(--yk-radius-lg);
+  border: 1px solid color-mix(in srgb, var(--yk-color-primary) 34%, var(--yk-color-border));
+  background: var(--yk-color-night-bottom);
+  box-shadow: var(--yk-game-shadow-panel-lg);
   overflow: hidden;
   user-select: none;
   -webkit-user-select: none;
 }
 
-/* ===== 顶栏：模式切换 + 十层尖塔进度条 + 遗物栏 + 牌组/静音 ===== */
+.spire-shell.is-boss-stage {
+  border-color: color-mix(in srgb, var(--yk-color-danger) 55%, var(--yk-color-highlight));
+  box-shadow: var(--yk-game-shadow-panel-warn);
+}
+
+.spire-shell.is-shake {
+  animation: yk1999-arena-shake var(--yk-dur-slow) var(--yk-ease-out);
+}
+
+/* 全屏手绘夜樱石桥背景 + 顶底柔和暗角保证浮层清晰 */
+.stage-scenery {
+  position: absolute;
+  inset: 0;
+  z-index: var(--yk-z-game-stage);
+  pointer-events: none;
+  background-image:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--yk-color-night-bottom) 74%, transparent) 0%,
+      color-mix(in srgb, var(--yk-color-night-bottom) 12%, transparent) 22%,
+      color-mix(in srgb, var(--yk-color-night-bottom) 8%, transparent) 58%,
+      color-mix(in srgb, var(--yk-color-night-bottom) 84%, transparent) 100%
+    ),
+    url('/static/public/arcade/art/1999-stage.webp');
+  background-size: cover, cover;
+  background-position: center, center 62%;
+  background-repeat: no-repeat;
+}
+
+.spire-shell.is-boss-stage .stage-scenery {
+  background-image:
+    radial-gradient(
+      ellipse 72% 46% at 72% 28%,
+      color-mix(in srgb, var(--yk-color-danger) 28%, transparent) 0%,
+      transparent 72%
+    ),
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--yk-color-night-bottom) 76%, transparent) 0%,
+      color-mix(in srgb, var(--yk-color-night-bottom) 14%, transparent) 24%,
+      color-mix(in srgb, var(--yk-color-night-bottom) 10%, transparent) 58%,
+      color-mix(in srgb, var(--yk-color-night-bottom) 86%, transparent) 100%
+    ),
+    url('/static/public/arcade/art/1999-stage.webp');
+}
+
+/* ===== 顶部轻盈浮空状态条（去卡片盒化） ===== */
 .spire-topbar {
+  position: relative;
+  z-index: var(--yk-z-game-hud);
   flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--yk-space-3);
-  padding: var(--yk-space-2) var(--yk-space-3-5);
-  border-radius: var(--yk-radius-card);
-  border: 1px solid var(--yk-color-border);
-  background: color-mix(in srgb, var(--yk-color-surface) 88%, var(--yk-color-night-bottom));
-  box-shadow: var(--yk-game-shadow-panel);
+  padding: var(--yk-space-2) var(--yk-space-4);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--yk-color-night-bottom) 78%, transparent) 0%,
+    transparent 100%
+  );
   min-width: 0;
   flex-wrap: wrap;
 }
@@ -48,6 +101,36 @@
   flex: none;
 }
 
+.floor-title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--yk-space-1-5);
+  min-width: 0;
+}
+
+.floor-title {
+  font-family: var(--yk-font-serif);
+  font-size: var(--yk-text-sm);
+  font-weight: 700;
+  color: var(--yk-color-white);
+  text-shadow: 0 2px 8px var(--yk-color-night-bottom);
+  white-space: nowrap;
+}
+
+.turn-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--yk-space-1);
+  padding: var(--yk-space-0-75) var(--yk-space-2-5);
+  border-radius: var(--yk-radius-pill);
+  border: 1px solid var(--yk-color-night-border);
+  background: var(--yk-color-night-glass);
+  font-family: var(--yk-font-mono);
+  font-size: var(--yk-text-xs);
+  color: var(--yk-color-highlight);
+  white-space: nowrap;
+}
+
 #btn-audio.is-muted {
   opacity: 0.45;
 }
@@ -55,7 +138,7 @@
 /* 十层爬塔进度节点带 */
 .spire-track {
   flex: 1 1 auto;
-  min-width: 220px;
+  min-width: 210px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -70,72 +153,66 @@
 }
 
 .spire-node {
-  position: relative;
   flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 28px;
-  height: 26px;
+  min-width: 26px;
+  height: 24px;
   padding: 0 var(--yk-space-1-5);
   border-radius: var(--yk-radius-pill);
-  border: 1px solid var(--yk-color-border);
-  background: var(--yk-color-surface-muted);
-  color: var(--yk-color-ink-faint);
+  border: 1px solid var(--yk-color-night-border);
+  background: var(--yk-color-night-glass);
+  color: var(--yk-color-night-muted);
   font-family: var(--yk-font-mono);
   font-size: var(--yk-text-xs);
   font-weight: 700;
   line-height: 1;
-  transition:
-    border-color var(--yk-dur-fast) var(--yk-ease-out),
-    background-color var(--yk-dur-fast) var(--yk-ease-out),
-    color var(--yk-dur-fast) var(--yk-ease-out),
-    transform var(--yk-dur-fast) var(--yk-ease-spring);
 }
 
 .spire-node.is-elite {
-  border-color: color-mix(in srgb, var(--yk-color-accent) 46%, var(--yk-color-border));
-  color: color-mix(in srgb, var(--yk-color-accent-soft) 80%, var(--yk-color-white));
+  border-color: color-mix(in srgb, var(--yk-color-accent) 52%, transparent);
+  color: var(--yk-color-accent-soft);
 }
 
 .spire-node.is-campfire {
-  border-color: color-mix(in srgb, var(--yk-color-warn) 48%, var(--yk-color-border));
+  border-color: color-mix(in srgb, var(--yk-color-warn) 56%, transparent);
   color: var(--yk-color-highlight);
 }
 
 .spire-node.is-boss {
-  border-color: color-mix(in srgb, var(--yk-color-secondary) 60%, var(--yk-color-highlight));
+  border-color: color-mix(in srgb, var(--yk-color-secondary) 68%, var(--yk-color-highlight));
   color: var(--yk-color-highlight);
 }
 
 .spire-node.is-cleared {
-  border-color: color-mix(in srgb, var(--yk-color-success) 56%, transparent);
-  background: color-mix(in srgb, var(--yk-color-success) 24%, var(--yk-color-night-top));
-  color: color-mix(in srgb, var(--yk-color-success) 48%, var(--yk-color-white));
+  border-color: color-mix(in srgb, var(--yk-color-success) 62%, transparent);
+  background: color-mix(in srgb, var(--yk-color-success) 32%, var(--yk-color-night-bottom));
+  color: var(--yk-color-white);
 }
 
 .spire-node.is-current {
   border-color: var(--yk-color-highlight);
   background: linear-gradient(
     135deg,
-    color-mix(in srgb, var(--yk-color-secondary) 46%, var(--yk-color-night-top)),
-    color-mix(in srgb, var(--yk-color-primary) 42%, var(--yk-color-night-top))
+    color-mix(in srgb, var(--yk-color-secondary-strong) 75%, var(--yk-color-night-top)),
+    color-mix(in srgb, var(--yk-color-primary-strong) 72%, var(--yk-color-night-top))
   );
   color: var(--yk-color-white);
   box-shadow: var(--yk-game-glow-highlight);
-  transform: scale(1.08);
+  transform: scale(1.1);
 }
 
 .spire-sep {
   flex: none;
-  width: 8px;
+  width: 6px;
   height: 2px;
   border-radius: var(--yk-radius-pill);
-  background: var(--yk-color-border);
+  background: var(--yk-color-night-border);
 }
 
 .spire-sep.is-cleared {
-  background: color-mix(in srgb, var(--yk-color-success) 68%, var(--yk-color-primary));
+  background: color-mix(in srgb, var(--yk-color-success) 75%, var(--yk-color-primary));
 }
 
 /* 遗物托盘 */
@@ -143,10 +220,9 @@
   display: inline-flex;
   align-items: center;
   gap: var(--yk-space-1-5);
-  max-width: 240px;
+  max-width: 220px;
   overflow-x: auto;
   scrollbar-width: none;
-  padding: var(--yk-space-0-5);
 }
 
 .relic-tray::-webkit-scrollbar {
@@ -161,8 +237,8 @@
   width: 30px;
   height: 30px;
   border-radius: var(--yk-radius-pill);
-  border: 1px solid color-mix(in srgb, var(--yk-color-highlight) 42%, var(--yk-color-border));
-  background: color-mix(in srgb, var(--yk-color-primary) 16%, var(--yk-color-night-top));
+  border: 1px solid color-mix(in srgb, var(--yk-color-highlight) 54%, transparent);
+  background: color-mix(in srgb, var(--yk-color-night-bottom) 82%, var(--yk-color-primary));
   box-shadow: var(--yk-game-shadow-micro);
 }
 
@@ -193,217 +269,114 @@
   line-height: 1;
 }
 
-/* ===== 中央星夜战斗舞台 ===== */
-.arena-stage {
-  position: relative;
-  flex: 1 1 auto;
-  min-height: 0;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  border-radius: var(--yk-radius-lg);
-  border: 1px solid color-mix(in srgb, var(--yk-color-primary) 30%, var(--yk-color-border));
-  background:
-    radial-gradient(
-      ellipse 56% 52% at 22% 28%,
-      color-mix(in srgb, var(--yk-color-primary) 20%, transparent) 0%,
-      transparent 70%
-    ),
-    radial-gradient(
-      ellipse 56% 52% at 80% 34%,
-      color-mix(in srgb, var(--yk-color-secondary) 22%, transparent) 0%,
-      transparent 72%
-    ),
-    radial-gradient(
-      ellipse 70% 32% at 50% 92%,
-      color-mix(in srgb, var(--yk-color-accent) 18%, transparent) 0%,
-      transparent 75%
-    ),
-    linear-gradient(160deg, var(--yk-color-hero-bg-top) 0%, var(--yk-color-hero-bg-bottom) 100%);
-  box-shadow: var(--yk-game-shadow-panel);
-  overflow: hidden;
-  contain: layout paint style;
-}
-
-.arena-stage.is-shake {
-  animation: yk1999-arena-shake var(--yk-dur-slow) var(--yk-ease-out);
-}
-
-.arena-stage.is-boss-stage {
-  border-color: color-mix(in srgb, var(--yk-color-highlight) 52%, var(--yk-color-secondary));
-  box-shadow: var(--yk-game-shadow-panel-warn);
-}
-
-.arena-backdrop {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  z-index: var(--yk-z-game-stage);
-  overflow: hidden;
-}
-
-.arena-ring {
-  position: absolute;
-  left: 50%;
-  top: 48%;
-  width: min(68%, 540px);
-  aspect-ratio: 1 / 1;
-  border-radius: var(--yk-radius-pill);
-  border: 1px dashed color-mix(in srgb, var(--yk-color-primary) 16%, transparent);
-  transform: translate(-50%, -50%);
-}
-
-.arena-horizon {
-  position: absolute;
-  left: 6%;
-  right: 6%;
-  bottom: 18%;
-  height: 2px;
-  background: linear-gradient(
-    90deg,
-    transparent,
-    color-mix(in srgb, var(--yk-color-primary) 34%, transparent) 30%,
-    color-mix(in srgb, var(--yk-color-secondary) 38%, transparent) 70%,
-    transparent
-  );
-}
-
-.arena-floor-banner {
-  position: relative;
-  z-index: var(--yk-z-game-hud);
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--yk-space-2);
-  padding: var(--yk-space-2) var(--yk-space-4) 0;
-}
-
-.floor-title-group {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--yk-space-2);
-  min-width: 0;
-}
-
-.floor-title {
-  margin: 0;
-  font-family: var(--yk-font-serif);
-  font-size: var(--yk-text-md);
-  font-weight: 700;
-  color: var(--yk-color-ink-inverse);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.turn-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--yk-space-1-5);
-  padding: var(--yk-space-0-75) var(--yk-space-2-5);
-  border-radius: var(--yk-radius-pill);
-  border: 1px solid var(--yk-color-border);
-  background: var(--yk-color-night-glass);
-  font-family: var(--yk-font-mono);
-  font-size: var(--yk-text-xs);
-  color: var(--yk-color-ink-muted);
-}
-
-/* 非阻塞战斗事件提示条 */
-.combat-banner {
-  position: absolute;
-  top: var(--yk-space-10);
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: var(--yk-z-game-overlay);
-  max-width: calc(100% - var(--yk-space-6));
-  padding: var(--yk-space-1-5) var(--yk-space-4);
-  border-radius: var(--yk-radius-pill);
-  border: 1px solid color-mix(in srgb, var(--yk-color-highlight) 58%, var(--yk-color-border));
-  background: color-mix(in srgb, var(--yk-color-night-bottom) 92%, var(--yk-color-night-top));
-  color: var(--yk-color-highlight);
-  font-size: var(--yk-text-sm);
-  font-weight: 700;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  box-shadow: var(--yk-shadow-md);
-  pointer-events: none;
-  animation: yk1999-banner-pop var(--yk-dur-normal) var(--yk-ease-spring);
-}
-
-.combat-banner[hidden] {
-  display: none;
-}
-
-.combat-banner.is-danger {
-  border-color: color-mix(in srgb, var(--yk-color-danger) 75%, var(--yk-color-highlight));
-  background: color-mix(in srgb, var(--yk-color-danger) 32%, var(--yk-color-night-bottom));
-  color: var(--yk-color-white);
-}
-
-.combat-banner.is-accent {
-  border-color: color-mix(in srgb, var(--yk-color-accent) 70%, var(--yk-color-white));
-  color: var(--yk-color-accent-soft);
-}
-
-/* ===== 战斗主区域（左：小恋 & 哈基米，右：敌影阵） ===== */
+/* ===== 主舞台战斗站位（人物与敌影立于石桥中段，与底部扇面手牌留出充裕呼吸区！） ===== */
 .battle-field {
   position: relative;
   z-index: var(--yk-z-game-layer);
   flex: 1 1 auto;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(210px, 0.92fr) minmax(240px, 1.15fr);
-  align-items: center;
+  grid-template-columns: minmax(260px, 0.92fr) minmax(300px, 1.15fr);
+  align-items: end;
   gap: var(--yk-space-4);
-  padding: var(--yk-space-2) var(--yk-space-6) var(--yk-space-3);
+  padding: var(--yk-space-4) var(--yk-space-8) clamp(238px, 31vh, 310px);
 }
 
 .battle-field[hidden] {
   display: none;
 }
 
-/* 左侧我方站位 */
+/* 左侧我方主角站位（大幅放大 + 取消矩形边框） */
 .hero-side {
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: var(--yk-space-2);
+  justify-content: flex-end;
+  gap: var(--yk-space-1-5);
   min-width: 0;
+  transition: transform var(--yk-dur-fast) var(--yk-ease-spring);
 }
 
-.hero-actors {
+.actor-stage {
   position: relative;
   display: inline-flex;
   align-items: flex-end;
   justify-content: center;
-  gap: var(--yk-space-1);
-  padding: var(--yk-space-1) var(--yk-space-4) var(--yk-space-2);
+  padding: 0 var(--yk-space-2) var(--yk-space-1);
 }
 
-.hero-actors::after {
-  content: '';
+.floor-shadow {
   position: absolute;
   left: 50%;
-  bottom: var(--yk-space-1);
-  width: 156px;
-  height: 18px;
+  bottom: 2px;
+  width: 168px;
+  height: 26px;
   border-radius: var(--yk-radius-pill);
   background: radial-gradient(
     ellipse at center,
-    color-mix(in srgb, var(--yk-color-secondary) 36%, transparent) 0%,
-    transparent 74%
+    color-mix(in srgb, var(--yk-color-night-bottom) 82%, transparent) 0%,
+    color-mix(in srgb, var(--yk-color-night-bottom) 38%, transparent) 54%,
+    transparent 76%
   );
   transform: translateX(-50%);
   pointer-events: none;
 }
 
+.floor-shadow.is-hero {
+  width: 248px;
+  height: 30px;
+}
+
+.floor-shadow.is-boss {
+  width: 224px;
+  height: 32px;
+}
+
+/* 拖拽释放目标地面光环（平时隐藏，拖牌瞄准/可释放时炽烈亮起） */
+.drop-ring {
+  position: absolute;
+  left: 50%;
+  bottom: -6px;
+  width: 210px;
+  height: 44px;
+  border-radius: var(--yk-radius-pill);
+  border: 2.5px solid transparent;
+  transform: translateX(-50%) scale(0.86);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity var(--yk-dur-fast) var(--yk-ease-out),
+    transform var(--yk-dur-fast) var(--yk-ease-spring),
+    border-color var(--yk-dur-fast);
+}
+
+.drop-ring.is-hero {
+  width: 274px;
+  height: 50px;
+}
+
+.hero-side.is-drop-target .drop-ring.is-hero {
+  opacity: 1;
+  transform: translateX(-50%) scale(1);
+  border-color: var(--yk-color-primary-soft);
+  background: radial-gradient(
+    ellipse at center,
+    color-mix(in srgb, var(--yk-color-primary) 42%, transparent) 0%,
+    transparent 74%
+  );
+  box-shadow: var(--yk-game-glow-primary);
+}
+
+.hero-side.is-drop-target .lya-sprite {
+  filter:
+    drop-shadow(0 0 18px color-mix(in srgb, var(--yk-color-primary) 80%, var(--yk-color-white)))
+    drop-shadow(0 12px 18px color-mix(in srgb, var(--yk-color-night-bottom) 74%, transparent));
+}
+
 .hero-sprite-btn {
   position: relative;
+  z-index: var(--yk-z-game-layer);
   padding: 0;
   border: 0;
   background: transparent;
@@ -411,17 +384,19 @@
   outline: none;
 }
 
-/* 小恋原画精灵图（4×2，每帧 256×256） */
+/* 小恋原画精灵图大幅放大（190px 级主角气场，原帧 256×256 极其锐利） */
 .lya-sprite {
   display: block;
-  width: 118px;
-  height: 118px;
+  width: clamp(148px, 15.5vw, 204px);
+  height: clamp(148px, 15.5vw, 204px);
   background-image: url('/static/public/arcade/art/lya-2067.webp');
   background-size: 400% 200%;
   background-position: 0% 100%;
   background-repeat: no-repeat;
-  filter: drop-shadow(0 8px 14px color-mix(in srgb, var(--yk-color-night-bottom) 68%, transparent));
-  transition: transform var(--yk-dur-fast) var(--yk-ease-spring);
+  filter:
+    drop-shadow(0 0 12px color-mix(in srgb, var(--yk-color-secondary) 26%, transparent))
+    drop-shadow(0 14px 18px color-mix(in srgb, var(--yk-color-night-bottom) 76%, transparent));
+  transition: transform var(--yk-dur-fast) var(--yk-ease-spring), filter var(--yk-dur-fast);
   animation: yk1999-breathe 2.8s var(--yk-ease-out) infinite;
 }
 
@@ -444,17 +419,17 @@
   background-position: 100% 100%;
 }
 
-/* 哈基米原画精灵图（3×1，每帧 192×192） */
+/* 哈基米原画精灵图同步放大（~112px，紧靠小恋身侧） */
 .cat-sprite {
   display: block;
-  width: 66px;
-  height: 66px;
-  margin-left: calc(var(--yk-space-2) * -1);
+  width: clamp(86px, 9.2vw, 118px);
+  height: clamp(86px, 9.2vw, 118px);
+  margin-left: calc(var(--yk-space-4) * -1);
   background-image: url('/static/public/arcade/art/cat-2067.webp');
   background-size: 300% 100%;
   background-position: 0% 0%;
   background-repeat: no-repeat;
-  filter: drop-shadow(0 6px 10px color-mix(in srgb, var(--yk-color-night-bottom) 64%, transparent));
+  filter: drop-shadow(0 10px 14px color-mix(in srgb, var(--yk-color-night-bottom) 72%, transparent));
   animation: yk1999-breathe 2.4s var(--yk-ease-out) infinite;
 }
 
@@ -467,20 +442,16 @@
   background-position: 100% 0%;
 }
 
-/* 角色血条、格挡与状态板 */
-.unit-plate {
-  width: min(244px, 100%);
+/* 轻盈悬浮脚下血条（不再包死在笨重卡片方框里！） */
+.unit-hud {
+  width: clamp(168px, 18vw, 224px);
   display: flex;
   flex-direction: column;
-  gap: var(--yk-space-1-5);
-  padding: var(--yk-space-2) var(--yk-space-3);
-  border-radius: var(--yk-radius-md);
-  border: 1px solid var(--yk-color-border);
-  background: color-mix(in srgb, var(--yk-color-night-bottom) 74%, var(--yk-color-surface));
-  box-shadow: var(--yk-game-shadow-micro);
+  gap: var(--yk-space-1);
+  padding: 0 var(--yk-space-1);
 }
 
-.unit-plate-head {
+.unit-hud-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -490,8 +461,9 @@
 .unit-name {
   font-family: var(--yk-font-serif);
   font-size: var(--yk-text-sm);
-  font-weight: 700;
-  color: var(--yk-color-ink-inverse);
+  font-weight: 800;
+  color: var(--yk-color-white);
+  text-shadow: 0 2px 6px var(--yk-color-night-bottom);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -500,12 +472,12 @@
 .block-pill {
   display: inline-flex;
   align-items: center;
-  gap: var(--yk-space-0-75);
+  gap: var(--yk-space-0-5);
   padding: var(--yk-space-0-5) var(--yk-space-2);
   border-radius: var(--yk-radius-pill);
-  border: 1px solid color-mix(in srgb, var(--yk-color-primary) 72%, var(--yk-color-white));
-  background: color-mix(in srgb, var(--yk-color-primary) 28%, var(--yk-color-night-top));
-  color: var(--yk-color-primary-soft);
+  border: 1px solid color-mix(in srgb, var(--yk-color-primary-soft) 80%, transparent);
+  background: color-mix(in srgb, var(--yk-color-primary-strong) 78%, var(--yk-color-night-bottom));
+  color: var(--yk-color-white);
   font-family: var(--yk-font-mono);
   font-size: var(--yk-text-xs);
   font-weight: 800;
@@ -517,8 +489,9 @@
   position: relative;
   height: 18px;
   border-radius: var(--yk-radius-pill);
-  border: 1px solid var(--yk-color-border);
-  background: var(--yk-color-surface-muted);
+  border: 1.5px solid color-mix(in srgb, var(--yk-color-white) 24%, var(--yk-color-night-bottom));
+  background: color-mix(in srgb, var(--yk-color-night-bottom) 84%, transparent);
+  box-shadow: var(--yk-game-shadow-micro-deep);
   overflow: hidden;
 }
 
@@ -526,20 +499,12 @@
   height: 100%;
   width: 100%;
   border-radius: inherit;
-  background: linear-gradient(
-    90deg,
-    var(--yk-color-secondary-strong),
-    var(--yk-color-secondary)
-  );
+  background: linear-gradient(90deg, var(--yk-color-secondary-strong), var(--yk-color-secondary));
   transition: width var(--yk-dur-normal) var(--yk-ease-out);
 }
 
 .hp-bar-fill.is-enemy {
-  background: linear-gradient(
-    90deg,
-    var(--yk-color-danger),
-    var(--yk-color-warn)
-  );
+  background: linear-gradient(90deg, var(--yk-color-danger), var(--yk-color-warn));
 }
 
 .hp-bar-fill.is-low {
@@ -562,107 +527,65 @@
 .status-row {
   display: flex;
   flex-wrap: wrap;
+  justify-content: center;
   gap: var(--yk-space-1);
-  min-height: 20px;
 }
 
 .status-chip {
   display: inline-flex;
   align-items: center;
-  gap: var(--yk-space-0-5);
   padding: var(--yk-space-0-5) var(--yk-space-1-5);
   border-radius: var(--yk-radius-xs);
-  border: 1px solid var(--yk-color-border);
-  background: var(--yk-color-surface-subtle);
+  border: 1px solid var(--yk-color-night-border);
+  background: color-mix(in srgb, var(--yk-color-night-bottom) 84%, transparent);
   font-family: var(--yk-font-mono);
   font-size: var(--yk-text-2xs);
   font-weight: 700;
-  color: var(--yk-color-ink-inverse);
+  color: var(--yk-color-white);
   line-height: 1.1;
 }
 
-.status-chip.is-str {
-  border-color: color-mix(in srgb, var(--yk-color-warn) 64%, transparent);
-  color: var(--yk-color-highlight);
-}
+.status-chip.is-str { border-color: var(--yk-color-warn); color: var(--yk-color-highlight); }
+.status-chip.is-vuln { border-color: var(--yk-color-danger); color: var(--yk-color-secondary-soft); }
+.status-chip.is-weak { border-color: var(--yk-color-accent); color: var(--yk-color-accent-soft); }
+.status-chip.is-thorns { border-color: var(--yk-color-primary); color: var(--yk-color-primary-soft); }
+.status-chip.is-burn { border-color: var(--yk-color-danger); background: color-mix(in srgb, var(--yk-color-danger) 42%, var(--yk-color-night-bottom)); color: var(--yk-color-highlight); }
+.status-chip.is-echo { border-color: var(--yk-color-highlight); background: color-mix(in srgb, var(--yk-color-accent) 42%, var(--yk-color-night-bottom)); color: var(--yk-color-highlight); }
 
-.status-chip.is-vuln {
-  border-color: color-mix(in srgb, var(--yk-color-danger) 68%, transparent);
-  color: color-mix(in srgb, var(--yk-color-danger) 42%, var(--yk-color-white));
-}
-
-.status-chip.is-weak {
-  border-color: color-mix(in srgb, var(--yk-color-accent) 68%, transparent);
-  color: var(--yk-color-accent-soft);
-}
-
-.status-chip.is-thorns {
-  border-color: color-mix(in srgb, var(--yk-color-primary) 68%, transparent);
-  color: var(--yk-color-primary-soft);
-}
-
-.status-chip.is-burn {
-  border-color: color-mix(in srgb, var(--yk-color-danger) 75%, var(--yk-color-warn));
-  background: color-mix(in srgb, var(--yk-color-danger) 24%, var(--yk-color-night-top));
-  color: var(--yk-color-highlight);
-}
-
-.status-chip.is-echo {
-  border-color: color-mix(in srgb, var(--yk-color-highlight) 74%, transparent);
-  background: color-mix(in srgb, var(--yk-color-accent) 30%, var(--yk-color-night-top));
-  color: var(--yk-color-highlight);
-}
-
-/* ===== 右侧敌影阵 ===== */
+/* ===== 右侧敌影阵（去方框、大尺寸矢量怪物直立石桥上） ===== */
 .enemy-side {
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  gap: var(--yk-space-4);
+  gap: clamp(var(--yk-space-4), 4vw, var(--yk-space-10));
   min-width: 0;
 }
 
 .enemy-unit {
   position: relative;
-  flex: 0 1 220px;
+  flex: 0 1 auto;
   min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: var(--yk-space-1-5);
-  padding: var(--yk-space-2-5) var(--yk-space-2-5) var(--yk-space-2);
-  border-radius: var(--yk-radius-card);
-  border: 1.5px solid transparent;
-  background: color-mix(in srgb, var(--yk-color-white) 3%, transparent);
+  padding: 0;
+  border: 0;
+  background: transparent;
   cursor: pointer;
   outline: none;
-  transition:
-    border-color var(--yk-dur-fast) var(--yk-ease-out),
-    background-color var(--yk-dur-fast) var(--yk-ease-out),
-    transform var(--yk-dur-fast) var(--yk-ease-spring),
-    box-shadow var(--yk-dur-fast) var(--yk-ease-out);
+  transition: transform var(--yk-dur-fast) var(--yk-ease-spring), opacity var(--yk-dur-fast);
 }
 
 .enemy-unit:hover:not(.is-dead) {
-  border-color: color-mix(in srgb, var(--yk-color-secondary) 52%, transparent);
-  background: color-mix(in srgb, var(--yk-color-secondary) 8%, transparent);
-}
-
-.enemy-unit.is-targeted {
-  border-color: color-mix(in srgb, var(--yk-color-highlight) 74%, var(--yk-color-secondary));
-  background: color-mix(in srgb, var(--yk-color-secondary) 11%, var(--yk-color-night-bottom));
-  box-shadow: var(--yk-game-ring-highlight), var(--yk-game-shadow-panel-secondary);
-}
-
-.enemy-unit.is-boss {
-  flex: 0 1 268px;
+  transform: translateY(-4px);
 }
 
 .enemy-unit.is-dead {
-  opacity: 0.2;
-  filter: grayscale(0.85);
+  opacity: 0.14;
+  filter: grayscale(0.9);
   pointer-events: none;
-  transform: scale(0.92);
+  transform: scale(0.88);
 }
 
 .enemy-unit.is-hit {
@@ -673,74 +596,247 @@
   animation: yk1999-enemy-lunge var(--yk-dur-normal) var(--yk-ease-spring);
 }
 
-/* 敌方清晰意图胶囊 */
+.enemy-head-float {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--yk-space-1-5);
+  min-height: 28px;
+}
+
 .intent-pill {
   display: inline-flex;
   align-items: center;
   gap: var(--yk-space-1);
-  padding: var(--yk-space-0-75) var(--yk-space-2-5);
+  padding: var(--yk-space-0-75) var(--yk-space-3);
   border-radius: var(--yk-radius-pill);
-  border: 1px solid var(--yk-color-border-strong);
-  background: color-mix(in srgb, var(--yk-color-night-bottom) 86%, var(--yk-color-night-top));
+  border: 1.5px solid var(--yk-color-night-border);
+  background: color-mix(in srgb, var(--yk-color-night-bottom) 88%, var(--yk-color-night-top));
   font-family: var(--yk-font-mono);
   font-size: var(--yk-text-sm);
   font-weight: 800;
   color: var(--yk-color-white);
-  box-shadow: var(--yk-game-shadow-micro);
+  box-shadow: var(--yk-game-shadow-micro-deep);
 }
 
 .intent-pill.is-attack {
-  border-color: color-mix(in srgb, var(--yk-color-danger) 74%, var(--yk-color-secondary));
-  background: color-mix(in srgb, var(--yk-color-danger) 28%, var(--yk-color-night-bottom));
+  border-color: color-mix(in srgb, var(--yk-color-danger) 85%, var(--yk-color-highlight));
+  background: color-mix(in srgb, var(--yk-color-danger) 56%, var(--yk-color-night-bottom));
   color: var(--yk-color-highlight);
 }
 
 .intent-pill.is-block {
-  border-color: color-mix(in srgb, var(--yk-color-primary) 72%, var(--yk-color-white));
-  background: color-mix(in srgb, var(--yk-color-primary) 26%, var(--yk-color-night-bottom));
-  color: var(--yk-color-primary-soft);
+  border-color: var(--yk-color-primary);
+  background: color-mix(in srgb, var(--yk-color-primary-strong) 56%, var(--yk-color-night-bottom));
+  color: var(--yk-color-white);
 }
 
 .intent-pill.is-buff {
-  border-color: color-mix(in srgb, var(--yk-color-warn) 74%, var(--yk-color-highlight));
-  background: color-mix(in srgb, var(--yk-color-warn) 26%, var(--yk-color-night-bottom));
+  border-color: var(--yk-color-warn);
+  background: color-mix(in srgb, var(--yk-color-warn) 56%, var(--yk-color-night-bottom));
   color: var(--yk-color-highlight);
 }
 
 .intent-pill.is-debuff {
-  border-color: color-mix(in srgb, var(--yk-color-accent) 72%, var(--yk-color-white));
-  background: color-mix(in srgb, var(--yk-color-accent) 28%, var(--yk-color-night-bottom));
-  color: var(--yk-color-accent-soft);
-}
-
-.enemy-sprite-box {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 96px;
-  height: 96px;
-  animation: yk1999-float-idle 3.2s var(--yk-ease-out) infinite;
-}
-
-.enemy-unit.is-boss .enemy-sprite-box {
-  width: 120px;
-  height: 120px;
+  border-color: var(--yk-color-accent);
+  background: color-mix(in srgb, var(--yk-color-accent-strong) 56%, var(--yk-color-night-bottom));
+  color: var(--yk-color-white);
 }
 
 .target-reticle {
-  position: absolute;
-  top: var(--yk-space-1-5);
-  right: var(--yk-space-1-5);
-  padding: var(--yk-space-0-5) var(--yk-space-1-5);
+  padding: var(--yk-space-0-5) var(--yk-space-2);
   border-radius: var(--yk-radius-pill);
   background: var(--yk-color-highlight);
   color: var(--yk-color-night-bottom);
   font-size: var(--yk-text-2xs);
   font-weight: 800;
   line-height: 1.1;
+  box-shadow: var(--yk-game-glow-highlight);
 }
 
-/* 战斗飘字特效层 */
+.enemy-sprite-box {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: clamp(138px, 14vw, 176px);
+  height: clamp(138px, 14vw, 176px);
+  animation: yk1999-float-idle 3.2s var(--yk-ease-out) infinite;
+}
+
+.enemy-unit.is-boss .enemy-sprite-box {
+  width: clamp(178px, 19vw, 236px);
+  height: clamp(178px, 19vw, 236px);
+}
+
+.enemy-sprite-box > svg {
+  position: relative;
+  z-index: var(--yk-z-game-layer);
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 14px 18px color-mix(in srgb, var(--yk-color-night-bottom) 78%, transparent));
+  transition: transform var(--yk-dur-fast) var(--yk-ease-spring), filter var(--yk-dur-fast);
+}
+
+/* 主目标柔和地面光晕（仅轻微点亮石面，不再出现生硬圆角框线） */
+.enemy-unit.is-targeted .drop-ring.is-enemy {
+  bottom: -6px;
+  height: 28px;
+  opacity: 0.78;
+  transform: translateX(-50%) scale(0.95);
+  border: 1.5px solid color-mix(in srgb, var(--yk-color-highlight) 38%, transparent);
+  background: radial-gradient(
+    ellipse at center,
+    color-mix(in srgb, var(--yk-color-highlight) 30%, transparent) 0%,
+    color-mix(in srgb, var(--yk-color-secondary) 14%, transparent) 55%,
+    transparent 76%
+  );
+}
+
+.enemy-unit.is-drop-target {
+  transform: translateY(-8px) scale(1.06);
+}
+
+.enemy-unit.is-drop-target .drop-ring.is-enemy {
+  opacity: 1;
+  transform: translateX(-50%) scale(1.08);
+  border-color: color-mix(in srgb, var(--yk-color-danger) 75%, var(--yk-color-highlight));
+  background: radial-gradient(
+    ellipse at center,
+    color-mix(in srgb, var(--yk-color-danger) 46%, transparent) 0%,
+    transparent 74%
+  );
+  box-shadow: var(--yk-game-glow-danger);
+}
+
+.enemy-unit.is-drop-target .enemy-sprite-box > svg {
+  filter:
+    drop-shadow(0 0 22px color-mix(in srgb, var(--yk-color-danger) 82%, var(--yk-color-highlight)))
+    drop-shadow(0 14px 18px color-mix(in srgb, var(--yk-color-night-bottom) 80%, transparent));
+}
+
+/* ===== 贝塞尔拖拽瞄准箭头层 ===== */
+.aim-arrow-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: calc(var(--yk-z-game-overlay) + 1);
+  overflow: visible;
+}
+
+.aim-arrow-svg[hidden] {
+  display: none;
+}
+
+.aim-arrow-glow {
+  stroke: color-mix(in srgb, var(--yk-color-highlight) 82%, var(--yk-color-secondary));
+  stroke-width: 7;
+  stroke-linecap: round;
+  stroke-dasharray: 12 10;
+  filter: drop-shadow(0 0 10px color-mix(in srgb, var(--yk-color-secondary) 75%, transparent));
+  animation: yk1999-arrow-march 0.55s linear infinite;
+}
+
+.aim-arrow-tip {
+  fill: var(--yk-color-highlight);
+  stroke: var(--yk-color-night-bottom);
+  stroke-width: 2;
+  filter: drop-shadow(0 0 10px color-mix(in srgb, var(--yk-color-highlight) 85%, transparent));
+}
+
+.aim-arrow-svg.is-locked .aim-arrow-glow {
+  stroke: color-mix(in srgb, var(--yk-color-danger) 76%, var(--yk-color-highlight));
+  stroke-width: 9;
+  filter: drop-shadow(0 0 14px color-mix(in srgb, var(--yk-color-danger) 90%, transparent));
+}
+
+.aim-arrow-svg.is-locked .aim-arrow-tip {
+  fill: color-mix(in srgb, var(--yk-color-danger) 68%, var(--yk-color-highlight));
+}
+
+.aim-dmg-badge {
+  position: absolute;
+  left: var(--aim-x, 50%);
+  top: var(--aim-y, 40%);
+  transform: translate(-50%, -100%);
+  z-index: calc(var(--yk-z-game-overlay) + 2);
+  padding: var(--yk-space-1) var(--yk-space-3);
+  border-radius: var(--yk-radius-pill);
+  border: 2px solid var(--yk-color-highlight);
+  background: color-mix(in srgb, var(--yk-color-danger) 82%, var(--yk-color-night-bottom));
+  color: var(--yk-color-white);
+  font-family: var(--yk-font-mono);
+  font-size: var(--yk-text-md);
+  font-weight: 900;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: var(--yk-game-glow-danger);
+}
+
+.aim-dmg-badge[hidden] {
+  display: none;
+}
+
+.drag-zone-hint {
+  position: absolute;
+  top: 58px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: var(--yk-z-game-overlay);
+  padding: var(--yk-space-1) var(--yk-space-4);
+  border-radius: var(--yk-radius-pill);
+  border: 1px solid color-mix(in srgb, var(--yk-color-primary) 55%, transparent);
+  background: color-mix(in srgb, var(--yk-color-night-bottom) 88%, transparent);
+  color: var(--yk-color-primary-soft);
+  font-size: var(--yk-text-xs);
+  font-weight: 700;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.drag-zone-hint.is-ready {
+  border-color: var(--yk-color-highlight);
+  background: color-mix(in srgb, var(--yk-color-secondary-strong) 48%, var(--yk-color-night-bottom));
+  color: var(--yk-color-highlight);
+  box-shadow: var(--yk-game-glow-highlight);
+}
+
+.drag-zone-hint[hidden] {
+  display: none;
+}
+
+/* 战斗提示横幅 & 飘字层 */
+.combat-banner {
+  position: absolute;
+  top: 56px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: var(--yk-z-game-overlay);
+  max-width: calc(100% - var(--yk-space-6));
+  padding: var(--yk-space-1-5) var(--yk-space-4);
+  border-radius: var(--yk-radius-pill);
+  border: 1px solid color-mix(in srgb, var(--yk-color-highlight) 68%, transparent);
+  background: color-mix(in srgb, var(--yk-color-night-bottom) 92%, var(--yk-color-night-top));
+  color: var(--yk-color-highlight);
+  font-size: var(--yk-text-sm);
+  font-weight: 700;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: var(--yk-shadow-md);
+  animation: yk1999-banner-pop var(--yk-dur-normal) var(--yk-ease-spring);
+}
+
+.combat-banner[hidden] {
+  display: none;
+}
+
+.combat-banner.is-danger {
+  border-color: color-mix(in srgb, var(--yk-color-danger) 80%, var(--yk-color-highlight));
+  background: color-mix(in srgb, var(--yk-color-danger) 44%, var(--yk-color-night-bottom));
+  color: var(--yk-color-white);
+}
+
 .fx-layer {
   position: absolute;
   inset: 0;
@@ -752,24 +848,483 @@
 .fx-float {
   position: absolute;
   left: var(--fx-x, 50%);
-  top: var(--fx-y, 45%);
+  top: var(--fx-y, 40%);
   transform: translate(-50%, -50%);
   font-family: var(--yk-font-mono);
-  font-size: var(--yk-text-lg);
+  font-size: var(--yk-text-xl);
   font-weight: 900;
   white-space: nowrap;
-  text-shadow: 0 2px 10px var(--yk-color-night-bottom);
+  text-shadow: 0 3px 10px var(--yk-color-night-bottom);
   animation: yk1999-float-up var(--yk-dur-enter) var(--yk-ease-out) forwards;
 }
 
 .fx-float.is-dmg { color: var(--yk-color-highlight); }
-.fx-float.is-crit { color: var(--yk-color-secondary); font-size: var(--yk-text-xl); }
+.fx-float.is-crit { color: var(--yk-color-secondary); font-size: var(--yk-text-2xl); }
 .fx-float.is-block { color: var(--yk-color-primary-soft); }
-.fx-float.is-heal { color: color-mix(in srgb, var(--yk-color-success) 56%, var(--yk-color-white)); }
-.fx-float.is-hurt { color: color-mix(in srgb, var(--yk-color-danger) 54%, var(--yk-color-white)); }
-.fx-float.is-hakimi { color: var(--yk-color-hero-accent-glow); }
+.fx-float.is-heal { color: color-mix(in srgb, var(--yk-color-success) 62%, var(--yk-color-white)); }
+.fx-float.is-hurt { color: color-mix(in srgb, var(--yk-color-danger) 56%, var(--yk-color-white)); }
+.fx-float.is-hakimi { color: var(--yk-color-secondary-soft); }
 
-/* ===== 战利品界面 & 篝火界面（舞台内居中可滚动面板） ===== */
+/* ===== 屏幕底部浮空星能 / 弧形扇面手牌 / 结束回合（彻底无底栏大框！） ===== */
+.combat-bottom-hud {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: var(--yk-z-game-hud);
+  display: grid;
+  grid-template-columns: 122px minmax(0, 1fr) 136px;
+  align-items: end;
+  gap: var(--yk-space-2);
+  padding: 0 var(--yk-space-4) var(--yk-space-2-5);
+  pointer-events: none;
+}
+
+.combat-bottom-hud[hidden] {
+  display: none;
+}
+
+.corner-left,
+.corner-right {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--yk-space-2);
+  pointer-events: auto;
+  padding-bottom: var(--yk-space-1);
+}
+
+/* 星能晶球（立体质感大晶球浮于左下） */
+.energy-orb {
+  width: 76px;
+  height: 76px;
+  border-radius: var(--yk-radius-pill);
+  border: 2.5px solid var(--yk-color-highlight);
+  background: radial-gradient(
+    circle at 32% 28%,
+    var(--yk-color-primary-soft) 0%,
+    var(--yk-color-primary-strong) 46%,
+    var(--yk-color-night-bottom) 100%
+  );
+  box-shadow: var(--yk-game-glow-primary), var(--yk-game-shadow-panel);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+.energy-orb.is-empty {
+  border-color: var(--yk-color-night-border);
+  background: color-mix(in srgb, var(--yk-color-night-bottom) 88%, var(--yk-color-night));
+  box-shadow: var(--yk-game-shadow-micro);
+  opacity: 0.72;
+}
+
+.energy-val {
+  font-family: var(--yk-font-mono);
+  font-size: var(--yk-text-xl);
+  font-weight: 900;
+  color: var(--yk-color-white);
+  text-shadow: 0 2px 6px var(--yk-color-night-bottom);
+}
+
+.energy-sub {
+  font-size: var(--yk-text-2xs);
+  color: var(--yk-color-highlight);
+  font-weight: 800;
+  margin-top: var(--yk-space-0-5);
+}
+
+.pile-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--yk-space-1-5);
+  width: 100%;
+  padding: var(--yk-space-1) var(--yk-space-2);
+  border-radius: var(--yk-radius-pill);
+  border: 1px solid color-mix(in srgb, var(--yk-color-primary) 34%, var(--yk-color-night-border));
+  background: color-mix(in srgb, var(--yk-color-night-bottom) 82%, var(--yk-color-night-top));
+  color: var(--yk-color-ink-inverse);
+  font-family: var(--yk-font-mono);
+  font-size: var(--yk-text-xs);
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: var(--yk-game-shadow-micro);
+  transition: border-color var(--yk-dur-fast), transform var(--yk-dur-fast) var(--yk-ease-spring);
+}
+
+.pile-btn:hover {
+  border-color: var(--yk-color-highlight);
+  transform: translateY(-2px);
+}
+
+.end-turn-btn {
+  width: 100%;
+  padding: var(--yk-space-3) var(--yk-space-3);
+  border-radius: var(--yk-radius-card);
+  border: 2px solid color-mix(in srgb, var(--yk-color-primary-soft) 72%, var(--yk-color-primary));
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--yk-color-primary-strong) 84%, var(--yk-color-accent-strong)),
+    color-mix(in srgb, var(--yk-color-night-top) 72%, var(--yk-color-accent-strong))
+  );
+  color: var(--yk-color-white);
+  font-family: var(--yk-font-serif);
+  font-size: var(--yk-text-md);
+  font-weight: 800;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--yk-space-0-5);
+  box-shadow: var(--yk-game-shadow-panel);
+  transition: transform var(--yk-dur-fast) var(--yk-ease-spring), box-shadow var(--yk-dur-fast), border-color var(--yk-dur-fast);
+}
+
+.end-turn-btn:hover:not(:disabled) {
+  transform: translateY(-3px);
+  border-color: var(--yk-color-highlight);
+  box-shadow: var(--yk-game-glow-primary);
+}
+
+.end-turn-btn.is-ready-highlight:not(:disabled) {
+  border-color: var(--yk-color-highlight);
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--yk-color-warn) 76%, var(--yk-color-secondary-strong)),
+    color-mix(in srgb, var(--yk-color-secondary-strong) 78%, var(--yk-color-night-top))
+  );
+  box-shadow: var(--yk-game-glow-highlight);
+}
+
+.end-turn-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.end-turn-kbd {
+  font-family: var(--yk-font-mono);
+  font-size: var(--yk-text-2xs);
+  color: var(--yk-color-highlight);
+}
+
+/* 底部弧形扇面手牌容器 */
+.hand-fan-zone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  pointer-events: none;
+}
+
+.hand-tray {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  min-width: 0;
+  max-width: 100%;
+  padding: var(--yk-space-6) var(--yk-space-4) var(--yk-space-1-5);
+  pointer-events: none;
+}
+
+.dock-foot-hint {
+  margin: 0;
+  text-align: center;
+  font-size: var(--yk-text-2xs);
+  color: color-mix(in srgb, var(--yk-color-white) 72%, var(--yk-color-night-muted));
+  text-shadow: 0 1px 4px var(--yk-color-night-bottom);
+  pointer-events: none;
+}
+
+/* ===== 高辨识度实体卡牌（象牙白牌面 + 鲜明三色属性边框与顶带，彻底跳出暗色背景！） ===== */
+.card-item {
+  position: relative;
+  flex: 0 0 144px;
+  width: 144px;
+  min-height: 192px;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  border-radius: var(--yk-radius-md);
+  border: 2.5px solid var(--yk-color-primary);
+  background: color-mix(in srgb, var(--yk-color-white) 95%, var(--yk-color-primary-soft));
+  color: var(--yk-color-night-bottom);
+  text-align: left;
+  cursor: grab;
+  touch-action: none;
+  pointer-events: auto;
+  box-shadow: var(--yk-game-shadow-panel);
+  transform-origin: center 115%;
+  transition:
+    transform var(--yk-dur-fast) var(--yk-ease-spring),
+    box-shadow var(--yk-dur-fast) var(--yk-ease-out),
+    filter var(--yk-dur-fast),
+    margin var(--yk-dur-fast);
+}
+
+/* 弧形扇面排布（仅作用于底部手牌） */
+.card-item.is-hand-card {
+  margin-left: var(--fan-overlap, -6px);
+  transform: translateY(var(--fan-y, 0px)) rotate(var(--fan-rot, 0deg));
+  z-index: calc(var(--yk-z-game-hud) + 1);
+}
+
+.card-item.is-hand-card:first-child {
+  margin-left: 0;
+}
+
+.card-item.is-hand-card:hover:not(.is-unplayable):not(.is-grabbed) {
+  transform: translateY(-42px) rotate(0deg) scale(1.16);
+  z-index: calc(var(--yk-z-game-overlay) - 1);
+  box-shadow: var(--yk-game-glow-highlight), var(--yk-game-shadow-panel-lg);
+}
+
+/* 拖拽中其他手牌略微退暗，不抢焦点 */
+.spire-shell.is-dragging-active .card-item.is-hand-card:not(.is-grabbed) {
+  filter: brightness(0.68) saturate(0.75);
+  pointer-events: none;
+}
+
+/* 拖拽单体攻击牌：卡牌稳稳浮起在正上方，由贝塞尔红箭瞄准敌影 */
+.card-item.is-grabbed.is-aiming {
+  transform: translateY(-86px) rotate(0deg) scale(1.18);
+  z-index: var(--yk-z-game-overlay);
+  cursor: grabbing;
+  border-color: var(--yk-color-highlight);
+  box-shadow: var(--yk-game-glow-danger), var(--yk-game-shadow-panel-lg);
+}
+
+/* 拖拽自身/群攻牌：实体卡牌流畅跟随指针并倾斜 */
+.card-item.is-grabbed.is-following {
+  transform: translate(var(--drag-x, 0px), var(--drag-y, 0px)) rotate(var(--drag-tilt, 0deg)) scale(1.08);
+  z-index: calc(var(--yk-z-game-overlay) + 2);
+  cursor: grabbing;
+  transition: box-shadow var(--yk-dur-fast), border-color var(--yk-dur-fast);
+  box-shadow: var(--yk-game-glow-primary), var(--yk-game-shadow-panel-lg);
+}
+
+.card-item.is-grabbed.is-following.is-ready-cast {
+  border-color: var(--yk-color-highlight);
+  box-shadow: var(--yk-game-glow-highlight), var(--yk-game-shadow-panel-lg);
+}
+
+/* 三大牌种高对比色彩识别 */
+.card-item.type-attack {
+  border-color: color-mix(in srgb, var(--yk-color-danger) 68%, var(--yk-color-secondary-strong));
+  background: color-mix(in srgb, var(--yk-color-white) 92%, var(--yk-color-secondary-soft));
+}
+
+.card-item.type-skill {
+  border-color: color-mix(in srgb, var(--yk-color-primary-strong) 84%, var(--yk-color-primary));
+  background: color-mix(in srgb, var(--yk-color-white) 92%, var(--yk-color-primary-soft));
+}
+
+.card-item.type-power {
+  border-color: color-mix(in srgb, var(--yk-color-accent-strong) 72%, var(--yk-color-warn));
+  background: color-mix(in srgb, var(--yk-color-white) 90%, var(--yk-color-warn-soft));
+}
+
+.card-item.rarity-rare {
+  border-color: color-mix(in srgb, var(--yk-color-warn) 78%, var(--yk-color-highlight));
+  box-shadow: var(--yk-game-card-warn), var(--yk-game-shadow-panel);
+}
+
+.card-item.is-upgraded {
+  border-color: var(--yk-color-highlight);
+}
+
+.card-item.is-unplayable {
+  filter: brightness(0.52) saturate(0.5);
+  cursor: not-allowed;
+}
+
+.card-item.is-static {
+  cursor: default;
+}
+
+/* 非手牌网格（三选一、锻造、牌堆查看）撑满列宽 */
+.card-draft-grid .card-item,
+.smith-grid .card-item,
+.pile-grid .card-item {
+  flex: 1 1 auto;
+  width: 100%;
+  margin-left: 0;
+  transform: none;
+  cursor: pointer;
+}
+
+.card-draft-grid .card-item:hover,
+.smith-grid .card-item:hover {
+  transform: translateY(-8px) scale(1.04);
+  box-shadow: var(--yk-game-glow-highlight), var(--yk-game-shadow-panel-lg);
+}
+
+/* 突出左上角星能宝石 */
+.card-cost {
+  position: absolute;
+  top: -10px;
+  left: -10px;
+  z-index: var(--yk-z-game-layer);
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--yk-radius-pill);
+  border: 2px solid var(--yk-color-highlight);
+  background: radial-gradient(
+    circle at 34% 28%,
+    var(--yk-color-primary-soft) 0%,
+    var(--yk-color-primary-strong) 54%,
+    var(--yk-color-night-top) 100%
+  );
+  color: var(--yk-color-white);
+  font-family: var(--yk-font-mono);
+  font-size: var(--yk-text-md);
+  font-weight: 900;
+  line-height: 1;
+  box-shadow: var(--yk-game-shadow-micro-deep);
+}
+
+.card-cost.is-zero {
+  background: radial-gradient(circle at 34% 28%, var(--yk-color-success-soft), var(--yk-color-success) 60%, var(--yk-color-night-top));
+}
+
+.card-item.is-unplayable .card-cost {
+  background: var(--yk-color-danger);
+  border-color: var(--yk-color-danger-soft);
+}
+
+.card-kbd {
+  position: absolute;
+  top: 5px;
+  right: 6px;
+  z-index: var(--yk-z-game-layer);
+  padding: var(--yk-space-px) var(--yk-space-1);
+  border-radius: var(--yk-radius-xs);
+  background: color-mix(in srgb, var(--yk-color-night-bottom) 68%, transparent);
+  color: var(--yk-color-white);
+  font-family: var(--yk-font-mono);
+  font-size: var(--yk-text-2xs);
+  font-weight: 700;
+}
+
+/* 顶部牌名横幅（鲜明按牌种染色） */
+.card-banner {
+  padding: var(--yk-space-1-5) var(--yk-space-5) var(--yk-space-1-5) var(--yk-space-6);
+  border-radius: calc(var(--yk-radius-md) - 2px) calc(var(--yk-radius-md) - 2px) 0 0;
+  background: linear-gradient(90deg, var(--yk-color-primary-strong), var(--yk-color-primary));
+  text-align: center;
+}
+
+.card-item.type-attack .card-banner {
+  background: linear-gradient(90deg, var(--yk-color-danger), var(--yk-color-secondary-strong));
+}
+
+.card-item.type-skill .card-banner {
+  background: linear-gradient(90deg, var(--yk-color-primary-strong), var(--yk-color-accent));
+}
+
+.card-item.type-power .card-banner {
+  background: linear-gradient(90deg, var(--yk-color-accent-strong), var(--yk-color-warn));
+}
+
+.card-name {
+  display: block;
+  font-family: var(--yk-font-serif);
+  font-size: var(--yk-text-sm);
+  font-weight: 900;
+  color: var(--yk-color-white);
+  text-shadow: 0 1px 3px color-mix(in srgb, var(--yk-color-night-bottom) 65%, transparent);
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.card-item.is-upgraded .card-name {
+  color: var(--yk-color-highlight);
+}
+
+/* 中央深色琉璃徽章画框（让亮色 SVG 图标反差爆棚） */
+.card-art {
+  margin: var(--yk-space-1-5) var(--yk-space-2) 0;
+  height: 52px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--yk-radius-xs);
+  border: 1px solid color-mix(in srgb, var(--yk-color-night-top) 32%, transparent);
+  background: linear-gradient(155deg, var(--yk-color-night-top), var(--yk-color-night-bottom));
+  box-shadow: var(--yk-game-shadow-well);
+}
+
+.card-item.type-attack .card-art {
+  background: radial-gradient(
+    circle at 50% 45%,
+    color-mix(in srgb, var(--yk-color-danger) 42%, var(--yk-color-night-top)) 0%,
+    var(--yk-color-night-bottom) 100%
+  );
+}
+
+.card-item.type-skill .card-art {
+  background: radial-gradient(
+    circle at 50% 45%,
+    color-mix(in srgb, var(--yk-color-primary-strong) 44%, var(--yk-color-night-top)) 0%,
+    var(--yk-color-night-bottom) 100%
+  );
+}
+
+.card-item.type-power .card-art {
+  background: radial-gradient(
+    circle at 50% 45%,
+    color-mix(in srgb, var(--yk-color-accent-strong) 48%, var(--yk-color-night-top)) 0%,
+    var(--yk-color-night-bottom) 100%
+  );
+}
+
+/* 牌种小缎带（使用不受暗色作用域反转的深夜墨色，确保高反差清晰可读） */
+.card-ribbon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--yk-space-0-75);
+  margin: var(--yk-space-1) var(--yk-space-2) 0;
+  padding: var(--yk-space-px) var(--yk-space-1-5);
+  border-radius: var(--yk-radius-pill);
+  background: color-mix(in srgb, var(--yk-color-night-bottom) 12%, transparent);
+  font-size: var(--yk-text-2xs);
+  font-weight: 800;
+  color: var(--yk-color-night-top);
+}
+
+/* 卡面文字说明区（深墨字 on 象牙白纸面，15:1 极高可读性！） */
+.card-body {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--yk-space-1-5) var(--yk-space-2) var(--yk-space-2);
+}
+
+.card-desc {
+  margin: 0;
+  text-align: center;
+  font-size: var(--yk-text-xs);
+  font-weight: 800;
+  line-height: 1.42;
+  color: var(--yk-color-night-bottom);
+}
+
+.card-desc.is-boosted {
+  color: color-mix(in srgb, var(--yk-color-success) 78%, var(--yk-color-night-bottom));
+}
+
+.card-desc.is-weakened {
+  color: var(--yk-color-danger);
+}
+
+/* ===== 战利品与篝火舞台浮层 ===== */
 .interlude-panel {
   position: relative;
   z-index: var(--yk-z-game-hud);
@@ -778,15 +1333,25 @@
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  align-items: center;
   padding: var(--yk-space-3) var(--yk-space-4) var(--yk-space-5);
-  gap: var(--yk-space-3-5);
-  scrollbar-width: thin;
-  scrollbar-color: var(--yk-color-border-strong) transparent;
 }
 
 .interlude-panel[hidden] {
   display: none;
+}
+
+.interlude-sheet {
+  margin: auto;
+  width: min(860px, 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--yk-space-4);
+  padding: var(--yk-space-5);
+  border-radius: var(--yk-radius-lg);
+  border: 1px solid color-mix(in srgb, var(--yk-color-primary) 34%, var(--yk-color-night-border));
+  background: color-mix(in srgb, var(--yk-color-night-bottom) 86%, var(--yk-color-night-top));
+  box-shadow: var(--yk-game-shadow-panel-lg);
 }
 
 .interlude-head {
@@ -802,13 +1367,13 @@
   font-family: var(--yk-font-serif);
   font-size: var(--yk-text-xl);
   font-weight: 700;
-  color: var(--yk-color-ink-inverse);
+  color: var(--yk-color-white);
 }
 
 .interlude-sub {
   margin: 0;
   font-size: var(--yk-text-sm);
-  color: var(--yk-color-ink-muted);
+  color: var(--yk-color-night-muted);
 }
 
 .interlude-pills {
@@ -819,11 +1384,11 @@
 }
 
 .reward-section {
-  width: min(820px, 100%);
+  width: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--yk-space-2-5);
+  gap: var(--yk-space-3);
 }
 
 .reward-sec-title {
@@ -831,14 +1396,13 @@
   font-size: var(--yk-text-sm);
   font-weight: 700;
   color: var(--yk-color-highlight);
-  letter-spacing: 0.04em;
 }
 
 .relic-draft-row {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--yk-space-3);
-  width: min(560px, 100%);
+  width: min(580px, 100%);
 }
 
 .relic-choice-btn {
@@ -847,13 +1411,13 @@
   gap: var(--yk-space-3);
   padding: var(--yk-space-3);
   border-radius: var(--yk-radius-card);
-  border: 1.5px solid color-mix(in srgb, var(--yk-color-highlight) 52%, var(--yk-color-border));
+  border: 1.5px solid color-mix(in srgb, var(--yk-color-highlight) 58%, transparent);
   background: linear-gradient(
     145deg,
-    color-mix(in srgb, var(--yk-color-warn) 16%, var(--yk-color-night-top)),
-    color-mix(in srgb, var(--yk-color-accent) 16%, var(--yk-color-night-bottom))
+    color-mix(in srgb, var(--yk-color-warn) 22%, var(--yk-color-night-top)),
+    color-mix(in srgb, var(--yk-color-accent) 18%, var(--yk-color-night-bottom))
   );
-  color: var(--yk-color-ink-inverse);
+  color: var(--yk-color-white);
   text-align: left;
   cursor: pointer;
   box-shadow: var(--yk-game-card-warn);
@@ -892,37 +1456,38 @@
 
 .relic-choice-desc {
   font-size: var(--yk-text-xs);
-  color: var(--yk-color-ink-muted);
+  color: var(--yk-color-night-muted);
   line-height: var(--yk-leading-normal);
 }
 
 .card-draft-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--yk-space-3);
-  width: min(680px, 100%);
+  grid-template-columns: repeat(3, minmax(0, 176px));
+  justify-content: center;
+  gap: var(--yk-space-4);
+  width: 100%;
+  padding: var(--yk-space-3-5) var(--yk-space-3-5) var(--yk-space-2);
 }
 
 .reward-actions {
   display: flex;
-  flex-wrap: wrap;
+  align-items: center;
   justify-content: center;
-  gap: var(--yk-space-2-5);
+  gap: var(--yk-space-3);
 }
 
-/* 篝火双选卡片与锻造列表 */
 .campfire-scene {
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  gap: var(--yk-space-3);
+  gap: var(--yk-space-5);
 }
 
 .campfire-choices {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--yk-space-3-5);
-  width: min(620px, 100%);
+  width: min(600px, 100%);
 }
 
 .camp-card {
@@ -930,388 +1495,40 @@
   flex-direction: column;
   align-items: center;
   text-align: center;
-  gap: var(--yk-space-2);
+  gap: var(--yk-space-2-5);
   padding: var(--yk-space-4);
   border-radius: var(--yk-radius-card);
-  border: 1px solid var(--yk-color-border-strong);
-  background: color-mix(in srgb, var(--yk-color-surface) 88%, var(--yk-color-night-bottom));
-  box-shadow: var(--yk-game-shadow-panel);
-}
-
-.camp-card.is-rest {
-  border-color: color-mix(in srgb, var(--yk-color-success) 52%, var(--yk-color-border));
-}
-
-.camp-card.is-smith {
-  border-color: color-mix(in srgb, var(--yk-color-warn) 56%, var(--yk-color-border));
+  border: 1px solid var(--yk-color-night-border);
+  background: var(--yk-color-night-surface);
 }
 
 .camp-card h4 {
   margin: 0;
   font-family: var(--yk-font-serif);
   font-size: var(--yk-text-lg);
-  color: var(--yk-color-ink-inverse);
+  color: var(--yk-color-white);
 }
 
 .camp-card p {
   margin: 0;
   font-size: var(--yk-text-xs);
-  color: var(--yk-color-ink-muted);
+  color: var(--yk-color-night-muted);
   line-height: var(--yk-leading-normal);
 }
 
 .smith-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
-  gap: var(--yk-space-2-5);
-  width: min(820px, 100%);
-}
-
-/* ===== 底部战术手牌区 ===== */
-.hand-dock {
-  flex: none;
-  display: grid;
-  grid-template-columns: 124px minmax(0, 1fr) 136px;
-  align-items: center;
-  gap: var(--yk-space-3);
-  padding: var(--yk-space-2-5) var(--yk-space-3-5);
-  border-radius: var(--yk-radius-card);
-  border: 1px solid var(--yk-color-border);
-  background: color-mix(in srgb, var(--yk-color-surface) 90%, var(--yk-color-night-bottom));
-  box-shadow: var(--yk-game-shadow-hud);
-  min-width: 0;
-}
-
-.hand-dock[hidden] {
-  display: none;
-}
-
-.dock-left,
-.dock-right {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--yk-space-2);
-}
-
-/* 星能晶球 */
-.energy-orb {
-  position: relative;
-  width: 68px;
-  height: 68px;
-  border-radius: var(--yk-radius-pill);
-  border: 2px solid color-mix(in srgb, var(--yk-color-highlight) 74%, var(--yk-color-primary));
-  background: radial-gradient(
-    circle at 35% 30%,
-    var(--yk-color-primary-soft) 0%,
-    var(--yk-color-primary-strong) 48%,
-    var(--yk-color-night-bottom) 100%
-  );
-  box-shadow: var(--yk-game-glow-primary), var(--yk-game-shadow-micro);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  line-height: 1;
-}
-
-.energy-orb.is-empty {
-  border-color: var(--yk-color-border);
-  background: var(--yk-color-surface-muted);
-  box-shadow: none;
-  opacity: 0.72;
-}
-
-.energy-val {
-  font-family: var(--yk-font-mono);
-  font-size: var(--yk-text-xl);
-  font-weight: 900;
-  color: var(--yk-color-white);
-  text-shadow: 0 2px 6px var(--yk-color-night-bottom);
-}
-
-.energy-sub {
-  font-size: var(--yk-text-2xs);
-  color: var(--yk-color-highlight);
-  font-weight: 700;
-  margin-top: var(--yk-space-0-5);
-}
-
-.pile-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--yk-space-1-5);
+  gap: var(--yk-space-3-5) var(--yk-space-3);
   width: 100%;
-  padding: var(--yk-space-1) var(--yk-space-2);
-  border-radius: var(--yk-radius-pill);
-  border: 1px solid var(--yk-color-border);
-  background: var(--yk-color-surface-subtle);
-  color: var(--yk-color-ink-muted);
-  font-family: var(--yk-font-mono);
-  font-size: var(--yk-text-xs);
-  font-weight: 700;
-  cursor: pointer;
-  transition: border-color var(--yk-dur-fast), color var(--yk-dur-fast), background-color var(--yk-dur-fast);
+  padding: var(--yk-space-3-5) var(--yk-space-3-5) var(--yk-space-2);
 }
 
-.pile-btn:hover {
-  border-color: var(--yk-color-primary);
-  color: var(--yk-color-ink-inverse);
-  background: var(--yk-color-surface);
-}
-
-.end-turn-btn {
-  width: 100%;
-  padding: var(--yk-space-2-5) var(--yk-space-3);
-  border-radius: var(--yk-radius-card);
-  border: 1.5px solid color-mix(in srgb, var(--yk-color-primary) 54%, var(--yk-color-border));
-  background: linear-gradient(
-    145deg,
-    color-mix(in srgb, var(--yk-color-primary-strong) 45%, var(--yk-color-night-top)),
-    color-mix(in srgb, var(--yk-color-accent-strong) 42%, var(--yk-color-night-bottom))
-  );
-  color: var(--yk-color-white);
-  font-family: var(--yk-font-serif);
-  font-size: var(--yk-text-md);
-  font-weight: 700;
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--yk-space-0-5);
-  box-shadow: var(--yk-game-shadow-micro);
-  transition: transform var(--yk-dur-fast) var(--yk-ease-spring), box-shadow var(--yk-dur-fast), border-color var(--yk-dur-fast);
-}
-
-.end-turn-btn:hover:not(:disabled) {
-  transform: translateY(-2px);
-  border-color: var(--yk-color-highlight);
-  box-shadow: var(--yk-game-glow-primary);
-}
-
-.end-turn-btn.is-ready-highlight:not(:disabled) {
-  border-color: var(--yk-color-highlight);
-  background: linear-gradient(
-    145deg,
-    color-mix(in srgb, var(--yk-color-secondary-strong) 62%, var(--yk-color-warn)),
-    color-mix(in srgb, var(--yk-color-accent) 46%, var(--yk-color-night-top))
-  );
-  box-shadow: var(--yk-game-glow-secondary);
-}
-
-.end-turn-btn:disabled {
-  opacity: 0.52;
-  cursor: not-allowed;
-}
-
-.end-turn-kbd {
-  font-family: var(--yk-font-mono);
-  font-size: var(--yk-text-2xs);
-  color: var(--yk-color-highlight);
-  opacity: 0.88;
-}
-
-/* 手牌横向托盘 */
-.hand-tray {
-  display: flex;
-  align-items: stretch;
-  justify-content: center;
-  gap: var(--yk-space-2);
-  min-width: 0;
-  overflow-x: auto;
-  overflow-y: visible;
-  padding: var(--yk-space-2) var(--yk-space-1) var(--yk-space-1);
-  scrollbar-width: thin;
-  scrollbar-color: var(--yk-color-border-strong) transparent;
-}
-
-/* ===== 精致可交互卡牌本体（手牌 / 三选一 / 牌组弹窗共用） ===== */
-.card-item {
-  position: relative;
-  flex: 0 0 144px;
-  min-height: 168px;
-  display: flex;
-  flex-direction: column;
-  gap: var(--yk-space-1-5);
-  padding: var(--yk-space-2-5) var(--yk-space-2) var(--yk-space-2);
-  border-radius: var(--yk-radius-card);
-  border: 1.5px solid var(--yk-color-border-strong);
-  background: linear-gradient(
-    165deg,
-    color-mix(in srgb, var(--yk-color-primary) 16%, var(--yk-color-night-top)),
-    var(--yk-color-night-bottom)
-  );
-  color: var(--yk-color-ink-inverse);
-  text-align: left;
-  cursor: pointer;
-  box-shadow: var(--yk-game-shadow-micro);
-  transition:
-    transform var(--yk-dur-fast) var(--yk-ease-spring),
-    border-color var(--yk-dur-fast) var(--yk-ease-out),
-    box-shadow var(--yk-dur-fast) var(--yk-ease-out),
-    opacity var(--yk-dur-fast);
-}
-
-.card-draft-grid .card-item,
-.smith-grid .card-item,
-.pile-grid .card-item {
-  flex: 1 1 auto;
-  width: 100%;
-}
-
-.card-item.type-attack {
-  border-color: color-mix(in srgb, var(--yk-color-secondary) 52%, var(--yk-color-border));
-  background: linear-gradient(
-    165deg,
-    color-mix(in srgb, var(--yk-color-secondary) 20%, var(--yk-color-night-top)),
-    var(--yk-color-night-bottom)
-  );
-}
-
-.card-item.type-skill {
-  border-color: color-mix(in srgb, var(--yk-color-primary) 54%, var(--yk-color-border));
-  background: linear-gradient(
-    165deg,
-    color-mix(in srgb, var(--yk-color-primary) 20%, var(--yk-color-night-top)),
-    var(--yk-color-night-bottom)
-  );
-}
-
-.card-item.type-power {
-  border-color: color-mix(in srgb, var(--yk-color-accent) 62%, var(--yk-color-highlight));
-  background: linear-gradient(
-    165deg,
-    color-mix(in srgb, var(--yk-color-accent) 26%, var(--yk-color-night-top)),
-    var(--yk-color-night-bottom)
-  );
-}
-
-.card-item.rarity-rare {
-  border-color: color-mix(in srgb, var(--yk-color-highlight) 68%, var(--yk-color-secondary));
-  box-shadow: var(--yk-game-card-warn);
-}
-
-.card-item.is-upgraded {
-  border-color: color-mix(in srgb, var(--yk-color-highlight) 82%, var(--yk-color-success));
-}
-
-.card-item:hover:not(.is-unplayable):not(.is-static) {
-  transform: translateY(-8px) scale(1.03);
-  border-color: var(--yk-color-highlight);
-  box-shadow: var(--yk-game-card-secondary);
-  z-index: var(--yk-z-game-hud);
-}
-
-.card-item.is-unplayable {
-  opacity: 0.46;
-  cursor: not-allowed;
-}
-
-.card-item.is-static {
-  cursor: default;
-}
-
-.card-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--yk-space-1);
-}
-
-.card-cost {
-  display: inline-grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: var(--yk-radius-pill);
-  border: 1px solid color-mix(in srgb, var(--yk-color-white) 48%, transparent);
-  background: linear-gradient(135deg, var(--yk-color-primary), var(--yk-color-accent-strong));
-  color: var(--yk-color-white);
-  font-family: var(--yk-font-mono);
-  font-size: var(--yk-text-sm);
-  font-weight: 900;
-  line-height: 1;
-}
-
-.card-cost.is-zero {
-  background: linear-gradient(135deg, var(--yk-color-success), var(--yk-color-primary-strong));
-}
-
-.card-item.is-unplayable .card-cost {
-  background: var(--yk-color-danger);
-}
-
-.card-kbd {
-  padding: var(--yk-space-px) var(--yk-space-1-5);
-  border-radius: var(--yk-radius-xs);
-  border: 1px solid var(--yk-color-border);
-  background: var(--yk-color-night-glass);
-  font-family: var(--yk-font-mono);
-  font-size: var(--yk-text-2xs);
-  color: var(--yk-color-ink-faint);
-}
-
-.card-art {
-  display: grid;
-  place-items: center;
-  height: 40px;
-  border-radius: var(--yk-radius-sm);
-  background: color-mix(in srgb, var(--yk-color-night-bottom) 66%, transparent);
-  border: 1px solid var(--yk-color-night-border);
-}
-
-.card-name {
-  font-family: var(--yk-font-serif);
-  font-size: var(--yk-text-sm);
-  font-weight: 700;
-  color: var(--yk-color-white);
-  line-height: var(--yk-leading-tight);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.card-item.is-upgraded .card-name {
-  color: var(--yk-color-highlight);
-}
-
-.card-tags {
-  display: flex;
-  align-items: center;
-  gap: var(--yk-space-1);
-  font-size: var(--yk-text-2xs);
-  color: var(--yk-color-ink-faint);
-}
-
-.card-desc {
-  margin: 0;
-  flex: 1 1 auto;
-  font-size: var(--yk-text-xs);
-  line-height: 1.42;
-  color: var(--yk-color-ink-muted);
-}
-
-.card-desc.is-boosted {
-  color: color-mix(in srgb, var(--yk-color-success) 56%, var(--yk-color-white));
-}
-
-.card-desc.is-weakened {
-  color: color-mix(in srgb, var(--yk-color-danger) 48%, var(--yk-color-white));
-}
-
-.dock-foot-hint {
-  margin: 0;
-  text-align: center;
-  font-size: var(--yk-text-2xs);
-  color: var(--yk-color-ink-faint);
-}
-
-/* ===== 牌堆查看弹窗 & 通关/战败玻璃结算浮层 ===== */
+/* ===== 牌堆弹窗 & 结算浮层 ===== */
 .modal-overlay {
   position: absolute;
   inset: 0;
-  z-index: calc(var(--yk-z-game-overlay) + 2);
+  z-index: calc(var(--yk-z-game-overlay) + 4);
   display: flex;
   flex-direction: column;
   padding: var(--yk-space-4);
@@ -1325,16 +1542,16 @@
 
 .pile-card-sheet {
   margin: auto;
-  width: min(860px, 100%);
+  width: min(880px, 100%);
   max-height: 86%;
   display: flex;
   flex-direction: column;
   gap: var(--yk-space-3);
   padding: var(--yk-space-4);
   border-radius: var(--yk-radius-lg);
-  border: 1px solid var(--yk-color-border-strong);
-  background: var(--yk-color-surface-glass);
-  box-shadow: var(--yk-game-shadow-modal);
+  border: 1px solid var(--yk-color-night-border);
+  background: color-mix(in srgb, var(--yk-color-night-top) 92%, var(--yk-color-night-bottom));
+  box-shadow: var(--yk-game-shadow-panel-lg);
   overflow: hidden;
 }
 
@@ -1350,7 +1567,7 @@
   margin: 0;
   font-family: var(--yk-font-serif);
   font-size: var(--yk-text-lg);
-  color: var(--yk-color-ink-inverse);
+  color: var(--yk-color-white);
 }
 
 .pile-grid {
@@ -1358,18 +1575,17 @@
   min-height: 0;
   overflow-y: auto;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(146px, 1fr));
-  gap: var(--yk-space-2-5);
-  padding-right: var(--yk-space-1);
+  grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+  gap: var(--yk-space-4) var(--yk-space-3-5);
+  padding: var(--yk-space-4) var(--yk-space-4) var(--yk-space-3);
 }
 
 .pile-empty {
   margin: var(--yk-space-6) auto;
   font-size: var(--yk-text-sm);
-  color: var(--yk-color-ink-muted);
+  color: var(--yk-color-night-muted);
 }
 
-/* 结算卡片 */
 .result-card {
   margin: auto;
   width: min(520px, 100%);
@@ -1380,18 +1596,13 @@
   gap: var(--yk-space-3-5);
   padding: var(--yk-space-6);
   border-radius: var(--yk-radius-lg);
-  border: 1px solid var(--yk-color-border-strong);
-  background: var(--yk-color-surface-glass);
+  border: 1px solid var(--yk-color-night-border);
+  background: color-mix(in srgb, var(--yk-color-night-top) 92%, var(--yk-color-night-bottom));
   box-shadow: var(--yk-game-shadow-panel-lg);
 }
 
 .result-card.is-victory {
-  border-color: color-mix(in srgb, var(--yk-color-highlight) 58%, var(--yk-color-secondary));
-  background: linear-gradient(
-    165deg,
-    color-mix(in srgb, var(--yk-color-warn) 22%, var(--yk-color-hero-bg-top)),
-    color-mix(in srgb, var(--yk-color-secondary-strong) 18%, var(--yk-color-hero-bg-bottom))
-  );
+  border-color: color-mix(in srgb, var(--yk-color-highlight) 62%, var(--yk-color-secondary));
 }
 
 .result-title {
@@ -1399,14 +1610,13 @@
   font-family: var(--yk-font-serif);
   font-size: var(--yk-text-2xl);
   font-weight: 700;
-  color: var(--yk-color-ink-inverse);
-  line-height: var(--yk-leading-tight);
+  color: var(--yk-color-white);
 }
 
 .result-desc {
   margin: 0;
   font-size: var(--yk-text-md);
-  color: var(--yk-color-ink-muted);
+  color: var(--yk-color-night-muted);
   line-height: var(--yk-leading-normal);
 }
 
@@ -1423,26 +1633,13 @@
   gap: var(--yk-space-0-5);
   padding: var(--yk-space-2-5) var(--yk-space-2);
   border-radius: var(--yk-radius-md);
-  border: 1px solid var(--yk-color-border);
-  background: var(--yk-color-surface);
+  border: 1px solid var(--yk-color-night-border);
+  background: var(--yk-color-night-surface);
 }
 
-.recap-k {
-  font-size: var(--yk-text-xs);
-  color: var(--yk-color-ink-muted);
-}
-
-.recap-v {
-  font-family: var(--yk-font-mono);
-  font-size: var(--yk-text-md);
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  color: var(--yk-color-ink-inverse);
-}
-
-.recap-pill.is-highlight .recap-v {
-  color: var(--yk-color-highlight);
-}
+.recap-k { font-size: var(--yk-text-xs); color: var(--yk-color-night-muted); }
+.recap-v { font-family: var(--yk-font-mono); font-size: var(--yk-text-md); font-weight: 700; color: var(--yk-color-white); }
+.recap-pill.is-highlight .recap-v { color: var(--yk-color-highlight); }
 
 .result-actions {
   display: flex;
@@ -1455,40 +1652,40 @@
 /* ===== 关键帧动效（严禁页面容器 fill: both） ===== */
 @keyframes yk1999-breathe {
   0%, 100% { transform: translateY(0) scaleY(1); }
-  50% { transform: translateY(-2px) scaleY(1.02); }
+  50% { transform: translateY(-3px) scaleY(1.02); }
 }
 
 @keyframes yk1999-float-idle {
   0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-5px); }
+  50% { transform: translateY(-6px); }
 }
 
 @keyframes yk1999-hero-lunge {
   0% { transform: translateX(0) scale(1); }
-  40% { transform: translateX(26px) scale(1.07); }
+  40% { transform: translateX(34px) scale(1.08); }
   100% { transform: translateX(0) scale(1); }
 }
 
 @keyframes yk1999-enemy-lunge {
   0% { transform: translateX(0); }
-  40% { transform: translateX(-22px) scale(1.06); }
+  40% { transform: translateX(-28px) scale(1.06); }
   100% { transform: translateX(0); }
 }
 
 @keyframes yk1999-happy-hop {
   0%, 100% { transform: translateY(0) scale(1); }
-  45% { transform: translateY(-14px) scale(1.05); }
+  45% { transform: translateY(-16px) scale(1.06); }
 }
 
 @keyframes yk1999-cat-pounce {
   0%, 100% { transform: translate(0, 0) scale(1); }
-  45% { transform: translate(22px, -16px) scale(1.12); }
+  45% { transform: translate(26px, -18px) scale(1.14); }
 }
 
 @keyframes yk1999-hit-flash {
   0%, 100% { transform: translateX(0); filter: brightness(1); }
-  25% { transform: translateX(-7px); filter: brightness(1.45); }
-  65% { transform: translateX(5px); filter: brightness(1.2); }
+  25% { transform: translateX(-8px); filter: brightness(1.5); }
+  65% { transform: translateX(6px); filter: brightness(1.22); }
 }
 
 @keyframes yk1999-arena-shake {
@@ -1499,8 +1696,8 @@
 }
 
 @keyframes yk1999-float-up {
-  0% { opacity: 1; transform: translate(-50%, -30%) scale(0.92); }
-  100% { opacity: 0; transform: translate(-50%, -185%) scale(1.12); }
+  0% { opacity: 1; transform: translate(-50%, -20%) scale(0.92); }
+  100% { opacity: 0; transform: translate(-50%, -185%) scale(1.14); }
 }
 
 @keyframes yk1999-banner-pop {
@@ -1513,15 +1710,20 @@
   45% { transform: scale(1.24); }
 }
 
+@keyframes yk1999-arrow-march {
+  from { stroke-dashoffset: 44; }
+  to { stroke-dashoffset: 0; }
+}
+
 /* ===== 移动端与窄屏响应式（390×844 零横向溢出） ===== */
 @media (max-width: 760px) {
-  .spire-shell {
-    gap: var(--yk-space-1-5);
-  }
-
   .spire-topbar {
     padding: var(--yk-space-1-5) var(--yk-space-2);
     gap: var(--yk-space-1-5);
+  }
+
+  .floor-title-group {
+    display: none;
   }
 
   .spire-track {
@@ -1529,8 +1731,6 @@
     flex: 1 1 100%;
     min-width: 0;
     justify-content: space-between;
-    overflow-x: auto;
-    scrollbar-width: none;
   }
 
   .spire-node {
@@ -1544,157 +1744,52 @@
     width: 2px;
   }
 
-  .relic-tray {
-    max-width: 148px;
-  }
-
-  .arena-floor-banner {
-    padding: var(--yk-space-1-5) var(--yk-space-2-5) 0;
-  }
-
   .battle-field {
     grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
     gap: var(--yk-space-2);
-    padding: var(--yk-space-1-5) var(--yk-space-2);
+    padding: var(--yk-space-2) var(--yk-space-2) 224px;
   }
 
-  .lya-sprite {
-    width: 76px;
-    height: 76px;
-  }
+  .lya-sprite { width: 102px; height: 102px; }
+  .cat-sprite { width: 60px; height: 60px; margin-left: calc(var(--yk-space-2) * -1); }
+  .enemy-sprite-box { width: 88px; height: 88px; }
+  .enemy-unit.is-boss .enemy-sprite-box { width: 112px; height: 112px; }
+  .unit-hud { width: 100%; }
+  .enemy-head-float { flex-direction: column; gap: var(--yk-space-0-5); }
 
-  .cat-sprite {
-    width: 44px;
-    height: 44px;
-  }
-
-  .hero-actors {
-    padding: 0 var(--yk-space-1) var(--yk-space-1);
-  }
-
-  .hero-actors::after {
-    width: 96px;
-  }
-
-  .enemy-side {
-    gap: var(--yk-space-1-5);
-  }
-
-  .enemy-unit {
-    padding: var(--yk-space-1-5);
-    gap: var(--yk-space-1);
-  }
-
-  .enemy-sprite-box {
-    width: 62px;
-    height: 62px;
-  }
-
-  .enemy-unit.is-boss .enemy-sprite-box {
-    width: 82px;
-    height: 82px;
-  }
-
-  .unit-plate {
-    padding: var(--yk-space-1-5) var(--yk-space-2);
-    gap: var(--yk-space-1);
-  }
-
-  .unit-name {
-    font-size: var(--yk-text-xs);
-  }
-
-  .intent-pill {
-    font-size: var(--yk-text-xs);
-    padding: var(--yk-space-0-5) var(--yk-space-1-5);
-  }
-
-  .target-reticle {
-    position: static;
-    order: -1;
-  }
-
-  .hand-dock {
+  .combat-bottom-hud {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     grid-template-rows: auto auto;
-    gap: var(--yk-space-1-5);
-    padding: var(--yk-space-2);
+    padding: 0 var(--yk-space-2) var(--yk-space-2);
   }
 
-  .dock-left {
-    flex-direction: row;
-    justify-content: flex-start;
-    gap: var(--yk-space-1-5);
-  }
+  .corner-left { flex-direction: row; justify-content: flex-start; padding-bottom: 0; }
+  .corner-right { flex-direction: row-reverse; justify-content: flex-start; padding-bottom: 0; }
+  .energy-orb { width: 48px; height: 48px; flex: none; }
+  .energy-val { font-size: var(--yk-text-md); }
+  .energy-sub, .end-turn-kbd, .card-kbd, .dock-foot-hint { display: none; }
+  .pile-btn { width: auto; white-space: nowrap; }
+  .end-turn-btn { width: auto; padding: var(--yk-space-1-5) var(--yk-space-3); font-size: var(--yk-text-sm); white-space: nowrap; }
 
-  .dock-right {
-    flex-direction: row-reverse;
-    justify-content: flex-start;
-    gap: var(--yk-space-1-5);
-  }
-
-  .energy-orb {
-    width: 44px;
-    height: 44px;
-    flex: none;
-  }
-
-  .energy-val {
-    font-size: var(--yk-text-md);
-  }
-
-  .energy-sub {
-    display: none;
-  }
-
-  .pile-btn {
-    width: auto;
-    padding: var(--yk-space-1) var(--yk-space-2);
-    white-space: nowrap;
-  }
-
-  .end-turn-btn {
-    width: auto;
-    padding: var(--yk-space-1-5) var(--yk-space-3);
-    font-size: var(--yk-text-sm);
-    white-space: nowrap;
-  }
-
-  .end-turn-kbd {
-    display: none;
-  }
-
+  .hand-fan-zone { grid-column: 1 / -1; width: 100%; }
   .hand-tray {
-    grid-column: 1 / -1;
+    width: 100%;
     justify-content: flex-start;
-    padding: var(--yk-space-1) var(--yk-space-0-5);
-    scroll-snap-type: x proximity;
+    overflow-x: auto;
+    padding: var(--yk-space-4) var(--yk-space-2) var(--yk-space-1);
+    gap: var(--yk-space-2);
+    pointer-events: auto;
   }
 
-  .card-item {
+  .card-item.is-hand-card {
     flex: 0 0 124px;
-    min-height: 146px;
-    padding: var(--yk-space-2) var(--yk-space-1-5);
-    gap: var(--yk-space-1);
-    scroll-snap-align: start;
+    width: 124px;
+    min-height: 158px;
+    margin-left: 0;
+    transform: none;
   }
 
-  .card-art {
-    height: 30px;
-  }
-
-  .card-kbd,
-  .dock-foot-hint {
-    display: none;
-  }
-
-  .card-draft-grid,
-  .relic-draft-row,
-  .campfire-choices {
-    grid-template-columns: 1fr;
-  }
-
-  .recap-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+  .card-art { height: 36px; }
+  .card-draft-grid, .relic-draft-row, .campfire-choices { grid-template-columns: 1fr; }
+  .recap-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

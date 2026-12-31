@@ -319,28 +319,26 @@ export class SurvivorRenderer2077 {
     // 6. 敌群渲染（含分裂史莱姆 / 自爆预警红圈 / 蝙蝠墙）
     this.#drawEnemies(ctx, state.enemies, camX, camY, halfW, halfH, state.time, pal);
 
-    // 7. 哈基米伙伴 + 小恋残影 + 小恋本体 + 狂热光环 + 脚下迷你血条
+    // 7. 护身星环、己方弹幕、回旋月轮、落雷、粒子与冲刺残影（全部压在小恋身下，绝不遮挡主角！）
+    if (state.starRingOrbs.length > 0) {
+      this.#drawStarRing(ctx, state.player, state.starRingOrbs, state.starRingEvolved, state.time, pal);
+    }
+    this.#drawProjectiles(ctx, state.projectiles, pal);
+    if (state.boomerangs?.length > 0) {
+      this.#drawBoomerangs(ctx, state.boomerangs, pal);
+    }
+    this.#drawSlashes(ctx, state.slashes, pal);
+    this.#drawBolts(ctx, state.bolts, pal);
+    this.#drawParticles(ctx, state.particles);
+
+    // 8. 哈基米伙伴 + 小恋残影 + 小恋本体（始终位于己方弹幕之上，一眼锁定位置）
     this.#drawDashGhosts(ctx, state.dashGhosts, state.time, pal);
     this.#drawCatSidekick(ctx, state.cat, state.time);
     this.#drawOverclockCats(ctx, state.overclockCats, state.time, pal);
     this.#drawLya(ctx, state.player, state.time, pal, state.furyActive);
 
-    // 8. 护身星环 / 永夜星轮
-    if (state.starRingOrbs.length > 0) {
-      this.#drawStarRing(ctx, state.player, state.starRingOrbs, state.starRingEvolved, state.time, pal);
-    }
-
-    // 9. 飞刃、回旋月轮、落雷星柱与敌方暗影弹幕
-    this.#drawProjectiles(ctx, state.projectiles, pal);
-    if (state.boomerangs?.length > 0) {
-      this.#drawBoomerangs(ctx, state.boomerangs, pal);
-    }
+    // 9. 敌方危险弹幕与伤害跳字（保持最上层清晰躲避）
     this.#drawEnemyBullets(ctx, state.enemyBullets, pal);
-    this.#drawSlashes(ctx, state.slashes, pal);
-    this.#drawBolts(ctx, state.bolts, pal);
-
-    // 10. 粒子火花与伤害跳字
-    this.#drawParticles(ctx, state.particles);
     this.#drawFloaters(ctx, state.floaters, pal);
 
     ctx.restore();
@@ -1202,7 +1200,7 @@ export class SurvivorRenderer2077 {
   }
 
   #drawDashGhosts(ctx, ghosts, _time, pal) {
-    const drawSize = 68;
+    const drawSize = 86;
     const footFrac = LYA_FOOT_Y / LYA_CELL;
     for (let i = 0; i < ghosts.length; i += 1) {
       const g = ghosts[i];
@@ -1212,13 +1210,13 @@ export class SurvivorRenderer2077 {
       // 粉色冲刺残影光环
       ctx.fillStyle = withAlpha(pal.ch.secondary, alpha * 0.42);
       ctx.beginPath();
-      ctx.arc(g.x, g.y - drawSize * 0.36, 20, 0, TAU);
+      ctx.arc(g.x, g.y - drawSize * 0.36, 24, 0, TAU);
       ctx.fill();
 
       if (isLoaded(imgBase)) {
         ctx.save();
         ctx.globalAlpha = alpha;
-        ctx.translate(g.x, g.y + 19);
+        ctx.translate(g.x, g.y + 23);
         ctx.rotate(g.facing * 0.12);
         ctx.scale(g.facing < 0 ? -1.08 : 1.08, 0.94);
         ctx.drawImage(
@@ -1238,35 +1236,51 @@ export class SurvivorRenderer2077 {
   }
 
   #drawLya(ctx, player, time, pal, furyActive = false) {
-    const drawSize = 70;
+    const drawSize = 88;
     const footFrac = LYA_FOOT_Y / LYA_CELL;
-    const footY = player.y + 20;
+    const footY = player.y + 24;
 
-    // 脚下影子
+    // 柔和主角聚光底光（满屏弹幕下 0.1 秒锁定小恋位置，零 shadowBlur 高帧率）
+    const aura = ctx.createRadialGradient(player.x, player.y + 4, 6, player.x, player.y + 4, 48);
+    aura.addColorStop(0, withAlpha(pal.ch.highlight, 0.24));
+    aura.addColorStop(0.55, withAlpha(pal.ch.secondary, 0.14));
+    aura.addColorStop(1, withAlpha(pal.ch.secondary, 0));
+    ctx.fillStyle = aura;
+    ctx.beginPath();
+    ctx.arc(player.x, player.y + 4, 48, 0, TAU);
+    ctx.fill();
+
+    // 脚下影子 + 清晰细光定位底环
     ctx.fillStyle = SPRITE_ART.shadow;
     ctx.beginPath();
-    ctx.ellipse(player.x, footY, 18, 6, 0, 0, TAU);
+    ctx.ellipse(player.x, footY, 22, 7.5, 0, 0, TAU);
     ctx.fill();
+
+    ctx.strokeStyle = withAlpha(pal.ch.highlight, 0.62);
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.ellipse(player.x, footY, 24, 9, 0, 0, TAU);
+    ctx.stroke();
 
     // 祭坛绯樱狂热护体光环
     if (furyActive) {
       const pulse = 1 + Math.sin(time * 9) * 0.08;
       ctx.save();
-      ctx.strokeStyle = withAlpha(pal.ch.highlight, 0.72);
-      ctx.lineWidth = 2.4;
+      ctx.strokeStyle = withAlpha(pal.ch.highlight, 0.78);
+      ctx.lineWidth = 2.6;
       ctx.setLineDash([8, 6]);
       ctx.beginPath();
-      ctx.arc(player.x, player.y + 2, 34 * pulse, 0, TAU);
+      ctx.arc(player.x, player.y + 2, 42 * pulse, 0, TAU);
       ctx.stroke();
       ctx.restore();
     }
 
     // 樱闪冲刺护体光环
     if (player.dashTimer > 0) {
-      ctx.strokeStyle = withAlpha(pal.ch.secondary, 0.85);
-      ctx.lineWidth = 3;
+      ctx.strokeStyle = withAlpha(pal.ch.secondary, 0.9);
+      ctx.lineWidth = 3.2;
       ctx.beginPath();
-      ctx.arc(player.x, player.y, 32, 0, TAU);
+      ctx.arc(player.x, player.y, 38, 0, TAU);
       ctx.stroke();
     }
 
@@ -1274,10 +1288,10 @@ export class SurvivorRenderer2077 {
     const blinkHide = player.invulnTimer > 0 && player.dashTimer <= 0 && Math.floor(time * 22) % 2 === 0;
     const runPhase = player.runAnimPhase || 0;
     const bob = player.dashTimer > 0
-      ? 2.2
+      ? 2.4
       : player.moving
-        ? Math.abs(Math.sin(runPhase * Math.PI * 0.5)) * 1.4
-        : Math.sin(time * 2.4) * 0.9;
+        ? Math.abs(Math.sin(runPhase * Math.PI * 0.5)) * 1.6
+        : Math.sin(time * 2.4) * 1.0;
     const tilt = player.dashTimer > 0
       ? player.facing * 0.13
       : player.moving
@@ -1304,30 +1318,32 @@ export class SurvivorRenderer2077 {
         drawSize,
       );
     } else {
-      // 图集加载前的简洁兜底剪影
       ctx.fillStyle = pal.secondary;
       ctx.beginPath();
-      ctx.arc(0, -24, 16, 0, TAU);
+      ctx.arc(0, -28, 18, 0, TAU);
       ctx.fill();
     }
     ctx.restore();
 
-    // 脚下高可读迷你生命条
-    const bw = 42;
+    // 脚下高可读迷你生命条（外带浅框）
+    const bw = 50;
     const bx = player.x - bw * 0.5;
-    const by = footY + 7;
+    const by = footY + 9;
     const hpRatio = Math.max(0, Math.min(1, player.hp / Math.max(1, player.maxHp)));
-    ctx.fillStyle = withAlpha(pal.ch.bgBottom, 0.8);
-    ctx.fillRect(bx - 1, by - 1, bw + 2, 7);
+    ctx.fillStyle = withAlpha(pal.ch.bgBottom, 0.88);
+    ctx.fillRect(bx - 1.5, by - 1.5, bw + 3, 8);
+    ctx.strokeStyle = withAlpha(pal.ch.white, 0.36);
+    ctx.lineWidth = 1;
+    ctx.strokeRect(bx - 1.5, by - 1.5, bw + 3, 8);
     ctx.fillStyle = hpRatio < 0.32 ? pal.danger : hpRatio < 0.6 ? pal.warn : pal.secondary;
     ctx.fillRect(bx, by, bw * hpRatio, 5);
   }
 
   #drawCatSidekick(ctx, cat, time) {
     if (!cat) return;
-    const drawSize = 44;
+    const drawSize = 52;
     const footFrac = CAT_FOOT_Y / CAT_CELL;
-    const footY = cat.y + 13;
+    const footY = cat.y + 15;
 
     ctx.fillStyle = SPRITE_ART.shadow;
     ctx.beginPath();

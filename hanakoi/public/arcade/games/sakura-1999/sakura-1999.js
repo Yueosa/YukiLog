@@ -1,8 +1,8 @@
 /**
  * 《夜樱 1999 · 星夜尖塔》十层肉鸽构筑卡牌游戏插件：<yukilog-game-1999>
- * - 双模式独立进度存档（标准十层 / 深渊进阶），接入游戏厅统一存档契约；
- * - 清晰十层爬塔节点条、敌方意图预演、动态伤害/格挡预览、10 件遗物、篝火回血/锻牌；
- * - 快捷键 1–9 出牌、E/空格 结束回合、M 静音；绝不拦截 Escape 键。
+ * - 全屏夜樱石桥沉浸剧场舞台 + 底部弧形扇面高辨识度实体手牌；
+ * - 真正杀戮尖塔式拖拽出牌（单体攻击拉出红色贝塞尔瞄准箭头直指敌影，自身/群攻跟手拖放）+ 兼顾短按与 1–9 快捷键；
+ * - 双模式独立进度存档（标准十层 / 深渊进阶），绝不拦截 Escape 键（仅在拖拽中取消拖拽）。
  */
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../../../../shared/core/element.js';
@@ -16,6 +16,7 @@ import { SynthAudio1999 } from './audio.js';
 import {
   FLOORS_1999, MAX_FLOOR_1999, findCard1999, findRelic1999, formatCardDesc, getCardSpec,
 } from './cards.js';
+import { createSpireDragController } from './drag-controller.js';
 import { SpireEngine1999 } from './engine.js';
 import { renderCampfireSvg, renderCardIconSvg, renderEnemySvg, renderRelicSvg } from './sprites.js';
 
@@ -34,29 +35,44 @@ function renderStatuses(entity, isPlayer = false) {
   if (entity.vulnerable > 0) items.push({ cls: 'is-vuln', label: `${s.vulnerable.name} ${entity.vulnerable}`, tip: s.vulnerable.tip(entity.vulnerable) });
   if (entity.weak > 0) items.push({ cls: 'is-weak', label: `${s.weak.name} ${entity.weak}`, tip: s.weak.tip(entity.weak) });
   if (!isPlayer && entity.burn > 0) items.push({ cls: 'is-burn', label: `${s.burn.name} ${entity.burn}`, tip: s.burn.tip(entity.burn) });
+  if (items.length === 0) return html``;
   return html`<div class="status-row">${items.map((st) => html`<span class="status-chip ${st.cls}" data-tip="${st.tip}">${st.label}</span>`)}</div>`;
 }
 
-function renderCardButton(cardInst, { playable = true, staticView = false, kbd = '', dataAttr = '', preview = null } = {}) {
+function renderCardButton(
+  cardInst,
+  { playable = true, staticView = false, kbd = '', dataAttr = '', handIdx = -1, preview = null } = {},
+) {
   const def = findCard1999(cardInst.id);
   if (!def) return html``;
   const spec = getCardSpec(def, cardInst.upgraded);
   const c = ARCADE_1999_COPY;
   const desc = formatCardDesc(def, cardInst.upgraded, preview);
   const descMod = preview?.mod === 'up' ? 'is-boosted' : preview?.mod === 'down' ? 'is-weakened' : '';
+  const isHand = handIdx >= 0;
   return html`
-    <button type="button" class="card-item type-${def.type} rarity-${def.rarity} ${cardInst.upgraded ? 'is-upgraded' : ''} ${!playable ? 'is-unplayable' : ''} ${staticView ? 'is-static' : ''}" ${dataAttr ? html`data-card-action="${dataAttr}"` : ''} ${!playable && !staticView ? 'aria-disabled="true"' : ''}>
-      <div class="card-top">
-        <span class="card-cost ${spec.cost === 0 ? 'is-zero' : ''}">${spec.cost}</span>
-        ${kbd ? html`<span class="card-kbd">${kbd}</span>` : ''}
+    <button
+      type="button"
+      class="card-item type-${def.type} rarity-${def.rarity} ${cardInst.upgraded ? 'is-upgraded' : ''} ${!playable ? 'is-unplayable' : ''} ${staticView ? 'is-static' : ''} ${isHand ? 'is-hand-card' : ''}"
+      ${isHand ? html`data-hand-idx="${handIdx}"` : ''}
+      ${dataAttr ? html`data-card-action="${dataAttr}"` : ''}
+      ${!playable && !staticView ? 'aria-disabled="true"' : ''}
+    >
+      <span class="card-cost ${spec.cost === 0 ? 'is-zero' : ''}">${spec.cost}</span>
+      ${kbd ? html`<span class="card-kbd">${kbd}</span>` : ''}
+      <div class="card-banner">
+        <span class="card-name">${def.name}${cardInst.upgraded ? '+' : ''}</span>
       </div>
-      <div class="card-art">${renderCardIconSvg(def.icon, { size: 28 })}</div>
-      <div class="card-name">${def.name}${cardInst.upgraded ? '+' : ''}</div>
-      <div class="card-tags">
-        <span>${c.cardTypes[def.type]}</span><span>·</span><span>${c.archetypes[def.archetype]}</span>
+      <div class="card-art">${renderCardIconSvg(def.icon, { size: 38 })}</div>
+      <div class="card-ribbon">
+        <span>${c.cardTypes[def.type]}</span>
+        <span>·</span>
+        <span>${c.archetypes[def.archetype]}</span>
         ${def.exhaust ? html`<span>· ${c.exhaustTag}</span>` : ''}
       </div>
-      <p class="card-desc ${descMod}">${desc}</p>
+      <div class="card-body">
+        <p class="card-desc ${descMod}">${desc}</p>
+      </div>
     </button>
   `;
 }
@@ -70,6 +86,7 @@ export class YukilogGame1999 extends YukilogElement {
   #paused = false;
   #audio = new SynthAudio1999();
   #engine = new SpireEngine1999();
+  #dragCtrl = null;
 
   #accumulatedMs = 0;
   #runActiveSince = 0;
@@ -83,6 +100,7 @@ export class YukilogGame1999 extends YukilogElement {
   set paused(val) {
     const next = Boolean(val);
     if (next === this.#paused) return;
+    if (next) this.#dragCtrl?.cancel();
     if (this.#isRunActive()) {
       if (next && this.#runActiveSince > 0) {
         this.#accumulatedMs += Math.max(0, performance.now() - this.#runActiveSince);
@@ -137,6 +155,7 @@ export class YukilogGame1999 extends YukilogElement {
   }
 
   onDisconnect() {
+    this.#dragCtrl?.destroy();
     this.#persistSave();
     this.#clearTimers();
     this.#listenersBound = false;
@@ -202,6 +221,7 @@ export class YukilogGame1999 extends YukilogElement {
   }
 
   #resetUiFlags() {
+    this.#dragCtrl?.cancel();
     this.#clearTimers();
     this.#enemyTurnBusy = false;
     this.#campfireSmithMode = false;
@@ -256,10 +276,10 @@ export class YukilogGame1999 extends YukilogElement {
     this.#afterAction();
   }
 
-  #handlePlayCard(handIdx) {
+  #handlePlayCard(handIdx, targetUid = null) {
     if (this.#paused || this.#enemyTurnBusy || this.#pileModalKind || this.#engine.phase !== 'combat') return;
     this.#audio.unlock();
-    const res = this.#engine.playCard(handIdx);
+    const res = this.#engine.playCard(handIdx, targetUid);
     if (!res.ok) {
       this.#audio.playBlocked();
       this.#processEvents(res.events);
@@ -271,6 +291,7 @@ export class YukilogGame1999 extends YukilogElement {
 
   #handleEndTurn() {
     if (this.#paused || this.#enemyTurnBusy || this.#pileModalKind || this.#engine.phase !== 'combat') return;
+    this.#dragCtrl?.cancel();
     this.#audio.unlock();
     this.#audio.playEndTurn();
     this.#enemyTurnBusy = true;
@@ -288,6 +309,7 @@ export class YukilogGame1999 extends YukilogElement {
   #afterAction() {
     const p = this.#engine.phase;
     if (p === 'victory' || p === 'gameover') {
+      this.#dragCtrl?.cancel();
       this.#freezeClock();
       clearGameSaveSlot('1999', this.#engine.variant);
       this.#renderAll();
@@ -321,23 +343,23 @@ export class YukilogGame1999 extends YukilogElement {
         const tone = ev.source === 'hakimi' ? 'hakimi' : ev.isCrit ? 'crit' : 'dmg';
         const txt = ev.dmg > 0 ? (ev.source === 'burn' ? `灼烧 -${ev.dmg}` : ev.isCrit ? `-${ev.dmg}!` : `-${ev.dmg}`) : '格挡';
         const idx = this.#engine.enemies.findIndex((e) => e.uid === ev.enemyUid);
-        const xPct = this.#engine.enemies.length <= 1 ? 72 : idx === 0 ? 62 : 83;
-        this.#spawnFloat(xPct, 42, txt, tone);
+        const xPct = this.#engine.enemies.length <= 1 ? 72 : idx === 0 ? 60 : 82;
+        this.#spawnFloat(xPct, 36, txt, tone);
         this.#flashSelector(`[data-enemy-uid="${ev.enemyUid}"]`, 'is-hit');
       } else if (ev.type === 'player_block') {
         anyBlock = true;
-        this.#spawnFloat(26, 44, `+${ev.amount} 盾`, 'block');
+        this.#spawnFloat(26, 38, `+${ev.amount} 盾`, 'block');
       } else if (ev.type === 'player_heal') {
         this.#audio.playHeal();
         this.#setActorPose('lya', 'happy', 460);
-        this.#spawnFloat(26, 44, `+${ev.amount} 血`, 'heal');
+        this.#spawnFloat(26, 38, `+${ev.amount} 血`, 'heal');
       } else if (ev.type === 'player_hit') {
         if (ev.dmg > 0) {
           this.#setActorPose('lya', 'hurt', 460);
           this.#shakeArena();
-          this.#spawnFloat(26, 44, `-${ev.dmg}`, 'hurt');
+          this.#spawnFloat(26, 38, `-${ev.dmg}`, 'hurt');
         } else if (ev.blocked > 0) {
-          this.#spawnFloat(26, 44, '完全格挡', 'block');
+          this.#spawnFloat(26, 38, '完全格挡', 'block');
         }
         this.#audio.playPlayerHit(ev.dmg);
       } else if (ev.type === 'boss_phase2') {
@@ -379,12 +401,12 @@ export class YukilogGame1999 extends YukilogElement {
   }
 
   #shakeArena() {
-    const arena = this.$('#arena-stage');
-    if (!arena) return;
-    arena.classList.remove('is-shake');
-    void arena.offsetWidth;
-    arena.classList.add('is-shake');
-    this.#later(() => arena.classList.remove('is-shake'), 420);
+    const shell = this.$('#spire-shell');
+    if (!shell) return;
+    shell.classList.remove('is-shake');
+    void shell.offsetWidth;
+    shell.classList.add('is-shake');
+    this.#later(() => shell.classList.remove('is-shake'), 420);
   }
 
   #flashSelector(sel, cls) {
@@ -401,7 +423,7 @@ export class YukilogGame1999 extends YukilogElement {
     const node = document.createElement('span');
     node.className = `fx-float is-${tone}`;
     node.textContent = text;
-    node.style.setProperty('--fx-x', `${xPct + (Math.random() - 0.5) * 8}%`);
+    node.style.setProperty('--fx-x', `${xPct + (Math.random() - 0.5) * 7}%`);
     node.style.setProperty('--fx-y', `${yPct + (Math.random() - 0.5) * 6}%`);
     node.addEventListener('animationend', () => node.remove(), { once: true });
     fx.appendChild(node);
@@ -458,7 +480,7 @@ export class YukilogGame1999 extends YukilogElement {
       const idx = Number(event.key) - 1;
       if (idx < this.#engine.hand.length) {
         event.preventDefault();
-        this.#handlePlayCard(idx);
+        this.#handlePlayCard(idx, null);
       }
       return;
     }
@@ -522,7 +544,7 @@ export class YukilogGame1999 extends YukilogElement {
     const e = this.#engine;
     const floorSpec = FLOORS_1999[e.floor - 1] || FLOORS_1999[0];
     const copyFloor = c.floors[e.floor - 1] || c.floors[0];
-    this.$('#arena-stage')?.classList.toggle('is-boss-stage', floorSpec.kind === 'boss');
+    this.$('#spire-shell')?.classList.toggle('is-boss-stage', floorSpec.kind === 'boss');
 
     const titleEl = this.$('#floor-title');
     if (titleEl) titleEl.textContent = `${c.floorUnit(e.floor, MAX_FLOOR_1999)} · ${copyFloor.name}`;
@@ -555,8 +577,10 @@ export class YukilogGame1999 extends YukilogElement {
     const heroPct = e.maxHp > 0 ? Math.max(0, Math.min(100, Math.round((e.hp / e.maxHp) * 100))) : 0;
     const selected = e.getSelectedEnemy();
     renderInto(host, html`
-      <div class="hero-side">
-        <div class="hero-actors">
+      <div class="hero-side" id="hero-drop-zone">
+        <div class="actor-stage hero-actors">
+          <span class="floor-shadow is-hero" aria-hidden="true"></span>
+          <span class="drop-ring is-hero" aria-hidden="true"></span>
           <button type="button" class="hero-sprite-btn" id="btn-pet-lya" data-tip="${c.heroPetHint}" aria-label="${c.heroName}">
             <span class="lya-sprite ${this.#poses.lya !== 'idle' ? `is-${this.#poses.lya}` : ''}" id="lya-sprite"></span>
           </button>
@@ -564,8 +588,8 @@ export class YukilogGame1999 extends YukilogElement {
             <span class="cat-sprite ${this.#poses.cat !== 'idle' ? `is-${this.#poses.cat}` : ''}" id="cat-sprite"></span>
           </button>
         </div>
-        <div class="unit-plate">
-          <div class="unit-plate-head">
+        <div class="unit-hud">
+          <div class="unit-hud-head">
             <span class="unit-name">${c.heroName}</span>
             ${e.block > 0 ? html`<span class="block-pill" data-tip="${c.statuses.block.tip(e.block)}">🛡 ${e.block}</span>` : ''}
           </div>
@@ -584,12 +608,23 @@ export class YukilogGame1999 extends YukilogElement {
           const intent = e.getEnemyIntentInfo(enemy);
           const isBoss = enemy.tier === 'boss';
           return html`
-            <button type="button" class="enemy-unit ${isTarget ? 'is-targeted' : ''} ${enemy.dead ? 'is-dead' : ''} ${isBoss ? 'is-boss' : ''}" data-enemy-uid="${enemy.uid}" data-tip="${enemy.dead ? enemy.name : c.targetTip}">
-              ${isTarget && e.getLivingEnemies().length > 1 ? html`<span class="target-reticle">${c.targetActiveBadge}</span>` : ''}
-              ${!enemy.dead ? html`<span class="intent-pill is-${intent.kind}" data-tip="${intent.tip}"><span>${intent.icon}</span><span>${intent.label}</span></span>` : ''}
-              <div class="enemy-sprite-box">${renderEnemySvg(enemy.sprite, { size: isBoss ? 112 : 84 })}</div>
-              <div class="unit-plate">
-                <div class="unit-plate-head">
+            <button
+              type="button"
+              class="enemy-unit ${isTarget ? 'is-targeted' : ''} ${enemy.dead ? 'is-dead' : ''} ${isBoss ? 'is-boss' : ''}"
+              data-enemy-uid="${enemy.uid}"
+              data-tip="${enemy.dead ? enemy.name : c.targetTip}"
+            >
+              <div class="enemy-head-float">
+                ${!enemy.dead ? html`<span class="intent-pill is-${intent.kind}" data-tip="${intent.tip}"><span>${intent.icon}</span><span>${intent.label}</span></span>` : ''}
+                ${isTarget && e.getLivingEnemies().length > 1 ? html`<span class="target-reticle">${c.targetActiveBadge}</span>` : ''}
+              </div>
+              <div class="enemy-sprite-box">
+                <span class="floor-shadow ${isBoss ? 'is-boss' : ''}" aria-hidden="true"></span>
+                <span class="drop-ring is-enemy" aria-hidden="true"></span>
+                ${renderEnemySvg(enemy.sprite, { size: isBoss ? 216 : 156 })}
+              </div>
+              <div class="unit-hud">
+                <div class="unit-hud-head">
                   <span class="unit-name">${enemy.name}</span>
                   ${enemy.block > 0 ? html`<span class="block-pill" data-tip="${c.statuses.block.tip(enemy.block)}">🛡 ${enemy.block}</span>` : ''}
                 </div>
@@ -617,39 +652,41 @@ export class YukilogGame1999 extends YukilogElement {
       host.hidden = false;
       const recap = e.lastBattleRecap;
       renderInto(host, html`
-        <div class="interlude-head">
-          <yukilog-badge size="sm" tone="secondary">${c.rewardBadge(e.floor)}</yukilog-badge>
-          <h3 class="interlude-title">${c.rewardTitle}</h3>
-          <div class="interlude-pills">
-            ${recap.scoreGain > 0 ? html`<yukilog-badge size="xs" tone="primary">+${formatNum(recap.scoreGain)} 分</yukilog-badge>` : ''}
-            ${recap.flawless ? html`<yukilog-badge size="xs" tone="warn">${c.rewardFlawlessBadge}</yukilog-badge>` : ''}
-            ${recap.bloodPetalHeal > 0 ? html`<yukilog-badge size="xs" tone="success">${c.rewardBloodPetalNote(recap.bloodPetalHeal)}</yukilog-badge>` : ''}
-          </div>
-        </div>
-        ${!e.relicClaimed && e.relicDraft.length > 0 ? html`
-          <section class="reward-section">
-            <h4 class="reward-sec-title">${c.rewardRelicHeading}</h4>
-            <div class="relic-draft-row">
-              ${e.relicDraft.map((rid) => {
-                const r = findRelic1999(rid);
-                return r ? html`
-                  <button type="button" class="relic-choice-btn" data-pick-relic="${rid}">
-                    <span class="relic-choice-icon">${renderRelicSvg(r.icon, { size: 24 })}</span>
-                    <span class="relic-choice-body"><span class="relic-choice-name">${r.name}</span><span class="relic-choice-desc">${r.desc}</span></span>
-                  </button>
-                ` : '';
-              })}
+        <div class="interlude-sheet">
+          <div class="interlude-head">
+            <yukilog-badge size="sm" tone="secondary">${c.rewardBadge(e.floor)}</yukilog-badge>
+            <h3 class="interlude-title">${c.rewardTitle}</h3>
+            <div class="interlude-pills">
+              ${recap.scoreGain > 0 ? html`<yukilog-badge size="xs" tone="primary">+${formatNum(recap.scoreGain)} 分</yukilog-badge>` : ''}
+              ${recap.flawless ? html`<yukilog-badge size="xs" tone="warn">${c.rewardFlawlessBadge}</yukilog-badge>` : ''}
+              ${recap.bloodPetalHeal > 0 ? html`<yukilog-badge size="xs" tone="success">${c.rewardBloodPetalNote(recap.bloodPetalHeal)}</yukilog-badge>` : ''}
             </div>
-          </section>
-        ` : ''}
-        ${!e.cardClaimed && e.rewardDraft.length > 0 ? html`
-          <section class="reward-section">
-            <h4 class="reward-sec-title">${c.rewardCardHeading}</h4>
-            <div class="card-draft-grid">${e.rewardDraft.map((cid) => renderCardButton({ id: cid, upgraded: false }, { playable: true, dataAttr: `pick-card:${cid}` }))}</div>
-          </section>
-        ` : ''}
-        <div class="reward-actions">
-          ${!e.cardClaimed ? html`<yukilog-button id="btn-skip-card" tone="ghost" size="sm" pill><span>${c.rewardSkipBtn}</span></yukilog-button>` : ''}
+          </div>
+          ${!e.relicClaimed && e.relicDraft.length > 0 ? html`
+            <section class="reward-section">
+              <h4 class="reward-sec-title">${c.rewardRelicHeading}</h4>
+              <div class="relic-draft-row">
+                ${e.relicDraft.map((rid) => {
+                  const r = findRelic1999(rid);
+                  return r ? html`
+                    <button type="button" class="relic-choice-btn" data-pick-relic="${rid}">
+                      <span class="relic-choice-icon">${renderRelicSvg(r.icon, { size: 24 })}</span>
+                      <span class="relic-choice-body"><span class="relic-choice-name">${r.name}</span><span class="relic-choice-desc">${r.desc}</span></span>
+                    </button>
+                  ` : '';
+                })}
+              </div>
+            </section>
+          ` : ''}
+          ${!e.cardClaimed && e.rewardDraft.length > 0 ? html`
+            <section class="reward-section">
+              <h4 class="reward-sec-title">${c.rewardCardHeading}</h4>
+              <div class="card-draft-grid">${e.rewardDraft.map((cid) => renderCardButton({ id: cid, upgraded: false }, { playable: true, dataAttr: `pick-card:${cid}` }))}</div>
+            </section>
+          ` : ''}
+          <div class="reward-actions">
+            ${!e.cardClaimed ? html`<yukilog-button id="btn-skip-card" tone="ghost" size="sm" pill><span>${c.rewardSkipBtn}</span></yukilog-button>` : ''}
+          </div>
         </div>
       `);
       return;
@@ -661,37 +698,41 @@ export class YukilogGame1999 extends YukilogElement {
       const upgradable = e.getUpgradableDeckCards();
       if (this.#campfireSmithMode) {
         renderInto(host, html`
-          <div class="interlude-head">
-            <yukilog-badge size="sm" tone="warn">${c.campfireBadge(e.floor)}</yukilog-badge>
-            <h3 class="interlude-title">${c.campfireSmithModalTitle}</h3>
-            <p class="interlude-sub">${c.campfireSmithConfirmHint}</p>
+          <div class="interlude-sheet">
+            <div class="interlude-head">
+              <yukilog-badge size="sm" tone="warn">${c.campfireBadge(e.floor)}</yukilog-badge>
+              <h3 class="interlude-title">${c.campfireSmithModalTitle}</h3>
+              <p class="interlude-sub">${c.campfireSmithConfirmHint}</p>
+            </div>
+            <div class="smith-grid">${upgradable.map((card) => renderCardButton({ id: card.id, upgraded: true }, { playable: true, dataAttr: `smith:${card.uid}` }))}</div>
+            <div class="reward-actions"><yukilog-button id="btn-smith-back" tone="ghost" size="sm" pill><span>${c.campfireSmithCancel}</span></yukilog-button></div>
           </div>
-          <div class="smith-grid">${upgradable.map((card) => renderCardButton({ id: card.id, upgraded: true }, { playable: true, dataAttr: `smith:${card.uid}` }))}</div>
-          <div class="reward-actions"><yukilog-button id="btn-smith-back" tone="ghost" size="sm" pill><span>${c.campfireSmithCancel}</span></yukilog-button></div>
         `);
         return;
       }
       renderInto(host, html`
-        <div class="interlude-head">
-          <yukilog-badge size="sm" tone="warn">${c.campfireBadge(e.floor)}</yukilog-badge>
-          <h3 class="interlude-title">${c.campfireTitle}</h3>
-          <p class="interlude-sub">${c.campfireDesc}</p>
-        </div>
-        <div class="campfire-scene">
-          <span class="lya-sprite is-rest" aria-hidden="true"></span>
-          ${renderCampfireSvg({ size: 78 })}
-          <span class="cat-sprite is-rest" aria-hidden="true"></span>
-        </div>
-        <div class="campfire-choices">
-          <div class="camp-card is-rest">
-            <h4>${c.campfireRestTitle}</h4>
-            <p>${c.campfireRestDesc(healAmt, e.hp, e.maxHp)}</p>
-            <yukilog-button id="btn-camp-rest" tone="primary" size="md" pill><yukilog-icon name="heart" size="14"></yukilog-icon><span>${c.campfireRestBtn(healAmt)}</span></yukilog-button>
+        <div class="interlude-sheet">
+          <div class="interlude-head">
+            <yukilog-badge size="sm" tone="warn">${c.campfireBadge(e.floor)}</yukilog-badge>
+            <h3 class="interlude-title">${c.campfireTitle}</h3>
+            <p class="interlude-sub">${c.campfireDesc}</p>
           </div>
-          <div class="camp-card is-smith">
-            <h4>${c.campfireSmithTitle}</h4>
-            <p>${c.campfireSmithDesc(upgradable.length)}</p>
-            <yukilog-button id="btn-camp-smith" tone="secondary" size="md" pill ${upgradable.length === 0 ? 'disabled' : ''}><yukilog-icon name="bolt" size="14"></yukilog-icon><span>${c.campfireSmithBtn}</span></yukilog-button>
+          <div class="campfire-scene">
+            <span class="lya-sprite is-rest" aria-hidden="true"></span>
+            ${renderCampfireSvg({ size: 88 })}
+            <span class="cat-sprite is-rest" aria-hidden="true"></span>
+          </div>
+          <div class="campfire-choices">
+            <div class="camp-card is-rest">
+              <h4>${c.campfireRestTitle}</h4>
+              <p>${c.campfireRestDesc(healAmt, e.hp, e.maxHp)}</p>
+              <yukilog-button id="btn-camp-rest" tone="primary" size="md" pill><yukilog-icon name="heart" size="14"></yukilog-icon><span>${c.campfireRestBtn(healAmt)}</span></yukilog-button>
+            </div>
+            <div class="camp-card is-smith">
+              <h4>${c.campfireSmithTitle}</h4>
+              <p>${c.campfireSmithDesc(upgradable.length)}</p>
+              <yukilog-button id="btn-camp-smith" tone="secondary" size="md" pill ${upgradable.length === 0 ? 'disabled' : ''}><yukilog-icon name="bolt" size="14"></yukilog-icon><span>${c.campfireSmithBtn}</span></yukilog-button>
+            </div>
           </div>
         </div>
       `);
@@ -703,16 +744,16 @@ export class YukilogGame1999 extends YukilogElement {
   }
 
   #renderHandDock() {
-    const dock = this.$('#hand-dock');
-    if (!dock) return;
+    const hud = this.$('#combat-bottom-hud');
+    if (!hud) return;
     const e = this.#engine;
     const c = ARCADE_1999_COPY;
     if (e.phase !== 'combat') {
-      dock.hidden = true;
+      hud.hidden = true;
       return;
     }
 
-    dock.hidden = false;
+    hud.hidden = false;
     const orb = this.$('#energy-orb');
     if (orb) {
       orb.classList.toggle('is-empty', e.energy <= 0);
@@ -727,12 +768,27 @@ export class YukilogGame1999 extends YukilogElement {
     const tray = this.$('#hand-tray');
     if (tray) {
       const target = e.getSelectedEnemy();
+      const n = e.hand.length;
       renderInto(tray, html`${e.hand.map((card, idx) => renderCardButton(card, {
         playable: !this.#enemyTurnBusy && e.canPlayHandIndex(idx),
         kbd: idx < 9 ? String(idx + 1) : '',
-        dataAttr: `play:${idx}`,
+        handIdx: idx,
         preview: e.previewCardDamage(card, target),
       }))}`);
+
+      // 计算杀戮尖塔式扇面弧线角度、抛物线落差与多牌重叠
+      const mid = (n - 1) / 2;
+      const angleStep = n <= 1 ? 0 : Math.min(4.2, 22 / Math.max(4, n));
+      const arcStep = n <= 1 ? 0 : Math.min(4.5, 22 / Math.max(4, n));
+      const overlap = n <= 5 ? -6 : -Math.min(48, 8 + (n - 5) * 10);
+      tray.style.setProperty('--fan-overlap', `${overlap}px`);
+      const cards = tray.querySelectorAll('.card-item[data-hand-idx]');
+      cards.forEach((el, idx) => {
+        const offset = idx - mid;
+        el.style.setProperty('--fan-rot', `${(offset * angleStep).toFixed(2)}deg`);
+        el.style.setProperty('--fan-y', `${(offset * offset * arcStep).toFixed(1)}px`);
+        el.style.setProperty('--fan-idx', String(idx));
+      });
     }
   }
 
@@ -798,7 +854,7 @@ export class YukilogGame1999 extends YukilogElement {
     host.hidden = false;
     renderInto(host, html`
       <div class="result-card ${isWin ? 'is-victory' : ''}">
-        ${isWin ? renderEnemySvg('eternal_star_dragon', { size: 68 }) : renderCampfireSvg({ size: 58 })}
+        ${isWin ? renderEnemySvg('eternal_star_dragon', { size: 78 }) : renderCampfireSvg({ size: 64 })}
         <yukilog-badge size="sm" tone="${isWin ? 'warn' : 'danger'}">${isWin ? c.victoryBadge : c.gameOverBadge}</yukilog-badge>
         <h3 class="result-title">${isWin ? c.victoryTitle : c.gameOverTitle}</h3>
         <p class="result-desc">${isWin ? c.victoryDesc(getModeMeta(e.variant).variantLabel, scoreText) : c.gameOverDesc(e.floor, e.kills, scoreText)}</p>
@@ -824,39 +880,63 @@ export class YukilogGame1999 extends YukilogElement {
     this.#shellMounted = true;
     const c = ARCADE_1999_COPY;
     return html`
-      <div class="spire-shell arcade-dark-scope" aria-label="${c.stageAria}">
+      <div class="spire-shell arcade-dark-scope" id="spire-shell" aria-label="${c.stageAria}">
+        <div class="stage-scenery" aria-hidden="true"></div>
+
         <header class="spire-topbar">
-          <div class="topbar-left"><yukilog-segmented id="seg-mode" tone="ink" value="classic" data-tip="${c.modeTip}" data-tip-pos="bottom"></yukilog-segmented></div>
+          <div class="topbar-left">
+            <yukilog-segmented id="seg-mode" tone="ink" value="classic" data-tip="${c.modeTip}" data-tip-pos="bottom"></yukilog-segmented>
+            <div class="floor-title-group">
+              <yukilog-badge id="floor-kind-badge" size="xs" tone="primary">F1</yukilog-badge>
+              <span class="floor-title" id="floor-title"></span>
+            </div>
+          </div>
           <nav class="spire-track" id="spire-track" aria-label="${c.spireTrackAria}"></nav>
           <div class="topbar-right">
+            <span class="turn-chip" id="turn-chip"></span>
             <div class="relic-tray" id="relic-tray"></div>
             <yukilog-button id="btn-open-deck" size="sm" tone="ghost" pill data-tip="${c.deckBtnTip}" data-tip-pos="bottom"><yukilog-icon name="book" size="14"></yukilog-icon><span id="btn-deck-label">${c.deckBtnLabel(10)}</span></yukilog-button>
             <yukilog-button id="btn-audio" size="sm" tone="ghost" icon pill data-tip="${c.audioOnTip}" data-tip-pos="bottom" aria-label="${c.audioOnTip}"><yukilog-icon name="music" size="15"></yukilog-icon></yukilog-button>
           </div>
         </header>
-        <section class="arena-stage" id="arena-stage">
-          <div class="arena-backdrop" aria-hidden="true"><span class="arena-ring"></span><span class="arena-horizon"></span></div>
-          <div class="arena-floor-banner">
-            <div class="floor-title-group"><yukilog-badge id="floor-kind-badge" size="xs" tone="primary">F1</yukilog-badge><h3 class="floor-title" id="floor-title"></h3></div>
-            <span class="turn-chip" id="turn-chip"></span>
+
+        <div class="combat-banner" id="combat-banner" hidden aria-live="polite"></div>
+        <div class="drag-zone-hint" id="drag-zone-hint" hidden aria-live="polite"></div>
+        <div class="fx-layer" id="fx-layer" aria-hidden="true"></div>
+
+        <main class="battle-field" id="battle-field"></main>
+        <section class="interlude-panel" id="interlude-panel" hidden></section>
+
+        <svg class="aim-arrow-svg" id="aim-arrow-svg" hidden aria-hidden="true"></svg>
+        <div class="aim-dmg-badge" id="aim-dmg-badge" hidden aria-hidden="true"></div>
+
+        <footer class="combat-bottom-hud" id="combat-bottom-hud">
+          <div class="corner-left">
+            <div class="energy-orb" id="energy-orb" data-tip="${c.energyTip(3, 3)}">
+              <span class="energy-val" id="energy-val">3/3</span>
+              <span class="energy-sub">${c.energyLabel}</span>
+            </div>
+            <button type="button" class="pile-btn" id="btn-draw-pile" data-tip="${c.drawPileTip}">
+              <span>${c.drawPileLabel}</span><strong id="draw-pile-count">0</strong>
+            </button>
           </div>
-          <div class="combat-banner" id="combat-banner" hidden aria-live="polite"></div>
-          <div class="fx-layer" id="fx-layer" aria-hidden="true"></div>
-          <div class="battle-field" id="battle-field"></div>
-          <div class="interlude-panel" id="interlude-panel" hidden></div>
-        </section>
-        <footer class="hand-dock" id="hand-dock">
-          <div class="dock-left">
-            <div class="energy-orb" id="energy-orb" data-tip="${c.energyTip(3, 3)}"><span class="energy-val" id="energy-val">3/3</span><span class="energy-sub">${c.energyLabel}</span></div>
-            <button type="button" class="pile-btn" id="btn-draw-pile" data-tip="${c.drawPileTip}"><span>${c.drawPileLabel}</span><strong id="draw-pile-count">0</strong></button>
+
+          <div class="hand-fan-zone">
+            <div class="hand-tray" id="hand-tray" role="group" aria-label="${c.handAria}"></div>
+            <p class="dock-foot-hint">${c.footHintDesktop}</p>
           </div>
-          <div class="hand-tray" id="hand-tray" role="group" aria-label="${c.handAria}"></div>
-          <div class="dock-right">
-            <button type="button" class="end-turn-btn" id="btn-end-turn" data-tip="${c.endTurnTip}"><span class="end-turn-text">${c.endTurnBtn}</span><span class="end-turn-kbd">E / Space</span></button>
-            <button type="button" class="pile-btn" id="btn-discard-pile" data-tip="${c.discardPileTip}"><span>${c.discardPileLabel}</span><strong id="discard-pile-count">0</strong></button>
+
+          <div class="corner-right">
+            <button type="button" class="end-turn-btn" id="btn-end-turn" data-tip="${c.endTurnTip}">
+              <span class="end-turn-text">${c.endTurnBtn}</span>
+              <span class="end-turn-kbd">E / Space</span>
+            </button>
+            <button type="button" class="pile-btn" id="btn-discard-pile" data-tip="${c.discardPileTip}">
+              <span>${c.discardPileLabel}</span><strong id="discard-pile-count">0</strong>
+            </button>
           </div>
         </footer>
-        <p class="dock-foot-hint">${c.footHintDesktop}</p>
+
         <div class="modal-overlay" id="pile-modal" hidden></div>
         <div class="modal-overlay" id="result-overlay" hidden></div>
       </div>
@@ -890,16 +970,42 @@ export class YukilogGame1999 extends YukilogElement {
         return;
       }
       if (ev.target?.closest?.('#btn-pet-lya')) {
-        this.#audio.unlock(); this.#audio.playPet(); this.#setActorPose('lya', 'happy', 620); this.#spawnFloat(26, 44, '♡', 'hakimi');
+        this.#audio.unlock(); this.#audio.playPet(); this.#setActorPose('lya', 'happy', 620); this.#spawnFloat(26, 38, '♡', 'hakimi');
       } else if (ev.target?.closest?.('#btn-pet-cat')) {
-        this.#audio.unlock(); this.#audio.playPet(); this.#setActorPose('cat', 'pounce', 540); this.#spawnFloat(26, 44, '喵~', 'hakimi');
+        this.#audio.unlock(); this.#audio.playPet(); this.#setActorPose('cat', 'pounce', 540); this.#spawnFloat(26, 38, '喵~', 'hakimi');
       }
     });
 
-    bind('#hand-tray', (ev) => {
-      const action = ev.target?.closest?.('[data-card-action]')?.dataset.cardAction || '';
-      if (action.startsWith('play:')) this.#handlePlayCard(Number(action.slice(5)));
+    const c = ARCADE_1999_COPY;
+    this.#dragCtrl = createSpireDragController({
+      getRoot: () => this.root,
+      getShell: () => this.$('#spire-shell'),
+      getHandTray: () => this.$('#hand-tray'),
+      canDrag: () => !this.#paused && !this.#enemyTurnBusy && !this.#pileModalKind && this.#engine.phase === 'combat',
+      getCardMeta: (handIdx) => {
+        if (!this.#engine.canPlayHandIndex(handIdx)) return null;
+        const card = this.#engine.hand[handIdx];
+        const def = card ? findCard1999(card.id) : null;
+        if (!def) return null;
+        const hint = def.target === 'enemy' ? c.dragHintEnemy : def.target === 'all' ? c.dragHintAll : c.dragHintSelf;
+        return { target: def.target, hint, readyHint: `${c.dragReadyRelease}「${def.name}${card.upgraded ? '+' : ''}」` };
+      },
+      getDamagePreview: (handIdx, enemyUid) => {
+        const card = this.#engine.hand[handIdx];
+        const enemy = this.#engine.enemies.find((x) => x.uid === enemyUid);
+        if (!card || !enemy) return '';
+        const prev = this.#engine.previewCardDamage(card, enemy);
+        if (prev?.dmg != null) {
+          const hits = prev.hits > 1 ? `×${prev.hits}` : '';
+          return `⚔ -${prev.dmg}${hits}`;
+        }
+        const spec = getCardSpec(card.id, card.upgraded);
+        if (spec?.burn) return `🔥 +${spec.burn} 灼烧`;
+        return '';
+      },
+      onPlayCard: (handIdx, targetUid) => this.#handlePlayCard(handIdx, targetUid),
     });
+    this.#dragCtrl.attach(this.signal);
 
     bind('#interlude-panel', (ev) => {
       if (this.#paused) return;

@@ -527,8 +527,8 @@ export class SpireEngine1999 {
     return this.energy >= spec.cost;
   }
 
-  /** 打出一张手牌（索引 0..hand.length-1）。 */
-  playCard(handIdx) {
+  /** 打出一张手牌（索引 0..hand.length-1，可选显式指定目标 enemyUid 供拖拽释放）。 */
+  playCard(handIdx, targetUid = null) {
     if (this.phase !== 'combat') return { ok: false, reason: 'not_combat', events: [] };
     const card = this.hand[handIdx];
     if (!card) return { ok: false, reason: 'missing', events: [] };
@@ -542,6 +542,10 @@ export class SpireEngine1999 {
         reason: 'energy',
         events: [{ type: 'banner', tone: 'warn', text: ARCADE_1999_COPY.bannerNeedEnergy }],
       };
+    }
+
+    if (targetUid && def.target === 'enemy') {
+      this.selectTarget(targetUid);
     }
 
     const events = [];
