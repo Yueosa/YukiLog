@@ -1360,7 +1360,7 @@ export class Sakura2077Engine {
     const lvScale = 1 + Math.min(0.45, Math.max(0, this.level - 16) * 0.011);
     const evoScale = 1 + evos * (isLord ? 0.18 : 0.15);
     const timeScale = 1 + (this.elapsedSec / STANDARD_BOSS_TIME) * 0.62;
-    const maxHp = Math.round((isLord ? 15500 : 5400) * timeScale * tierScale * evoScale * lvScale);
+    const maxHp = Math.round((isLord ? 27000 : 6800) * timeScale * tierScale * evoScale * lvScale);
 
     this.enemies.push({
       id: this.#nextId++,
@@ -2516,15 +2516,15 @@ export class Sakura2077Engine {
   #damageEnemy(e, dmg, { knockback = 0, sourceX = 0, sourceY = 0, crit = false, silent = false } = {}) {
     if (!e || e.dead) return;
     let realDmg = Math.max(1, Math.round(dmg));
-    // Boss 每秒爆发伤害软上限（单秒超过 6.5% 血量部分按 38% 折减：防 5 秒秒杀，又不拖成刮痧持久战）
+    // Boss 每秒爆发伤害软上限（单秒超过 5.2% 血量部分按 34% 折减：永夜魔王约 1.5~2 分钟决战节奏）
     if (e.isBoss) {
-      const capPerSec = Math.max(240, e.maxHp * 0.065);
+      const capPerSec = Math.max(220, e.maxHp * 0.052);
       const prev = e.secDmgAccum || 0;
       if (prev >= capPerSec) {
-        realDmg = Math.max(1, Math.round(realDmg * 0.38));
+        realDmg = Math.max(1, Math.round(realDmg * 0.34));
       } else if (prev + realDmg > capPerSec) {
         const normalPart = capPerSec - prev;
-        const dampedPart = (realDmg - normalPart) * 0.38;
+        const dampedPart = (realDmg - normalPart) * 0.34;
         realDmg = Math.max(1, Math.round(normalPart + dampedPart));
       }
       e.secDmgAccum = prev + realDmg;
