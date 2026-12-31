@@ -349,20 +349,9 @@ yuki-editor[data-width-tier='sm'] .art-btn-label {
 
 :host([immersive]) .meta-drawer-head {
   flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--yk-space-3);
+  display: block;
   padding: var(--yk-space-4) var(--yk-space-5) var(--yk-space-3-5);
   border-bottom: 1px solid var(--yk-color-border);
-}
-
-.meta-drawer-title {
-  margin: 0;
-  font-family: var(--yk-font-serif);
-  font-size: var(--yk-text-base);
-  font-weight: 700;
-  color: var(--yk-color-ink);
 }
 
 :host([immersive]) .meta-drawer-body {
@@ -684,26 +673,6 @@ yuki-editor[data-width-tier='sm'] .art-btn-label {
   flex-direction: column;
 }
 
-.datetime-field {
-  display: flex;
-  flex-direction: column;
-  gap: var(--yk-space-1-5);
-}
-
-.datetime-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--yk-space-2);
-  min-height: 24px;
-}
-
-.datetime-label {
-  font-size: var(--yk-text-sm);
-  font-weight: 600;
-  color: var(--yk-color-ink);
-}
-
 .datetime-control {
   width: 100%;
   min-height: 38px;
@@ -727,12 +696,6 @@ yuki-editor[data-width-tier='sm'] .art-btn-label {
   border-color: var(--yk-color-primary-strong);
 }
 
-.datetime-hint {
-  font-size: var(--yk-text-xs);
-  color: var(--yk-color-ink-muted);
-  line-height: var(--yk-leading-normal);
-}
-
 .meta-foot {
   flex: none;
   display: flex;
@@ -753,7 +716,6 @@ yuki-editor[data-width-tier='sm'] .art-btn-label {
   min-width: 0;
 }
 
-.check-heading,
 .check-location {
   display: flex;
   align-items: center;

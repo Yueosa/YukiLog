@@ -10,15 +10,14 @@ import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core
 import { html, renderInto } from '../../shared/core/html.js';
 import { animateStagger } from '../../shared/core/motion.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
-import { COMMON_COPY } from '../../shared/copy/common.js';
 import { toast } from '../../shared/ui/toast.js';
-import { adminApi } from '../api/client.js';
 import { observePageFit } from '../widgets/page-fit.js';
 import { readHashParams, writeHashParams } from '../state/hash-query.js';
 import { adminStore } from '../state/store.js';
 import { buildMediaCategoryOptions, classifyMediaList } from '../state/media-usage.js';
 import {
   QUERY_DEFAULTS,
+  bindMediaShortcuts,
   filterAndSortLibraryItems,
   parseMediaQueryState,
   readStoredFitMode,
@@ -48,6 +47,7 @@ import {
   createPairReviewController,
   renderPairReviewModal,
 } from './media/pair-review.js';
+import { createRenameModalController, renderRenameModal } from './media/rename-modal.js';
 
 const DEFAULT_LIB_PAGE_SIZE = 12;
 const DEFAULT_EXT_PAGE_SIZE = 8;
@@ -109,6 +109,8 @@ export class YukilogAdminMedia extends YukilogElement {
       this.#renderLibrary(0, false);
     },
   });
+
+  #renameModal = createRenameModalController();
 
   #uploadDock = createUploadDockController({
     findClassifiedById: (id) => this.#findClassifiedById(id),
@@ -239,75 +241,18 @@ export class YukilogAdminMedia extends YukilogElement {
       { signal: this.signal },
     );
 
-    document.addEventListener(
-      'mousedown',
-      (event) => {
-        if (!this.#uploadDock.isPreviewOpen()) return;
-        const zone = this.$('#fetch-zone');
-        if (zone && !event.composedPath().includes(zone)) {
-          this.#uploadDock.closePreview();
-        }
-      },
-      { signal: this.signal },
-    );
-
-    window.addEventListener(
-      'keydown',
-      (e) => {
-        if (e.key === 'Escape' && this.#uploadDock.isPreviewOpen()) {
-          this.#uploadDock.closePreview();
-          return;
-        }
-        if (e.metaKey || e.ctrlKey || e.altKey) return;
-        if (
-          document.querySelector('yukilog-confirm-modal[open]') ||
-          this.$('#media-similar-modal')?.open ||
-          this.$('#media-video-modal')?.open
-        ) {
-          return;
-        }
-        const target = e.composedPath?.()[0];
-        const tag = target?.tagName || '';
-        if (tag === 'INPUT' || tag === 'TEXTAREA' || target?.isContentEditable) return;
-
-        if (this.#tab === 'library') {
-          if (e.key === 'ArrowLeft' && this.#page > 1) {
-            e.preventDefault();
-            this.#goPage(this.#page - 1);
-          } else if (e.key === 'ArrowRight' && this.#page < this.#totalPages) {
-            e.preventDefault();
-            this.#goPage(this.#page + 1);
-          }
-        } else if (this.#tab === 'external') {
-          if (e.key === 'ArrowLeft' && this.#extPage > 1) {
-            e.preventDefault();
-            this.#goExtPage(this.#extPage - 1);
-          } else if (e.key === 'ArrowRight' && this.#extPage < this.#extTotalPages) {
-            e.preventDefault();
-            this.#goExtPage(this.#extPage + 1);
-          }
-        }
-      },
-      { signal: this.signal },
-    );
-
-    window.addEventListener(
-      'paste',
-      (event) => {
-        if (this.#tab !== 'library') return;
-        const target = event.composedPath?.()[0];
-        const tag = target?.tagName || '';
-        if (tag === 'INPUT' || tag === 'TEXTAREA' || target?.isContentEditable) return;
-        const files = [...(event.clipboardData?.files || [])].filter(
-          (f) => f.type.startsWith('image/') || f.type.startsWith('video/') || f.type.startsWith('audio/'),
-        );
-        if (files.length) {
-          event.preventDefault();
-          this.#uploadDock.uploadFiles(files);
-        }
-      },
-      { signal: this.signal },
-    );
+    bindMediaShortcuts({
+      root: this,
+      signal: this.signal,
+      getTab: () => this.#tab,
+      getLibPaging: () => ({ page: this.#page, totalPages: this.#totalPages }),
+      getExtPaging: () => ({ page: this.#extPage, totalPages: this.#extTotalPages }),
+      goLibPage: (p) => this.#goPage(p),
+      goExtPage: (p) => this.#goExtPage(p),
+      isPreviewOpen: () => this.#uploadDock.isPreviewOpen(),
+      closePreview: () => this.#uploadDock.closePreview(),
+      uploadFiles: (files) => this.#uploadDock.uploadFiles(files),
+    });
   }
 
   onDisconnect() {
@@ -619,7 +564,7 @@ export class YukilogAdminMedia extends YukilogElement {
         this.#syncHash();
         this.#renderLibrary(0, true);
       },
-      onRenameItem: (item) => this.#openRenameModal(item),
+      onRenameItem: (item) => this.#renameModal.open(item),
       onDeleteItem: (item) => void openDeleteMediaModal(item, this.#selectedUnused),
     });
 
@@ -629,85 +574,6 @@ export class YukilogAdminMedia extends YukilogElement {
 
     if (animate) {
       animateStagger(bodyHost.querySelectorAll('.media-card'), { direction, stagger: 16, distance: 12, duration: 240 });
-    }
-  }
-
-  #renamingItem = null;
-  #renamingBusy = false;
-
-  #openRenameModal(item) {
-    if (!item) return;
-    this.#renamingItem = item;
-    const modal = this.$('#media-rename-modal');
-    const input = this.$('#media-rename-input');
-    const saveBtn = this.$('#media-rename-save');
-    if (input) input.value = item.original_name || '';
-    if (saveBtn) {
-      saveBtn.disabled = false;
-      saveBtn.loading = false;
-    }
-    if (modal) modal.open = true;
-    requestAnimationFrame(() => {
-      input?.focus();
-    });
-  }
-
-  async #submitRename(event) {
-    event?.preventDefault();
-    if (this.#renamingBusy || !this.#renamingItem) return;
-    const c = ADMIN_COPY.media;
-    const input = this.$('#media-rename-input');
-    const raw = String(input?.value ?? '').trim();
-    if (!raw) {
-      toast.error(c.renameRequired);
-      input?.focus();
-      return;
-    }
-    // 若用户只输入了主文件名未带扩展名，自动沿用原扩展名防误删后缀
-    let nextName = raw;
-    const oldName = String(this.#renamingItem.original_name || '');
-    const oldDot = oldName.lastIndexOf('.');
-    const oldExt = oldDot > 0 ? oldName.slice(oldDot) : '';
-    if (oldExt && !raw.includes('.') && raw.length + oldExt.length <= 255) {
-      nextName = `${raw}${oldExt}`;
-    }
-    if (nextName.length > 255) {
-      toast.error(c.renameTooLong);
-      return;
-    }
-
-    const saveBtn = this.$('#media-rename-save');
-    this.#renamingBusy = true;
-    if (saveBtn) {
-      saveBtn.loading = true;
-      saveBtn.disabled = true;
-    }
-    try {
-      const updated = await adminApi.renameMedia(this.#renamingItem.id, nextName);
-      // 保留列表已有的视觉相似/分组元数据，原地无闪更新展示文件名
-      const merged = {
-        ...this.#renamingItem,
-        ...updated,
-        similar_peers: updated.similar_peers?.length
-          ? updated.similar_peers
-          : this.#renamingItem.similar_peers || [],
-        confirmed_peers: updated.confirmed_peers?.length
-          ? updated.confirmed_peers
-          : this.#renamingItem.confirmed_peers || [],
-      };
-      adminStore.addMedia(merged, { skipOverview: true });
-      const modal = this.$('#media-rename-modal');
-      if (modal) modal.open = false;
-      this.#renamingItem = null;
-      toast.success(c.renamedToast(merged.original_name));
-    } catch (error) {
-      toast.error(error?.message || COMMON_COPY.status.unknownError);
-    } finally {
-      this.#renamingBusy = false;
-      if (saveBtn) {
-        saveBtn.loading = false;
-        saveBtn.disabled = false;
-      }
     }
   }
 
@@ -819,25 +685,7 @@ export class YukilogAdminMedia extends YukilogElement {
         <div id="media-video-body"></div>
       </yukilog-modal>
 
-      <yukilog-modal id="media-rename-modal" size="sm" heading="${c.renameTitle}">
-        <form class="rename-form" id="media-rename-form">
-          <yukilog-input
-            id="media-rename-input"
-            label="${c.renameFieldLabel}"
-            placeholder="${c.renameFieldPlaceholder}"
-            maxlength="255"
-          ></yukilog-input>
-          <p class="rename-hint">${c.renameHint}</p>
-        </form>
-        <div slot="footer" class="rename-foot">
-          <yukilog-button id="media-rename-cancel" size="sm" tone="ghost" pill>
-            ${COMMON_COPY.actions.cancel}
-          </yukilog-button>
-          <yukilog-button id="media-rename-save" size="sm" tone="ink" pill>
-            ${COMMON_COPY.actions.save}
-          </yukilog-button>
-        </div>
-      </yukilog-modal>
+      ${renderRenameModal()}
     `;
   }
 
@@ -1044,31 +892,7 @@ export class YukilogAdminMedia extends YukilogElement {
       { signal: this.signal },
     );
 
-    this.$('#media-rename-form')?.addEventListener(
-      'submit',
-      (e) => void this.#submitRename(e),
-      { signal: this.signal },
-    );
-    this.$('#media-rename-save')?.addEventListener(
-      'click',
-      () => void this.#submitRename(),
-      { signal: this.signal },
-    );
-    this.$('#media-rename-cancel')?.addEventListener(
-      'click',
-      () => {
-        const modal = this.$('#media-rename-modal');
-        if (modal) modal.open = false;
-      },
-      { signal: this.signal },
-    );
-    this.$('#media-rename-modal')?.addEventListener(
-      'close',
-      () => {
-        this.#renamingItem = null;
-      },
-      { signal: this.signal },
-    );
+    this.#renameModal.bind(this, this.signal);
   }
 }
 

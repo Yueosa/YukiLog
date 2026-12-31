@@ -136,7 +136,7 @@ export class MailOverviewTab {
 
     const kpis = [
       { key: 'pending', label: c.kpiPending, value: q.pending || 0, tone: 'primary', icon: 'mail' },
-      { key: 'sending', label: c.kpiSending, value: q.sending || 0, tone: 'accent', icon: 'bolt' },
+      { key: 'sending', label: c.kpiSending, value: q.sending || 0, tone: 'secondary', icon: 'bolt' },
       { key: 'sent', label: c.kpiSent24h, value: q.sent_24h || 0, tone: 'success', icon: 'check' },
       {
         key: 'failed',
@@ -197,22 +197,16 @@ export class MailOverviewTab {
               </div>
 
               <div class="readiness-meta-grid">
-                <div class="meta-cell">
-                  <span class="meta-label">${c.metaSmtpHost}</span>
-                  <strong class="meta-value">${hostDisplay}</strong>
-                </div>
-                <div class="meta-cell">
-                  <span class="meta-label">${c.metaSmtpFrom}</span>
-                  <strong class="meta-value">${ov.smtp_from || c.metaUnset}</strong>
-                </div>
-                <div class="meta-cell">
-                  <span class="meta-label">${c.metaSmtpTls}</span>
-                  <strong class="meta-value">${tlsText}</strong>
-                </div>
-                <div class="meta-cell">
-                  <span class="meta-label">${c.metaTemplates}</span>
-                  <strong class="meta-value">${c.metaTemplatesVal(ov.customized_template_count || 0, ov.template_count || 0)}</strong>
-                </div>
+                <yukilog-kv-row class="meta-cell" compact mono label="${c.metaSmtpHost}" value="${hostDisplay}"></yukilog-kv-row>
+                <yukilog-kv-row class="meta-cell" compact mono label="${c.metaSmtpFrom}" value="${ov.smtp_from || c.metaUnset}"></yukilog-kv-row>
+                <yukilog-kv-row class="meta-cell" compact mono label="${c.metaSmtpTls}" value="${tlsText}"></yukilog-kv-row>
+                <yukilog-kv-row
+                  class="meta-cell"
+                  compact
+                  mono
+                  label="${c.metaTemplates}"
+                  value="${c.metaTemplatesVal(ov.customized_template_count || 0, ov.template_count || 0)}"
+                ></yukilog-kv-row>
               </div>
             </section>
           </yukilog-card>
@@ -222,20 +216,15 @@ export class MailOverviewTab {
             <div class="mail-kpi-grid">
               ${kpis.map(
                 (kpi) => html`
-                  <button
-                    class="kpi-tile tone-${kpi.tone}"
-                    type="button"
+                  <yukilog-stat-card
+                    interactive
+                    label="${kpi.label}"
+                    value="${formatNumber(kpi.value)}"
+                    icon="${kpi.icon}"
+                    tone="${kpi.tone}"
                     data-outbox-status="${kpi.key}"
                     data-tip="${c.kpiHintFilter}"
-                  >
-                    <span class="kpi-tile-head">
-                      <span class="kpi-tile-label">${kpi.label}</span>
-                      <span class="kpi-tile-icon tone-${kpi.tone}" aria-hidden="true">
-                        <yukilog-icon name="${kpi.icon}" size="14"></yukilog-icon>
-                      </span>
-                    </span>
-                    <strong class="kpi-tile-val">${formatNumber(kpi.value)}</strong>
-                  </button>
+                  ></yukilog-stat-card>
                 `,
               )}
             </div>

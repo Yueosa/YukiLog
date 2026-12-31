@@ -811,10 +811,9 @@ export class YukilogPageArticle extends YukilogElement {
             : ''}
 
           <section class="comments" id="comments">
-            <header class="comments-head">
-              <h2>${cm.title}</h2>
-              <span class="comments-count" id="comments-count">${cm.count(this.#comments.length)}</span>
-            </header>
+            <yukilog-section-head class="comments-head" icon="comment" heading="${cm.title}">
+              <yukilog-badge slot="meta" id="comments-count" size="sm" tone="default">${cm.count(this.#comments.length)}</yukilog-badge>
+            </yukilog-section-head>
 
             ${art.allowComments
               ? html`<yukilog-comment-composer id="article-comment-composer" variant="article" target-type="article" target-id="${art.id}"></yukilog-comment-composer>`

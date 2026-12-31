@@ -102,12 +102,12 @@ export class YukilogAdminDashboard extends YukilogElement {
     const maxDynLikes = Math.max(1, ...ov.top_liked_dynamics.map((item) => Number(item.like_count) || 0));
 
     const kpis = [
-      { label: c.statViews, val: fmtNum(totals.views), sub: c.statViewsSub, icon: 'eye', tone: 'sky', nav: '#/articles?sort=views_desc' },
-      { label: c.statLikes, val: fmtNum(totals.likes), sub: c.statLikesSub, icon: 'heart', tone: 'rose', nav: '#/articles?sort=likes_desc' },
-      { label: c.statArticles, val: fmtNum(counts.articles), sub: c.statArticlesSub(counts.articles_published), icon: 'article', tone: 'sky', nav: '#/articles' },
-      { label: c.statDynamics, val: fmtNum(counts.dynamics), sub: c.statDynamicsSub, icon: 'dynamic', tone: 'rose', nav: '#/dynamics' },
-      { label: c.statMedia, val: fmtNum(counts.media), sub: c.statMediaSub, icon: 'media', tone: 'neutral', nav: '#/media' },
-      { label: c.statSubscribers, val: fmtNum(counts.subscribers_active), sub: c.statSubscribersSub, icon: 'mail', tone: 'neutral', nav: '#/subscriptions' },
+      { label: c.statViews, val: fmtNum(totals.views), sub: c.statViewsSub, icon: 'eye', tone: 'primary', nav: '#/articles?sort=views_desc' },
+      { label: c.statLikes, val: fmtNum(totals.likes), sub: c.statLikesSub, icon: 'heart', tone: 'secondary', nav: '#/articles?sort=likes_desc' },
+      { label: c.statArticles, val: fmtNum(counts.articles), sub: c.statArticlesSub(counts.articles_published), icon: 'article', tone: 'primary', nav: '#/articles' },
+      { label: c.statDynamics, val: fmtNum(counts.dynamics), sub: c.statDynamicsSub, icon: 'dynamic', tone: 'secondary', nav: '#/dynamics' },
+      { label: c.statMedia, val: fmtNum(counts.media), sub: c.statMediaSub, icon: 'media', tone: 'default', nav: '#/media' },
+      { label: c.statSubscribers, val: fmtNum(counts.subscribers_active), sub: c.statSubscribersSub, icon: 'mail', tone: 'default', nav: '#/subscriptions' },
     ];
 
     const pendingFriends =
@@ -180,43 +180,47 @@ export class YukilogAdminDashboard extends YukilogElement {
       <section class="kpi-grid">
         ${kpis.map(
           (card) => html`
-            <button class="kpi-card tone-${card.tone}" type="button" data-nav="${card.nav}">
-              <div class="kpi-head">
-                <span class="kpi-label">${card.label}</span>
-                <span class="kpi-icon"><yukilog-icon name="${card.icon}" size="15"></yukilog-icon></span>
-              </div>
-              <div class="kpi-val">${card.val}</div>
-              <div class="kpi-foot">
-                <span class="kpi-sub">${card.sub}</span>
-                <span class="kpi-arrow" aria-hidden="true"><yukilog-icon name="chevron-right" size="13"></yukilog-icon></span>
-              </div>
-            </button>
+            <yukilog-stat-card
+              class="kpi-card"
+              interactive
+              label="${card.label}"
+              value="${card.val}"
+              sub="${card.sub}"
+              icon="${card.icon}"
+              tone="${card.tone}"
+              data-nav="${card.nav}"
+            >
+              <span slot="extra" class="kpi-arrow" aria-hidden="true">
+                <yukilog-icon name="chevron-right" size="13"></yukilog-icon>
+              </span>
+            </yukilog-stat-card>
           `,
         )}
       </section>
 
       <section class="dash-grid">
         <article class="dash-card">
-          <header class="card-head">
-            <div class="card-title-wrap">
-              <h2>${c.topArticles}</h2>
-            </div>
-            <yukilog-segmented id="article-rank-seg" value="${this.#rankMode}" memory-key="admin:dash-rank"></yukilog-segmented>
-          </header>
+          <yukilog-section-head compact class="card-head" heading="${c.topArticles}">
+            <yukilog-segmented
+              slot="actions"
+              id="article-rank-seg"
+              value="${this.#rankMode}"
+              memory-key="admin:dash-rank"
+            ></yukilog-segmented>
+          </yukilog-section-head>
           <div class="card-body" id="article-rank-list"></div>
         </article>
 
         <article class="dash-card">
-          <header class="card-head">
-            <div class="card-title-wrap">
-              <h2>${c.recentNotifications}</h2>
-              ${counts.notifications_unread ? html`<span class="head-count is-rose">${counts.notifications_unread}</span>` : ''}
-            </div>
-            <a class="card-more" href="#/notifications">
+          <yukilog-section-head compact class="card-head" heading="${c.recentNotifications}">
+            ${counts.notifications_unread
+              ? html`<span slot="meta" class="head-count is-rose">${counts.notifications_unread}</span>`
+              : ''}
+            <a slot="actions" class="card-more" href="#/notifications">
               <span>${c.viewAll}</span>
               <yukilog-icon name="chevron-right" size="14"></yukilog-icon>
             </a>
-          </header>
+          </yukilog-section-head>
           <div class="card-body">
             ${ov.recent_notifications.length
               ? html`<div class="feed-list">
@@ -239,15 +243,12 @@ export class YukilogAdminDashboard extends YukilogElement {
         </article>
 
         <article class="dash-card">
-          <header class="card-head">
-            <div class="card-title-wrap">
-              <h2>${c.topLikedDynamics}</h2>
-            </div>
-            <a class="card-more" href="#/dynamics">
+          <yukilog-section-head compact class="card-head" heading="${c.topLikedDynamics}">
+            <a slot="actions" class="card-more" href="#/dynamics">
               <span>${c.manage}</span>
               <yukilog-icon name="chevron-right" size="14"></yukilog-icon>
             </a>
-          </header>
+          </yukilog-section-head>
           <div class="card-body">
             ${ov.top_liked_dynamics.length
               ? html`<div class="rank-list">
@@ -269,16 +270,15 @@ export class YukilogAdminDashboard extends YukilogElement {
         </article>
 
         <article class="dash-card">
-          <header class="card-head">
-            <div class="card-title-wrap">
-              <h2>${c.recentComments}</h2>
-              ${counts.comments_pending ? html`<span class="head-count is-warn">${counts.comments_pending}</span>` : ''}
-            </div>
-            <a class="card-more" href="#/comments">
+          <yukilog-section-head compact class="card-head" heading="${c.recentComments}">
+            ${counts.comments_pending
+              ? html`<span slot="meta" class="head-count is-warn">${counts.comments_pending}</span>`
+              : ''}
+            <a slot="actions" class="card-more" href="#/comments">
               <span>${c.manage}</span>
               <yukilog-icon name="chevron-right" size="14"></yukilog-icon>
             </a>
-          </header>
+          </yukilog-section-head>
           <div class="card-body">
             ${ov.recent_comments.length
               ? html`<div class="feed-list">

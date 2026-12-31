@@ -18,7 +18,12 @@ import { adminApi } from '../api/client.js';
 import { observePageFit } from '../widgets/page-fit.js';
 import { readHashParams, writeHashParams } from '../state/hash-query.js';
 import { adminStore } from '../state/store.js';
-import { classifyMediaList } from '../state/media-usage.js';
+import {
+  createFriendModalsController,
+  renderFriendModals,
+  resolveAvatarUrl,
+  resolveFullAvatarUrl,
+} from './friends/modals.js';
 
 const sheet = await loadStyleSheet(new URL('./friends.css', import.meta.url));
 
@@ -31,22 +36,6 @@ function isPendingApplication(item) {
 
 function isAbnormal(item) {
   return Boolean(item.auto_hidden || item.consecutive_failures > 0 || (!item.is_visible && !item.application_email));
-}
-
-function resolveAvatarUrl(item, mediaMap) {
-  if (item.avatar_media_id) {
-    const m = mediaMap.get(item.avatar_media_id);
-    if (m) return m.thumb_url || m.card_url || m.url || '';
-  }
-  return item.avatar_url || '';
-}
-
-function resolveFullAvatarUrl(item, mediaMap) {
-  if (item.avatar_media_id) {
-    const m = mediaMap.get(item.avatar_media_id);
-    if (m) return m.url || '';
-  }
-  return item.avatar_url || '';
 }
 
 export class YukilogAdminFriends extends YukilogElement {
@@ -62,12 +51,7 @@ export class YukilogAdminFriends extends YukilogElement {
   #checkingIds = new Set();
   #batchProgress = null; // null | { done, total }
   #reordering = false;
-  #editing = null;
-  #savingEdit = false;
-  #rejectTarget = null;
-  #rejectReason = '';
-  #rejectSendEmail = true;
-  #rejecting = false;
+  #modals = createFriendModalsController({ root: this });
 
   #readParams(params) {
     const rawStatus = params?.get('status') || 'all';
@@ -557,13 +541,13 @@ export class YukilogAdminFriends extends YukilogElement {
     for (const btn of scope.querySelectorAll('[data-reject]')) {
       btn.addEventListener('click', () => {
         const item = adminStore.friends.find((f) => f.id === btn.dataset.reject);
-        if (item) this.#openRejectModal(item);
+        if (item) this.#modals.openReject(item);
       });
     }
     for (const btn of scope.querySelectorAll('[data-edit]')) {
       btn.addEventListener('click', () => {
         const item = adminStore.friends.find((f) => f.id === btn.dataset.edit);
-        if (item) this.#openEditModal(item);
+        if (item) this.#modals.openEdit(item);
       });
     }
     for (const btn of scope.querySelectorAll('[data-move-friend]')) {
@@ -703,227 +687,6 @@ export class YukilogAdminFriends extends YukilogElement {
     this.#renderContent(0, true);
   }
 
-  // ===== 编辑 / 添加友链弹窗 =====
-
-  #nextSortOrder() {
-    if (!adminStore.friends.length) return 1;
-    const max = Math.max(0, ...adminStore.friends.map((f) => Number(f.sort_order) || 0));
-    return max + 1;
-  }
-
-  #openEditModal(item = null) {
-    const c = ADMIN_COPY.friends;
-    this.#editing = item
-      ? {
-          id: item.id,
-          name: item.name,
-          url: item.url,
-          avatar_media_id: item.avatar_media_id || null,
-          avatar_url: item.avatar_url || '',
-          description: item.description || '',
-          sort_order: item.sort_order ?? 0,
-          is_visible: Boolean(item.is_visible),
-          is_special_bond: Boolean(item.is_special_bond),
-          application_email: item.application_email || null,
-        }
-      : {
-          id: null,
-          name: '',
-          url: '',
-          avatar_media_id: null,
-          avatar_url: '',
-          description: '',
-          sort_order: this.#nextSortOrder(),
-          is_visible: true,
-          is_special_bond: false,
-          application_email: null,
-        };
-
-    const modal = this.$('#friend-edit-modal');
-    if (modal) {
-      modal.setAttribute('title', item ? c.editFriend : c.newFriend);
-      modal.open = true;
-    }
-
-    this.$('[data-ff="name"]').value = this.#editing.name;
-    this.$('[data-ff="url"]').value = this.#editing.url;
-    this.$('[data-ff="avatar_url"]').value = this.#editing.avatar_url;
-    this.$('[data-ff="description"]').value = this.#editing.description;
-
-    const toggle = this.$('#friend-visible-toggle');
-    if (toggle) toggle.checked = Boolean(this.#editing.is_visible);
-
-    const bondToggle = this.$('#friend-special-bond');
-    if (bondToggle) bondToggle.checked = Boolean(this.#editing.is_special_bond);
-
-    const applicantEl = this.$('#edit-applicant');
-    if (applicantEl) {
-      applicantEl.textContent = this.#editing.application_email ? c.applicantLabel(this.#editing.application_email) : '';
-      applicantEl.classList.toggle('is-hidden', !this.#editing.application_email);
-    }
-
-    this.#syncEditAvatarPreview();
-    requestAnimationFrame(() => this.$('[data-ff="name"]')?.focus?.());
-  }
-
-  #syncEditAvatarPreview() {
-    const host = this.$('#edit-avatar-preview');
-    if (!host || !this.#editing) return;
-    const c = ADMIN_COPY.friends;
-    const mediaMap = new Map(adminStore.media.map((m) => [m.id, m]));
-    const avatarUrl = resolveAvatarUrl(this.#editing, mediaMap);
-
-    renderInto(
-      host,
-      html`
-        <div class="edit-avatar-box">
-          <yukilog-avatar
-            class="edit-avatar-img"
-            name="${this.#editing.name || '?'}"
-            src="${avatarUrl}"
-            size="54"
-          ></yukilog-avatar>
-        </div>
-        <div class="edit-avatar-ops">
-          <div class="edit-avatar-hint">${c.fieldAvatarMedia}</div>
-          <div class="edit-avatar-btns">
-            <yukilog-button size="sm" tone="secondary" data-act="pick-avatar">
-              ${this.#editing.avatar_media_id ? c.changeAvatar : c.pickAvatar}
-            </yukilog-button>
-            ${this.#editing.avatar_media_id
-              ? html`<yukilog-button size="sm" tone="ghost" data-act="clear-avatar">${c.clearAvatar}</yukilog-button>`
-              : ''}
-          </div>
-        </div>
-      `,
-    );
-
-    const picker = this.$('yukilog-media-picker');
-    host.querySelector('[data-act="pick-avatar"]')?.addEventListener('click', () => {
-      if (!picker) return;
-      picker.media = classifyMediaList(adminStore.media, adminStore);
-      picker.setSelected(this.#editing?.avatar_media_id);
-      picker.open = true;
-    });
-    host.querySelector('[data-act="clear-avatar"]')?.addEventListener('click', () => {
-      if (this.#editing) this.#editing.avatar_media_id = null;
-      this.#syncEditAvatarPreview();
-    });
-  }
-
-  async #saveEdit() {
-    if (this.#savingEdit || !this.#editing) return;
-    const d = this.#editing;
-    if (!d.name.trim() || !d.url.trim()) {
-      return toast.error(ADMIN_COPY.friends.nameUrlRequired);
-    }
-
-    const body = {
-      avatar_media_id: d.avatar_media_id || null,
-      avatar_url: d.avatar_url.trim() || null,
-      name: d.name.trim(),
-      url: d.url.trim(),
-      description: d.description.trim() || null,
-      sort_order: Number(d.sort_order) || 0,
-      is_visible: Boolean(d.is_visible),
-      is_special_bond: Boolean(d.is_special_bond),
-    };
-
-    const saveBtn = this.$('#btn-save-friend');
-    this.#savingEdit = true;
-    saveBtn?.setAttribute('loading', '');
-    try {
-      await adminStore.runQuiet(async () => {
-        const saved = d.id
-          ? await adminApi.updateFriend(d.id, body)
-          : await adminApi.createFriend(body);
-        if (saved.is_special_bond) {
-          const prevSpecials = adminStore.friends.filter((f) => f.id !== saved.id && f.is_special_bond);
-          for (const prev of prevSpecials) {
-            adminStore.patchFriend({ ...prev, is_special_bond: false });
-          }
-        }
-        adminStore.patchFriend(saved);
-        this.#editing = null;
-        const modal = this.$('#friend-edit-modal');
-        if (modal) modal.open = false;
-      }, COMMON_COPY.status.saved);
-    } catch {
-      // adminStore.runQuiet 已提示错误
-    } finally {
-      this.#savingEdit = false;
-      saveBtn?.removeAttribute('loading');
-    }
-  }
-
-  #openRejectModal(item) {
-    if (!item) return;
-    const c = ADMIN_COPY.friends;
-    const hasEmail = Boolean(item.application_email && String(item.application_email).trim());
-    this.#rejectTarget = item;
-    this.#rejectReason = '';
-    this.#rejectSendEmail = hasEmail;
-
-    const modal = this.$('#friend-reject-modal');
-    if (modal) {
-      modal.heading = c.rejectTitle(item.name);
-      modal.open = true;
-    }
-
-    const reasonEl = this.$('#friend-reject-reason');
-    if (reasonEl) reasonEl.value = '';
-
-    const mailBox = this.$('#friend-reject-mail-box');
-    const mailAddr = this.$('#friend-reject-email');
-    const mailCheck = this.$('#friend-reject-mail');
-    const noEmailEl = this.$('#friend-reject-no-email');
-
-    if (mailBox) mailBox.classList.toggle('is-hidden', !hasEmail);
-    if (mailAddr) mailAddr.textContent = hasEmail ? c.applicantLabel(item.application_email) : '';
-    if (mailCheck) mailCheck.checked = hasEmail;
-    if (noEmailEl) noEmailEl.classList.toggle('is-hidden', hasEmail);
-  }
-
-  async #confirmReject() {
-    if (this.#rejecting || !this.#rejectTarget) return;
-    const c = ADMIN_COPY.friends;
-    const target = this.#rejectTarget;
-    const reasonEl = this.$('#friend-reject-reason');
-    const reason = String(reasonEl?.value ?? this.#rejectReason ?? '').trim();
-    const hasEmail = Boolean(target.application_email && String(target.application_email).trim());
-    const sendEmail = Boolean(hasEmail && this.#rejectSendEmail);
-
-    const btn = this.$('#btn-confirm-reject');
-    this.#rejecting = true;
-    btn?.setAttribute('loading', '');
-    try {
-      const res = await adminStore.runQuiet(async () => {
-        const result = await adminApi.rejectFriend(target.id, {
-          reason: reason || null,
-          send_email: sendEmail,
-        });
-        adminStore.removeFriend(target.id);
-        this.#rejectTarget = null;
-        this.#rejectReason = '';
-        const modal = this.$('#friend-reject-modal');
-        if (modal) modal.open = false;
-        return result;
-      });
-      if (res?.email_sent) {
-        toast.success(c.rejectedEmailSentToast);
-      } else if (sendEmail && !res?.email_sent) {
-        toast.error(c.rejectedEmailFailedToast(res?.email_error));
-      } else {
-        toast.success(c.rejectedToast);
-      }
-    } catch {
-      // adminStore.runQuiet 已提示错误
-    } finally {
-      this.#rejecting = false;
-      btn?.removeAttribute('loading');
-    }
-  }
-
   async #confirmDeleteFriend(id, name) {
     if (!id) return;
     const c = ADMIN_COPY.friends;
@@ -997,46 +760,7 @@ export class YukilogAdminFriends extends YukilogElement {
       <div class="stage-host" id="friends-grid-host"></div>
       <footer class="showcase-foot" id="friends-foot-host"></footer>
 
-      <yukilog-modal id="friend-edit-modal" size="md" title="${c.newFriend}">
-        <form id="friend-edit-form" class="form-stack" novalidate>
-          <div class="edit-avatar-row" id="edit-avatar-preview"></div>
-          <div class="edit-applicant is-hidden" id="edit-applicant"></div>
-          <div class="form-pair">
-            <yukilog-input label="${c.fieldName}" data-ff="name"></yukilog-input>
-            <yukilog-input label="${c.fieldUrl}" type="url" data-ff="url"></yukilog-input>
-          </div>
-          <yukilog-input label="${c.fieldAvatarUrl}" type="url" data-ff="avatar_url"></yukilog-input>
-          <yukilog-input label="${c.fieldDesc}" data-ff="description"></yukilog-input>
-          <yukilog-toggle id="friend-visible-toggle" label="${c.fieldVisible}"></yukilog-toggle>
-          <yukilog-toggle
-            id="friend-special-bond"
-            label="${c.fieldSpecialBond}"
-            hint="${c.fieldSpecialBondHint}"
-          ></yukilog-toggle>
-        </form>
-        <yukilog-button slot="footer" tone="ghost" pill data-act="close-edit">${COMMON_COPY.actions.cancel}</yukilog-button>
-        <yukilog-button slot="footer" id="btn-save-friend" tone="ink" pill>${COMMON_COPY.actions.save}</yukilog-button>
-      </yukilog-modal>
-
-      <yukilog-modal id="friend-reject-modal" size="sm" heading="">
-        <div class="form-stack">
-          <yukilog-textarea
-            id="friend-reject-reason"
-            rows="3"
-            label="${c.rejectReasonLabel}"
-            placeholder="${c.rejectReasonPlaceholder}"
-          ></yukilog-textarea>
-          <div class="reject-mail-box is-hidden" id="friend-reject-mail-box">
-            <div class="edit-applicant" id="friend-reject-email"></div>
-            <yukilog-checkbox id="friend-reject-mail" label="${c.rejectSendEmail}" checked></yukilog-checkbox>
-          </div>
-          <p class="reject-no-email-hint is-hidden" id="friend-reject-no-email">${c.rejectNoEmailHint}</p>
-        </div>
-        <yukilog-button slot="footer" tone="ghost" pill data-act="cancel-reject">${COMMON_COPY.actions.cancel}</yukilog-button>
-        <yukilog-button slot="footer" id="btn-confirm-reject" tone="danger" pill>${c.rejectConfirm}</yukilog-button>
-      </yukilog-modal>
-
-      <yukilog-media-picker images-only title="${c.pickAvatar}"></yukilog-media-picker>
+      ${renderFriendModals()}
     `;
   }
 
@@ -1098,110 +822,9 @@ export class YukilogAdminFriends extends YukilogElement {
 
     this.$('#friend-reset')?.addEventListener('click', () => this.#resetFilters(), { signal: this.signal });
     this.$('#btn-check-all')?.addEventListener('click', () => void this.#checkAllFiltered(), { signal: this.signal });
-    this.$('[data-act="new"]')?.addEventListener('click', () => this.#openEditModal(null), { signal: this.signal });
+    this.$('[data-act="new"]')?.addEventListener('click', () => this.#modals.openEdit(null), { signal: this.signal });
 
-    // 编辑弹窗事件
-    const editModal = this.$('#friend-edit-modal');
-    const editForm = this.$('#friend-edit-form');
-    editModal?.addEventListener('close', () => { this.#editing = null; }, { signal: this.signal });
-    this.$('[data-act="close-edit"]')?.addEventListener(
-      'click',
-      () => {
-        this.#editing = null;
-        if (editModal) editModal.open = false;
-      },
-      { signal: this.signal },
-    );
-    editForm?.addEventListener(
-      'submit',
-      (e) => {
-        e.preventDefault();
-        void this.#saveEdit();
-      },
-      { signal: this.signal },
-    );
-    this.$('#btn-save-friend')?.addEventListener(
-      'click',
-      () => {
-        if (editForm) editForm.requestSubmit();
-        else void this.#saveEdit();
-      },
-      { signal: this.signal },
-    );
-
-    for (const key of ['name', 'url', 'avatar_url', 'description']) {
-      this.$(`[data-ff="${key}"]`)?.addEventListener(
-        'input',
-        (e) => {
-          if (!this.#editing) return;
-          this.#editing[key] = e.detail?.value ?? '';
-          if (key === 'avatar_url' || key === 'name') this.#syncEditAvatarPreview();
-        },
-        { signal: this.signal },
-      );
-    }
-
-    this.$('#friend-visible-toggle')?.addEventListener(
-      'change',
-      (e) => {
-        if (this.#editing) this.#editing.is_visible = Boolean(e.detail?.checked);
-      },
-      { signal: this.signal },
-    );
-
-    this.$('#friend-special-bond')?.addEventListener(
-      'change',
-      (e) => {
-        if (this.#editing) this.#editing.is_special_bond = Boolean(e.detail?.checked);
-      },
-      { signal: this.signal },
-    );
-
-    // 拒审弹窗事件
-    const rejectModal = this.$('#friend-reject-modal');
-    rejectModal?.addEventListener(
-      'close',
-      () => {
-        this.#rejectTarget = null;
-        this.#rejectReason = '';
-      },
-      { signal: this.signal },
-    );
-    this.$('[data-act="cancel-reject"]')?.addEventListener(
-      'click',
-      () => {
-        this.#rejectTarget = null;
-        this.#rejectReason = '';
-        if (rejectModal) rejectModal.open = false;
-      },
-      { signal: this.signal },
-    );
-    this.$('#friend-reject-reason')?.addEventListener(
-      'input',
-      (e) => {
-        this.#rejectReason = e.detail?.value ?? '';
-      },
-      { signal: this.signal },
-    );
-    this.$('#friend-reject-mail')?.addEventListener(
-      'change',
-      (e) => {
-        this.#rejectSendEmail = Boolean(e.detail?.checked);
-      },
-      { signal: this.signal },
-    );
-    this.$('#btn-confirm-reject')?.addEventListener('click', () => void this.#confirmReject(), { signal: this.signal });
-
-    const picker = this.$('yukilog-media-picker');
-    picker?.addEventListener(
-      'pick',
-      (e) => {
-        if (!this.#editing) return;
-        this.#editing.avatar_media_id = e.detail?.media?.id || null;
-        this.#syncEditAvatarPreview();
-      },
-      { signal: this.signal },
-    );
+    this.#modals.bind(this.signal);
   }
 }
 

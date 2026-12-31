@@ -15,8 +15,8 @@ import { confirmModal } from '../../../shared/ui/confirm-modal.js';
 import { toast } from '../../../shared/ui/toast.js';
 import { adminApi } from '../../api/client.js';
 import { adminStore } from '../../state/store.js';
-
-const PREVIEW_DEBOUNCE_MS = 320;
+import { TemplatePreview } from './template-preview.js';
+import { TestMailModal } from './test-mail-modal.js';
 
 function draftSnapshot(draft) {
   if (!draft) return '';
@@ -54,21 +54,10 @@ export class MailTemplatesTab {
   #saving = false;
   #resetting = false;
 
-  #previewMode = 'html'; // 'html' | 'text'
-  #previewTimer = 0;
-  #previewAbort = null;
-  #previewSeq = 0;
-  #previewData = null;
-
   #activeField = 'body'; // 'subject' | 'body'
-  #selectionMap = {
-    subject: null,
-    body: null,
-  };
-
-  #testRecipient = '';
-  #sendingTest = false;
-  #lastTestResult = null;
+  #selectionMap = { subject: null, body: null };
+  #preview = null;
+  #testModal = null;
 
   constructor({
     host,
@@ -104,10 +93,7 @@ export class MailTemplatesTab {
   }
 
   dispose() {
-    clearTimeout(this.#previewTimer);
-    this.#previewTimer = 0;
-    this.#previewAbort?.abort();
-    this.#previewAbort = null;
+    this.#preview?.dispose();
   }
 
   async ensureLoaded(initialKey = '') {
@@ -223,7 +209,7 @@ export class MailTemplatesTab {
       this.#renderHeader();
       this.#onDirtyChange?.();
       this.#onTemplateSaved?.(saved);
-      void this.#fetchPreviewImmediate();
+      void this.#preview?.fetchImmediate();
     } catch {
       // 错误提示由 runQuiet 自动弹出
     } finally {
@@ -252,14 +238,14 @@ export class MailTemplatesTab {
     this.#baselineSnap = draftSnapshot(this.#draft);
     this.#activeField = 'body';
     this.#selectionMap = { subject: null, body: null };
-    this.#previewData = null;
+    this.#preview?.resetData();
 
     this.#syncEditorInputs();
     this.#renderSidebar();
     this.#renderHeader();
     this.#renderVariableChips(tpl);
     this.#onDirtyChange?.();
-    void this.#fetchPreviewImmediate();
+    void this.#preview?.fetchImmediate();
   }
 
   #mountShell() {
@@ -308,7 +294,7 @@ export class MailTemplatesTab {
                   </div>
                   <yukilog-segmented
                     id="tpl-preview-mode"
-                    value="${this.#previewMode}"
+                    value="${this.#preview?.mode || 'html'}"
                     memory-key="admin:mail-preview-mode"
                   ></yukilog-segmented>
                 </div>
@@ -336,111 +322,49 @@ export class MailTemplatesTab {
           </section>
         </div>
 
-        <!-- 发送测试邮件弹窗 -->
-        <yukilog-modal id="tpl-test-modal" heading="${c.testModalTitle}" size="sm">
-          <form class="test-modal-form" id="tpl-test-form">
-            <div class="test-modal-meta">
-              <span class="test-modal-label">${c.testTemplateLabel}</span>
-              <strong id="tpl-test-name"></strong>
-            </div>
-            <p class="test-modal-hint">${c.testDraftHint}</p>
-            <div class="test-modal-warn is-hidden" id="tpl-test-smtp-warn" role="status">
-              <yukilog-icon name="bolt" size="14"></yukilog-icon>
-              <span>${c.testSmtpWarn}</span>
-            </div>
-            <yukilog-input
-              id="tpl-test-email"
-              type="email"
-              label="${c.testEmailLabel}"
-              placeholder="${c.testEmailPlaceholder}"
-              required
-            ></yukilog-input>
-            <div class="test-result-box is-hidden" id="tpl-test-result"></div>
-          </form>
-
-          <yukilog-button slot="footer" id="tpl-test-cancel" tone="secondary" pill>
-            ${COMMON_COPY.actions.close}
-          </yukilog-button>
-          <yukilog-button slot="footer" id="tpl-test-submit" tone="ink" pill>
-            <yukilog-icon name="mail" size="13"></yukilog-icon>
-            <span>${c.testSubmitBtn}</span>
-          </yukilog-button>
-        </yukilog-modal>
+        <div id="tpl-test-modal-host"></div>
       `,
     );
+
+    this.#preview = new TemplatePreview({
+      host: this.#host,
+      signal: this.#signal,
+      getCurrentTemplate: () => this.#currentTemplate(),
+      getDraft: () => this.#draft,
+    });
+    this.#testModal = new TestMailModal({
+      host: this.#host.querySelector('#tpl-test-modal-host'),
+      signal: this.#signal,
+      getOverview: this.#getOverview,
+      getCurrentTemplate: () => this.#currentTemplate(),
+      getDraft: () => this.#draft,
+      onTestSent: this.#onTestSent,
+      onOpenOutbox: this.#onOpenOutbox,
+    });
+    this.#testModal.mount();
 
     this.#bindShellEvents();
   }
 
   #bindShellEvents() {
     const opts = { signal: this.#signal };
-    const c = ADMIN_COPY.mail;
+    this.#preview?.bind();
 
-    const previewSeg = this.#host.querySelector('#tpl-preview-mode');
-    if (previewSeg) {
-      previewSeg.options = [
-        { value: 'html', label: c.previewModeHtml },
-        { value: 'text', label: c.previewModeText },
-      ];
-      previewSeg.value = this.#previewMode;
-      previewSeg.addEventListener(
-        'change',
-        (event) => {
-          const next = event.detail?.value === 'text' ? 'text' : 'html';
-          if (next === this.#previewMode) return;
-          this.#previewMode = next;
-          this.#syncPreviewModeUi();
-        },
-        opts,
-      );
-    }
-
-    const subjectEl = this.#host.querySelector('#tpl-subject');
-    const bodyEl = this.#host.querySelector('#tpl-body');
-
-    subjectEl?.addEventListener(
-      'focusin',
-      () => {
-        this.#activeField = 'subject';
-        this.#captureSelection('subject', subjectEl);
-      },
-      opts,
-    );
-    bodyEl?.addEventListener(
-      'focusin',
-      () => {
-        this.#activeField = 'body';
-        this.#captureSelection('body', bodyEl);
-      },
-      opts,
-    );
-
-    subjectEl?.addEventListener(
-      'input',
-      (event) => {
+    const bindField = (fieldKey, selector, draftProp) => {
+      const hostEl = this.#host.querySelector(selector);
+      if (!hostEl) return;
+      hostEl.addEventListener('focusin', () => {
+        this.#activeField = fieldKey;
+        this.#captureSelection(fieldKey, hostEl);
+      }, opts);
+      hostEl.addEventListener('input', (event) => {
         if (!this.#draft) return;
-        this.#activeField = 'subject';
-        this.#draft.subject_template = event.detail?.value ?? subjectEl.value ?? '';
-        this.#captureSelection('subject', subjectEl);
+        this.#activeField = fieldKey;
+        this.#draft[draftProp] = event.detail?.value ?? hostEl.value ?? '';
+        this.#captureSelection(fieldKey, hostEl);
         this.#onDraftEdited();
-      },
-      opts,
-    );
-    bodyEl?.addEventListener(
-      'input',
-      (event) => {
-        if (!this.#draft) return;
-        this.#activeField = 'body';
-        this.#draft.body_template = event.detail?.value ?? bodyEl.value ?? '';
-        this.#captureSelection('body', bodyEl);
-        this.#onDraftEdited();
-      },
-      opts,
-    );
-
-    // 监听光标选区变化，确保点击变量芯片时总能插入到精确光标处
-    const bindInnerSelection = (fieldKey, hostEl) => {
-      const attach = () => {
+      }, opts);
+      requestAnimationFrame(() => {
         const inner = getInnerControl(hostEl);
         if (!inner) return;
         const record = () => {
@@ -451,36 +375,10 @@ export class MailTemplatesTab {
         inner.addEventListener('mouseup', record, opts);
         inner.addEventListener('select', record, opts);
         inner.addEventListener('blur', () => this.#captureSelection(fieldKey, hostEl), opts);
-      };
-      requestAnimationFrame(attach);
+      });
     };
-    bindInnerSelection('subject', subjectEl);
-    bindInnerSelection('body', bodyEl);
-
-    // 测试发信弹窗事件
-    const modal = this.#host.querySelector('#tpl-test-modal');
-    const testForm = this.#host.querySelector('#tpl-test-form');
-    const testEmailInput = this.#host.querySelector('#tpl-test-email');
-
-    testEmailInput?.addEventListener(
-      'input',
-      (event) => {
-        this.#testRecipient = event.detail?.value ?? testEmailInput.value ?? '';
-      },
-      opts,
-    );
-
-    testForm?.addEventListener(
-      'submit',
-      (event) => {
-        event.preventDefault();
-        void this.#submitTestEmail();
-      },
-      opts,
-    );
-
-    this.#host.querySelector('#tpl-test-cancel')?.addEventListener('click', () => modal?.close(), opts);
-    this.#host.querySelector('#tpl-test-submit')?.addEventListener('click', () => void this.#submitTestEmail(), opts);
+    bindField('subject', '#tpl-subject', 'subject_template');
+    bindField('body', '#tpl-body', 'body_template');
   }
 
   #captureSelection(fieldKey, hostEl) {
@@ -534,7 +432,7 @@ export class MailTemplatesTab {
     this.#syncActionButtons();
     this.#syncDirtyIndicators();
     this.#onDirtyChange?.();
-    this.#schedulePreview();
+    this.#preview?.schedule();
   }
 
   #syncVisibility() {
@@ -746,7 +644,7 @@ export class MailTemplatesTab {
     );
 
     const opts = { signal: this.#signal };
-    header.querySelector('#btn-tpl-test')?.addEventListener('click', () => this.#openTestModal(), opts);
+    header.querySelector('#btn-tpl-test')?.addEventListener('click', () => this.#testModal?.open(), opts);
     header.querySelector('#btn-tpl-reset')?.addEventListener('click', () => void this.#resetCurrent(), opts);
     header.querySelector('#btn-tpl-save')?.addEventListener('click', () => void this.saveCurrent(), opts);
   }
@@ -855,77 +753,6 @@ export class MailTemplatesTab {
     }
   }
 
-  #schedulePreview() {
-    clearTimeout(this.#previewTimer);
-    this.#previewTimer = setTimeout(() => {
-      this.#previewTimer = 0;
-      void this.#fetchPreviewImmediate();
-    }, PREVIEW_DEBOUNCE_MS);
-  }
-
-  async #fetchPreviewImmediate() {
-    const tpl = this.#currentTemplate();
-    if (!tpl || !this.#draft) return;
-
-    clearTimeout(this.#previewTimer);
-    this.#previewTimer = 0;
-    this.#previewAbort?.abort();
-    const controller = new AbortController();
-    this.#previewAbort = controller;
-    const seq = ++this.#previewSeq;
-
-    const loadingEl = this.#host.querySelector('#tpl-preview-loading');
-    const errEl = this.#host.querySelector('#tpl-preview-err');
-    loadingEl?.classList.remove('is-hidden');
-
-    try {
-      const res = await adminApi.previewMailTemplate(
-        tpl.template_key,
-        {
-          subject_template: this.#draft.subject_template,
-          body_template: this.#draft.body_template,
-        },
-        controller.signal,
-      );
-      if (seq !== this.#previewSeq) return;
-      this.#previewData = res;
-      if (errEl) {
-        errEl.textContent = '';
-        errEl.classList.add('is-hidden');
-      }
-      this.#syncPreviewContent();
-    } catch (err) {
-      if (err?.name === 'AbortError' || seq !== this.#previewSeq) return;
-      if (errEl) {
-        errEl.textContent = err?.message || ADMIN_COPY.mail.previewFailed;
-        errEl.classList.remove('is-hidden');
-      }
-    } finally {
-      if (seq === this.#previewSeq) {
-        loadingEl?.classList.add('is-hidden');
-      }
-    }
-  }
-
-  #syncPreviewContent() {
-    const subjEl = this.#host.querySelector('#tpl-preview-subject');
-    const iframe = this.#host.querySelector('#tpl-preview-iframe');
-    const textEl = this.#host.querySelector('#tpl-preview-text');
-
-    if (subjEl) subjEl.textContent = this.#previewData?.subject || '';
-    if (iframe) iframe.srcdoc = this.#previewData?.html || '';
-    if (textEl) textEl.textContent = this.#previewData?.text || '';
-    this.#syncPreviewModeUi();
-  }
-
-  #syncPreviewModeUi() {
-    const iframe = this.#host.querySelector('#tpl-preview-iframe');
-    const textEl = this.#host.querySelector('#tpl-preview-text');
-    const isHtml = this.#previewMode !== 'text';
-    iframe?.classList.toggle('is-hidden', !isHtml);
-    textEl?.classList.toggle('is-hidden', isHtml);
-  }
-
   async #resetCurrent() {
     const tpl = this.#currentTemplate();
     if (!tpl || this.#resetting) return;
@@ -951,7 +778,7 @@ export class MailTemplatesTab {
       this.#renderHeader();
       this.#onDirtyChange?.();
       toast.success(c.tplResetToast(tpl.name));
-      void this.#fetchPreviewImmediate();
+      void this.#preview?.fetchImmediate();
       return;
     }
 
@@ -973,129 +800,12 @@ export class MailTemplatesTab {
       this.#renderHeader();
       this.#onDirtyChange?.();
       this.#onTemplateSaved?.(reset);
-      void this.#fetchPreviewImmediate();
+      void this.#preview?.fetchImmediate();
     } catch {
       // 错误提示由 runQuiet 自动弹出
     } finally {
       this.#resetting = false;
       this.#syncActionButtons();
     }
-  }
-
-  #openTestModal() {
-    const tpl = this.#currentTemplate();
-    const modal = this.#host.querySelector('#tpl-test-modal');
-    if (!tpl || !modal) return;
-
-    if (!this.#testRecipient) {
-      this.#testRecipient = adminStore.notificationSettings?.notification_email || '';
-    }
-    this.#lastTestResult = null;
-
-    const nameEl = this.#host.querySelector('#tpl-test-name');
-    if (nameEl) nameEl.textContent = tpl.name;
-
-    const emailInput = this.#host.querySelector('#tpl-test-email');
-    if (emailInput) emailInput.value = this.#testRecipient;
-
-    const ov = this.#getOverview?.();
-    const smtpWarn = this.#host.querySelector('#tpl-test-smtp-warn');
-    if (smtpWarn) {
-      smtpWarn.classList.toggle('is-hidden', Boolean(!ov || ov.smtp_configured));
-    }
-
-    this.#renderTestResult();
-    modal.open = true;
-    requestAnimationFrame(() => emailInput?.focus?.());
-  }
-
-  async #submitTestEmail() {
-    const tpl = this.#currentTemplate();
-    if (!tpl || this.#sendingTest) return;
-    const c = ADMIN_COPY.mail;
-
-    const emailInput = this.#host.querySelector('#tpl-test-email');
-    const recipient = String(emailInput?.value ?? this.#testRecipient ?? '').trim();
-    if (!recipient || !recipient.includes('@')) {
-      toast.error(c.testEmailRequired);
-      emailInput?.focus?.();
-      return;
-    }
-    this.#testRecipient = recipient;
-
-    const submitBtn = this.#host.querySelector('#tpl-test-submit');
-    this.#sendingTest = true;
-    if (submitBtn) submitBtn.loading = true;
-
-    try {
-      const res = await adminStore.runQuiet(() =>
-        adminApi.sendTestMail(tpl.template_key, {
-          recipient_email: recipient,
-          subject_template: this.#draft?.subject_template,
-          body_template: this.#draft?.body_template,
-        }),
-      );
-      this.#lastTestResult = res;
-      this.#renderTestResult();
-      if (res.sent) {
-        toast.success(c.testResultSent);
-      } else {
-        toast.error(res.detail || c.testResultFailed);
-      }
-      if (res.delivery_id) {
-        this.#onTestSent?.(res);
-      }
-    } catch {
-      // 网络或校验错误由 runQuiet 自动提示
-    } finally {
-      this.#sendingTest = false;
-      if (submitBtn) submitBtn.loading = false;
-    }
-  }
-
-  #renderTestResult() {
-    const box = this.#host.querySelector('#tpl-test-result');
-    if (!box) return;
-    const res = this.#lastTestResult;
-    if (!res) {
-      box.classList.add('is-hidden');
-      box.replaceChildren();
-      return;
-    }
-
-    const c = ADMIN_COPY.mail;
-    const tone = res.sent ? 'success' : res.status === 'unconfigured' ? 'warn' : 'danger';
-    const title = res.sent
-      ? c.testResultSent
-      : res.status === 'unconfigured'
-        ? c.testResultUnconfigured
-        : c.testResultFailed;
-
-    box.className = `test-result-box is-${tone}`;
-    renderInto(
-      box,
-      html`
-        <div class="test-result-head">
-          <yukilog-badge size="xs" tone="${tone}">${title}</yukilog-badge>
-          ${res.delivery_id
-            ? html`<button class="inline-jump" type="button" id="btn-test-open-outbox">
-                <span>${c.testViewOutboxBtn}</span>
-                <yukilog-icon name="arrow-up-right" size="12"></yukilog-icon>
-              </button>`
-            : ''}
-        </div>
-        <p class="test-result-detail">${res.detail}</p>
-        ${res.subject ? html`<p class="test-result-subject">${c.testResultSubject(res.subject)}</p>` : ''}
-      `,
-    );
-
-    box.querySelector('#btn-test-open-outbox')?.addEventListener(
-      'click',
-      () => {
-        this.#host.querySelector('#tpl-test-modal')?.close();
-        this.#onOpenOutbox?.('test_email');
-      },
-      { signal: this.#signal },
-    );
   }
 }

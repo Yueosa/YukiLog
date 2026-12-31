@@ -30,27 +30,6 @@
   gap: var(--yk-space-3);
 }
 
-.filter-bar {
-  position: relative;
-  z-index: calc(var(--yk-z-base) + 5);
-  flex: none;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--yk-space-2-5);
-  padding: var(--yk-space-2) var(--yk-space-3);
-  border: 1px solid var(--yk-color-border);
-  border-radius: var(--yk-radius-card);
-  background: var(--yk-color-surface-glass);
-  box-shadow: var(--yk-shadow-xs);
-  backdrop-filter: blur(12px);
-}
-
-.filter-bar > * {
-  max-width: 100%;
-}
-
 .filter-sel {
   width: 152px;
   flex: none;
@@ -163,7 +142,6 @@
   font-weight: 700;
   line-height: 1.45;
   white-space: nowrap;
-  transition: background var(--yk-dur-fast) ease, color var(--yk-dur-fast) ease;
 }
 
 .chan-pill.is-sky {
@@ -171,32 +149,14 @@
   color: var(--yk-color-primary-strong);
 }
 
-.chan-pill.is-sky.is-filter-btn:hover,
-.chan-pill.is-sky.is-active {
-  background: var(--yk-color-primary-strong);
-  color: var(--yk-color-white);
-}
-
 .chan-pill.is-indigo {
   background: var(--yk-color-accent-soft);
   color: var(--yk-color-accent-strong);
 }
 
-.chan-pill.is-indigo.is-filter-btn:hover,
-.chan-pill.is-indigo.is-active {
-  background: var(--yk-color-accent-strong);
-  color: var(--yk-color-white);
-}
-
 .chan-pill.is-rose {
   background: var(--yk-color-secondary-soft);
   color: var(--yk-color-secondary-strong);
-}
-
-.chan-pill.is-rose.is-filter-btn:hover,
-.chan-pill.is-rose.is-active {
-  background: var(--yk-color-secondary-strong);
-  color: var(--yk-color-white);
 }
 
 .chan-pill.is-amber {
@@ -262,278 +222,31 @@
   color: var(--yk-color-ink-faint);
 }
 
-.sub-del-link {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--yk-space-0-5);
-  padding: var(--yk-space-0-5) var(--yk-space-2);
-  border: 0;
-  border-radius: var(--yk-radius-pill);
-  background: var(--yk-color-primary-soft);
-  color: var(--yk-color-primary-strong);
-  font-family: var(--yk-font-mono);
-  font-size: var(--yk-text-2xs);
-  font-weight: 600;
-  transition: background var(--yk-dur-fast) ease, color var(--yk-dur-fast) ease;
-}
-
-.sub-del-link:hover {
-  background: var(--yk-color-primary-strong);
-  color: var(--yk-color-white);
-}
-
 .sub-del-none {
   font-family: var(--yk-font-mono);
   font-size: var(--yk-text-2xs);
   color: var(--yk-color-ink-faint);
 }
 
-.icon-del-btn {
+/* ===== Tab 2：频道 × 性质双维 KPI 筛选晶卡（L1 <yukilog-stat-card> + <yukilog-section-head>） ===== */
+.dispatch-overview-head {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--yk-space-2-5);
+}
+
+.channel-kpi-grid {
   display: grid;
-  width: 28px;
-  height: 28px;
-  place-items: center;
-  border: 1px solid transparent;
-  border-radius: var(--yk-radius-sm);
-  background: transparent;
-  color: var(--yk-color-ink-faint);
-  flex: none;
-  transition:
-    background var(--yk-dur-fast) ease,
-    color var(--yk-dur-fast) ease,
-    border-color var(--yk-dur-fast) ease;
-}
-
-.icon-del-btn:hover {
-  background: var(--yk-color-danger-soft);
-  border-color: color-mix(in srgb, var(--yk-color-danger) 30%, transparent);
-  color: var(--yk-color-danger);
-}
-
-/* ===== Tab 2：双维统计筛选毛玻璃面板 ===== */
-.dispatch-filter-card {
-  position: relative;
-  z-index: calc(var(--yk-z-base) + 5);
-  flex: none;
-  display: flex;
-  flex-direction: column;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: var(--yk-space-2-5);
-  padding: var(--yk-space-2-5) var(--yk-space-3);
-  border: 1px solid var(--yk-color-border);
-  border-radius: var(--yk-radius-card);
-  background: var(--yk-color-surface-glass);
-  box-shadow: var(--yk-shadow-xs);
-  backdrop-filter: blur(12px);
-}
-
-.channel-strip {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--yk-space-2-5);
-}
-
-.channel-chips {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: stretch;
-  gap: var(--yk-space-1-5);
-}
-
-.ch-chip {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: var(--yk-space-0-5);
-  padding: var(--yk-space-1-5) var(--yk-space-2-5);
-  border: 1px solid var(--yk-color-border);
-  border-radius: var(--yk-radius-md);
-  background: var(--yk-color-surface);
-  color: var(--yk-color-ink-muted);
-  text-align: left;
-  transition:
-    border-color var(--yk-dur-fast) ease,
-    background var(--yk-dur-fast) ease,
-    color var(--yk-dur-fast) ease,
-    box-shadow var(--yk-dur-fast) ease;
-}
-
-.ch-chip:hover {
-  border-color: var(--yk-color-border-strong);
-  color: var(--yk-color-ink);
-  box-shadow: var(--yk-shadow-xs);
-}
-
-.ch-chip-top {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--yk-space-1-5);
-  line-height: 1.3;
-}
-
-.ch-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  flex: none;
-  background: var(--yk-color-ink-faint);
-}
-
-.ch-chip.is-neutral .ch-dot {
-  background: var(--yk-color-ink);
-}
-
-.ch-chip.is-sky .ch-dot {
-  background: var(--yk-color-primary-strong);
-}
-
-.ch-chip.is-indigo .ch-dot {
-  background: var(--yk-color-accent-strong);
-}
-
-.ch-chip.is-rose .ch-dot {
-  background: var(--yk-color-secondary-strong);
-}
-
-.ch-chip.is-amber .ch-dot {
-  background: var(--yk-color-warn);
-}
-
-.ch-chip.is-muted .ch-dot {
-  background: var(--yk-color-ink-muted);
-}
-
-.ch-label {
-  font-size: var(--yk-text-xs);
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-.ch-count {
-  font-family: var(--yk-font-mono);
-  font-size: var(--yk-text-2xs);
-  font-weight: 700;
-  padding: 0 var(--yk-space-1-5);
-  border-radius: var(--yk-radius-pill);
-  background: var(--yk-color-surface-muted);
-  color: var(--yk-color-ink);
-}
-
-.ch-chip-sub {
-  font-family: var(--yk-font-mono);
-  font-size: var(--yk-text-2xs);
-  line-height: 1.25;
-  color: var(--yk-color-ink-faint);
-  white-space: nowrap;
-}
-
-.ch-chip.is-active {
-  box-shadow: var(--yk-shadow-xs);
-}
-
-.ch-chip.is-neutral.is-active {
-  border-color: var(--yk-color-ink);
-  background: var(--yk-color-ink);
-  color: var(--yk-color-white);
-}
-
-.ch-chip.is-neutral.is-active .ch-dot {
-  background: var(--yk-color-white);
-}
-
-.ch-chip.is-neutral.is-active .ch-count {
-  background: color-mix(in srgb, var(--yk-color-white) 18%, transparent);
-  color: var(--yk-color-white);
-}
-
-.ch-chip.is-sky.is-active {
-  border-color: color-mix(in srgb, var(--yk-color-primary-strong) 55%, var(--yk-color-border));
-  background: var(--yk-color-primary-soft);
-  color: var(--yk-color-primary-strong);
-}
-
-.ch-chip.is-sky.is-active .ch-count {
-  background: var(--yk-color-primary-strong);
-  color: var(--yk-color-white);
-}
-
-.ch-chip.is-sky.is-active .ch-chip-sub {
-  color: color-mix(in srgb, var(--yk-color-primary-strong) 78%, var(--yk-color-ink-muted));
-}
-
-.ch-chip.is-indigo.is-active {
-  border-color: color-mix(in srgb, var(--yk-color-accent-strong) 52%, var(--yk-color-border));
-  background: var(--yk-color-accent-soft);
-  color: var(--yk-color-accent-strong);
-}
-
-.ch-chip.is-indigo.is-active .ch-count {
-  background: var(--yk-color-accent-strong);
-  color: var(--yk-color-white);
-}
-
-.ch-chip.is-indigo.is-active .ch-chip-sub {
-  color: color-mix(in srgb, var(--yk-color-accent-strong) 78%, var(--yk-color-ink-muted));
-}
-
-.ch-chip.is-rose.is-active {
-  border-color: color-mix(in srgb, var(--yk-color-secondary-strong) 52%, var(--yk-color-border));
-  background: var(--yk-color-secondary-soft);
-  color: var(--yk-color-secondary-strong);
-}
-
-.ch-chip.is-rose.is-active .ch-count {
-  background: var(--yk-color-secondary-strong);
-  color: var(--yk-color-white);
-}
-
-.ch-chip.is-rose.is-active .ch-chip-sub {
-  color: color-mix(in srgb, var(--yk-color-secondary-strong) 78%, var(--yk-color-ink-muted));
-}
-
-.ch-chip.is-amber.is-active {
-  border-color: color-mix(in srgb, var(--yk-color-warn) 50%, var(--yk-color-border));
-  background: var(--yk-color-warn-soft);
-  color: var(--yk-color-warn);
-}
-
-.ch-chip.is-amber.is-active .ch-count {
-  background: var(--yk-color-warn);
-  color: var(--yk-color-white);
-}
-
-.ch-chip.is-muted.is-active {
-  border-color: var(--yk-color-border-strong);
-  background: var(--yk-color-surface-muted);
-  color: var(--yk-color-ink);
-}
-
-.ch-chip.is-muted.is-active .ch-count {
-  background: var(--yk-color-ink);
-  color: var(--yk-color-white);
 }
 
 .dispatch-total-meta {
-  margin-left: auto;
   font-family: var(--yk-font-mono);
   font-size: var(--yk-text-xs);
   color: var(--yk-color-ink-muted);
   white-space: nowrap;
-}
-
-.filter-subrow {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--yk-space-2-5);
-  padding-top: var(--yk-space-2-5);
-  border-top: 1px dashed var(--yk-color-border);
-}
-
-.filter-subrow > * {
-  max-width: 100%;
 }
 
 /* ===== Tab 2：聚合批次卡片列表 ===== */
@@ -833,37 +546,6 @@ a.batch-title.is-link:hover {
   gap: var(--yk-space-1-5);
 }
 
-.batch-expand-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--yk-space-1);
-  padding: var(--yk-space-1) var(--yk-space-2-5);
-  border: 1px solid var(--yk-color-border);
-  border-radius: var(--yk-radius-pill);
-  background: var(--yk-color-surface);
-  color: var(--yk-color-ink-muted);
-  font-size: var(--yk-text-2xs);
-  font-weight: 600;
-  line-height: 1.4;
-  white-space: nowrap;
-  transition:
-    border-color var(--yk-dur-fast) ease,
-    background var(--yk-dur-fast) ease,
-    color var(--yk-dur-fast) ease;
-}
-
-.batch-expand-btn:hover {
-  border-color: var(--yk-color-border-strong);
-  background: var(--yk-color-surface-subtle);
-  color: var(--yk-color-ink);
-}
-
-.batch-expand-btn.is-open {
-  border-color: color-mix(in srgb, var(--yk-color-primary-strong) 40%, var(--yk-color-border));
-  background: var(--yk-color-primary-soft);
-  color: var(--yk-color-primary-strong);
-}
-
 .expand-chevron {
   transition: transform var(--yk-dur-normal) var(--yk-ease-out);
 }
@@ -1020,6 +702,12 @@ a.batch-title.is-link:hover {
   justify-self: end;
 }
 
+@media (max-width: 1200px) {
+  .channel-kpi-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 960px) {
   .sub-grid {
     grid-template-columns: 1fr;
@@ -1049,6 +737,9 @@ a.batch-title.is-link:hover {
 }
 
 @media (max-width: 640px) {
+  .channel-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
   .subs-head {
     flex-direction: column;
     align-items: stretch;

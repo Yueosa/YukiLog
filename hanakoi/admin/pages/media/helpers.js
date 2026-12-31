@@ -316,3 +316,93 @@ export function collectMediaRefLinks(item, store) {
 
   return links;
 }
+
+/** 绑定媒体库页全局快捷键（ESC 关抓取预览、方向键翻页、剪贴板粘贴直传）与点击外部关闭预览 */
+export function bindMediaShortcuts({
+  root,
+  signal,
+  getTab,
+  getLibPaging,
+  getExtPaging,
+  goLibPage,
+  goExtPage,
+  isPreviewOpen,
+  closePreview,
+  uploadFiles,
+}) {
+  const opts = { signal };
+
+  document.addEventListener(
+    'mousedown',
+    (event) => {
+      if (!isPreviewOpen()) return;
+      const zone = root.$('#fetch-zone');
+      if (zone && !event.composedPath().includes(zone)) {
+        closePreview();
+      }
+    },
+    opts,
+  );
+
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      if (e.key === 'Escape' && isPreviewOpen()) {
+        closePreview();
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (
+        document.querySelector('yukilog-confirm-modal[open]') ||
+        root.$('#media-similar-modal')?.open ||
+        root.$('#media-video-modal')?.open ||
+        root.$('#media-rename-modal')?.open
+      ) {
+        return;
+      }
+      const target = e.composedPath?.()[0];
+      const tag = target?.tagName || '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || target?.isContentEditable) return;
+
+      const tab = getTab();
+      if (tab === 'library') {
+        const { page, totalPages } = getLibPaging();
+        if (e.key === 'ArrowLeft' && page > 1) {
+          e.preventDefault();
+          goLibPage(page - 1);
+        } else if (e.key === 'ArrowRight' && page < totalPages) {
+          e.preventDefault();
+          goLibPage(page + 1);
+        }
+      } else if (tab === 'external') {
+        const { page, totalPages } = getExtPaging();
+        if (e.key === 'ArrowLeft' && page > 1) {
+          e.preventDefault();
+          goExtPage(page - 1);
+        } else if (e.key === 'ArrowRight' && page < totalPages) {
+          e.preventDefault();
+          goExtPage(page + 1);
+        }
+      }
+    },
+    opts,
+  );
+
+  window.addEventListener(
+    'paste',
+    (event) => {
+      if (getTab() !== 'library') return;
+      const target = event.composedPath?.()[0];
+      const tag = target?.tagName || '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || target?.isContentEditable) return;
+      const files = [...(event.clipboardData?.files || [])].filter(
+        (f) => f.type.startsWith('image/') || f.type.startsWith('video/') || f.type.startsWith('audio/'),
+      );
+      if (files.length) {
+        event.preventDefault();
+        uploadFiles(files);
+      }
+    },
+    opts,
+  );
+}

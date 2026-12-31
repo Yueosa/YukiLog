@@ -11,25 +11,14 @@ import { html, renderInto } from '../../shared/core/html.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
 import { resolveSocialIcon } from '../../shared/ui/icon.js';
-import { toast } from '../../shared/ui/toast.js';
 import { openImageViewer } from '../../shared/ui/image-viewer.js';
 import { adminApi } from '../api/client.js';
 import { adminStore } from '../state/store.js';
 import { classifyMediaList } from '../state/media-usage.js';
-import { cssUrl } from '../../shared/core/format.js';
+import { heroIdOf, renderHeroGrid, renderHeroLivePreview } from './settings/hero-gallery.js';
+import { createPasswordModalController } from './settings/password-modal.js';
 
 const sheet = await loadStyleSheet(new URL('./settings.css', import.meta.url));
-
-function heroIdOf(item) {
-  return typeof item === 'string' ? item : item?.mediaId || '';
-}
-
-function renderAccentTitle(title, accent) {
-  const text = String(title || '');
-  const marks = new Set([...String(accent || '')]);
-  if (!marks.size) return html`${text}`;
-  return html`${[...text].map((ch) => (marks.has(ch) ? html`<span class="hero-accent">${ch}</span>` : ch))}`;
-}
 
 export class YukilogAdminSettings extends YukilogElement {
   static styles = [sheet];
@@ -41,11 +30,6 @@ export class YukilogAdminSettings extends YukilogElement {
   #pickerTarget = null; // avatar | masthead | hero
   #focalIndex = -1;
   #saving = false;
-  #pwCurrent = '';
-  #pwNext = '';
-  #pwConfirm = '';
-  #pwShow = { current: false, next: false, confirm: false };
-  #changingPw = false;
 
   onConnect() {
     if (adminStore.settings) {
@@ -240,167 +224,21 @@ export class YukilogAdminSettings extends YukilogElement {
   }
 
   #renderHeroLivePreview() {
-    const host = this.$('#hero-live-preview');
-    if (!host || !this.#draft) return;
-    const d = this.#draft;
-    const firstItem = (d.heroBackgroundMediaIds || [])[0];
-    const media = firstItem ? this.#mediaMap().get(heroIdOf(firstItem)) : null;
-    const bgUrl = media ? (media.card_url || media.url) : '';
-    const pos = typeof firstItem === 'object' && firstItem?.position ? firstItem.position : '50% 50%';
-    const size = typeof firstItem === 'object' && firstItem?.size ? firstItem.size : 'cover';
-    const quote = (d.heroQuote || '').trim() || (d.siteDescription || '').trim();
-
-    renderInto(
-      host,
-      html`
-        <div
-          class="live-stage"
-          data-bg-src="${bgUrl}"
-        >
-          <div class="live-scrim" aria-hidden="true"></div>
-          <span class="live-tag">HERO PREVIEW</span>
-          <div class="live-center">
-            <div class="live-title">${renderAccentTitle(d.heroTitle || d.siteTitle || 'YukiLog', d.heroTitleAccent)}</div>
-            ${quote ? html`<div class="live-quote">${quote}</div>` : ''}
-          </div>
-        </div>
-      `,
-    );
-
-    const stage = host.querySelector('.live-stage');
-    if (stage && bgUrl) {
-      stage.style.backgroundImage = cssUrl(bgUrl);
-      stage.style.backgroundPosition = pos;
-      stage.style.backgroundSize = size;
-    }
+    renderHeroLivePreview(this.$('#hero-live-preview'), {
+      draft: this.#draft,
+      mediaMap: this.#mediaMap(),
+    });
   }
 
   #renderHeroGrid() {
-    const host = this.$('#hero-grid-host');
-    const countEl = this.$('#hero-count');
-    const addBtn = this.$('#btn-add-hero');
-    if (!host || !this.#draft) return;
-
-    const c = ADMIN_COPY.settings;
-    const list = this.#draft.heroBackgroundMediaIds || [];
-    const mediaMap = this.#mediaMap();
-
-    if (countEl) countEl.textContent = `${list.length} / 12`;
-    if (addBtn) {
-      if (list.length >= 12) addBtn.setAttribute('disabled', '');
-      else addBtn.removeAttribute('disabled');
-    }
-
-    if (!list.length) {
-      renderInto(host, html`<div class="hero-empty">${c.heroBgsEmpty}</div>`);
-      return;
-    }
-
-    const gallery = list
-      .map((item) => mediaMap.get(heroIdOf(item)))
-      .filter(Boolean)
-      .map((m) => ({ src: m.url, alt: m.original_name || '' }));
-
-    renderInto(
-      host,
-      html`
-        <div class="hero-grid">
-          ${list.map((item, idx) => {
-            const id = heroIdOf(item);
-            const media = mediaMap.get(id);
-            const pos = typeof item === 'object' && item?.position ? item.position : '';
-            const size = typeof item === 'object' && item?.size ? item.size : '';
-            const hasFocal = Boolean(pos || size);
-            const focalTip = hasFocal ? c.focalSetTip(pos || '50% 50%', size) : c.focalUnsetTip;
-            const imgUrl = media ? (media.card_url || media.thumb_url || media.url) : '';
-
-            return html`
-              <article class="hero-tile">
-                <button
-                  class="hero-thumb-btn"
-                  type="button"
-                  data-hero-zoom="${idx}"
-                  aria-label="${c.heroZoomAria(idx + 1)}"
-                >
-                  <div
-                    class="hero-thumb-bg"
-                    data-bg-src="${imgUrl}"
-                    data-bg-pos="${pos || '50% 50%'}"
-                    data-bg-size="${size || 'cover'}"
-                  ></div>
-                  <span class="hero-idx">${String(idx + 1).padStart(2, '0')}</span>
-                  ${hasFocal
-                    ? html`<span class="hero-focal-badge">${pos || '50% 50%'}${size ? ` · ${size.split(' ')[0]}` : ''}</span>`
-                    : ''}
-                </button>
-
-                <div class="hero-tile-bar">
-                  <div class="hero-order-group">
-                    <button
-                      class="mini-btn"
-                      type="button"
-                      data-hmove="${idx}"
-                      data-dir="-1"
-                      ${idx === 0 ? 'disabled' : ''}
-                      data-tip="${c.movePrevTip}"
-                      aria-label="${c.movePrevTip}"
-                    >‹</button>
-                    <button
-                      class="mini-btn"
-                      type="button"
-                      data-hmove="${idx}"
-                      data-dir="1"
-                      ${idx === list.length - 1 ? 'disabled' : ''}
-                      data-tip="${c.moveNextTip}"
-                      aria-label="${c.moveNextTip}"
-                    >›</button>
-                  </div>
-
-                  <button
-                    class="focal-btn ${hasFocal ? 'is-set' : ''}"
-                    type="button"
-                    data-hfocal="${idx}"
-                    data-tip="${focalTip}"
-                  >
-                    <yukilog-icon name="sliders" size="12"></yukilog-icon>
-                    <span>${c.pickFocal}</span>
-                  </button>
-
-                  <button
-                    class="mini-btn is-danger"
-                    type="button"
-                    data-hdel="${idx}"
-                    data-tip="${c.removeBgTip}"
-                    aria-label="${c.removeBgTip}"
-                  >
-                    <yukilog-icon name="trash" size="13"></yukilog-icon>
-                  </button>
-                </div>
-              </article>
-            `;
-          })}
-        </div>
-      `,
-    );
-
-    for (const bgEl of host.querySelectorAll('.hero-thumb-bg[data-bg-src]')) {
-      const src = bgEl.dataset.bgSrc;
-      if (src) {
-        bgEl.style.backgroundImage = cssUrl(src);
-        bgEl.style.backgroundPosition = bgEl.dataset.bgPos || '50% 50%';
-        bgEl.style.backgroundSize = bgEl.dataset.bgSize || 'cover';
-      }
-    }
-
-    for (const btn of host.querySelectorAll('[data-hero-zoom]')) {
-      btn.addEventListener('click', () => {
-        if (gallery.length) openImageViewer(gallery, Number(btn.dataset.heroZoom) || 0);
-      });
-    }
-    for (const btn of host.querySelectorAll('[data-hmove]')) {
-      btn.addEventListener('click', () => {
-        const i = Number(btn.dataset.hmove);
-        const j = i + Number(btn.dataset.dir);
+    renderHeroGrid({
+      host: this.$('#hero-grid-host'),
+      countEl: this.$('#hero-count'),
+      addBtn: this.$('#btn-add-hero'),
+      draft: this.#draft,
+      mediaMap: this.#mediaMap(),
+      onMove: (i, dir) => {
+        const j = i + dir;
         const arr = [...(this.#draft.heroBackgroundMediaIds || [])];
         if (j < 0 || j >= arr.length) return;
         [arr[i], arr[j]] = [arr[j], arr[i]];
@@ -408,11 +246,8 @@ export class YukilogAdminSettings extends YukilogElement {
         this.#renderHeroGrid();
         this.#renderHeroLivePreview();
         this.#notifyDirty();
-      });
-    }
-    for (const btn of host.querySelectorAll('[data-hfocal]')) {
-      btn.addEventListener('click', () => {
-        const idx = Number(btn.dataset.hfocal);
+      },
+      onFocal: (idx) => {
         const item = (this.#draft.heroBackgroundMediaIds || [])[idx];
         const media = this.#mediaMap().get(heroIdOf(item));
         const focalPicker = this.$('yukilog-focal-picker');
@@ -423,17 +258,14 @@ export class YukilogAdminSettings extends YukilogElement {
           position: typeof item === 'object' ? item.position : null,
           size: typeof item === 'object' ? item.size : null,
         });
-      });
-    }
-    for (const btn of host.querySelectorAll('[data-hdel]')) {
-      btn.addEventListener('click', () => {
-        const i = Number(btn.dataset.hdel);
+      },
+      onDelete: (i) => {
         this.#draft.heroBackgroundMediaIds = (this.#draft.heroBackgroundMediaIds || []).filter((_, idx) => idx !== i);
         this.#renderHeroGrid();
         this.#renderHeroLivePreview();
         this.#notifyDirty();
-      });
-    }
+      },
+    });
   }
 
   #renderMastheadBox() {
@@ -626,31 +458,6 @@ export class YukilogAdminSettings extends YukilogElement {
     }
   }
 
-  async #changePassword() {
-    if (this.#changingPw) return;
-    if (this.#pwNext.length < 12) return toast.error(ADMIN_COPY.settings.passwordTooShort);
-    if (this.#pwNext !== this.#pwConfirm) return toast.error(ADMIN_COPY.auth.passwordMismatch);
-    const btn = this.$('#btn-do-pw');
-    this.#changingPw = true;
-    btn?.setAttribute('loading', '');
-    try {
-      await adminStore.runQuiet(async () => {
-        await adminApi.changePassword(this.#pwCurrent, this.#pwNext);
-        this.#pwCurrent = '';
-        this.#pwNext = '';
-        this.#pwConfirm = '';
-        this.#pwShow = { current: false, next: false, confirm: false };
-        this.$('#pw-form-host')?.replaceChildren();
-        const modal = this.$('#pw-modal');
-        if (modal) modal.open = false;
-        await adminStore.logout();
-      }, ADMIN_COPY.auth.passwordChanged);
-    } finally {
-      this.#changingPw = false;
-      btn?.removeAttribute('loading');
-    }
-  }
-
   template() {
     if (this.#mounted) return null;
     this.#mounted = true;
@@ -764,7 +571,7 @@ export class YukilogAdminSettings extends YukilogElement {
       <yukilog-focal-picker></yukilog-focal-picker>
 
       <!-- 改密弹窗内部表单仅在打开时按需挂载，彻底防止浏览器把前面的“首屏语录”误认成登录用户名自动填入 -->
-      <yukilog-modal id="pw-modal" title="${ADMIN_COPY.auth.changePassword}" size="sm">
+      <yukilog-modal id="pw-modal" heading="${ADMIN_COPY.auth.changePassword}" size="sm">
         <div id="pw-form-host"></div>
         <yukilog-button slot="footer" tone="ghost" pill data-act="close-pw">${COMMON_COPY.actions.cancel}</yukilog-button>
         <yukilog-button slot="footer" id="btn-do-pw" tone="ink" pill>${COMMON_COPY.actions.confirm}</yukilog-button>
@@ -886,138 +693,7 @@ export class YukilogAdminSettings extends YukilogElement {
     );
     this.$('#btn-save-settings')?.addEventListener('click', () => void this.#save(), { signal: this.signal });
 
-    // 修改密码弹窗（按需挂载/销毁密码输入框，绝不触发浏览器对设置页表单误填充管理员用户名）
-    const pwModal = this.$('#pw-modal');
-    const pwHost = this.$('#pw-form-host');
-    const auth = ADMIN_COPY.auth;
-    const unmountPwForm = () => {
-      this.#pwCurrent = '';
-      this.#pwNext = '';
-      this.#pwConfirm = '';
-      this.#pwShow = { current: false, next: false, confirm: false };
-      pwHost?.replaceChildren();
-    };
-    const syncMismatchHint = () => {
-      const hint = pwHost?.querySelector('#pw-mismatch-hint');
-      if (!hint) return;
-      const mismatch = Boolean(this.#pwConfirm && this.#pwNext !== this.#pwConfirm);
-      hint.classList.toggle('is-hidden', !mismatch);
-    };
-    const mountPwForm = () => {
-      if (!pwHost) return;
-      this.#pwCurrent = '';
-      this.#pwNext = '';
-      this.#pwConfirm = '';
-      this.#pwShow = { current: false, next: false, confirm: false };
-      renderInto(
-        pwHost,
-        html`
-          <form class="pw-stack" id="pw-form">
-            <input type="text" autocomplete="username" value="${adminStore.admin?.username || ''}" hidden>
-            <div class="pw-field-row">
-              <yukilog-input label="${auth.currentPassword}" type="password" autocomplete="current-password" data-pw="current"></yukilog-input>
-              <div class="pw-eye-cell">
-                <yukilog-button
-                  class="pw-eye-btn"
-                  icon
-                  size="xs"
-                  tone="ghost"
-                  data-pw-toggle="current"
-                  data-tip="${auth.showPasswordAria}"
-                  aria-label="${auth.showPasswordAria}"
-                  aria-pressed="false"
-                >
-                  <yukilog-icon name="eye" size="15"></yukilog-icon>
-                </yukilog-button>
-              </div>
-            </div>
-            <div class="pw-field-row">
-              <yukilog-input label="${auth.newPassword}" type="password" autocomplete="new-password" data-pw="next"></yukilog-input>
-              <div class="pw-eye-cell">
-                <yukilog-button
-                  class="pw-eye-btn"
-                  icon
-                  size="xs"
-                  tone="ghost"
-                  data-pw-toggle="next"
-                  data-tip="${auth.showPasswordAria}"
-                  aria-label="${auth.showPasswordAria}"
-                  aria-pressed="false"
-                >
-                  <yukilog-icon name="eye" size="15"></yukilog-icon>
-                </yukilog-button>
-              </div>
-            </div>
-            <div class="pw-field-row">
-              <yukilog-input label="${auth.confirmNewPassword}" type="password" autocomplete="new-password" data-pw="confirm"></yukilog-input>
-              <div class="pw-eye-cell">
-                <yukilog-button
-                  class="pw-eye-btn"
-                  icon
-                  size="xs"
-                  tone="ghost"
-                  data-pw-toggle="confirm"
-                  data-tip="${auth.showPasswordAria}"
-                  aria-label="${auth.showPasswordAria}"
-                  aria-pressed="false"
-                >
-                  <yukilog-icon name="eye" size="15"></yukilog-icon>
-                </yukilog-button>
-              </div>
-            </div>
-            <p class="pw-mismatch is-hidden" id="pw-mismatch-hint" role="alert">${auth.passwordMismatch}</p>
-          </form>
-        `,
-      );
-      pwHost.querySelector('[data-pw="current"]')?.addEventListener('input', (e) => {
-        this.#pwCurrent = e.detail?.value ?? '';
-      });
-      pwHost.querySelector('[data-pw="next"]')?.addEventListener('input', (e) => {
-        this.#pwNext = e.detail?.value ?? '';
-        syncMismatchHint();
-      });
-      pwHost.querySelector('[data-pw="confirm"]')?.addEventListener('input', (e) => {
-        this.#pwConfirm = e.detail?.value ?? '';
-        syncMismatchHint();
-      });
-      for (const toggleBtn of pwHost.querySelectorAll('[data-pw-toggle]')) {
-        toggleBtn.addEventListener('click', () => {
-          const key = toggleBtn.dataset.pwToggle;
-          if (!key) return;
-          const visible = !this.#pwShow[key];
-          this.#pwShow[key] = visible;
-          const input = pwHost.querySelector(`[data-pw="${key}"]`);
-          if (input) input.setAttribute('type', visible ? 'text' : 'password');
-          const tip = visible ? auth.hidePasswordAria : auth.showPasswordAria;
-          toggleBtn.setAttribute('tone', visible ? 'primary' : 'ghost');
-          toggleBtn.setAttribute('data-tip', tip);
-          toggleBtn.setAttribute('aria-label', tip);
-          toggleBtn.setAttribute('aria-pressed', visible ? 'true' : 'false');
-        });
-      }
-      pwHost.querySelector('#pw-form')?.addEventListener('submit', (e) => {
-        e.preventDefault();
-        void this.#changePassword();
-      });
-    };
-    pwModal?.addEventListener('close', unmountPwForm, { signal: this.signal });
-    this.$('[data-act="open-pw"]')?.addEventListener(
-      'click',
-      () => {
-        mountPwForm();
-        if (pwModal) pwModal.open = true;
-      },
-      { signal: this.signal },
-    );
-    this.$('[data-act="close-pw"]')?.addEventListener(
-      'click',
-      () => {
-        unmountPwForm();
-        if (pwModal) pwModal.open = false;
-      },
-      { signal: this.signal },
-    );
-    this.$('#btn-do-pw')?.addEventListener('click', () => void this.#changePassword(), { signal: this.signal });
+    createPasswordModalController({ root: this, signal: this.signal });
   }
 }
 
