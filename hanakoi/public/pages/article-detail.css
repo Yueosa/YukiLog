@@ -861,23 +861,7 @@
 }
 
 .comments-head {
-  display: flex;
-  align-items: baseline;
-  gap: var(--yk-space-2-5);
   margin-bottom: var(--yk-space-5);
-}
-
-.comments-head h2 {
-  margin: 0;
-  font-family: var(--yk-font-serif);
-  font-size: var(--yk-text-xl);
-  font-weight: 700;
-}
-
-.comments-count {
-  color: var(--yk-color-ink-faint);
-  font-family: var(--yk-font-mono);
-  font-size: var(--yk-text-xs);
 }
 
 .comment-closed-note {

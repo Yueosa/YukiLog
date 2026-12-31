@@ -9,16 +9,23 @@ import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core
 import { html, renderInto } from '../../shared/core/html.js';
 import { formatDate } from '../../shared/core/format.js';
 import { buildCommentAvatarChain, hostOfUrl } from '../../shared/core/avatar.js';
-import { dynamicSharePath } from '../../shared/core/yukilog-share.js';
 import { animateStagger } from '../../shared/core/motion.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
-import { confirmModal } from '../../shared/components/confirm-modal.js';
-import { toast } from '../../shared/components/toast.js';
+import { confirmModal } from '../../shared/ui/confirm-modal.js';
+import { toast } from '../../shared/ui/toast.js';
 import { adminApi } from '../api/client.js';
-import { observePageFit } from '../components/page-fit.js';
+import { observePageFit } from '../widgets/page-fit.js';
 import { readHashParams, writeHashParams } from '../state/hash-query.js';
 import { adminStore } from '../state/store.js';
+import { createInlineReplyController } from './comments/inline-reply.js';
+import {
+  buildCommentLookups,
+  renderTargetsSidebar,
+  resolveCommentTarget,
+  resolveReplyContext,
+  tsOf,
+} from './comments/targets-sidebar.js';
 
 const QUERY_DEFAULTS = Object.freeze({
   status: 'all',
@@ -37,20 +44,6 @@ const sheet = await loadStyleSheet(new URL('./comments.css', import.meta.url));
 function parsePageParam(raw) {
   const n = Number.parseInt(raw || '', 10);
   return Number.isFinite(n) && n >= 1 ? n : 1;
-}
-
-function tsOf(val) {
-  if (!val) return 0;
-  const t = Date.parse(val);
-  return Number.isNaN(t) ? 0 : t;
-}
-
-function cleanSnippet(raw, maxLen = 34) {
-  return String(raw || '')
-    .replace(/!\[[^\]]*\]\([^)]+\)/g, COMMON_COPY.mediaToken.imagePlaceholder)
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, maxLen);
 }
 
 function statusBadgeTone(status) {
@@ -78,9 +71,7 @@ export class YukilogAdminComments extends YukilogElement {
   #selectedIds = new Set();
   #currentPageIds = [];
   #batchBusy = false;
-  #openReplyId = null;
-  #replySubmittingId = null;
-  #replyDrafts = new Map();
+  #inlineReply = createInlineReplyController({ root: this });
 
   #applyParams(params, { pinPage = false } = {}) {
     const rawStatus = params.get('status') || '';
@@ -187,14 +178,11 @@ export class YukilogAdminComments extends YukilogElement {
   }
 
   #pruneSelectedIds() {
-    if (!this.#selectedIds.size) return;
     const valid = new Set(adminStore.comments.map((x) => x.id));
     for (const id of this.#selectedIds) {
       if (!valid.has(id)) this.#selectedIds.delete(id);
     }
-    if (this.#openReplyId && !valid.has(this.#openReplyId)) {
-      this.#openReplyId = null;
-    }
+    this.#inlineReply.prune(valid);
   }
 
   #goPage(next) {
@@ -207,72 +195,11 @@ export class YukilogAdminComments extends YukilogElement {
     this.#renderList(dir, true);
   }
 
-  #buildLookups() {
-    const artMap = new Map(adminStore.articles.map((a) => [a.id, a]));
-    const dynMap = new Map(adminStore.dynamics.map((d) => [d.id, d]));
-    const cmMap = new Map(adminStore.comments.map((c) => [c.id, c]));
-    return { artMap, dynMap, cmMap };
-  }
-
-  #resolveTarget(item, artMap, dynMap) {
-    const c = ADMIN_COPY.comments;
-    if (item.article_id) {
-      const art = artMap.get(item.article_id);
-      const publishedHref =
-        art?.status === 'published' && art.slug
-          ? `/articles/${encodeURIComponent(art.slug)}`
-          : '';
-      return {
-        key: `article:${item.article_id}`,
-        kind: 'article',
-        label: art ? art.title : c.deletedTarget,
-        publicHref: publishedHref ? `${publishedHref}#comments` : '',
-        commentHref: publishedHref ? `${publishedHref}#comment-${encodeURIComponent(item.id)}` : '',
-      };
-    }
-    if (item.dynamic_id) {
-      const dyn = dynMap.get(item.dynamic_id);
-      const publishedHref = dyn?.status === 'published' ? dynamicSharePath(dyn) : '';
-      return {
-        key: `dynamic:${item.dynamic_id}`,
-        kind: 'dynamic',
-        label: dyn ? (cleanSnippet(dyn.content_markdown) || c.tagDynamic) : c.deletedTarget,
-        publicHref: publishedHref,
-        commentHref: publishedHref ? `${publishedHref}#comment-${encodeURIComponent(item.id)}` : '',
-      };
-    }
-    return {
-      key: 'unknown',
-      kind: 'dynamic',
-      label: c.deletedTarget,
-      publicHref: '',
-      commentHref: '',
-    };
-  }
-
-  #resolveReplyContext(item, cmMap) {
-    if (!item.parent_id && !item.reply_to_comment_id) {
-      return { replyToName: '', parentAuthor: '', parentExcerpt: '' };
-    }
-    const fallbackTarget =
-      (item.reply_to_comment_id && cmMap.get(item.reply_to_comment_id)) ||
-      (item.parent_id && cmMap.get(item.parent_id)) ||
-      null;
-    const replyToName = item.reply_to_name || item.parent_author || fallbackTarget?.display_name || '';
-    const parentAuthor = item.parent_author || replyToName;
-    const parentExcerpt =
-      item.parent_excerpt ||
-      (fallbackTarget
-        ? cleanSnippet(fallbackTarget.content, 120) || COMMON_COPY.mediaToken.imagePlaceholder
-        : '');
-    return { replyToName, parentAuthor, parentExcerpt };
-  }
-
   #matchesFilters(item, artMap, dynMap) {
     if (this.#status !== 'all' && item.status !== this.#status) return false;
     if (this.#kind === 'article' && !item.article_id) return false;
     if (this.#kind === 'dynamic' && !item.dynamic_id) return false;
-    const target = this.#resolveTarget(item, artMap, dynMap);
+    const target = resolveCommentTarget(item, artMap, dynMap);
     if (this.#targetKey && target.key !== this.#targetKey) return false;
     const q = this.#query.trim().toLowerCase();
     if (q) {
@@ -304,7 +231,7 @@ export class YukilogAdminComments extends YukilogElement {
   }
 
   #handleCommentPatch(item) {
-    const { artMap, dynMap } = this.#buildLookups();
+    const { artMap, dynMap } = buildCommentLookups();
     this.#syncControls();
     this.#renderTargets();
     const card = this.$(`article.cm-card[data-cm-id="${CSS.escape(item.id)}"]`);
@@ -322,7 +249,7 @@ export class YukilogAdminComments extends YukilogElement {
 
   #renderCardOps(item) {
     const c = ADMIN_COPY.comments;
-    const replyOpen = this.#openReplyId === item.id;
+    const replyOpen = this.#inlineReply.isOpen(item.id);
     return html`
       <div class="cm-ops-text">
         ${item.status !== 'visible'
@@ -364,147 +291,6 @@ export class YukilogAdminComments extends YukilogElement {
     }
   }
 
-  #syncReplyButtonTone(commentId) {
-    if (!commentId) return;
-    const btn = this.$(`[data-reply-toggle="${CSS.escape(commentId)}"]`);
-    if (!btn) return;
-    btn.setAttribute('tone', this.#openReplyId === commentId ? 'primary' : 'secondary');
-  }
-
-  #renderReplySlot(commentId, { focus = false } = {}) {
-    if (!commentId) return;
-    const slot = this.$(`[data-reply-slot="${CSS.escape(commentId)}"]`);
-    if (!slot) return;
-    this.#syncReplyButtonTone(commentId);
-
-    if (this.#openReplyId !== commentId) {
-      slot.replaceChildren();
-      return;
-    }
-
-    const item = adminStore.comments.find((x) => x.id === commentId);
-    if (!item) {
-      slot.replaceChildren();
-      return;
-    }
-
-    const c = ADMIN_COPY.comments;
-    const draft = this.#replyDrafts.get(commentId) || '';
-    const submitting = this.#replySubmittingId === commentId;
-
-    renderInto(
-      slot,
-      html`
-        <div class="cm-reply-box">
-          <yukilog-textarea
-            class="cm-reply-input"
-            rows="3"
-            maxlength="5000"
-            placeholder="${c.replyPlaceholder(item.display_name)}"
-            value="${draft}"
-            ${submitting ? 'disabled' : ''}
-          ></yukilog-textarea>
-          <div class="cm-reply-foot">
-            <span class="cm-reply-hint">${c.replyShortcutHint}</span>
-            <div class="cm-reply-actions">
-              <yukilog-button
-                size="sm"
-                tone="ghost"
-                data-reply-cancel="${commentId}"
-                ${submitting ? 'disabled' : ''}
-              >${COMMON_COPY.actions.cancel}</yukilog-button>
-              <yukilog-button
-                size="sm"
-                tone="primary"
-                data-reply-submit="${commentId}"
-                ${submitting ? 'loading' : ''}
-              >${c.replySubmit}</yukilog-button>
-            </div>
-          </div>
-        </div>
-      `,
-    );
-
-    const ta = slot.querySelector('.cm-reply-input');
-    if (ta) {
-      ta.value = draft;
-      ta.addEventListener('input', (e) => {
-        this.#replyDrafts.set(commentId, e.detail?.value ?? '');
-      });
-      ta.addEventListener('keydown', (e) => {
-        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-          e.preventDefault();
-          void this.#submitInlineReply(commentId);
-        } else if (e.key === 'Escape') {
-          e.preventDefault();
-          this.#toggleReplyBox(commentId, false);
-        }
-      });
-      if (focus) {
-        requestAnimationFrame(() => {
-          ta.root?.querySelector('textarea')?.focus();
-        });
-      }
-    }
-
-    slot.querySelector('[data-reply-cancel]')?.addEventListener('click', () => {
-      this.#toggleReplyBox(commentId, false);
-    });
-    slot.querySelector('[data-reply-submit]')?.addEventListener('click', () => {
-      void this.#submitInlineReply(commentId);
-    });
-  }
-
-  #toggleReplyBox(commentId, forceState = null) {
-    const prevId = this.#openReplyId;
-    const nextId =
-      forceState === false
-        ? (prevId === commentId ? null : prevId)
-        : forceState === true
-          ? commentId
-          : prevId === commentId
-            ? null
-            : commentId;
-
-    this.#openReplyId = nextId;
-    if (prevId && prevId !== nextId) {
-      this.#renderReplySlot(prevId);
-    }
-    if (nextId) {
-      this.#renderReplySlot(nextId, { focus: true });
-    } else if (prevId) {
-      this.#renderReplySlot(prevId);
-    }
-  }
-
-  async #submitInlineReply(commentId) {
-    if (!commentId || this.#replySubmittingId) return;
-    const c = ADMIN_COPY.comments;
-    const content = (this.#replyDrafts.get(commentId) || '').trim();
-    if (!content) {
-      toast.error(c.replyRequired);
-      return;
-    }
-
-    this.#replySubmittingId = commentId;
-    this.#renderReplySlot(commentId);
-    try {
-      await adminStore.runQuiet(async () => {
-        await adminApi.replyComment(commentId, content);
-        this.#replyDrafts.delete(commentId);
-        this.#openReplyId = null;
-        await adminStore.refreshComments();
-      }, c.repliedToast);
-    } catch {
-      this.#renderReplySlot(commentId);
-    } finally {
-      this.#replySubmittingId = null;
-      if (this.#openReplyId === commentId) {
-        this.#renderReplySlot(commentId);
-      }
-    }
-  }
-
   #countCascadeChildren(selectedSet) {
     const willDelete = new Set(selectedSet);
     let expanded = true;
@@ -538,7 +324,7 @@ export class YukilogAdminComments extends YukilogElement {
     await adminStore.runQuiet(async () => {
       await adminApi.deleteComment(id);
       this.#selectedIds.delete(id);
-      if (this.#openReplyId === id) this.#openReplyId = null;
+      this.#inlineReply.clearFor(id);
       await adminStore.refreshComments();
     }, COMMON_COPY.status.deleted);
   }
@@ -574,9 +360,7 @@ export class YukilogAdminComments extends YukilogElement {
         const res = await adminApi.batchComments(ids, action);
         const affected = Number(res?.affected) || 0;
         this.#selectedIds.clear();
-        if (this.#openReplyId && ids.includes(this.#openReplyId)) {
-          this.#openReplyId = null;
-        }
+        this.#inlineReply.clearFor(ids);
         await adminStore.refreshComments();
         if (action === 'approve') {
           if (affected > 0) toast.success(c.batchApprovedToast(affected));
@@ -674,102 +458,19 @@ export class YukilogAdminComments extends YukilogElement {
   }
 
   #renderTargets() {
-    const host = this.$('#targets-list');
-    const countBadge = this.$('#targets-total');
-    if (!host) return;
-
-    const c = ADMIN_COPY.comments;
-    const { artMap, dynMap } = this.#buildLookups();
-    const groups = new Map();
-
-    for (const item of adminStore.comments) {
-      const t = this.#resolveTarget(item, artMap, dynMap);
-      let g = groups.get(t.key);
-      if (!g) {
-        g = { ...t, count: 0, pending: 0, latestAt: 0 };
-        groups.set(t.key, g);
-      }
-      g.count += 1;
-      if (item.status === 'pending') g.pending += 1;
-      g.latestAt = Math.max(g.latestAt, tsOf(item.created_at));
-    }
-
-    const sortedTargets = [...groups.values()].sort(
-      (a, b) => b.pending - a.pending || b.latestAt - a.latestAt,
-    );
-
-    if (countBadge) countBadge.textContent = String(sortedTargets.length);
-
-    if (!sortedTargets.length) {
-      renderInto(host, html`<div class="targets-empty">${c.targetsEmpty}</div>`);
-      return;
-    }
-
-    renderInto(
-      host,
-      html`
-        <div class="target-items">
-          <button
-            class="target-item ${!this.#targetKey ? 'is-active' : ''}"
-            type="button"
-            data-target-key=""
-          >
-            <span class="target-name">${c.targetsAll}</span>
-            <span class="target-counts">
-              <span class="t-count">${adminStore.comments.length}</span>
-            </span>
-          </button>
-
-          ${sortedTargets.map((t) => {
-            const isActive = this.#targetKey === t.key;
-            return html`
-              <div class="target-row ${isActive ? 'is-active' : ''}">
-                <button
-                  class="target-item-main"
-                  type="button"
-                  data-target-key="${t.key}"
-                >
-                  <yukilog-badge
-                    size="xs"
-                    tone="${t.kind === 'article' ? 'primary' : 'secondary'}"
-                    variant="${isActive && t.kind === 'article' ? 'solid' : 'soft'}"
-                  >${t.kind === 'article' ? c.tagArticle : c.tagDynamic}</yukilog-badge>
-                  <span class="target-name">${t.label}</span>
-                  <span class="target-counts">
-                    ${t.pending
-                      ? html`<yukilog-badge size="xs" tone="warn" variant="solid">${t.pending}</yukilog-badge>`
-                      : ''}
-                    <span class="t-count">${t.count}</span>
-                  </span>
-                </button>
-                ${t.publicHref
-                  ? html`<a
-                      class="target-jump"
-                      href="${t.publicHref}"
-                      target="_blank"
-                      rel="noopener"
-                      data-tip="${c.goPublicComments}"
-                      aria-label="${c.goPublicComments}"
-                    ><yukilog-icon name="arrow-up-right" size="13"></yukilog-icon></a>`
-                  : ''}
-              </div>
-            `;
-          })}
-        </div>
-      `,
-    );
-
-    for (const btn of host.querySelectorAll('[data-target-key]')) {
-      btn.addEventListener('click', () => {
-        const next = btn.dataset.targetKey || '';
+    renderTargetsSidebar({
+      host: this.$('#targets-list'),
+      countBadge: this.$('#targets-total'),
+      targetKey: this.#targetKey,
+      onSelectTarget: (next) => {
         this.#pinnedPage = 0;
         this.#targetKey = this.#targetKey === next && next !== '' ? '' : next;
         this.#page = 1;
         this.#syncHash();
         this.#renderTargets();
         this.#renderList(0, true);
-      });
-    }
+      },
+    });
   }
 
   #bindOpsEvents(scope) {
@@ -789,7 +490,7 @@ export class YukilogAdminComments extends YukilogElement {
 
     for (const btn of scope.querySelectorAll('[data-reply-toggle]')) {
       btn.addEventListener('click', () => {
-        this.#toggleReplyBox(btn.dataset.replyToggle);
+        this.#inlineReply.toggle(btn.dataset.replyToggle);
       });
     }
 
@@ -806,7 +507,7 @@ export class YukilogAdminComments extends YukilogElement {
     if (!listHost || !footHost) return;
 
     const c = ADMIN_COPY.comments;
-    const { artMap, dynMap, cmMap } = this.#buildLookups();
+    const { artMap, dynMap, cmMap } = buildCommentLookups();
     const filtered = this.#filteredSorted(artMap, dynMap);
     const total = filtered.length;
     const totalPages = Math.max(1, Math.ceil(total / this.#pageSize));
@@ -852,8 +553,8 @@ export class YukilogAdminComments extends YukilogElement {
       html`
         <div class="cm-list">
           ${pageItems.map((item) => {
-            const target = this.#resolveTarget(item, artMap, dynMap);
-            const { replyToName, parentAuthor, parentExcerpt } = this.#resolveReplyContext(item, cmMap);
+            const target = resolveCommentTarget(item, artMap, dynMap);
+            const { replyToName, parentAuthor, parentExcerpt } = resolveReplyContext(item, cmMap);
             const siteHost = hostOfUrl(item.website);
             const isSelected = this.#selectedIds.has(item.id);
 
@@ -1016,8 +717,8 @@ export class YukilogAdminComments extends YukilogElement {
       this.#bindOpsEvents(ops);
     }
 
-    if (this.#openReplyId && itemById.has(this.#openReplyId)) {
-      this.#renderReplySlot(this.#openReplyId);
+    if (this.#inlineReply.openId && itemById.has(this.#inlineReply.openId)) {
+      this.#inlineReply.renderSlot(this.#inlineReply.openId);
     }
 
     this.#syncBatchBar();

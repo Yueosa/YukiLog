@@ -122,138 +122,11 @@
   flex: none;
 }
 
-/* ===== 6 宫格交互数据晶卡 ===== */
+/* ===== 6 宫格交互数据晶卡（L1 <yukilog-stat-card>） ===== */
 .kpi-grid {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: var(--yk-space-3-5);
-}
-
-.kpi-card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: var(--yk-space-2);
-  padding: var(--yk-space-4) var(--yk-space-5) var(--yk-space-3-5);
-  border: 1px solid var(--yk-color-border);
-  border-radius: var(--yk-radius-card);
-  background: color-mix(in srgb, var(--yk-color-white) 90%, transparent);
-  box-shadow: var(--yk-shadow-xs);
-  color: var(--yk-color-ink);
-  text-align: left;
-  font: inherit;
-  cursor: pointer;
-  overflow: hidden;
-  transition:
-    border-color var(--yk-dur-normal) var(--yk-ease-out),
-    box-shadow var(--yk-dur-normal) var(--yk-ease-out),
-    transform var(--yk-dur-normal) var(--yk-ease-out);
-}
-
-.kpi-card::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: var(--yk-space-4);
-  right: var(--yk-space-4);
-  height: 2px;
-  border-radius: 0 0 var(--yk-radius-2xs) var(--yk-radius-2xs);
-  opacity: 0;
-  transition: opacity var(--yk-dur-normal) var(--yk-ease-out);
-}
-
-.kpi-card.tone-sky::after {
-  background: linear-gradient(90deg, var(--yk-color-primary), var(--yk-color-primary-strong));
-}
-
-.kpi-card.tone-rose::after {
-  background: linear-gradient(90deg, var(--yk-color-secondary), var(--yk-color-secondary-strong));
-}
-
-.kpi-card.tone-neutral::after {
-  background: linear-gradient(90deg, var(--yk-color-primary), var(--yk-color-secondary));
-}
-
-.kpi-card:hover {
-  transform: translateY(-2px);
-  box-shadow: var(--yk-shadow-sm);
-}
-
-.kpi-card.tone-sky:hover {
-  border-color: color-mix(in srgb, var(--yk-color-primary) 58%, var(--yk-color-border));
-}
-
-.kpi-card.tone-rose:hover {
-  border-color: color-mix(in srgb, var(--yk-color-secondary) 58%, var(--yk-color-border));
-}
-
-.kpi-card.tone-neutral:hover {
-  border-color: var(--yk-color-border-strong);
-}
-
-.kpi-card:hover::after {
-  opacity: 1;
-}
-
-.kpi-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--yk-space-2);
-}
-
-.kpi-label {
-  font-size: var(--yk-text-xs);
-  font-weight: 600;
-  color: var(--yk-color-ink-muted);
-}
-
-.kpi-icon {
-  display: grid;
-  width: 28px;
-  height: 28px;
-  place-items: center;
-  border-radius: var(--yk-radius-sm);
-  flex: none;
-}
-
-.tone-sky .kpi-icon {
-  background: var(--yk-color-primary-soft);
-  color: var(--yk-color-primary-strong);
-}
-
-.tone-rose .kpi-icon {
-  background: var(--yk-color-secondary-soft);
-  color: var(--yk-color-secondary-strong);
-}
-
-.tone-neutral .kpi-icon {
-  background: var(--yk-color-surface-subtle);
-  color: var(--yk-color-ink-muted);
-}
-
-.kpi-val {
-  font-family: var(--yk-font-mono);
-  font-size: var(--yk-text-2xl);
-  font-weight: 700;
-  line-height: 1.15;
-  letter-spacing: -0.02em;
-  color: var(--yk-color-ink);
-}
-
-.kpi-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--yk-space-1-5);
-}
-
-.kpi-sub {
-  font-size: var(--yk-text-xs);
-  color: var(--yk-color-ink-faint);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .kpi-arrow {
@@ -261,7 +134,7 @@
   place-items: center;
   color: var(--yk-color-ink-faint);
   opacity: 0;
-  transform: translateX(-3px);
+  transform: translateX(calc(var(--yk-space-0-75) * -1));
   transition: opacity var(--yk-dur-fast) ease, transform var(--yk-dur-fast) var(--yk-ease-out), color var(--yk-dur-fast) ease;
 }
 
@@ -292,27 +165,8 @@
 }
 
 .card-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--yk-space-3);
   padding-bottom: var(--yk-space-3);
   border-bottom: 1px solid var(--yk-color-border);
-}
-
-.card-title-wrap {
-  display: flex;
-  align-items: center;
-  gap: var(--yk-space-2);
-  min-width: 0;
-}
-
-.card-head h2 {
-  margin: 0;
-  font-family: var(--yk-font-serif);
-  font-size: var(--yk-text-base);
-  font-weight: 700;
-  color: var(--yk-color-ink);
 }
 
 .head-count {

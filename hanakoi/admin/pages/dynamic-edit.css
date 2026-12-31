@@ -183,28 +183,6 @@
   min-height: 0;
 }
 
-.panel-head {
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--yk-space-2-5);
-}
-
-.panel-title-group {
-  display: flex;
-  align-items: baseline;
-  gap: var(--yk-space-2);
-}
-
-.panel-head h2 {
-  margin: 0;
-  font-family: var(--yk-font-serif);
-  font-size: var(--yk-text-md);
-  font-weight: 700;
-  color: var(--yk-color-ink);
-}
-
 .count-pill {
   font-family: var(--yk-font-mono);
   font-size: var(--yk-text-xs);

@@ -5,8 +5,8 @@
  * - 支持刊头右下角「随机串门 ↗」随机访问同行者小站。
  */
 
-import '../components/page-head.js';
-import '../components/friend-bond.js';
+import '../widgets/page-head.js';
+import '../widgets/friend-bond.js';
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html, renderInto } from '../../shared/core/html.js';
 import {
@@ -19,7 +19,7 @@ import {
 import { parseQuery } from '../../shared/core/router.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
-import { toast } from '../../shared/components/toast.js';
+import { toast } from '../../shared/ui/toast.js';
 import { publicApi } from '../api/client.js';
 
 const sheet = await loadStyleSheet(new URL('./friends.css', import.meta.url));

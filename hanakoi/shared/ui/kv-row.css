@@ -1,0 +1,68 @@
+/* <yukilog-kv-row> 键值信息行原子样式（100% 消费 shared/tokens/base.css 变量） */
+
+:host {
+  display: block;
+  min-width: 0;
+}
+
+.kv-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--yk-space-3);
+  padding: var(--yk-space-2) 0;
+  min-width: 0;
+}
+
+:host([compact]) .kv-row {
+  gap: var(--yk-space-2);
+  padding: var(--yk-space-1) 0;
+}
+
+.label {
+  flex: none;
+  font-size: var(--yk-text-xs);
+  font-weight: 500;
+  line-height: var(--yk-leading-normal);
+  color: var(--yk-color-ink-muted);
+}
+
+.value-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--yk-space-1-5);
+  min-width: 0;
+  text-align: right;
+  font-size: var(--yk-text-sm);
+  font-weight: 600;
+  line-height: var(--yk-leading-normal);
+  color: var(--yk-color-ink);
+  overflow-wrap: anywhere;
+}
+
+:host([compact]) .value-wrap {
+  font-size: var(--yk-text-xs);
+}
+
+:host([mono]) .value-wrap {
+  font-family: var(--yk-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.value-wrap.tone-muted {
+  color: var(--yk-color-ink-muted);
+  font-weight: 500;
+}
+
+.value-wrap.tone-success {
+  color: var(--yk-color-success);
+}
+
+.value-wrap.tone-warn {
+  color: var(--yk-color-warn);
+}
+
+.value-wrap.tone-danger {
+  color: var(--yk-color-danger);
+}

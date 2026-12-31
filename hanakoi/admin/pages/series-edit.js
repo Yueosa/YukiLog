@@ -10,9 +10,9 @@ import { html, renderInto } from '../../shared/core/html.js';
 import { slugify } from '../../shared/core/format.js';
 import { navigateHash } from '../../shared/core/router.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
-import { toast } from '../../shared/components/toast.js';
+import { toast } from '../../shared/ui/toast.js';
 import { adminApi } from '../api/client.js';
-import { openDispatchModal } from '../components/dispatch-modal.js';
+import { openDispatchModal } from '../widgets/dispatch-modal.js';
 import { adminStore } from '../state/store.js';
 import { classifyMediaList } from '../state/media-usage.js';
 import {

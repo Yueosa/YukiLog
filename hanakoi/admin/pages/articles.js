@@ -2,27 +2,23 @@
  * 管理端文章列表页：<yukilog-admin-articles>
  * - 单栏紧凑控制条（搜索 / 状态分段 / 分类 / 系列 / 排序 / 重置 / 写新文章），持久化不丢焦；
  * - 全分辨率自适应弹性展柜（按视口高度动态计算每页篇数 + 4/3/2/1 响应式列数 + 吸底分页，支持键盘 ←/→ 翻页）；
- * - 精选/发布/撤回走单卡原地 DOM 更新，绝不触发整页重绘与封面闪烁。
+ * - 精选/发布/撤回走单卡原地 DOM 更新（card-view.js），绝不触发整页重绘与封面闪烁。
  */
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html, renderInto } from '../../shared/core/html.js';
-import { formatDate } from '../../shared/core/format.js';
-import {
-  ARTICLE_SHARE_ITEMS,
-  handleArticleShareAction,
-} from '../../shared/core/yukilog-share.js';
 import { animateStagger } from '../../shared/core/motion.js';
 import { navigateHash } from '../../shared/core/router.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
-import { confirmModal } from '../../shared/components/confirm-modal.js';
-import { toast } from '../../shared/components/toast.js';
-import { adminApi } from '../api/client.js';
-import { openDispatchModal } from '../components/dispatch-modal.js';
-import { observePageFit } from '../components/page-fit.js';
+import { observePageFit } from '../widgets/page-fit.js';
 import { readHashParams, writeHashParams } from '../state/hash-query.js';
 import { adminStore } from '../state/store.js';
+import {
+  bindArticleOpsEvents,
+  patchArticleCardDom,
+  renderArticleCard,
+} from './articles/card-view.js';
 
 const NONE_SERIES = '__none__';
 const QUERY_DEFAULTS = Object.freeze({
@@ -55,34 +51,6 @@ function tsOf(val) {
   if (!val) return 0;
   const t = Date.parse(val);
   return Number.isNaN(t) ? 0 : t;
-}
-
-function showShareToast(msg, tone) {
-  if (tone === 'success') toast.success(msg);
-  else if (tone === 'error') toast.error(msg);
-  else toast.info(msg);
-}
-
-function enrichArticleForShare(art) {
-  const media = art.cover_media_id
-    ? adminStore.media.find((m) => m.id === art.cover_media_id)
-    : null;
-  const coverUrl = media ? (media.card_url || media.url || '') : '';
-  const categoryName = art.category_id
-    ? adminStore.categories.find((cat) => cat.id === art.category_id)?.name || ''
-    : '';
-  const seriesName = art.series_id
-    ? adminStore.series.find((s) => s.id === art.series_id)?.name || ''
-    : '';
-  const tagMap = new Map(adminStore.tags.map((t) => [t.id, t.name]));
-  const tagNames = (art.tag_ids || []).map((id) => tagMap.get(id)).filter(Boolean);
-  return {
-    ...art,
-    coverUrl,
-    categoryName,
-    seriesName,
-    tagNames,
-  };
 }
 
 export class YukilogAdminArticles extends YukilogElement {
@@ -276,153 +244,10 @@ export class YukilogAdminArticles extends YukilogElement {
     this.#syncControls();
     const card = this.$(`article.article-card[data-art-id="${art.id}"]`);
     if (card && this.#matchesFilters(art)) {
-      this.#patchCardDom(card, art);
+      patchArticleCardDom(card, art, this.#sort);
       return;
     }
     this.#renderContent(0, false);
-  }
-
-  #renderCardBadges(art) {
-    const c = ADMIN_COPY.articles;
-    const isPublished = art.status === 'published';
-    return html`
-      <span class="status-pill ${isPublished ? 'is-pub' : 'is-draft'}">
-        <span class="status-dot" aria-hidden="true"></span>
-        <span>${COMMON_COPY.status[art.status] || art.status}</span>
-      </span>
-      ${art.featured_at
-        ? html`<span class="status-pill is-featured">${c.filterFeatured}</span>`
-        : ''}
-    `;
-  }
-
-  #renderCardPublicLink(art) {
-    if (art.status !== 'published') return '';
-    const c = ADMIN_COPY.articles;
-    return html`<a
-      class="cover-public-link"
-      href="/articles/${art.slug}"
-      target="_blank"
-      rel="noopener"
-      data-tip="${c.viewPublic}"
-      data-tip-pos="bottom"
-      data-stop
-      aria-label="${c.viewPublic}"
-    ><yukilog-icon name="arrow-up-right" size="14"></yukilog-icon></a>`;
-  }
-
-  #renderCardStats(art) {
-    if (art.status !== 'published') return '';
-    const c = ADMIN_COPY.articles;
-    const viewsText = c.viewsMeta(Number(art.view_count) || 0);
-    const likesText = c.likesMeta(Number(art.like_count) || 0);
-    const isViewsSort = this.#sort === 'views_desc';
-    const isLikesSort = this.#sort === 'likes_desc';
-    return html`
-      <span class="card-stats" data-tip="${viewsText} · ${likesText}">
-        <span class="card-stat ${isViewsSort ? 'is-emphasis-view' : ''}">${viewsText}</span>
-        <span class="card-stat-sep" aria-hidden="true">·</span>
-        <span class="card-stat ${isLikesSort ? 'is-emphasis-like' : ''}">${likesText}</span>
-      </span>
-    `;
-  }
-
-  #renderCardOps(art) {
-    const c = ADMIN_COPY.articles;
-    const isPublished = art.status === 'published';
-    return html`
-      <yukilog-button size="sm" tone="secondary" data-edit="${art.id}">
-        ${COMMON_COPY.actions.edit}
-      </yukilog-button>
-      <div class="card-ops-right">
-        ${isPublished
-          ? html`
-              <yukilog-button
-                size="sm"
-                tone="${art.featured_at ? 'primary' : 'ghost'}"
-                data-feature="${art.id}"
-                data-val="${art.featured_at ? '0' : '1'}"
-              >
-                ${art.featured_at ? c.unfeature : c.feature}
-              </yukilog-button>
-              <yukilog-button size="sm" tone="ghost" data-withdraw="${art.id}">
-                ${c.withdraw}
-              </yukilog-button>
-              ${art.slug
-                ? html`
-                    <yukilog-action-menu
-                      variant="icon"
-                      align="right"
-                      icon="share"
-                      data-share="${art.id}"
-                      data-tip="${COMMON_COPY.share.articleAriaLabel}"
-                      aria-label="${COMMON_COPY.share.articleAriaLabel}"
-                    ></yukilog-action-menu>
-                  `
-                : ''}
-              <yukilog-button
-                size="sm"
-                tone="ghost"
-                icon
-                data-push="${art.id}"
-                data-tip="${ADMIN_COPY.dispatch.triggerTip}"
-                aria-label="${ADMIN_COPY.dispatch.triggerBtnLong}"
-              >
-                <yukilog-icon name="bell" size="14"></yukilog-icon>
-              </yukilog-button>
-            `
-          : html`
-              <yukilog-button size="sm" tone="primary" data-publish="${art.id}">
-                ${c.publish}
-              </yukilog-button>
-            `}
-        <button
-          class="icon-del-btn"
-          type="button"
-          data-del="${art.id}"
-          data-title="${art.title}"
-          data-tip="${COMMON_COPY.actions.delete}"
-          aria-label="${COMMON_COPY.actions.delete}"
-        >
-          <yukilog-icon name="trash" size="14"></yukilog-icon>
-        </button>
-      </div>
-    `;
-  }
-
-  #patchCardDom(card, art) {
-    const isPublished = art.status === 'published';
-    card.classList.toggle('is-draft', !isPublished);
-
-    const badgesHost = card.querySelector('.cover-badges');
-    if (badgesHost) renderInto(badgesHost, this.#renderCardBadges(art));
-
-    const pubHost = card.querySelector('.cover-public-slot');
-    if (pubHost) {
-      renderInto(pubHost, this.#renderCardPublicLink(art));
-      for (const el of pubHost.querySelectorAll('[data-stop]')) {
-        el.addEventListener('click', (e) => e.stopPropagation());
-      }
-    }
-
-    const statsHost = card.querySelector('.card-stats-slot');
-    if (statsHost) {
-      statsHost.classList.toggle('is-hidden', !isPublished);
-      renderInto(statsHost, this.#renderCardStats(art));
-    }
-
-    const timeEl = card.querySelector('.card-time');
-    if (timeEl) {
-      const info = this.#timeBadge(art);
-      timeEl.textContent = info.short;
-      timeEl.setAttribute('data-tip', info.full);
-    }
-
-    const opsHost = card.querySelector('.card-ops');
-    if (opsHost) {
-      renderInto(opsHost, this.#renderCardOps(art));
-      this.#bindOpsEvents(opsHost);
-    }
   }
 
   #syncControls() {
@@ -495,45 +320,7 @@ export class YukilogAdminArticles extends YukilogElement {
       searchInput.value = this.#query;
     }
 
-    const resetBtn = this.$('#art-reset');
-    if (resetBtn) {
-      resetBtn.classList.toggle('is-hidden', !this.#hasActiveFilters());
-    }
-  }
-
-  #timeBadge(art) {
-    const c = ADMIN_COPY.articles;
-    if (this.#sort === 'published_desc' || this.#sort === 'published_asc') {
-      return art.published_at
-        ? { short: `${c.publishedLabel} ${formatDate(art.published_at)}`, full: c.timeAt(c.publishedLabel, formatDate(art.published_at, { withTime: true })) }
-        : { short: c.draftUnpublished, full: c.timeAt(c.updatedLabel, formatDate(art.updated_at, { withTime: true })) };
-    }
-    if (this.#sort === 'created_desc') {
-      return {
-        short: `${c.createdLabel} ${formatDate(art.created_at)}`,
-        full: c.timeAt(c.createdLabel, formatDate(art.created_at, { withTime: true })),
-      };
-    }
-    return {
-      short: `${c.updatedLabel} ${formatDate(art.updated_at)}`,
-      full: c.timeAt(c.updatedLabel, formatDate(art.updated_at, { withTime: true })),
-    };
-  }
-
-  async #confirmDeleteArticle(id, title) {
-    if (!id) return;
-    const c = ADMIN_COPY.articles;
-    const ok = await confirmModal({
-      title: c.deleteTitle,
-      message: c.deleteConfirm(title),
-      confirmText: COMMON_COPY.actions.delete,
-      tone: 'danger',
-    });
-    if (!ok) return;
-    void adminStore.runQuiet(async () => {
-      await adminApi.deleteArticle(id);
-      adminStore.removeArticle(id);
-    }, COMMON_COPY.status.deleted);
+    this.$('#art-reset')?.classList.toggle('is-hidden', !this.#hasActiveFilters());
   }
 
   #renderContent(direction = 0, animate = true) {
@@ -553,10 +340,7 @@ export class YukilogAdminArticles extends YukilogElement {
       this.#syncHash();
     }
 
-    const resetBtn = this.$('#art-reset');
-    if (resetBtn) {
-      resetBtn.classList.toggle('is-hidden', !this.#hasActiveFilters());
-    }
+    this.$('#art-reset')?.classList.toggle('is-hidden', !this.#hasActiveFilters());
 
     if (!total) {
       renderInto(
@@ -590,67 +374,15 @@ export class YukilogAdminArticles extends YukilogElement {
         <div class="card-grid">
           ${pageItems.map((art) => {
             const media = art.cover_media_id ? mediaMap.get(art.cover_media_id) : null;
-            const coverUrl = media ? (media.card_url || media.url || '') : '';
-            const catName = catMap.get(art.category_id) || c.uncategorized;
-            const seriesName = art.series_id ? seriesMap.get(art.series_id) || '' : '';
-            const timeInfo = this.#timeBadge(art);
-            const isPublished = art.status === 'published';
-
-            return html`
-              <article class="article-card ${isPublished ? '' : 'is-draft'}" data-art-id="${art.id}">
-                <div class="card-cover" data-edit="${art.id}">
-                  <div class="cover-media-clip">
-                    <yukilog-cover
-                      fill
-                      src="${coverUrl}"
-                      alt="${art.title}"
-                      ratio="16 / 10"
-                      seed="${art.slug || art.id}"
-                    ></yukilog-cover>
-                    ${!coverUrl
-                      ? html`<span class="cover-placeholder" aria-hidden="true">
-                          <yukilog-icon name="article" size="18"></yukilog-icon>
-                          <span>${c.noCover}</span>
-                        </span>`
-                      : ''}
-                  </div>
-
-                  <div class="cover-badges">${this.#renderCardBadges(art)}</div>
-                  <div class="cover-public-slot">${this.#renderCardPublicLink(art)}</div>
-
-                  ${seriesName
-                    ? html`<button
-                        class="cover-series-chip ${this.#seriesId === art.series_id ? 'is-active' : ''}"
-                        type="button"
-                        data-filter-series="${art.series_id}"
-                        data-stop
-                      >
-                        <yukilog-icon name="series" size="11"></yukilog-icon>
-                        <span>${seriesName}</span>
-                      </button>`
-                    : ''}
-                </div>
-
-                <div class="card-body">
-                  <h3 class="card-title" data-edit="${art.id}">${art.title}</h3>
-                  <div class="card-meta-row">
-                    <button
-                      class="cat-chip ${this.#categoryId === art.category_id ? 'is-active' : ''}"
-                      type="button"
-                      data-filter-cat="${art.category_id}"
-                    >${catName}</button>
-                    <div class="card-meta-right">
-                      <span class="card-stats-slot ${isPublished ? '' : 'is-hidden'}">${this.#renderCardStats(art)}</span>
-                      <span class="card-time" data-tip="${timeInfo.full}">${timeInfo.short}</span>
-                    </div>
-                  </div>
-                </div>
-
-                <footer class="card-foot">
-                  <div class="card-ops">${this.#renderCardOps(art)}</div>
-                </footer>
-              </article>
-            `;
+            return renderArticleCard({
+              art,
+              coverUrl: media ? media.card_url || media.url || '' : '',
+              catName: catMap.get(art.category_id) || c.uncategorized,
+              seriesName: art.series_id ? seriesMap.get(art.series_id) || '' : '',
+              sort: this.#sort,
+              activeCategoryId: this.#categoryId,
+              activeSeriesId: this.#seriesId,
+            });
           })}
         </div>
       `,
@@ -670,85 +402,6 @@ export class YukilogAdminArticles extends YukilogElement {
     this.#bindGridEvents(gridHost, footHost);
     if (animate) {
       animateStagger(gridHost.querySelectorAll('.article-card'), { direction, stagger: 20, distance: 12, duration: 240 });
-    }
-  }
-
-  #bindOpsEvents(scope) {
-    const c = ADMIN_COPY.articles;
-
-    for (const el of scope.querySelectorAll('[data-edit]')) {
-      el.addEventListener('click', () => navigateHash(`#/articles/${el.dataset.edit}`));
-    }
-
-    for (const el of scope.querySelectorAll('[data-publish]')) {
-      el.addEventListener('click', () => {
-        el.setAttribute('loading', '');
-        void adminStore
-          .runQuiet(async () => {
-            const updated = await adminApi.publishArticle(el.dataset.publish);
-            adminStore.patchArticle(updated);
-          }, c.publishedToast)
-          .catch(() => el.removeAttribute('loading'));
-      });
-    }
-
-    for (const el of scope.querySelectorAll('[data-withdraw]')) {
-      el.addEventListener('click', () => {
-        el.setAttribute('loading', '');
-        void adminStore
-          .runQuiet(async () => {
-            const updated = await adminApi.withdrawArticle(el.dataset.withdraw);
-            adminStore.patchArticle(updated);
-          }, c.withdrawnToast)
-          .catch(() => el.removeAttribute('loading'));
-      });
-    }
-
-    for (const el of scope.querySelectorAll('[data-feature]')) {
-      el.addEventListener('click', () => {
-        const setFeatured = el.dataset.val === '1';
-        el.setAttribute('loading', '');
-        void adminStore
-          .runQuiet(async () => {
-            const updated = await adminApi.setArticleFeatured(el.dataset.feature, setFeatured);
-            adminStore.patchArticle(updated);
-          }, setFeatured ? c.featuredToast : c.unfeaturedToast)
-          .catch(() => el.removeAttribute('loading'));
-      });
-    }
-
-    for (const el of scope.querySelectorAll('[data-push]')) {
-      el.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const id = el.dataset.push;
-        if (!id) return;
-        openDispatchModal({ targetType: 'article', targetId: id });
-      });
-    }
-
-    for (const el of scope.querySelectorAll('[data-del]')) {
-      el.addEventListener('click', () => {
-        void this.#confirmDeleteArticle(el.dataset.del, el.dataset.title || '');
-      });
-    }
-
-    for (const menu of scope.querySelectorAll('yukilog-action-menu[data-share]')) {
-      menu.items = ARTICLE_SHARE_ITEMS;
-      menu.addEventListener('click', (e) => e.stopPropagation());
-      menu.addEventListener('select', async (e) => {
-        const art = adminStore.articles.find((a) => a.id === menu.dataset.share);
-        if (!art || art.status !== 'published' || !art.slug) return;
-        menu.toggleAttribute('busy', true);
-        try {
-          await handleArticleShareAction(e.detail?.id, {
-            article: enrichArticleForShare(art),
-            site: adminStore.publicSite || adminStore.settings || {},
-            onToast: showShareToast,
-          });
-        } finally {
-          menu.removeAttribute('busy');
-        }
-      });
     }
   }
 
@@ -786,12 +439,11 @@ export class YukilogAdminArticles extends YukilogElement {
     }
 
     for (const ops of gridHost.querySelectorAll('.card-ops')) {
-      this.#bindOpsEvents(ops);
+      bindArticleOpsEvents(ops);
     }
 
     footHost.querySelector('yukilog-pager')?.addEventListener('page-change', (e) => {
-      const next = Number(e.detail?.page) || 1;
-      this.#goPage(next);
+      this.#goPage(Number(e.detail?.page) || 1);
     });
   }
 
@@ -907,6 +559,7 @@ export class YukilogAdminArticles extends YukilogElement {
     });
     this.#renderContent(0, true);
 
+    const opts = { signal: this.signal };
     this.$('#art-search')?.addEventListener(
       'input',
       (e) => {
@@ -916,7 +569,7 @@ export class YukilogAdminArticles extends YukilogElement {
         this.#syncHash();
         this.#renderContent(0, false);
       },
-      { signal: this.signal },
+      opts,
     );
 
     this.$('#art-status')?.addEventListener(
@@ -928,7 +581,7 @@ export class YukilogAdminArticles extends YukilogElement {
         this.#syncHash();
         this.#renderContent(0, true);
       },
-      { signal: this.signal },
+      opts,
     );
 
     this.$('#art-cat')?.addEventListener(
@@ -940,7 +593,7 @@ export class YukilogAdminArticles extends YukilogElement {
         this.#syncHash();
         this.#renderContent(0, true);
       },
-      { signal: this.signal },
+      opts,
     );
 
     this.$('#art-series')?.addEventListener(
@@ -952,7 +605,7 @@ export class YukilogAdminArticles extends YukilogElement {
         this.#syncHash();
         this.#renderContent(0, true);
       },
-      { signal: this.signal },
+      opts,
     );
 
     this.$('#art-sort')?.addEventListener(
@@ -964,11 +617,11 @@ export class YukilogAdminArticles extends YukilogElement {
         this.#syncHash();
         this.#renderContent(0, true);
       },
-      { signal: this.signal },
+      opts,
     );
 
-    this.$('#art-reset')?.addEventListener('click', () => this.#resetFilters(), { signal: this.signal });
-    this.$('[data-act="new"]')?.addEventListener('click', () => navigateHash('#/articles/new'), { signal: this.signal });
+    this.$('#art-reset')?.addEventListener('click', () => this.#resetFilters(), opts);
+    this.$('[data-act="new"]')?.addEventListener('click', () => navigateHash('#/articles/new'), opts);
   }
 }
 

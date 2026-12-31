@@ -5,8 +5,8 @@
  * - 目录点击与旁注交互全程在预览容器内完成，零 URL hash 污染；旁注悬停高亮零盒模型抖动。
  */
 
-import { adoptKatexStyleSheet } from '../shared/components/prose.js';
-import { openImageViewer } from '../shared/components/image-viewer.js';
+import { adoptKatexStyleSheet } from '../shared/widgets/prose.js';
+import { openImageViewer } from '../shared/ui/image-viewer.js';
 import { loadStyleSheet } from '../shared/core/element.js';
 import { html, rawHtml, renderInto } from '../shared/core/html.js';
 import { enhanceProse } from '../shared/lianmarkup/prose-enhance.js';

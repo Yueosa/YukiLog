@@ -100,6 +100,13 @@ function renderKpiCards(kpiHost, data) {
   const appMeterCls = appLimitBytes > 0
     ? (app.rss_bytes >= appLimitBytes * 1.5 ? 'is-critical' : app.rss_bytes >= appLimitBytes ? 'is-warn' : '')
     : '';
+  const appCardTone = appMeterCls === 'is-critical' ? 'danger' : appMeterCls === 'is-warn' ? 'warn' : 'primary';
+
+  const memMeterCls = meterTone(memPct, thresholds.mem_warn_percent, memCrit, 'tone-rose');
+  const memCardTone = memMeterCls === 'is-critical' ? 'danger' : memMeterCls === 'is-warn' ? 'warn' : 'secondary';
+
+  const diskMeterCls = meterTone(diskPct, thresholds.disk_warn_percent, diskCrit, 'tone-accent');
+  const diskCardTone = diskMeterCls === 'is-critical' ? 'danger' : diskMeterCls === 'is-warn' ? 'warn' : 'default';
 
   const dbLatency = Math.max(0, Number(workload.db_latency_ms) || 0);
   const dbBarPct = Math.min(100, Math.max(12, Math.round((dbLatency / 80) * 100)));
@@ -109,91 +116,88 @@ function renderKpiCards(kpiHost, data) {
   renderInto(
     kpiHost,
     html`
-      <yukilog-card padding="sm">
-        <div class="kpi-body">
-          <div class="kpi-head">
-            <div class="kpi-title-wrap">
-              <span class="icon-chip tone-sky"><yukilog-icon name="activity" size="14"></yukilog-icon></span>
-              <span class="kpi-label">${c.cardApp}</span>
-            </div>
-            <yukilog-badge>v${app.version} · PID ${app.pid}</yukilog-badge>
-          </div>
-          <div class="kpi-value">${formatBytes(app.rss_bytes)}</div>
-          <div class="meter-track"><div class="meter-fill ${appMeterCls}" style="${`--meter-w:${appPct.toFixed(1)}%`}"></div></div>
-          <div class="kpi-sub">${c.appRssNote(formatBytes(app.peak_rss_bytes))} · ${c.appThresholdLabel(thresholds.app_rss_warn_mb)}</div>
-          <div class="kpi-kv-list">
-            <div class="kpi-kv"><span>${c.appUptime}</span><strong>${formatDuration(app.uptime_secs)}</strong></div>
-            <div class="kpi-kv"><span>${c.appThreadsFd}</span><strong>${app.threads} / ${app.open_fds}</strong></div>
-          </div>
+      <yukilog-stat-card
+        label="${c.cardApp}"
+        value="${formatBytes(app.rss_bytes)}"
+        sub="${`${c.appRssNote(formatBytes(app.peak_rss_bytes))} · ${c.appThresholdLabel(thresholds.app_rss_warn_mb)}`}"
+        icon="activity"
+        tone="${appCardTone}"
+      >
+        <yukilog-badge slot="extra">v${app.version} · PID ${app.pid}</yukilog-badge>
+        <div class="meter-track"><div class="meter-fill ${appMeterCls}" style="${`--meter-w:${appPct.toFixed(1)}%`}"></div></div>
+        <div slot="footer" class="kpi-kv-stack">
+          <yukilog-kv-row compact mono label="${c.appUptime}" value="${formatDuration(app.uptime_secs)}"></yukilog-kv-row>
+          <yukilog-kv-row compact mono label="${c.appThreadsFd}" value="${`${app.threads} / ${app.open_fds}`}"></yukilog-kv-row>
         </div>
-      </yukilog-card>
+      </yukilog-stat-card>
 
-      <yukilog-card padding="sm">
-        <div class="kpi-body">
-          <div class="kpi-head">
-            <div class="kpi-title-wrap">
-              <span class="icon-chip tone-rose"><yukilog-icon name="grid-2" size="14"></yukilog-icon></span>
-              <span class="kpi-label">${c.cardHostMem}</span>
-            </div>
-            <yukilog-badge>${h.cpu_cores} vCPU</yukilog-badge>
-          </div>
-          <div class="kpi-value">${memPct.toFixed(1)}%</div>
-          <div class="meter-track">
-            <div class="meter-fill ${meterTone(memPct, thresholds.mem_warn_percent, memCrit, 'tone-rose')}" style="${`--meter-w:${memPct}%`}"></div>
-          </div>
-          <div class="kpi-sub">${formatBytes(h.mem_used_bytes)} / ${formatBytes(h.mem_total_bytes)} · ${c.availLabel(formatBytes(h.mem_available_bytes))}</div>
-          <div class="kpi-kv-list">
-            <div class="kpi-kv"><span>${c.hostLoad}</span><strong>${h.load_1m.toFixed(2)} · ${h.load_5m.toFixed(2)} · ${h.load_15m.toFixed(2)}</strong></div>
-            <div class="kpi-kv"><span>${c.hostUptime}</span><strong>${formatDuration(h.uptime_secs)}</strong></div>
-          </div>
+      <yukilog-stat-card
+        label="${c.cardHostMem}"
+        value="${`${memPct.toFixed(1)}%`}"
+        sub="${`${formatBytes(h.mem_used_bytes)} / ${formatBytes(h.mem_total_bytes)} · ${c.availLabel(formatBytes(h.mem_available_bytes))}`}"
+        icon="grid-2"
+        tone="${memCardTone}"
+      >
+        <yukilog-badge slot="extra">${h.cpu_cores} vCPU</yukilog-badge>
+        <div class="meter-track">
+          <div class="meter-fill ${memMeterCls}" style="${`--meter-w:${memPct}%`}"></div>
         </div>
-      </yukilog-card>
+        <div slot="footer" class="kpi-kv-stack">
+          <yukilog-kv-row
+            compact
+            mono
+            label="${c.hostLoad}"
+            value="${`${h.load_1m.toFixed(2)} · ${h.load_5m.toFixed(2)} · ${h.load_15m.toFixed(2)}`}"
+          ></yukilog-kv-row>
+          <yukilog-kv-row compact mono label="${c.hostUptime}" value="${formatDuration(h.uptime_secs)}"></yukilog-kv-row>
+        </div>
+      </yukilog-stat-card>
 
-      <yukilog-card padding="sm">
-        <div class="kpi-body">
-          <div class="kpi-head">
-            <div class="kpi-title-wrap">
-              <span class="icon-chip tone-accent"><yukilog-icon name="media" size="14"></yukilog-icon></span>
-              <span class="kpi-label">${c.cardDisk}</span>
-            </div>
-            <yukilog-badge>${mediaDisk ? mediaDisk.mount_point : '—'}</yukilog-badge>
-          </div>
-          <div class="kpi-value">${mediaDisk ? `${diskPct.toFixed(1)}%` : '—'}</div>
-          <div class="meter-track">
-            <div class="meter-fill ${meterTone(diskPct, thresholds.disk_warn_percent, diskCrit, 'tone-accent')}" style="${`--meter-w:${diskPct}%`}"></div>
-          </div>
-          <div class="kpi-sub">
-            ${mediaDisk
-              ? `${formatBytes(mediaDisk.used_bytes)} / ${formatBytes(mediaDisk.total_bytes)} · ${c.availLabel(formatBytes(mediaDisk.available_bytes))}`
-              : c.diskUnavailable}
-          </div>
-          <div class="kpi-kv-list">
-            <div class="kpi-kv"><span>${c.swapLabel}</span><strong>${h.swap_total_bytes > 0 ? `${formatBytes(h.swap_used_bytes)} / ${formatBytes(h.swap_total_bytes)}` : c.swapNone}</strong></div>
-            <div class="kpi-kv"><span>${rootDisk ? c.rootDiskLabel(rootDisk.mount_point) : c.filesystemLabel}</span><strong>${rootDisk ? `${rootDisk.used_percent.toFixed(1)}% · ${formatBytes(rootDisk.available_bytes)}` : (mediaDisk?.filesystem || '—')}</strong></div>
-          </div>
+      <yukilog-stat-card
+        label="${c.cardDisk}"
+        value="${mediaDisk ? `${diskPct.toFixed(1)}%` : '—'}"
+        sub="${mediaDisk
+          ? `${formatBytes(mediaDisk.used_bytes)} / ${formatBytes(mediaDisk.total_bytes)} · ${c.availLabel(formatBytes(mediaDisk.available_bytes))}`
+          : c.diskUnavailable}"
+        icon="media"
+        tone="${diskCardTone}"
+      >
+        <yukilog-badge slot="extra">${mediaDisk ? mediaDisk.mount_point : '—'}</yukilog-badge>
+        <div class="meter-track">
+          <div class="meter-fill ${diskMeterCls}" style="${`--meter-w:${diskPct}%`}"></div>
         </div>
-      </yukilog-card>
+        <div slot="footer" class="kpi-kv-stack">
+          <yukilog-kv-row
+            compact
+            mono
+            label="${c.swapLabel}"
+            value="${h.swap_total_bytes > 0 ? `${formatBytes(h.swap_used_bytes)} / ${formatBytes(h.swap_total_bytes)}` : c.swapNone}"
+          ></yukilog-kv-row>
+          <yukilog-kv-row
+            compact
+            mono
+            label="${rootDisk ? c.rootDiskLabel(rootDisk.mount_point) : c.filesystemLabel}"
+            value="${rootDisk ? `${rootDisk.used_percent.toFixed(1)}% · ${formatBytes(rootDisk.available_bytes)}` : (mediaDisk?.filesystem || '—')}"
+          ></yukilog-kv-row>
+        </div>
+      </yukilog-stat-card>
 
-      <yukilog-card padding="sm">
-        <div class="kpi-body">
-          <div class="kpi-head">
-            <div class="kpi-title-wrap">
-              <span class="icon-chip tone-ok"><yukilog-icon name="dashboard" size="14"></yukilog-icon></span>
-              <span class="kpi-label">${c.cardDatabase}</span>
-            </div>
-            <yukilog-badge tone="${dbBadgeTone}">${dbLatency} ms</yukilog-badge>
-          </div>
-          <div class="kpi-value">${formatBytes(storage.database_bytes)}</div>
-          <div class="meter-track">
-            <div class="meter-fill ${dbBarCls}" style="${`--meter-w:${dbBarPct}%`}"></div>
-          </div>
-          <div class="kpi-sub">${c.dbSummary(workload.total_comments, workload.pending_comments)} · ${c.dbHealthNote(dbLatency)}</div>
-          <div class="kpi-kv-list">
-            <div class="kpi-kv"><span>${c.activeSessions}</span><strong>${workload.active_sessions}</strong></div>
-            <div class="kpi-kv"><span>${c.unreadNotis}</span><strong>${workload.unread_notifications}</strong></div>
-          </div>
+      <yukilog-stat-card
+        label="${c.cardDatabase}"
+        value="${formatBytes(storage.database_bytes)}"
+        sub="${`${c.dbSummary(workload.total_comments, workload.pending_comments)} · ${c.dbHealthNote(dbLatency)}`}"
+        icon="dashboard"
+        tone="${dbBadgeTone}"
+      >
+        <yukilog-badge slot="extra" tone="${dbBadgeTone}">${dbLatency} ms</yukilog-badge>
+        <div class="meter-track">
+          <div class="meter-fill ${dbBarCls}" style="${`--meter-w:${dbBarPct}%`}"></div>
         </div>
-      </yukilog-card>
+        <div slot="footer" class="kpi-kv-stack">
+          <yukilog-kv-row compact mono label="${c.activeSessions}" value="${String(workload.active_sessions)}"></yukilog-kv-row>
+          <yukilog-kv-row compact mono label="${c.unreadNotis}" value="${String(workload.unread_notifications)}"></yukilog-kv-row>
+        </div>
+      </yukilog-stat-card>
     `,
   );
 }
@@ -204,13 +208,13 @@ function renderTrafficCard(traffic, thresholds) {
 
   return html`
     <yukilog-card padding="sm">
-      <div class="traffic-head-row">
-        <div class="traffic-title-wrap">
-          <span class="icon-chip tone-sky"><yukilog-icon name="sliders" size="14"></yukilog-icon></span>
-          <h2 class="traffic-title">${c.trafficTitle}</h2>
-        </div>
-        <span class="traffic-sub">${c.trafficSub}</span>
-      </div>
+      <yukilog-section-head
+        class="traffic-head"
+        compact
+        icon="sliders"
+        heading="${c.trafficTitle}"
+        subtitle="${c.trafficSub}"
+      ></yukilog-section-head>
       <div class="traffic-strip">
         <div class="traffic-cell">
           <div class="traffic-label-row">

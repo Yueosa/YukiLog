@@ -2,9 +2,9 @@
  * - <yukilog-hero> 持久化挂载绝不被重绘销毁，仅局部更新文章流与侧栏数据；
  * - 左栏 01 精选文章栏与右侧 02 最近动态顶部严格平齐吸顶；01/02/03 统一编号体系。 */
 
-import '../components/hero.js';
-import '../components/series-spot.js';
-import '../components/article-card.js';
+import '../widgets/hero.js';
+import '../widgets/series-spot.js';
+import '../widgets/article-card.js';
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html, renderInto } from '../../shared/core/html.js';
 import {
@@ -26,7 +26,7 @@ import { dynamicSharePath } from '../../shared/core/yukilog-share.js';
 import { navigatePath, parseQuery } from '../../shared/core/router.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
-import { toast } from '../../shared/components/toast.js';
+import { toast } from '../../shared/ui/toast.js';
 import { publicApi } from '../api/client.js';
 
 const SORT_TITLES = PUBLIC_COPY.home.sortTitles;

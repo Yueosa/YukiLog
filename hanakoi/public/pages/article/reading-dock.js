@@ -1,138 +1,38 @@
 /**
  * 文章详情阅读工具与连载章节导航控制器（.reading-dock + .episodes-dock + .series-box）。
  * - 直接操作宿主 <yukilog-page-article> Shadow DOM（不另起子 ShadowRoot）；
- * - 统一管理阅读偏好应用与锚点无跳动补偿、三档布局/字号/代码显示切换、本文链接与小节锚点复制、
- *   分享菜单（#dock-share-menu / #article-share-menu）、系列选集浮窗与文末连载导航卡；
- * - 统一管理「前往评论区 / 回到正文位置」双向平滑跳转（配合编程滚动锁，绝不污染地址栏 URL hash）。
+ * - 4 档媒体预载滑块与视频卡顿气泡委托 ./cache-popover.js，分享菜单与链接复制委托 ./share-popover.js，
+ *   连载卡片与选集列表渲染委托 ./episodes-dock.js；
+ * - 统一管理阅读偏好应用与锚点无跳动补偿、三档布局/字号/代码显示切换，以及「前往评论区 / 回到正文位置」
+ *   双向平滑跳转（配合编程滚动锁，绝不污染地址栏 URL hash）。
  */
 
-import '../../../shared/components/toggle.js';
-import { paletteFor } from '../../../shared/components/cover.js';
-import { toast } from '../../../shared/components/toast.js';
+import '../../../shared/ui/toggle.js';
 import { loadStyleSheet } from '../../../shared/core/element.js';
-import { html, renderInto } from '../../../shared/core/html.js';
-import { armBookFlip } from '../../../shared/core/motion.js';
-import {
-  FONT_PRESETS,
-  LAYOUT_PRESETS,
-  MEDIA_PRELOAD_PRESETS,
-  readingPrefs,
-} from '../../../shared/core/reading-prefs.js';
-import { navigatePath } from '../../../shared/core/router.js';
-import {
-  ARTICLE_SHARE_ITEMS,
-  handleArticleShareAction,
-} from '../../../shared/core/yukilog-share.js';
+import { html } from '../../../shared/core/html.js';
+import { FONT_PRESETS, LAYOUT_PRESETS, readingPrefs } from '../../../shared/core/reading-prefs.js';
 import { setCodeDisplay } from '../../../shared/lianmarkup/prose-enhance.js';
-import { COMMON_COPY } from '../../../shared/copy/common.js';
 import { PUBLIC_COPY } from '../../../shared/copy/public.js';
-import { ArticleMediaPreloader, formatMediaBytes } from './media-preloader.js';
+import {
+  ArticleMediaCacheController,
+  renderMediaPreloadSection,
+  renderMediaStutterTip,
+} from './cache-popover.js';
+import {
+  bindArticleShareControls,
+  closeDockShareMenu,
+  copyArticleHeadingUrl,
+  copyCanonicalArticleUrl,
+  renderDockShareMenu,
+} from './share-popover.js';
+import {
+  renderEpisodesDock,
+  renderEpisodesListInto,
+  renderSeriesBox,
+} from './episodes-dock.js';
 
 export const readingDockSheet = await loadStyleSheet(new URL('./reading-dock.css', import.meta.url));
-
-function showShareToast(msg, tone) {
-  if (tone === 'success') toast.success(msg);
-  else if (tone === 'error') toast.error(msg);
-  else toast.info(msg);
-}
-
-async function copyTextToClipboard(text) {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    try {
-      const ta = document.createElement('textarea');
-      ta.value = text;
-      ta.setAttribute('readonly', '');
-      ta.style.position = 'fixed';
-      ta.style.opacity = '0';
-      document.body.append(ta);
-      ta.select();
-      const ok = document.execCommand('copy');
-      ta.remove();
-      return ok;
-    } catch {
-      return false;
-    }
-  }
-}
-
-/** 渲染文末连载系列沉浸卡片。 */
-export function renderSeriesBox(art, currentPos) {
-  if (!art?.series) return '';
-  const c = PUBLIC_COPY.articles;
-  const progressPct =
-    currentPos && art.series.total
-      ? Math.min(100, Math.max(4, Math.round((currentPos / art.series.total) * 100)))
-      : 0;
-  return html`
-    <section class="series-box">
-      <a class="series-box-head" href="/series/${encodeURIComponent(art.series.slug)}" data-spa>
-        <span
-          class="series-box-bg"
-          ${art.series.coverUrl
-            ? html`data-bg-src="${art.series.coverUrl}"`
-            : html`style="${`background:${paletteFor(art.series.slug)}`}"`}
-          aria-hidden="true"
-        ></span>
-        ${art.series.coverUrl
-          ? html`<img class="series-box-thumb" src="${art.series.coverUrl}" alt="${art.series.name}" loading="lazy">`
-          : html`<span class="series-box-thumb-fallback" style="${`background:${paletteFor(art.series.slug)}`}">${art.series.name.slice(0, 1)}</span>`}
-        <div class="series-box-info">
-          <div class="series-box-kicker-row">
-            <span class="series-box-kicker">SERIES</span>
-            <span class="series-box-pos">${c.seriesPosition(currentPos, art.series.total)}</span>
-          </div>
-          <span class="series-box-name">${art.series.name}</span>
-        </div>
-        <span class="series-box-all">${c.episodesTitle} ↗</span>
-      </a>
-      ${progressPct
-        ? html`<div class="series-box-progress"><div class="series-box-progress-fill" style="${`width:${progressPct}%`}"></div></div>`
-        : ''}
-      <div class="series-box-nav">
-        ${art.series.prev
-          ? html`<a class="series-box-item prev" data-book-dir="-1" href="/articles/${encodeURIComponent(art.series.prev.slug)}" data-spa><span class="series-box-item-kicker">← ${c.seriesPrev}</span><span class="series-box-item-title">${art.series.prev.seriesTitle || art.series.prev.title}</span></a>`
-          : html`<div class="series-box-item is-empty"><span class="series-box-item-kicker">← ${c.seriesPrev}</span><span class="series-box-item-title">${c.seriesStartEmpty}</span></div>`}
-        ${art.series.next
-          ? html`<a class="series-box-item next" data-book-dir="1" href="/articles/${encodeURIComponent(art.series.next.slug)}" data-spa><span class="series-box-item-kicker">${c.seriesNext} →</span><span class="series-box-item-title">${art.series.next.seriesTitle || art.series.next.title}</span></a>`
-          : html`<div class="series-box-item is-empty next"><span class="series-box-item-kicker">${c.seriesNext} →</span><span class="series-box-item-title">${c.seriesEndEmpty}</span></div>`}
-      </div>
-    </section>
-  `;
-}
-
-/** 渲染左下角系列章节选集浮窗。 */
-export function renderEpisodesDock(article, currentPos) {
-  if (!article?.series) return '';
-  const c = PUBLIC_COPY.articles;
-  return html`
-    <div class="episodes-dock" id="episodes-dock">
-      <div class="episodes-popover" id="episodes-popover" role="dialog" aria-label="${c.episodesTitle}">
-        <div class="episodes-head">
-          <h3>${article.series.name}</h3>
-          <span class="episodes-fab-pos">${currentPos ? `${currentPos}/` : ''}${article.series.total}</span>
-        </div>
-        <div class="episodes-list" id="episodes-list"></div>
-        <div class="episodes-foot">
-          <a class="episodes-all-link" href="/series/${encodeURIComponent(article.series.slug)}" data-spa>${c.seriesViewAll} →</a>
-        </div>
-      </div>
-      <button
-        type="button"
-        class="episodes-fab"
-        id="episodes-fab"
-        data-tip="${article.series.name}"
-        aria-label="${c.episodesTitle}"
-      >
-        <yukilog-icon name="series" size="17"></yukilog-icon>
-        <span class="episodes-fab-text">${c.episodesButton}</span>
-        <span class="episodes-fab-pos">${currentPos ? `${currentPos}/` : ''}${article.series.total}</span>
-      </button>
-    </div>
-  `;
-}
+export { renderEpisodesDock, renderSeriesBox };
 
 /** 渲染右下角阅读悬浮工具组（桌面分置浮钮；移动端自动聚合为底部居中一体磨砂药丸停靠条）。 */
 export function renderReadingDock({
@@ -142,27 +42,9 @@ export function renderReadingDock({
   seriesPosText = '',
 } = {}) {
   const c = PUBLIC_COPY.articles;
-  const mediaPreset = readingPrefs.mediaPreloadPreset;
   return html`
     <div class="reading-dock" id="reading-dock">
-      <div class="media-stutter-tip" id="media-stutter-tip" role="status" aria-live="polite">
-        <div class="media-stutter-head">
-          <span class="media-stutter-title">${c.mediaStutterTitle}</span>
-          <button
-            type="button"
-            class="media-stutter-close"
-            data-act="stutter-dismiss"
-            aria-label="${c.mediaStutterDismissAria}"
-          >
-            <yukilog-icon name="x" size="13"></yukilog-icon>
-          </button>
-        </div>
-        <p class="media-stutter-body">${c.mediaStutterBody}</p>
-        <div class="media-stutter-actions">
-          <yukilog-button size="xs" tone="primary" data-act="stutter-preset-50">${c.mediaStutterPreset50}</yukilog-button>
-          <yukilog-button size="xs" tone="ghost" data-act="stutter-open-tools">${c.mediaStutterOpenTools}</yukilog-button>
-        </div>
-      </div>
+      ${renderMediaStutterTip()}
 
       ${hasSeries
         ? html`
@@ -203,14 +85,7 @@ export function renderReadingDock({
         <span class="dock-count" id="dock-comments-count" ${commentCount ? '' : 'hidden'}>${commentCount}</span>
       </button>
 
-      <yukilog-action-menu
-        id="dock-share-menu"
-        variant="dock"
-        align="right"
-        icon="share"
-        data-tip="${COMMON_COPY.share.articleAriaLabel}"
-        aria-label="${COMMON_COPY.share.articleAriaLabel}"
-      ></yukilog-action-menu>
+      ${renderDockShareMenu()}
 
       <button
         type="button"
@@ -286,44 +161,7 @@ export function renderReadingDock({
           </div>
         </div>
 
-        <div class="tools-section">
-          <div class="tools-heading-row">
-            <p class="tools-kicker">${c.toolsMediaHeading}</p>
-            <span class="tools-media-badge" id="media-preload-badge">${mediaPreset.label}</span>
-          </div>
-          <div class="media-slider-wrap" id="media-slider-wrap" data-level="${mediaPreset.index}">
-            <div class="media-slider-rail" aria-hidden="true">
-              <div class="media-slider-fill"></div>
-              <span class="media-slider-dot" data-stop="0"></span>
-              <span class="media-slider-dot" data-stop="1"></span>
-              <span class="media-slider-dot" data-stop="2"></span>
-              <span class="media-slider-dot" data-stop="3"></span>
-            </div>
-            <input
-              class="media-slider-input"
-              id="media-preload-slider"
-              type="range"
-              min="0"
-              max="3"
-              step="1"
-              value="${mediaPreset.index}"
-              aria-label="${c.toolsMediaSliderAria}"
-              aria-valuetext="${mediaPreset.label}"
-            >
-          </div>
-          <div class="media-slider-stops" role="group" aria-label="${c.toolsMediaSliderAria}">
-            ${MEDIA_PRELOAD_PRESETS.map(
-              (p) => html`
-                <button
-                  type="button"
-                  class="media-stop-btn ${readingPrefs.mediaPreload === p.id ? 'is-active' : ''}"
-                  data-media-opt="${p.id}"
-                >${p.label}</button>
-              `,
-            )}
-          </div>
-          <p class="media-preload-status" id="media-preload-status">${c.mediaStatusAuto}</p>
-        </div>
+        ${renderMediaPreloadSection()}
 
         <yukilog-button class="tools-copy-btn" tone="secondary" size="sm" full data-act="copy-link">
           <yukilog-icon name="copy" size="14"></yukilog-icon>
@@ -343,29 +181,14 @@ export class ArticleReadingDockController {
 
   #toolsOpen = false;
   #episodesOpen = false;
-  #stutterTipOpen = false;
-  #stutterTipShown = false;
   #savedScrollBeforeComments = null;
   #inCommentsZone = false;
   #jumpingComments = false;
   #jumpDirection = '';
   #calibratedCommentJump = false;
   #commentCount = 0;
-  #appliedMediaLevel = null;
-  #mediaStatus = null;
 
-  #preloader = new ArticleMediaPreloader({
-    onStateChange: (state) => {
-      this.#mediaStatus = state;
-      this.#syncMediaStatusText();
-    },
-    onVideoStutter: () => {
-      if (this.#stutterTipShown || this.#toolsOpen || readingPrefs.mediaPreload !== 'auto') return;
-      this.#stutterTipShown = true;
-      this.#stutterTipOpen = true;
-      this.#syncPopovers();
-    },
-  });
+  #mediaCache;
 
   constructor({ getRoot, getProse, beginProgrammaticScroll, closeTocDrawer, onRelayout }) {
     this.#getRoot = getRoot;
@@ -373,6 +196,16 @@ export class ArticleReadingDockController {
     this.#beginProgrammaticScroll = beginProgrammaticScroll;
     this.#closeTocDrawer = closeTocDrawer;
     this.#onRelayout = onRelayout;
+    this.#mediaCache = new ArticleMediaCacheController({
+      getRoot,
+      isToolsOpen: () => this.#toolsOpen,
+      onOpenTools: () => {
+        this.#toolsOpen = true;
+        this.#episodesOpen = false;
+        this.#syncPopovers();
+      },
+      onVisibilityChange: () => this.#syncPopovers(),
+    });
   }
 
   connect(signal) {
@@ -399,10 +232,10 @@ export class ArticleReadingDockController {
     document.addEventListener(
       'yukilog:action-menu-open',
       () => {
-        if (this.#toolsOpen || this.#episodesOpen || this.#stutterTipOpen) {
+        if (this.#toolsOpen || this.#episodesOpen || this.#mediaCache.stutterTipOpen) {
           this.#toolsOpen = false;
           this.#episodesOpen = false;
-          this.#stutterTipOpen = false;
+          this.#mediaCache.dismissStutterTip();
           this.#syncPopovers();
         }
         this.#closeTocDrawer?.();
@@ -412,52 +245,42 @@ export class ArticleReadingDockController {
   }
 
   disconnect() {
-    this.#preloader.detach();
-    this.#appliedMediaLevel = null;
-    this.#mediaStatus = null;
+    this.#mediaCache.disconnect();
     this.#jumpingComments = false;
     this.#jumpDirection = '';
     this.#calibratedCommentJump = false;
-    this.#stutterTipOpen = false;
   }
 
   reset() {
-    this.#preloader.detach();
+    this.#mediaCache.reset();
     this.#toolsOpen = false;
     this.#episodesOpen = false;
-    this.#stutterTipOpen = false;
-    this.#stutterTipShown = false;
     this.#savedScrollBeforeComments = null;
     this.#inCommentsZone = false;
     this.#jumpingComments = false;
     this.#jumpDirection = '';
     this.#calibratedCommentJump = false;
     this.#commentCount = 0;
-    this.#appliedMediaLevel = null;
-    this.#mediaStatus = null;
   }
 
   onProseReady(proseRoot) {
-    const level = readingPrefs.mediaPreload;
-    this.#appliedMediaLevel = level;
-    this.#preloader.attach(proseRoot, level);
+    this.#mediaCache.onProseReady(proseRoot);
     this.syncReadingPrefsControls();
   }
 
   hasOpenPopover() {
-    return this.#toolsOpen || this.#episodesOpen || this.#stutterTipOpen;
+    return this.#toolsOpen || this.#episodesOpen || this.#mediaCache.stutterTipOpen;
   }
 
   closePopovers({ closeShare = false } = {}) {
-    if (this.#toolsOpen || this.#episodesOpen || this.#stutterTipOpen) {
+    if (this.#toolsOpen || this.#episodesOpen || this.#mediaCache.stutterTipOpen) {
       this.#toolsOpen = false;
       this.#episodesOpen = false;
-      this.#stutterTipOpen = false;
+      this.#mediaCache.dismissStutterTip();
       this.#syncPopovers();
     }
     if (closeShare) {
-      const dockShare = this.#getRoot()?.querySelector('#dock-share-menu');
-      if (dockShare) dockShare.open = false;
+      closeDockShareMenu(this.#getRoot());
     }
   }
 
@@ -493,16 +316,7 @@ export class ArticleReadingDockController {
       setCodeDisplay(prose, readingPrefs.codeDisplay);
     }
     this.syncReadingPrefsControls();
-
-    const nextMediaLevel = readingPrefs.mediaPreload;
-    if (this.#appliedMediaLevel !== null && nextMediaLevel !== this.#appliedMediaLevel) {
-      this.#appliedMediaLevel = nextMediaLevel;
-      if (nextMediaLevel !== 'auto' && this.#stutterTipOpen) {
-        this.#stutterTipOpen = false;
-        this.#syncPopovers();
-      }
-      this.#preloader.applyLevel(nextMediaLevel, { userTriggered: true });
-    }
+    this.#mediaCache.applyPrefChange();
 
     if (anchor && anchor.el.isConnected) {
       const afterTop = anchor.el.getBoundingClientRect().top;
@@ -535,68 +349,7 @@ export class ArticleReadingDockController {
     for (const btn of root.querySelectorAll('[data-font-opt]')) {
       btn.classList.toggle('is-active', btn.dataset.fontOpt === readingPrefs.font);
     }
-    const mediaPreset = readingPrefs.mediaPreloadPreset;
-    const sliderWrap = root.querySelector('#media-slider-wrap');
-    const sliderInput = root.querySelector('#media-preload-slider');
-    const badge = root.querySelector('#media-preload-badge');
-    if (sliderWrap) sliderWrap.dataset.level = String(mediaPreset.index);
-    if (sliderInput) {
-      if (Number(sliderInput.value) !== mediaPreset.index) {
-        sliderInput.value = String(mediaPreset.index);
-      }
-      sliderInput.setAttribute('aria-valuetext', mediaPreset.label);
-    }
-    if (badge) badge.textContent = mediaPreset.label;
-    for (const btn of root.querySelectorAll('[data-media-opt]')) {
-      btn.classList.toggle('is-active', btn.dataset.mediaOpt === readingPrefs.mediaPreload);
-    }
-    this.#syncMediaStatusText();
-  }
-
-  #syncMediaStatusText() {
-    const el = this.#getRoot()?.querySelector('#media-preload-status');
-    if (!el) return;
-    const c = PUBLIC_COPY.articles;
-    const st = this.#mediaStatus;
-    if (!st || st.status === 'auto') {
-      el.textContent = c.mediaStatusAuto;
-      el.dataset.state = 'auto';
-      return;
-    }
-    if (st.status === 'save-data') {
-      el.textContent = c.mediaStatusSaveData;
-      el.dataset.state = 'muted';
-      return;
-    }
-    if (st.status === 'no-media') {
-      el.textContent = c.mediaStatusNoMedia;
-      el.dataset.state = 'muted';
-      return;
-    }
-    if (st.status === 'images-only') {
-      el.textContent = c.mediaStatusImagesOnly(st.imageCount || 0);
-      el.dataset.state = 'done';
-      return;
-    }
-    if (st.status === 'probing') {
-      el.textContent = c.mediaStatusProbing;
-      el.dataset.state = 'loading';
-      return;
-    }
-    if (st.status === 'loading') {
-      el.textContent = c.mediaStatusProgress(
-        formatMediaBytes(st.loadedBytes),
-        formatMediaBytes(st.targetBytes),
-        st.pct || 0,
-      );
-      el.dataset.state = 'loading';
-      return;
-    }
-    if (st.status === 'done') {
-      const ratioPct = Math.round((st.ratio || 0) * 100);
-      el.textContent = c.mediaStatusDone(formatMediaBytes(st.loadedBytes || st.targetBytes), ratioPct);
-      el.dataset.state = 'done';
-    }
+    this.#mediaCache.syncControls();
   }
 
   updateCommentCount(count) {
@@ -619,8 +372,7 @@ export class ArticleReadingDockController {
 
   updateOnActiveScroll() {
     if (this.#jumpingComments) return;
-    const root = this.#getRoot();
-    const cmSection = root?.querySelector('#comments');
+    const cmSection = this.#getRoot()?.querySelector('#comments');
     if (!cmSection) return;
     const inZone = this.#isInCommentsZone(cmSection);
     if (inZone !== this.#inCommentsZone) {
@@ -693,14 +445,10 @@ export class ArticleReadingDockController {
     root.querySelector('#episodes-popover')?.classList.toggle('is-open', this.#episodesOpen);
     root.querySelector('#episodes-fab')?.classList.toggle('is-open', this.#episodesOpen);
     root.querySelector('#mobile-episodes-btn')?.classList.toggle('is-active', this.#episodesOpen);
-    root.querySelector('#media-stutter-tip')?.classList.toggle('is-open', this.#stutterTipOpen);
+    this.#mediaCache.syncVisibility();
     if (this.#toolsOpen || this.#episodesOpen) {
-      if (this.#stutterTipOpen) {
-        this.#stutterTipOpen = false;
-        root.querySelector('#media-stutter-tip')?.classList.remove('is-open');
-      }
-      const dockShare = root.querySelector('#dock-share-menu');
-      if (dockShare) dockShare.open = false;
+      this.#mediaCache.dismissStutterTip();
+      closeDockShareMenu(root);
       this.#closeTocDrawer?.();
     }
     if (this.#episodesOpen) {
@@ -710,25 +458,12 @@ export class ArticleReadingDockController {
     }
   }
 
-  async copyCanonicalUrl(slug) {
-    const c = PUBLIC_COPY.articles;
-    const cleanUrl = `${window.location.origin}/articles/${encodeURIComponent(slug || '')}`;
-    if (await copyTextToClipboard(cleanUrl)) {
-      toast.success(c.linkCopied);
-    } else {
-      toast.error(c.copyFailed);
-    }
+  copyCanonicalUrl(slug) {
+    return copyCanonicalArticleUrl(slug);
   }
 
-  async copyHeadingUrl(slug, anchorId, button) {
-    if (!slug || !anchorId) return;
-    const cleanUrl = `${window.location.origin}/articles/${encodeURIComponent(slug)}#${encodeURIComponent(anchorId)}`;
-    if (await copyTextToClipboard(cleanUrl)) {
-      this.#getProse()?.markHeadingCopied?.(button);
-      toast.success(COMMON_COPY.share.headingLinkCopied);
-    } else {
-      toast.error(PUBLIC_COPY.articles.copyFailed);
-    }
+  copyHeadingUrl(slug, anchorId, button) {
+    return copyArticleHeadingUrl(slug, anchorId, button, this.#getProse?.());
   }
 
   bindRendered(signal, { getArticle, getMetrics, getSite } = {}) {
@@ -742,9 +477,9 @@ export class ArticleReadingDockController {
         if (this.#jumpingComments) return;
         const cmSection = root.querySelector('#comments');
         if (!cmSection) return;
-        if (this.#toolsOpen || this.#stutterTipOpen) {
+        if (this.#toolsOpen || this.#mediaCache.stutterTipOpen) {
           this.#toolsOpen = false;
-          this.#stutterTipOpen = false;
+          this.#mediaCache.dismissStutterTip();
           this.#syncPopovers();
         }
         const returnMode = this.#inCommentsZone && this.#savedScrollBeforeComments !== null;
@@ -776,38 +511,7 @@ export class ArticleReadingDockController {
       () => {
         this.#toolsOpen = !this.#toolsOpen;
         this.#episodesOpen = false;
-        this.#stutterTipOpen = false;
-        this.#syncPopovers();
-      },
-      opts,
-    );
-
-    root.querySelector('[data-act="stutter-dismiss"]')?.addEventListener(
-      'click',
-      () => {
-        this.#stutterTipOpen = false;
-        this.#syncPopovers();
-      },
-      opts,
-    );
-
-    root.querySelector('[data-act="stutter-preset-50"]')?.addEventListener(
-      'click',
-      () => {
-        this.#stutterTipOpen = false;
-        this.#syncPopovers();
-        readingPrefs.setMediaPreload('50');
-        toast.success(PUBLIC_COPY.articles.mediaStutterEnabledToast);
-      },
-      opts,
-    );
-
-    root.querySelector('[data-act="stutter-open-tools"]')?.addEventListener(
-      'click',
-      () => {
-        this.#stutterTipOpen = false;
-        this.#toolsOpen = true;
-        this.#episodesOpen = false;
+        this.#mediaCache.dismissStutterTip();
         this.#syncPopovers();
       },
       opts,
@@ -831,24 +535,12 @@ export class ArticleReadingDockController {
       opts,
     );
 
-    const mediaSlider = root.querySelector('#media-preload-slider');
-    if (mediaSlider) {
-      const syncFromSlider = () => {
-        const idx = Math.max(0, Math.min(MEDIA_PRELOAD_PRESETS.length - 1, Number(mediaSlider.value) || 0));
-        const preset = MEDIA_PRELOAD_PRESETS[idx];
-        if (preset) readingPrefs.setMediaPreload(preset.id);
-      };
-      mediaSlider.addEventListener('input', syncFromSlider, opts);
-      mediaSlider.addEventListener('change', syncFromSlider, opts);
-    }
-    for (const btn of root.querySelectorAll('[data-media-opt]')) {
-      btn.addEventListener('click', () => readingPrefs.setMediaPreload(btn.dataset.mediaOpt), opts);
-    }
+    this.#mediaCache.bindRendered(signal);
 
     const toggleEpisodes = () => {
       this.#episodesOpen = !this.#episodesOpen;
       this.#toolsOpen = false;
-      this.#stutterTipOpen = false;
+      this.#mediaCache.dismissStutterTip();
       this.#syncPopovers();
     };
     root.querySelector('#episodes-fab')?.addEventListener('click', toggleEpisodes, opts);
@@ -863,137 +555,21 @@ export class ArticleReadingDockController {
       opts,
     );
 
-    for (const btn of root.querySelectorAll('[data-act="copy-link"]')) {
-      btn.addEventListener(
-        'click',
-        () => void this.copyCanonicalUrl(getArticle?.()?.slug),
-        opts,
-      );
-    }
-
-    this.#getProse()?.addEventListener(
-      'heading-share',
-      (e) => void this.copyHeadingUrl(getArticle?.()?.slug, e.detail?.id, e.detail?.button),
-      opts,
-    );
-
-    const menus = [
-      root.querySelector('#article-share-menu'),
-      root.querySelector('#dock-share-menu'),
-    ].filter(Boolean);
-    for (const shareMenu of menus) {
-      shareMenu.items = ARTICLE_SHARE_ITEMS;
-      shareMenu.addEventListener(
-        'select',
-        async (e) => {
-          const art = getArticle?.();
-          if (!art) return;
-          const metrics = getMetrics?.();
-          shareMenu.toggleAttribute('busy', true);
-          try {
-            await handleArticleShareAction(e.detail?.id, {
-              article: {
-                ...art,
-                bodyHtml: art.bodyHtml || art.html || '',
-                views: metrics?.view_count ?? art.views,
-              },
-              site: getSite?.() || {},
-              onToast: showShareToast,
-            });
-          } finally {
-            shareMenu.removeAttribute('busy');
-          }
-        },
-        opts,
-      );
-    }
+    bindArticleShareControls(root, signal, {
+      getArticle,
+      getMetrics,
+      getSite,
+      getProse: this.#getProse,
+    });
   }
 
   renderEpisodesList(article, chapters) {
-    const root = this.#getRoot();
-    const host = root?.querySelector('#episodes-list');
-    if (!host || !article) return;
-
-    const list = Array.isArray(chapters) ? chapters : [];
-    const hasGroups = list.some((ch) => Boolean(ch.chapterLabel));
-
-    if (!hasGroups) {
-      renderInto(
-        host,
-        html`${list.map((ch, idx) => {
-          const no = String(idx + 1).padStart(2, '0');
-          return html`
-            <a class="ep-item ${ch.slug === article.slug ? 'is-now' : ''}" href="/articles/${encodeURIComponent(ch.slug)}" data-spa>
-              <span class="ep-no">${no}</span>
-              <span>${ch.seriesTitle || ch.title}</span>
-            </a>
-          `;
-        })}`,
-      );
-    } else {
-      const grouped = [];
-      const byTitle = new Map();
-      for (const ch of list) {
-        const key = ch.chapterLabel || PUBLIC_COPY.series.unassignedGroup;
-        let bucket = byTitle.get(key);
-        if (!bucket) {
-          bucket = { title: key, items: [], hasCurrent: false };
-          byTitle.set(key, bucket);
-          grouped.push(bucket);
-        }
-        if (ch.slug === article.slug) bucket.hasCurrent = true;
-        bucket.items.push(ch);
-      }
-      const anyCurrent = grouped.some((g) => g.hasCurrent);
-      renderInto(
-        host,
-        html`${grouped.map((g, gIdx) => {
-          const openByDefault = g.hasCurrent || (!anyCurrent && gIdx === 0);
-          return html`
-            <section class="ep-group ${openByDefault ? 'is-open' : ''} ${g.hasCurrent ? 'is-current-group' : ''}">
-              <button type="button" class="ep-group-btn" data-toggle-ep-group>
-                <span>${g.title}</span>
-                <span class="ep-group-meta">
-                  <span>${g.items.length} ${PUBLIC_COPY.series.sectionUnit}</span>
-                  <span class="ep-group-chevron"><yukilog-icon name="chevron-down" size="13"></yukilog-icon></span>
-                </span>
-              </button>
-              <div class="ep-group-body">
-                ${g.items.map((ch, idx) => {
-                  const no = ch.sectionNumber
-                    ? String(ch.sectionNumber).padStart(2, '0')
-                    : String(idx + 1).padStart(2, '0');
-                  return html`
-                    <a class="ep-item ${ch.slug === article.slug ? 'is-now' : ''}" href="/articles/${encodeURIComponent(ch.slug)}" data-spa>
-                      <span class="ep-no">${no}</span>
-                      <span>${ch.seriesTitle || ch.title}</span>
-                    </a>
-                  `;
-                })}
-              </div>
-            </section>
-          `;
-        })}`,
-      );
-      for (const btn of host.querySelectorAll('[data-toggle-ep-group]')) {
-        btn.addEventListener('click', () => {
-          btn.closest('.ep-group')?.classList.toggle('is-open');
-        });
-      }
-    }
-
-    for (const a of host.querySelectorAll('a[data-spa]')) {
-      a.addEventListener('click', (e) => {
-        if (e.metaKey || e.ctrlKey || e.shiftKey) return;
-        e.preventDefault();
-        const targetSlug = decodeURIComponent((a.getAttribute('href') || '').replace(/^\/articles\//, ''));
-        const curIdx = list.findIndex((ch) => ch.slug === article.slug);
-        const nextIdx = list.findIndex((ch) => ch.slug === targetSlug);
-        armBookFlip(curIdx >= 0 && nextIdx >= 0 && nextIdx < curIdx ? -1 : 1);
+    const host = this.#getRoot()?.querySelector('#episodes-list');
+    renderEpisodesListInto(host, article, chapters, {
+      onNavigate: () => {
         this.#episodesOpen = false;
         this.#syncPopovers();
-        navigatePath(a.getAttribute('href'));
-      });
-    }
+      },
+    });
   }
 }

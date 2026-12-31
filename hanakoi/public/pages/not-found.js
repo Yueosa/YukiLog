@@ -20,7 +20,7 @@ import { navigatePath } from '../../shared/core/router.js';
 import { shortDynamicId } from '../../shared/core/yukilog-share.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
-import { toast } from '../../shared/components/toast.js';
+import { toast } from '../../shared/ui/toast.js';
 import { publicApi } from '../api/client.js';
 
 const sheet = await loadStyleSheet(new URL('./not-found.css', import.meta.url));

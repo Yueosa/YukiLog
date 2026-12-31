@@ -1,11 +1,11 @@
 /**
  * 公开站搜索工作台：<yukilog-page-search>
- * - 复用全站共享组件 <yukilog-segmented tone="ink">、<yukilog-select>、<yukilog-pager>、<yukilog-page-head>；
+ * - 组合 L1 原语 <yukilog-filter-bar>、<yukilog-section-head>、<yukilog-chip>、<yukilog-badge>、<yukilog-segmented tone="ink">、<yukilog-select>、<yukilog-pager>、<yukilog-empty>；
  * - 范围：全部 / 文章 / 系列 / 动态（严格排除评论与友链，保护第三方隐私）；
  * - 持久化外壳 DOM，输入/切换/筛选零丢焦零重绘闪烁；命中卡片携带 ?hl=...#heading-id 直达命中句。
  */
 
-import '../components/page-head.js';
+import '../widgets/page-head.js';
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html, renderInto } from '../../shared/core/html.js';
 import { highlightTermsHtml } from '../../shared/core/highlight.js';
@@ -15,7 +15,7 @@ import { dynamicSharePath } from '../../shared/core/yukilog-share.js';
 import { navigatePath, parseQuery } from '../../shared/core/router.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
-import { toast } from '../../shared/components/toast.js';
+import { toast } from '../../shared/ui/toast.js';
 import { publicApi } from '../api/client.js';
 
 const sheet = await loadStyleSheet(new URL('./search.css', import.meta.url));
@@ -354,6 +354,7 @@ export class YukilogPageSearch extends YukilogElement {
     }
     if (badge) {
       badge.textContent = String(filterCount);
+      badge.setAttribute('tone', isOpen ? 'light' : 'primary');
       badge.classList.toggle('is-hidden', filterCount === 0);
     }
     this.$('#filter-drawer')?.classList.toggle('is-open', this.#filtersOpen);
@@ -466,9 +467,9 @@ export class YukilogPageSearch extends YukilogElement {
           : '',
       );
 
-      for (const btn of footHost.querySelectorAll('[data-rm]')) {
-        btn.addEventListener('click', () => {
-          const k = btn.dataset.rm;
+      for (const chip of footHost.querySelectorAll('[data-rm]')) {
+        chip.addEventListener('remove', () => {
+          const k = chip.dataset.rm;
           if (k === 'category') this.#category = '';
           if (k === 'tag') this.#tag = '';
           if (k === 'series') this.#series = '';
@@ -507,6 +508,17 @@ export class YukilogPageSearch extends YukilogElement {
     }
   }
 
+  #renderExploreGroup({ icon, heading, count, chips }) {
+    return html`
+      <section class="explore-group">
+        <yukilog-section-head compact icon="${icon}" heading="${heading}">
+          <yukilog-badge slot="meta" size="xs" tone="default">${count}</yukilog-badge>
+        </yukilog-section-head>
+        <div class="explore-chips">${chips}</div>
+      </section>
+    `;
+  }
+
   #renderExplore(host) {
     const c = PUBLIC_COPY.search;
     const { categories, tags, series } = this.#facets;
@@ -517,48 +529,36 @@ export class YukilogPageSearch extends YukilogElement {
           <p class="explore-hint">${c.emptyPrompt}</p>
 
           ${categories.length
-            ? html`
-                <section class="explore-group">
-                  <h2 class="explore-title">${c.exploreCategories}</h2>
-                  <div class="explore-chips">
-                    ${categories.map(
-                      (item) => html`
-                        <yukilog-chip size="sm" count="${item.count}" data-pick-cat="${item.slug}">${item.name}</yukilog-chip>
-                      `,
-                    )}
-                  </div>
-                </section>
-              `
+            ? this.#renderExploreGroup({
+                icon: 'grid-2',
+                heading: c.exploreCategories,
+                count: categories.length,
+                chips: categories.map(
+                  (item) => html`<yukilog-chip size="sm" count="${item.count}" data-pick-cat="${item.slug}">${item.name}</yukilog-chip>`,
+                ),
+              })
             : ''}
 
           ${tags.length
-            ? html`
-                <section class="explore-group">
-                  <h2 class="explore-title">${c.exploreTags}</h2>
-                  <div class="explore-chips">
-                    ${tags.slice(0, 18).map(
-                      (item) => html`
-                        <yukilog-chip size="sm" count="${item.count}" data-pick-tag="${item.slug}">#${item.name}</yukilog-chip>
-                      `,
-                    )}
-                  </div>
-                </section>
-              `
+            ? this.#renderExploreGroup({
+                icon: 'tag',
+                heading: c.exploreTags,
+                count: tags.length,
+                chips: tags.slice(0, 18).map(
+                  (item) => html`<yukilog-chip size="sm" count="${item.count}" data-pick-tag="${item.slug}">#${item.name}</yukilog-chip>`,
+                ),
+              })
             : ''}
 
           ${series.length
-            ? html`
-                <section class="explore-group">
-                  <h2 class="explore-title">${c.exploreSeries}</h2>
-                  <div class="explore-chips">
-                    ${series.map(
-                      (item) => html`
-                        <yukilog-chip size="sm" count="${item.count}" data-pick-series="${item.slug}">${item.name}</yukilog-chip>
-                      `,
-                    )}
-                  </div>
-                </section>
-              `
+            ? this.#renderExploreGroup({
+                icon: 'series',
+                heading: c.exploreSeries,
+                count: series.length,
+                chips: series.map(
+                  (item) => html`<yukilog-chip size="sm" count="${item.count}" data-pick-series="${item.slug}">${item.name}</yukilog-chip>`,
+                ),
+              })
             : ''}
         </div>
       `,
@@ -617,7 +617,7 @@ export class YukilogPageSearch extends YukilogElement {
     const totalHits = (r?.articles?.total || 0) + (r?.series?.total || 0) + (r?.dynamics?.total || 0);
 
     if (!r || totalHits === 0) {
-      renderInto(host, html`<p class="empty-state">${c.emptyResult}</p>`);
+      renderInto(host, html`<yukilog-empty text="${c.emptyResult}" variant="surface"></yukilog-empty>`);
       return;
     }
 
@@ -635,12 +635,11 @@ export class YukilogPageSearch extends YukilogElement {
         ${seriesHits.length
           ? html`
               <section class="section-block">
-                <div class="section-head">
-                  <h2 class="section-cap">${c.seriesHeading(r.series.total)}</h2>
+                <yukilog-section-head compact class="result-section-head" icon="series" heading="${c.seriesHeading(r.series.total)}">
                   ${this.#scope === 'all' && r.series.total > seriesHits.length
-                    ? html`<yukilog-button size="xs" tone="ghost" pill data-jump-scope="series">${c.viewAllScope(r.series.total)}</yukilog-button>`
+                    ? html`<yukilog-button slot="actions" size="xs" tone="ghost" pill data-jump-scope="series">${c.viewAllScope(r.series.total)}</yukilog-button>`
                     : ''}
-                </div>
+                </yukilog-section-head>
                 <div class="series-grid">
                   ${seriesHits.map(
                     (ser) => html`
@@ -657,7 +656,7 @@ export class YukilogPageSearch extends YukilogElement {
                           <h3 class="series-title">${highlightTermsHtml(ser.name, terms)}</h3>
                           ${ser.snippet ? html`<p class="series-desc">${highlightTermsHtml(ser.snippet, terms)}</p>` : ''}
                           <div class="series-meta">
-                            ${c.matchLabels[ser.matchSource] ? html`<span class="match-badge">${c.matchLabels[ser.matchSource]}</span>` : ''}
+                            ${c.matchLabels[ser.matchSource] ? html`<yukilog-badge size="xs" tone="primary">${c.matchLabels[ser.matchSource]}</yukilog-badge>` : ''}
                             <span>${ser.articleCount} ${PUBLIC_COPY.series.chapterUnit}</span>
                           </div>
                         </div>
@@ -672,21 +671,20 @@ export class YukilogPageSearch extends YukilogElement {
         ${articleHits.length
           ? html`
               <section class="section-block">
-                <div class="section-head">
-                  <h2 class="section-cap">${c.articlesHeading(r.articles.total)}</h2>
+                <yukilog-section-head compact class="result-section-head" icon="article" heading="${c.articlesHeading(r.articles.total)}">
                   ${this.#scope === 'all' && r.articles.total > articleHits.length
-                    ? html`<yukilog-button size="xs" tone="ghost" pill data-jump-scope="articles">${c.viewAllScope(r.articles.total)}</yukilog-button>`
+                    ? html`<yukilog-button slot="actions" size="xs" tone="ghost" pill data-jump-scope="articles">${c.viewAllScope(r.articles.total)}</yukilog-button>`
                     : ''}
-                </div>
+                </yukilog-section-head>
                 <div class="hit-list">
                   ${articleHits.map((art) => {
                     const badge = c.matchLabels[art.matchSource] || '';
                     return html`
                       <a class="hit-card" href="${this.#articleHref(art)}" data-spa>
                         <div class="hit-meta">
-                          ${badge ? html`<span class="match-badge ${art.matchSource === 'body' ? 'is-body' : ''}">${badge}</span>` : ''}
+                          ${badge ? html`<yukilog-badge size="xs" tone="${art.matchSource === 'body' ? 'secondary' : 'primary'}">${badge}</yukilog-badge>` : ''}
                           ${art.category ? html`<span class="meta-cat">${art.category.name}</span>` : ''}
-                          ${art.series ? html`<span class="meta-series">${art.series.name}</span>` : ''}
+                          ${art.series ? html`<yukilog-badge size="xs" tone="default">${art.series.name}</yukilog-badge>` : ''}
                           <time>${formatDotDate(art.publishedAt)}</time>
                           <span class="meta-stat">${art.views} ${PUBLIC_COPY.articles.viewsUnit} · ${art.likes} ${PUBLIC_COPY.articles.likesUnit}</span>
                         </div>
@@ -709,20 +707,19 @@ export class YukilogPageSearch extends YukilogElement {
         ${dynamicHits.length
           ? html`
               <section class="section-block">
-                <div class="section-head">
-                  <h2 class="section-cap">${c.dynamicsHeading(r.dynamics.total)}</h2>
+                <yukilog-section-head compact class="result-section-head" icon="dynamic" heading="${c.dynamicsHeading(r.dynamics.total)}">
                   ${this.#scope === 'all' && r.dynamics.total > dynamicHits.length
-                    ? html`<yukilog-button size="xs" tone="ghost" pill data-jump-scope="dynamics">${c.viewAllScope(r.dynamics.total)}</yukilog-button>`
+                    ? html`<yukilog-button slot="actions" size="xs" tone="ghost" pill data-jump-scope="dynamics">${c.viewAllScope(r.dynamics.total)}</yukilog-button>`
                     : ''}
-                </div>
+                </yukilog-section-head>
                 <div class="hit-list">
                   ${dynamicHits.map((dyn) => {
                     const badge = c.matchLabels[dyn.matchSource] || '';
                     return html`
                       <a class="hit-card" href="${this.#dynamicHref(dyn)}" data-spa>
                         <div class="hit-meta">
-                          ${badge ? html`<span class="match-badge ${dyn.matchSource === 'body' ? 'is-body' : ''}">${badge}</span>` : ''}
-                          ${dyn.mood ? html`<span class="meta-mood">${highlightTermsHtml(dyn.mood, terms)}</span>` : ''}
+                          ${badge ? html`<yukilog-badge size="xs" tone="${dyn.matchSource === 'body' ? 'secondary' : 'primary'}">${badge}</yukilog-badge>` : ''}
+                          ${dyn.mood ? html`<yukilog-badge size="xs" tone="secondary">${highlightTermsHtml(dyn.mood, terms)}</yukilog-badge>` : ''}
                           <time>${formatDotDate(dyn.createdAt)}</time>
                           <span class="meta-stat">${dyn.likes} ${PUBLIC_COPY.articles.likesUnit}</span>
                         </div>
@@ -774,7 +771,7 @@ export class YukilogPageSearch extends YukilogElement {
 
     return html`
       <main class="inner-page ${this.#revealed ? '' : 'is-staging'}">
-        <yukilog-page-head kicker="${c.kicker}" title="${c.title}" lead="${c.lead}" compact ${this.#revealed ? '' : 'staged'}>
+        <yukilog-page-head kicker="${c.kicker}" heading="${c.title}" lead="${c.lead}" compact ${this.#revealed ? '' : 'staged'}>
           <span slot="top-right" class="head-stat" id="head-stat"></span>
         </yukilog-page-head>
 
@@ -804,17 +801,15 @@ export class YukilogPageSearch extends YukilogElement {
             <yukilog-button type="submit" tone="ink" pill class="submit-btn">${COMMON_COPY.actions.search}</yukilog-button>
           </form>
 
-          <div class="control-bar">
+          <yukilog-filter-bar compact class="control-bar">
             <yukilog-segmented id="scope-seg" tone="ink" memory-key="search:scope" value="${this.#scope}"></yukilog-segmented>
-            <div class="right-controls">
-              <yukilog-segmented id="sort-seg" tone="ink" memory-key="search:sort" value="${this.#sort}"></yukilog-segmented>
-              <yukilog-button class="filter-toggle" tone="secondary" pill id="filter-toggle">
-                <yukilog-icon name="sliders" size="14"></yukilog-icon>
-                <span>${c.filterToggle}</span>
-                <span class="filter-badge is-hidden" id="filter-badge">0</span>
-              </yukilog-button>
-            </div>
-          </div>
+            <yukilog-segmented slot="end" id="sort-seg" tone="ink" memory-key="search:sort" value="${this.#sort}"></yukilog-segmented>
+            <yukilog-button slot="end" class="filter-toggle" tone="secondary" pill id="filter-toggle">
+              <yukilog-icon name="sliders" size="14"></yukilog-icon>
+              <span>${c.filterToggle}</span>
+              <yukilog-badge class="filter-badge is-hidden" id="filter-badge" size="xs" variant="solid" tone="primary">0</yukilog-badge>
+            </yukilog-button>
+          </yukilog-filter-bar>
 
           <div class="filter-drawer" id="filter-drawer">
             <div class="filter-panel">

@@ -5,8 +5,9 @@
  * - 持久化外壳架构：仅在 checking / login / shell 切换时重建外壳，store 更新与路由切换均走局部更新，绝不打断子页输入或状态。
  */
 
-import '../shared/components/index.js';
-import './components/index.js';
+import '../shared/ui/index.js';
+import '../shared/widgets/index.js';
+import './widgets/index.js';
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../shared/core/element.js';
 import { html, renderInto } from '../shared/core/html.js';
@@ -20,8 +21,8 @@ import {
 } from '../shared/core/nav-state.js';
 import { ADMIN_COPY } from '../shared/copy/admin.js';
 import { COMMON_COPY } from '../shared/copy/common.js';
-import { confirmModal } from '../shared/components/confirm-modal.js';
-import { toast } from '../shared/components/toast.js';
+import { confirmModal } from '../shared/ui/confirm-modal.js';
+import { toast } from '../shared/ui/toast.js';
 import { adminStore } from './state/store.js';
 import { cssUrl } from '../shared/core/format.js';
 

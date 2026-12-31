@@ -8,8 +8,8 @@ import { html, renderInto } from '../../../shared/core/html.js';
 import { animateStagger } from '../../../shared/core/motion.js';
 import { ADMIN_COPY } from '../../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../../shared/copy/common.js';
-import { toast } from '../../../shared/components/toast.js';
-import { openImageViewer } from '../../../shared/components/image-viewer.js';
+import { toast } from '../../../shared/ui/toast.js';
+import { openImageViewer } from '../../../shared/ui/image-viewer.js';
 import { adminApi } from '../../api/client.js';
 import { adminStore } from '../../state/store.js';
 import {

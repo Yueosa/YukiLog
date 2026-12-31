@@ -105,53 +105,16 @@
   color: var(--yk-color-ink-muted);
 }
 
-/* ===== 顶部 4 列核心指标晶卡 ===== */
+/* ===== 顶部 4 列核心指标晶卡（L1 <yukilog-stat-card> + <yukilog-kv-row>） ===== */
 .kpi-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--yk-space-3);
 }
 
-.kpi-body {
-  display: flex;
-  flex-direction: column;
-  gap: var(--yk-space-2);
-  height: 100%;
-}
-
-.kpi-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--yk-space-2);
-}
-
-.kpi-title-wrap {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--yk-space-2);
-  min-width: 0;
-}
-
-.kpi-label {
-  font-size: var(--yk-text-sm);
-  font-weight: 600;
-  color: var(--yk-color-ink-muted);
-  white-space: nowrap;
-}
-
-.kpi-value {
-  font-family: var(--yk-font-mono);
-  font-size: var(--yk-text-xl);
-  font-weight: 700;
-  color: var(--yk-color-ink);
-  line-height: var(--yk-leading-tight);
-  letter-spacing: -0.02em;
-}
-
 .meter-track {
   width: 100%;
-  height: 5px;
+  height: var(--yk-space-1-5);
   border-radius: var(--yk-radius-pill);
   background: var(--yk-color-surface-muted);
   overflow: hidden;
@@ -185,43 +148,11 @@
   background: var(--yk-color-danger);
 }
 
-.kpi-sub {
-  font-family: var(--yk-font-mono);
-  font-size: var(--yk-text-xs);
-  color: var(--yk-color-ink-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.kpi-kv-list {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--yk-space-1) var(--yk-space-2);
-  margin-top: auto;
-  padding-top: var(--yk-space-2);
-  border-top: 1px dashed var(--yk-color-border);
-  font-size: var(--yk-text-xs);
-}
-
-.kpi-kv {
+.kpi-kv-stack {
   display: flex;
   flex-direction: column;
   gap: var(--yk-space-0-5);
   min-width: 0;
-}
-
-.kpi-kv span:first-child {
-  color: var(--yk-color-ink-faint);
-}
-
-.kpi-kv strong {
-  font-family: var(--yk-font-mono);
-  font-size: var(--yk-text-xs);
-  color: var(--yk-color-ink);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* ===== 下半区 62 : 38 Bento 主舞台（左右自然齐平，零人工拉伸空洞） ===== */
@@ -244,32 +175,8 @@
 }
 
 /* ===== 近 15 分钟流量与安全哨兵（极简竖线分割条，无嵌套灰框） ===== */
-.traffic-head-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--yk-space-2);
+.traffic-head {
   margin-bottom: var(--yk-space-2);
-}
-
-.traffic-title-wrap {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--yk-space-2);
-}
-
-.traffic-title {
-  margin: 0;
-  font-family: var(--yk-font-serif);
-  font-size: var(--yk-text-md);
-  font-weight: 700;
-  color: var(--yk-color-ink);
-}
-
-.traffic-sub {
-  font-size: var(--yk-text-xs);
-  color: var(--yk-color-ink-faint);
 }
 
 .traffic-strip {

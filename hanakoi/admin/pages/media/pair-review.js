@@ -8,7 +8,7 @@ import { html, renderInto } from '../../../shared/core/html.js';
 import { formatBytes } from '../../../shared/core/format.js';
 import { ADMIN_COPY } from '../../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../../shared/copy/common.js';
-import { openImageViewer } from '../../../shared/components/image-viewer.js';
+import { openImageViewer } from '../../../shared/ui/image-viewer.js';
 import { adminApi } from '../../api/client.js';
 import { adminStore } from '../../state/store.js';
 import { describeMediaRefs } from '../../state/media-usage.js';

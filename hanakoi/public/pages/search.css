@@ -3,7 +3,7 @@
 }
 
 .inner-page {
-  width: min(clamp(860px, 78vw, 1140px), calc(100% - 48px));
+  width: min(clamp(860px, 78vw, 1140px), calc(100% - var(--yk-space-12)));
   min-height: 100dvh;
   margin: 0 auto;
   padding: calc(var(--yk-space-16) + var(--yk-space-8)) 0 calc(var(--yk-space-16) + var(--yk-space-6));
@@ -86,53 +86,16 @@
   flex: none;
 }
 
-/* ===== 控制带（复用 <yukilog-segmented tone="ink">，零重复胶囊样板） ===== */
-.control-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--yk-space-3);
-  flex-wrap: wrap;
-}
-
-.right-controls {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--yk-space-2);
-  flex-wrap: wrap;
-}
-
-.filter-toggle.is-open .filter-badge {
-  background: var(--yk-color-white);
-  color: var(--yk-color-primary-strong);
-}
-
-.filter-badge {
-  display: inline-grid;
-  min-width: 17px;
-  height: 17px;
-  padding: 0 var(--yk-space-1-5);
-  place-items: center;
-  border-radius: var(--yk-radius-pill);
-  background: var(--yk-color-primary-strong);
-  color: var(--yk-color-white);
-  font-family: var(--yk-font-mono);
-  font-size: var(--yk-text-2xs);
-  font-weight: 700;
-}
-
-.filter-badge.is-hidden {
-  display: none;
-}
-
 /* ===== 折叠式高级筛选抽屉（展开后放开 overflow，避免 <yukilog-select> 下拉菜单被裁切） ===== */
 .filter-drawer {
+  position: relative;
+  z-index: calc(var(--yk-z-base) + 6);
   display: none;
 }
 
 .filter-drawer.is-open {
   display: block;
-  animation: drawer-in var(--yk-dur-normal) var(--yk-ease-wave) both;
+  animation: drawer-in var(--yk-dur-normal) var(--yk-ease-wave) backwards;
 }
 
 @keyframes drawer-in {
@@ -304,20 +267,11 @@
 .explore-group {
   display: flex;
   flex-direction: column;
-  gap: var(--yk-space-2-5);
+  gap: var(--yk-space-3);
   padding: var(--yk-space-4) var(--yk-space-5);
   border: 1px solid var(--yk-color-border);
   border-radius: var(--yk-radius-card);
   background: var(--yk-color-surface);
-}
-
-.explore-title {
-  margin: 0;
-  font-family: var(--yk-font-mono);
-  font-size: var(--yk-text-xs);
-  letter-spacing: 0.14em;
-  color: var(--yk-color-ink-faint);
-  text-transform: uppercase;
 }
 
 .explore-chips {
@@ -335,21 +289,8 @@
   margin-top: var(--yk-space-8);
 }
 
-.section-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--yk-space-3);
+.result-section-head {
   margin-bottom: var(--yk-space-3);
-}
-
-.section-cap {
-  margin: 0;
-  font-family: var(--yk-font-mono);
-  font-size: var(--yk-text-xs);
-  font-weight: 600;
-  letter-spacing: 0.14em;
-  color: var(--yk-color-ink-faint);
 }
 
 /* 系列横向卡 */
@@ -454,40 +395,8 @@
   color: var(--yk-color-ink-faint);
 }
 
-.match-badge {
-  padding: var(--yk-space-0-5) var(--yk-space-2);
-  border-radius: var(--yk-radius-pill);
-  background: var(--yk-color-primary-soft);
-  color: var(--yk-color-primary-strong);
-  font-size: var(--yk-text-xs);
-  font-weight: 600;
-}
-
-.match-badge.is-body {
-  background: var(--yk-color-secondary-soft);
-  color: var(--yk-color-secondary-strong);
-}
-
 .meta-cat {
   color: var(--yk-color-primary-strong);
-  font-weight: 600;
-}
-
-.meta-series {
-  padding: var(--yk-space-px) var(--yk-space-2);
-  border-radius: var(--yk-radius-pill);
-  border: 1px solid var(--yk-color-border);
-  background: var(--yk-color-surface-subtle);
-  color: var(--yk-color-ink-muted);
-  font-size: var(--yk-text-xs);
-}
-
-.meta-mood {
-  padding: var(--yk-space-px) var(--yk-space-2);
-  border-radius: var(--yk-radius-pill);
-  background: var(--yk-color-secondary-soft);
-  color: var(--yk-color-secondary-strong);
-  font-size: var(--yk-text-xs);
   font-weight: 600;
 }
 
@@ -555,15 +464,6 @@ mark.hit {
   background: color-mix(in srgb, var(--yk-color-secondary) 28%, var(--yk-color-highlight));
   color: var(--yk-color-ink);
   font-weight: 600;
-}
-
-.empty-state {
-  margin: var(--yk-space-12) auto 0;
-  max-width: 420px;
-  text-align: center;
-  color: var(--yk-color-ink-faint);
-  font-size: var(--yk-text-sm);
-  line-height: 1.7;
 }
 
 .pager-host {

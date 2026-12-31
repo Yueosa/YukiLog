@@ -12,13 +12,17 @@ import { html, renderInto } from '../../shared/core/html.js';
 import { formatDate } from '../../shared/core/format.js';
 import { animateStagger } from '../../shared/core/motion.js';
 import { navigateHash } from '../../shared/core/router.js';
-import { confirmModal } from '../../shared/components/confirm-modal.js';
+import { confirmModal } from '../../shared/ui/confirm-modal.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
 import { adminApi } from '../api/client.js';
-import { observePageFit } from '../components/page-fit.js';
+import { observePageFit } from '../widgets/page-fit.js';
 import { readHashParams, writeHashParams } from '../state/hash-query.js';
 import { adminStore } from '../state/store.js';
+import {
+  createNotificationSettingsController,
+  renderNotificationSettingsPane,
+} from './notifications/settings-tab.js';
 
 const KIND_META = Object.freeze({
   comment: { icon: 'comment', tone: 'sky', labelKey: 'kindComment' },
@@ -42,19 +46,6 @@ const sheet = await loadStyleSheet(new URL('./notifications.css', import.meta.ur
 function parsePageParam(raw) {
   const n = Number.parseInt(raw || '', 10);
   return Number.isFinite(n) && n >= 1 ? n : 1;
-}
-
-function snapshotSettings(s) {
-  if (!s) return '';
-  return JSON.stringify({
-    notification_email: String(s.notification_email || '').trim(),
-    email_notifications_enabled: Boolean(s.email_notifications_enabled),
-    notify_on_comments: Boolean(s.notify_on_comments),
-    notify_on_friend_links: Boolean(s.notify_on_friend_links),
-    notify_on_likes: Boolean(s.notify_on_likes),
-    notify_on_system_alerts: s.notify_on_system_alerts !== false,
-    notification_frequency: s.notification_frequency || 'immediate',
-  });
 }
 
 function resolveTarget(item) {
@@ -141,14 +132,14 @@ export class YukilogAdminNotifications extends YukilogElement {
   #pinnedPage = 0;
   #totalPages = 1;
   #expandedIds = new Set();
-  #settingsDraft = null;
-  #savedSettingsSnapshot = '';
-  #savingSettings = false;
   #resizeObserver = null;
+  #settingsCtrl = createNotificationSettingsController({
+    root: this,
+    onDirtyChange: () => this.#notifyDirty(),
+  });
 
   hasUnsavedChanges() {
-    if (!this.#settingsDraft || !this.#savedSettingsSnapshot) return false;
-    return snapshotSettings(this.#settingsDraft) !== this.#savedSettingsSnapshot;
+    return this.#settingsCtrl.hasUnsavedChanges();
   }
 
   #notifyDirty() {
@@ -209,11 +200,7 @@ export class YukilogAdminNotifications extends YukilogElement {
 
   onConnect() {
     this.#applyParams(readHashParams(), { pinPage: true });
-
-    if (adminStore.notificationSettings) {
-      this.#settingsDraft = structuredClone(adminStore.notificationSettings);
-      this.#savedSettingsSnapshot = snapshotSettings(this.#settingsDraft);
-    }
+    this.#settingsCtrl.syncFromStore(false);
 
     adminStore.addEventListener(
       'change',
@@ -224,17 +211,13 @@ export class YukilogAdminNotifications extends YukilogElement {
           const scopes = event?.detail?.scopes || [];
           if (!scopes.includes('notifications')) return;
         }
-        if (adminStore.notificationSettings && (!this.#settingsDraft || !this.hasUnsavedChanges())) {
-          this.#settingsDraft = structuredClone(adminStore.notificationSettings);
-          this.#savedSettingsSnapshot = snapshotSettings(this.#settingsDraft);
-          if (this.#mounted) this.#syncSettingsForm();
-        }
+        this.#settingsCtrl.syncFromStore(this.#mounted);
         if (!this.#mounted) {
           this.requestRender();
           return;
         }
         if (kind === 'notification-settings') {
-          this.#syncSettingsHeader();
+          this.#settingsCtrl.syncHeader();
           return;
         }
         if (kind === 'notification-patch') {
@@ -253,7 +236,7 @@ export class YukilogAdminNotifications extends YukilogElement {
       (e) => {
         if (this.#tab === 'settings' && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
           e.preventDefault();
-          void this.#saveSettings();
+          void this.#settingsCtrl.save();
           return;
         }
         if (this.#tab !== 'inbox') return;
@@ -734,102 +717,6 @@ export class YukilogAdminNotifications extends YukilogElement {
     }
   }
 
-  // ===== 邮件提醒设置页签 =====
-
-  #syncSettingsHeader() {
-    const s = this.#settingsDraft;
-    if (!s) return;
-    const c = ADMIN_COPY.notifications;
-    const globalOff = s.mail_enabled === false;
-    const enabled = Boolean(s.email_notifications_enabled);
-    const tone = globalOff ? 'warn' : enabled ? 'success' : 'default';
-    const label = globalOff ? c.emailEnabledGlobalOff : enabled ? c.emailEnabledOn : c.emailEnabledOff;
-
-    const topBadge = this.$('#mail-state-badge');
-    const topText = this.$('#mail-state-text');
-    if (topBadge) {
-      topBadge.setAttribute('tone', tone);
-      topBadge.setAttribute('data-tip', globalOff ? c.emailGlobalOffTip : c.tabSettings);
-    }
-    if (topText) topText.textContent = label;
-
-    const panelBadge = this.$('#mail-panel-badge');
-    if (panelBadge) {
-      panelBadge.setAttribute('tone', tone);
-      panelBadge.textContent = label;
-    }
-
-    this.$('#mail-global-off-banner')?.classList.toggle('is-hidden', !globalOff);
-    this.$('#mail-fields')?.classList.toggle('is-dimmed', !enabled);
-  }
-
-  #syncSettingsForm() {
-    const s = this.#settingsDraft;
-    const c = ADMIN_COPY.notifications;
-    if (!s) return;
-
-    const emailEl = this.$('[data-sf="email"]');
-    if (emailEl) emailEl.value = s.notification_email || '';
-
-    const enabledEl = this.$('[data-sf="enabled"]');
-    if (enabledEl) {
-      if (s.email_notifications_enabled) enabledEl.setAttribute('checked', '');
-      else enabledEl.removeAttribute('checked');
-    }
-
-    const freqSel = this.$('[data-sf="frequency"]');
-    if (freqSel) {
-      freqSel.options = [
-        { value: 'immediate', label: c.freqImmediate },
-        { value: 'hourly', label: c.freqHourly },
-        { value: 'daily', label: c.freqDaily },
-      ];
-      freqSel.value = s.notification_frequency || 'immediate';
-    }
-
-    const syncCheck = (selector, checked) => {
-      const el = this.$(selector);
-      if (!el) return;
-      if (checked) el.setAttribute('checked', '');
-      else el.removeAttribute('checked');
-    };
-    syncCheck('[data-sf="comments"]', s.notify_on_comments);
-    syncCheck('[data-sf="friends"]', s.notify_on_friend_links);
-    syncCheck('[data-sf="likes"]', s.notify_on_likes);
-    syncCheck('[data-sf="systemAlerts"]', s.notify_on_system_alerts !== false);
-
-    this.#syncSettingsHeader();
-  }
-
-  async #saveSettings() {
-    if (this.#savingSettings || !this.#settingsDraft) return;
-    const btn = this.$('#btn-save-settings');
-    this.#savingSettings = true;
-    btn?.setAttribute('loading', '');
-    try {
-      await adminStore.runQuiet(async () => {
-        const payload = {
-          notification_email: this.#settingsDraft.notification_email || null,
-          email_notifications_enabled: Boolean(this.#settingsDraft.email_notifications_enabled),
-          notify_on_comments: Boolean(this.#settingsDraft.notify_on_comments),
-          notify_on_friend_links: Boolean(this.#settingsDraft.notify_on_friend_links),
-          notify_on_likes: Boolean(this.#settingsDraft.notify_on_likes),
-          notify_on_system_alerts: this.#settingsDraft.notify_on_system_alerts !== false,
-          notification_frequency: this.#settingsDraft.notification_frequency || 'immediate',
-        };
-        const updated = await adminApi.putNotificationSettings(payload);
-        this.#settingsDraft = structuredClone(updated);
-        this.#savedSettingsSnapshot = snapshotSettings(this.#settingsDraft);
-        adminStore.setNotificationSettings(updated);
-        this.#syncSettingsForm();
-        this.#notifyDirty();
-      }, COMMON_COPY.status.saved);
-    } finally {
-      this.#savingSettings = false;
-      btn?.removeAttribute('loading');
-    }
-  }
-
   template() {
     if (this.#mounted) return null;
     this.#mounted = true;
@@ -890,66 +777,7 @@ export class YukilogAdminNotifications extends YukilogElement {
         <footer class="showcase-foot" id="noti-foot-host"></footer>
       </section>
 
-      <!-- Tab 2：邮件提醒设置面板（独立顶层页签，随时直达） -->
-      <section class="settings-pane ${this.#tab === 'settings' ? '' : 'is-hidden'}" id="settings-pane">
-        <div class="mail-panel">
-          <header class="mail-head">
-            <div class="mail-title-wrap">
-              <span class="mail-icon" aria-hidden="true">
-                <yukilog-icon name="mail" size="17"></yukilog-icon>
-              </span>
-              <h2>${c.tabSettings}</h2>
-            </div>
-            <yukilog-badge id="mail-panel-badge" tone="default" size="sm">${c.emailEnabledOff}</yukilog-badge>
-          </header>
-
-          <div class="mail-body">
-            <div class="mail-global-banner is-hidden" id="mail-global-off-banner" role="status">
-              <span class="mail-global-banner-icon" aria-hidden="true">
-                <yukilog-icon name="bolt" size="15"></yukilog-icon>
-              </span>
-              <p class="mail-global-banner-text">${c.emailGlobalOffBanner}</p>
-              <yukilog-button id="btn-go-mail-center" size="xs" tone="secondary" pill>
-                <span>${c.emailGlobalOffLink}</span>
-                <yukilog-icon name="arrow-up-right" size="12"></yukilog-icon>
-              </yukilog-button>
-            </div>
-
-            <div class="mail-master-row">
-              <yukilog-toggle label="${c.fieldEnabled}" data-sf="enabled"></yukilog-toggle>
-            </div>
-
-            <div class="mail-fields" id="mail-fields">
-              <div class="mail-fields-grid">
-                <yukilog-input
-                  label="${c.fieldEmail}"
-                  type="email"
-                  placeholder="${c.fieldEmailPlaceholder}"
-                  data-sf="email"
-                ></yukilog-input>
-
-                <yukilog-select label="${c.fieldFrequency}" data-sf="frequency"></yukilog-select>
-              </div>
-
-              <div class="trigger-group">
-                <span class="trigger-label">${c.fieldTriggers}</span>
-                <div class="trigger-list">
-                  <yukilog-checkbox label="${c.fieldOnComments}" data-sf="comments"></yukilog-checkbox>
-                  <yukilog-checkbox label="${c.fieldOnFriends}" data-sf="friends"></yukilog-checkbox>
-                  <yukilog-checkbox label="${c.fieldOnLikes}" data-sf="likes"></yukilog-checkbox>
-                  <yukilog-checkbox label="${c.fieldOnSystemAlerts}" data-sf="systemAlerts"></yukilog-checkbox>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <footer class="mail-foot">
-            <yukilog-button id="btn-save-settings" tone="ink" pill>
-              ${c.saveSettings}
-            </yukilog-button>
-          </footer>
-        </div>
-      </section>
+      ${renderNotificationSettingsPane(this.#tab === 'settings')}
     `;
   }
 
@@ -1000,7 +828,7 @@ export class YukilogAdminNotifications extends YukilogElement {
       });
     }
     this.#renderList(0, true);
-    this.#syncSettingsForm();
+    this.#settingsCtrl.syncForm();
 
     if (listHost && typeof ResizeObserver === 'function') {
       this.#resizeObserver?.disconnect();
@@ -1086,80 +914,7 @@ export class YukilogAdminNotifications extends YukilogElement {
       { signal: this.signal },
     );
 
-    // 邮件提醒设置表单绑定
-    this.$('[data-sf="enabled"]')?.addEventListener(
-      'change',
-      (e) => {
-        if (!this.#settingsDraft) return;
-        this.#settingsDraft.email_notifications_enabled = Boolean(e.detail?.checked);
-        this.#syncSettingsHeader();
-        this.#notifyDirty();
-      },
-      { signal: this.signal },
-    );
-
-    this.$('[data-sf="email"]')?.addEventListener(
-      'input',
-      (e) => {
-        if (!this.#settingsDraft) return;
-        this.#settingsDraft.notification_email = (e.detail?.value || '').trim() || null;
-        this.#notifyDirty();
-      },
-      { signal: this.signal },
-    );
-
-    this.$('[data-sf="frequency"]')?.addEventListener(
-      'change',
-      (e) => {
-        if (!this.#settingsDraft) return;
-        this.#settingsDraft.notification_frequency = e.detail?.value || 'immediate';
-        this.#notifyDirty();
-      },
-      { signal: this.signal },
-    );
-
-    this.$('[data-sf="comments"]')?.addEventListener(
-      'change',
-      (e) => {
-        if (!this.#settingsDraft) return;
-        this.#settingsDraft.notify_on_comments = Boolean(e.detail?.checked);
-        this.#notifyDirty();
-      },
-      { signal: this.signal },
-    );
-
-    this.$('[data-sf="friends"]')?.addEventListener(
-      'change',
-      (e) => {
-        if (!this.#settingsDraft) return;
-        this.#settingsDraft.notify_on_friend_links = Boolean(e.detail?.checked);
-        this.#notifyDirty();
-      },
-      { signal: this.signal },
-    );
-
-    this.$('[data-sf="likes"]')?.addEventListener(
-      'change',
-      (e) => {
-        if (!this.#settingsDraft) return;
-        this.#settingsDraft.notify_on_likes = Boolean(e.detail?.checked);
-        this.#notifyDirty();
-      },
-      { signal: this.signal },
-    );
-
-    this.$('[data-sf="systemAlerts"]')?.addEventListener(
-      'change',
-      (e) => {
-        if (!this.#settingsDraft) return;
-        this.#settingsDraft.notify_on_system_alerts = Boolean(e.detail?.checked);
-        this.#notifyDirty();
-      },
-      { signal: this.signal },
-    );
-
-    this.$('#btn-save-settings')?.addEventListener('click', () => void this.#saveSettings(), { signal: this.signal });
-    this.$('#btn-go-mail-center')?.addEventListener('click', () => navigateHash('#/mail'), { signal: this.signal });
+    this.#settingsCtrl.bind(this.signal);
   }
 }
 

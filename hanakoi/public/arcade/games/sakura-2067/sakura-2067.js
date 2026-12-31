@@ -6,7 +6,7 @@
  * - 零 AI 描述性废话，工坊弹窗挂载在 `.stage-wrap` 外层彻底解决裁剪溢出，底部输出栏自适应永不截断。
  */
 
-import { toast } from '../../../../shared/components/toast.js';
+import { toast } from '../../../../shared/ui/toast.js';
 import { YukilogElement, defineElement, loadStyleSheet } from '../../../../shared/core/element.js';
 import { html, renderInto } from '../../../../shared/core/html.js';
 import { ARCADE_2067_COPY } from '../../copy/arcade-2067.js';
