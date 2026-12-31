@@ -20,7 +20,7 @@ import {
 } from '../../saves.js';
 import { SynthAudio2099 } from './audio.js';
 import { computeBuildStats, findCard2099, findRelic2099 } from './cards.js';
-import { Sakura2099Engine } from './engine.js';
+import { Sakura2099Engine, WORLD_H, WORLD_W } from './engine.js';
 import { WEAPONS_2099, findWeapon2099 } from './weapons.js';
 
 const arcadeDarkSheet = await loadStyleSheet(new URL('../../../../shared/tokens/game.css', import.meta.url));
@@ -185,9 +185,9 @@ export class YukilogGame2099 extends YukilogElement {
   }
 
   #syncCanvasSize() {
-    const wrap = this.$('#arena-canvas-wrap');
-    if (!wrap || !this.#engine) return;
-    const rect = wrap.getBoundingClientRect();
+    const canvas = this.$('#arena-canvas');
+    if (!canvas || !this.#engine) return;
+    const rect = canvas.getBoundingClientRect();
     if (rect.width > 0 && rect.height > 0) {
       this.#engine.resize(rect.width, rect.height);
     }
@@ -223,6 +223,12 @@ export class YukilogGame2099 extends YukilogElement {
       return;
     }
 
+    if ((event.code === 'Space' || event.key === ' ') && this.#engine?.phase === 'playing') {
+      event.preventDefault();
+      this.#engine.triggerOverdrive();
+      return;
+    }
+
     const draft = this.#engine?.draft;
     if (this.#engine?.phase === 'draft' && draft) {
       if (event.key === '1' || event.key === '2' || event.key === '3') {
@@ -255,21 +261,38 @@ export class YukilogGame2099 extends YukilogElement {
     }
     if (shieldVal) shieldVal.textContent = `${snap.shield} / ${snap.maxShield}`;
 
+    const odBtn = this.$('#btn-overdrive');
     const odBar = this.$('#meter-od-fill');
     const odVal = this.$('#meter-od-val');
     const odLabel = this.$('#meter-od-label');
+    const odReady = Boolean(snap.overdriveReady && !snap.overdriveActive);
+    if (odBtn) {
+      odBtn.classList.toggle('is-ready', odReady);
+      if (odReady) {
+        odBtn.setAttribute('data-tip', c.overdriveReadyTip);
+      } else {
+        odBtn.removeAttribute('data-tip');
+      }
+    }
     if (odBar) {
       odBar.style.width = `${Math.max(0, Math.min(100, snap.overdrivePct))}%`;
-      odBar.classList.toggle('is-active', snap.overdriveActive);
+      odBar.classList.toggle('is-active', Boolean(snap.overdriveActive));
+      odBar.classList.toggle('is-ready', odReady);
     }
     this.$('#arena-canvas-wrap')?.classList.toggle('is-overdrive', Boolean(snap.overdriveActive));
     if (odLabel) {
-      odLabel.textContent = snap.overdriveActive ? c.overdriveActiveLabel : c.overdriveLabel;
+      odLabel.textContent = snap.overdriveActive
+        ? c.overdriveActiveLabel
+        : odReady
+          ? c.overdriveReadyLabel
+          : c.overdriveLabel;
     }
     if (odVal) {
       odVal.textContent = snap.overdriveActive
         ? `${snap.overdriveLeft.toFixed(1)}s`
-        : `${snap.overdrivePct}%`;
+        : odReady
+          ? c.overdriveReadyAction
+          : `${snap.overdrivePct}%`;
     }
 
     if (snap.speedMult !== this.#renderedSpeedMult) {
@@ -277,7 +300,8 @@ export class YukilogGame2099 extends YukilogElement {
       const speedBtn = this.$('#btn-speed');
       if (speedBtn) {
         speedBtn.textContent = c.speedLabel(snap.speedMult);
-        speedBtn.setAttribute('tone', snap.speedMult >= 2 ? 'primary' : 'secondary');
+        const tone = snap.speedMult >= 3 ? 'warn' : snap.speedMult >= 2 ? 'primary' : 'secondary';
+        speedBtn.setAttribute('tone', tone);
       }
     }
 
@@ -671,9 +695,11 @@ export class YukilogGame2099 extends YukilogElement {
     return html`
       <div class="stage-split arcade-dark-scope">
         <section class="arena-pane">
-          <div class="arena-canvas-wrap" id="arena-canvas-wrap">
-            <canvas class="arena-canvas" id="arena-canvas"></canvas>
-            <p class="arena-hint">${c.focusHint}</p>
+          <div class="arena-stage" id="arena-stage">
+            <div class="arena-canvas-wrap" id="arena-canvas-wrap">
+              <canvas class="arena-canvas" id="arena-canvas"></canvas>
+              <p class="arena-hint">${c.focusHint}</p>
+            </div>
 
             <div class="weapon-select-overlay" id="weapon-select-overlay">
               <div class="select-panel">
@@ -758,7 +784,12 @@ export class YukilogGame2099 extends YukilogElement {
               </div>
             </div>
 
-            <div class="meter-block">
+            <button
+              type="button"
+              class="meter-block meter-od-btn"
+              id="btn-overdrive"
+              data-tip-pos="left"
+            >
               <div class="meter-head">
                 <span class="meter-label" id="meter-od-label">${c.overdriveLabel}</span>
                 <span class="meter-val" id="meter-od-val">0%</span>
@@ -766,7 +797,7 @@ export class YukilogGame2099 extends YukilogElement {
               <div class="meter-track">
                 <div class="meter-fill is-overdrive" id="meter-od-fill"></div>
               </div>
-            </div>
+            </button>
           </section>
 
           <section class="rail-section">
@@ -818,7 +849,7 @@ export class YukilogGame2099 extends YukilogElement {
     this.#syncAudioButton();
 
     const canvas = this.$('#arena-canvas');
-    const wrap = this.$('#arena-canvas-wrap');
+    const stage = this.$('#arena-stage');
     if (canvas) {
       this.#engine = new Sakura2099Engine({
         canvas,
@@ -842,7 +873,10 @@ export class YukilogGame2099 extends YukilogElement {
 
       const toLocal = (event) => {
         const rect = canvas.getBoundingClientRect();
-        return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+        return {
+          x: (event.clientX - rect.left) * (WORLD_W / Math.max(1, rect.width)),
+          y: (event.clientY - rect.top) * (WORLD_H / Math.max(1, rect.height)),
+        };
       };
       canvas.addEventListener(
         'pointerdown',
@@ -867,9 +901,10 @@ export class YukilogGame2099 extends YukilogElement {
       canvas.addEventListener('pointercancel', release, opts);
     }
 
-    if (wrap && typeof ResizeObserver === 'function') {
+    if (typeof ResizeObserver === 'function') {
       this.#resizeObserver = new ResizeObserver(() => this.#syncCanvasSize());
-      this.#resizeObserver.observe(wrap);
+      if (canvas) this.#resizeObserver.observe(canvas);
+      if (stage) this.#resizeObserver.observe(stage);
     }
     requestAnimationFrame(() => this.#syncCanvasSize());
 
@@ -880,11 +915,14 @@ export class YukilogGame2099 extends YukilogElement {
     this.$('#btn-speed')?.addEventListener(
       'click',
       () => {
-        const next = (this.#engine?.speedMult || 1) >= 2 ? 1 : 2;
+        const cur = this.#engine?.speedMult || 1;
+        const next = cur === 1 ? 2 : cur === 2 ? 3 : 1;
         this.#engine?.setSpeedMult(next);
       },
       opts,
     );
+
+    this.$('#btn-overdrive')?.addEventListener('click', () => this.#engine?.triggerOverdrive(), opts);
 
     this.$('#btn-audio')?.addEventListener('click', () => this.#toggleMute(), opts);
 

@@ -25,7 +25,7 @@ export const ARCADE_2099_COPY = Object.freeze({
 
   railControlsAria: '战斗控制',
   speedLabel: (x) => `${x}×`,
-  speedTip: '切换倍速（1× / 2×）',
+  speedTip: '切换倍速（1× / 2× / 3×）',
   audioOnTip: '静音（快捷键 M）',
   audioOffTip: '开启音效（快捷键 M）',
   targetAria: '目标优先',
@@ -36,8 +36,11 @@ export const ARCADE_2099_COPY = Object.freeze({
   ]),
   shieldLabel: '防线护盾',
   overdriveLabel: '过载充能',
+  overdriveReadyLabel: '过载就绪 [Space]',
+  overdriveReadyAction: '释放',
+  overdriveReadyTip: '按 Space 或点击此处立即释放过载',
   overdriveActiveLabel: '过载中',
-  focusHint: '自动瞄准 · 点流星 ✦ 拿补给 · 按住战场手动集火',
+  focusHint: '自动瞄准 · 按住战场 +25% 集火 · 满能按 Space 过载',
 
   statLabels: Object.freeze({
     damage: '单发伤害',
@@ -68,6 +71,8 @@ export const ARCADE_2099_COPY = Object.freeze({
   floaterShield: (n) => `+${n} 护盾`,
   floaterOverdriveTime: '+2.0s 过载',
   floaterOverdrivePct: '+35% 过载',
+  floaterUnstoppable: '霸体',
+  floaterFocusTag: '+25%',
   bossRageTag: ' [狂暴]',
   bossHudLabel: (name, rage) => `BOSS · ${name}${rage}`,
 
@@ -89,6 +94,9 @@ export const ARCADE_2099_COPY = Object.freeze({
   }),
 
   waveBanner: (wave) => `第 ${wave} 波`,
+  waveBannerSniper: (wave) => `第 ${wave} 波 · 星轨狙击艇出现（按住集火优先击落）`,
+  waveBannerCharger: (wave) => `第 ${wave} 波 · 突袭冲锋机出现（冲锋期间免疫击退）`,
+  waveBannerShielder: (wave) => `第 ${wave} 波 · 护盾支援机出现（先击破切断减伤）`,
   bossBanner: (wave, name) => `第 ${wave} 波 · BOSS「${name}」`,
   bossPhase2Banner: (name) => `「${name}」进入二阶段！`,
   eventBanners: Object.freeze({
@@ -215,9 +223,9 @@ export const ARCADE_2099_COPY = Object.freeze({
     laser_beam: Object.freeze({ name: '双束聚焦', desc: '额外开启 +1 条主激光同时锁定其他目标。' }),
 
     wave_aftershock: Object.freeze({ name: '二次余波', desc: '每次发射冲击波 0.22 秒后追加一道余波。' }),
-    wave_domino: Object.freeze({ name: '撞击增伤', desc: '击退力度 +36%，怪撞怪伤害 +90%（对 Boss 附带震伤）。' }),
-    wave_vortex: Object.freeze({ name: '引力涡旋', desc: '波峰处生成聚怪涡旋并持续造成伤害。' }),
-    wave_wide: Object.freeze({ name: '扇面扩大', desc: '冲击波角度 +22° 且射程更远。' }),
+    wave_domino: Object.freeze({ name: '撞击增伤', desc: '击退力度 +22%，怪撞怪伤害 +85%（对 Boss 附带震伤）。' }),
+    wave_vortex: Object.freeze({ name: '引力涡旋', desc: '波峰处生成聚怪涡旋并持续造成高额范围伤害。' }),
+    wave_wide: Object.freeze({ name: '扇面扩大', desc: '冲击波角度 +16° 且射程更远。' }),
 
     fire_cluster: Object.freeze({ name: '分裂小火球', desc: '火球炸开后四散 +3 颗小火球再次引爆。' }),
     fire_scorch: Object.freeze({ name: '焦土强化', desc: '燃烧区半径 +32%、持续 +2 秒、秒伤 +45%。' }),
@@ -242,7 +250,7 @@ export const ARCADE_2099_COPY = Object.freeze({
     }),
     sub_wave: Object.freeze({
       name: '自动护卫波',
-      desc: '每 2.3 秒自动向外推一圈全防线击退波（可叠级）。',
+      desc: '每 2.8 秒自动向外推一圈全防线冲击波（可叠级）。',
     }),
     sub_arc: Object.freeze({
       name: '雷电副塔',

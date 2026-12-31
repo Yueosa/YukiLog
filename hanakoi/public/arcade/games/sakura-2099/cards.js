@@ -280,20 +280,20 @@ export function computeBuildStats(weaponId, cardCounts, ownedRelics) {
 
     // 激光
     prismForks: (weapon.base.prismForks || 0) + count('laser_prism') * 2 + awakenLv,
-    maxHeat: Number(((weapon.base.maxHeat || 2.3) + count('laser_heat') * 0.7 + awakenLv * 0.5).toFixed(2)),
+    maxHeat: Number(((weapon.base.maxHeat || 2.4) + count('laser_heat') * 0.7 + awakenLv * 0.5).toFixed(2)),
     laserDetonateLv: count('laser_detonate'),
 
-    // 冲击波
-    knockback: Math.round((weapon.base.knockback || 86) * (1 + count('wave_domino') * 0.36) * (1 + awakenLv * 0.18)),
-    dominoMult: 1 + count('wave_domino') * 0.9,
-    waveWidth: Math.min(180, (weapon.base.waveWidth || 74) + count('wave_wide') * 22 + awakenLv * 24),
-    waveRange: Math.round((weapon.base.waveRange || 560) + count('wave_wide') * 60 + awakenLv * 60),
+    // 冲击波（控场有度，配合击退递减与霸体彻底杜绝无脑挂机锁屏）
+    knockback: Math.round((weapon.base.knockback || 44) * (1 + count('wave_domino') * 0.22) * (1 + awakenLv * 0.12)),
+    dominoMult: 1 + count('wave_domino') * 0.85,
+    waveWidth: Math.min(140, (weapon.base.waveWidth || 68) + count('wave_wide') * 16 + awakenLv * 16),
+    waveRange: Math.round((weapon.base.waveRange || 500) + count('wave_wide') * 40 + awakenLv * 40),
     waveAftershockLv: count('wave_aftershock') + (awakened ? 1 : 0),
     waveVortexLv: count('wave_vortex'),
 
     // 火球
-    blastRadius: Math.round((weapon.base.blastRadius || 72) * (1 + count('fire_meteor') * 0.32) * (1 + awakenLv * 0.16)),
-    burnDps: Math.round((weapon.base.burnDps || 14) * (1 + count('fire_scorch') * 0.45) * globalDmgMult * fireMeteorDmgMult),
+    blastRadius: Math.round((weapon.base.blastRadius || 74) * (1 + count('fire_meteor') * 0.32) * (1 + awakenLv * 0.16)),
+    burnDps: Math.round((weapon.base.burnDps || 16) * (1 + count('fire_scorch') * 0.45) * globalDmgMult * fireMeteorDmgMult),
     scorchRadius: Math.round(62 * (1 + count('fire_scorch') * 0.32)),
     scorchDuration: 3.2 + count('fire_scorch') * 2.0 + awakenLv * 1.2,
     clusterCount: count('fire_cluster') * 3 + awakenLv * 2,
@@ -304,12 +304,12 @@ export function computeBuildStats(weaponId, cardCounts, ownedRelics) {
     arcChainDecay: Math.min(0.96, 0.84 + count('arc_chain') * 0.025 + awakenLv * 0.03),
     arcReboundLv: count('arc_rebound') + (awakened ? 1 : 0),
     arcCloudLv: count('arc_cloud'),
-    shockAmp: Number(((weapon.base.shockAmp || 0.2) + count('arc_shock') * 0.22 + awakenLv * 0.1).toFixed(2)),
+    shockAmp: Number(((weapon.base.shockAmp || 0.22) + count('arc_shock') * 0.22 + awakenLv * 0.1).toFixed(2)),
     arcShockBurstLv: count('arc_shock'),
 
     // 星刃
     bladeCount: baseProjectiles,
-    dwellTime: Number(((weapon.base.dwellTime || 0.3) + count('blade_hover') * 0.7 + awakenLv * 0.3).toFixed(2)),
+    dwellTime: Number(((weapon.base.dwellTime || 0.35) + count('blade_hover') * 0.7 + awakenLv * 0.3).toFixed(2)),
     orbitBladeCount: count('blade_orbit') * 2 + relicLv('sub_blade') * 3,
     bladeSplitLv: count('blade_split') + (awakened ? 1 : 0),
     bladeRadius: Math.round(20 * (1 + count('blade_giant') * 0.28) * (1 + awakenLv * 0.15)),
