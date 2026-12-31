@@ -1,9 +1,13 @@
 mod common;
 
 use lettre::{AsyncTransport, Message, message::Mailbox};
-use yukilog_server::ops::mail::{
-    SmtpFailureDisposition, friend_link_rejected_content, send_with_transport,
-    smtp_failure_disposition,
+use yukilog_server::{
+    ops::mail::{
+        LettreSmtpSender, MailMessage, SmtpFailureDisposition, SmtpSender, SmtpTlsMode,
+        smtp::{parse_smtp_timeout_secs, resolve_tls_mode},
+        smtp_failure_disposition,
+    },
+    service::mail::templates::render_friend_rejected,
 };
 
 use common::fake_smtp::{FakeSmtpBehavior, FakeSmtpServer};
@@ -59,8 +63,9 @@ async fn fake_smtp_disconnect_after_data_is_uncertain() {
 }
 
 #[tokio::test]
-async fn send_with_transport_delivers_and_captures_errors() {
-    let content = friend_link_rejected_content(
+async fn lettre_smtp_sender_delivers_rfc8058_headers_and_classifies_errors() {
+    let rendered = render_friend_rejected(
+        None,
         "YukiLog",
         "https://blog.example.com",
         "TestBlog",
@@ -69,28 +74,104 @@ async fn send_with_transport_delivers_and_captures_errors() {
     );
     let from: Mailbox = "YukiLog <sender@example.com>".parse().unwrap();
 
+    // 1. Successful delivery with RFC 8058 List-Unsubscribe headers.
     let ok_server = FakeSmtpServer::start(FakeSmtpBehavior::Accept).await;
-    let transport = ok_server.transport();
-    assert!(
-        send_with_transport(&transport, from.clone(), "applicant@example.com", &content)
-            .await
-            .is_ok()
-    );
+    let sender = LettreSmtpSender::new(from.clone(), ok_server.transport());
+    let unsub_url = "https://blog.example.com/subscriptions/unsubscribe/token-abc";
+    sender
+        .send(&MailMessage {
+            recipient: "applicant@example.com".to_owned(),
+            subject: rendered.subject.clone(),
+            text: rendered.text.clone(),
+            html: rendered.html.clone(),
+            list_unsubscribe: Some(unsub_url.to_owned()),
+        })
+        .await
+        .unwrap();
     ok_server.wait_for_completed_count(1).await;
 
-    let invalid = send_with_transport(&transport, from.clone(), "not-an-email", &content)
+    let captured = ok_server.captured();
+    assert_eq!(captured.len(), 1);
+    assert!(
+        captured[0]
+            .raw_data
+            .contains(&format!("List-Unsubscribe: <{unsub_url}>")),
+        "missing List-Unsubscribe header: {}",
+        captured[0].raw_data
+    );
+    assert!(
+        captured[0]
+            .raw_data
+            .contains("List-Unsubscribe-Post: List-Unsubscribe=One-Click"),
+        "missing List-Unsubscribe-Post header: {}",
+        captured[0].raw_data
+    );
+
+    // 2. Transactional delivery omits List-Unsubscribe headers.
+    sender
+        .send(&MailMessage {
+            recipient: "applicant@example.com".to_owned(),
+            subject: rendered.subject.clone(),
+            text: rendered.text.clone(),
+            html: rendered.html.clone(),
+            list_unsubscribe: None,
+        })
+        .await
+        .unwrap();
+    ok_server.wait_for_completed_count(2).await;
+    let captured_tx = ok_server.captured();
+    assert!(!captured_tx[1].raw_data.contains("List-Unsubscribe:"));
+
+    // 3. Invalid recipient email is classified as Permanent failure without network send.
+    let invalid = sender
+        .send(&MailMessage {
+            recipient: "not-an-email".to_owned(),
+            subject: rendered.subject.clone(),
+            text: rendered.text.clone(),
+            html: rendered.html.clone(),
+            list_unsubscribe: None,
+        })
         .await
         .unwrap_err();
-    assert!(invalid.contains("收件人邮箱无效"));
+    assert_eq!(invalid.disposition, SmtpFailureDisposition::Permanent);
+    assert!(invalid.detail.contains("收件人邮箱无效"));
 
+    // 4. 550 rejection maps to Permanent disposition.
     let fail_server = FakeSmtpServer::start(FakeSmtpBehavior::Permanent550).await;
-    let failed = send_with_transport(
-        &fail_server.transport(),
-        from,
-        "applicant@example.com",
-        &content,
-    )
-    .await
-    .unwrap_err();
-    assert!(failed.contains("邮件发送失败"));
+    let fail_sender = LettreSmtpSender::new(from, fail_server.transport());
+    let failed = fail_sender
+        .send(&MailMessage {
+            recipient: "applicant@example.com".to_owned(),
+            subject: rendered.subject,
+            text: rendered.text,
+            html: rendered.html,
+            list_unsubscribe: None,
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(failed.disposition, SmtpFailureDisposition::Permanent);
+}
+
+#[test]
+fn smtp_tls_mode_and_timeout_policy_support_smtps_465_and_bounded_timeout() {
+    assert_eq!(resolve_tls_mode(587, None), Ok(SmtpTlsMode::StartTls));
+    assert_eq!(resolve_tls_mode(465, None), Ok(SmtpTlsMode::ImplicitTls));
+    assert_eq!(
+        resolve_tls_mode(587, Some("smtps")),
+        Ok(SmtpTlsMode::ImplicitTls)
+    );
+    assert_eq!(
+        resolve_tls_mode(587, Some("implicit")),
+        Ok(SmtpTlsMode::ImplicitTls)
+    );
+    assert_eq!(
+        resolve_tls_mode(465, Some("starttls")),
+        Ok(SmtpTlsMode::StartTls)
+    );
+    assert!(resolve_tls_mode(587, Some("invalid")).is_err());
+
+    assert_eq!(parse_smtp_timeout_secs(None), 20);
+    assert_eq!(parse_smtp_timeout_secs(Some("2")), 5);
+    assert_eq!(parse_smtp_timeout_secs(Some("30")), 30);
+    assert_eq!(parse_smtp_timeout_secs(Some("600")), 120);
 }

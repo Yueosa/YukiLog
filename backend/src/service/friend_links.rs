@@ -5,9 +5,8 @@ use super::ServiceError;
 use crate::{
     domain::url::validate_http_url,
     entities::friend_links,
-    ops::mail,
     repo::{self, Db},
-    service::{normalize_optional_text, subscriptions},
+    service::{mail::outbox, normalize_optional_text},
 };
 
 #[derive(Debug)]
@@ -135,22 +134,23 @@ pub async fn update(
         is_special_bond,
         sort_order: input.sort_order,
     };
-    let updated = if is_special_bond {
-        let tx = db.begin().await?;
-        let model = repo::friend_links::find_by_id(&tx, id)
-            .await?
-            .ok_or(ServiceError::NotFound)?;
+    let tx = db.begin().await?;
+    let model = repo::friend_links::find_by_id(&tx, id)
+        .await?
+        .ok_or(ServiceError::NotFound)?;
+    let should_notify_approved = !model.is_visible
+        && payload.is_visible
+        && !model.auto_hidden
+        && model.application_email.is_some();
+    if is_special_bond {
         repo::friend_links::clear_special_bond(&tx).await?;
-        let saved = repo::friend_links::update(&tx, model, payload).await?;
-        tx.commit().await?;
-        saved
-    } else {
-        let model = repo::friend_links::find_by_id(db, id)
-            .await?
-            .ok_or(ServiceError::NotFound)?;
-        repo::friend_links::update(db, model, payload).await?
-    };
-    Ok(updated.into())
+    }
+    let saved = repo::friend_links::update(&tx, model, payload).await?;
+    if should_notify_approved {
+        outbox::enqueue_friend_approved(&tx, &saved).await?;
+    }
+    tx.commit().await?;
+    Ok(saved.into())
 }
 
 pub async fn delete(db: &Db, id: Uuid) -> Result<(), ServiceError> {
@@ -165,61 +165,25 @@ pub async fn reject(
     id: Uuid,
     input: RejectFriendInput,
 ) -> Result<RejectFriendResult, ServiceError> {
-    let model = repo::friend_links::find_by_id(db, id)
+    let reason = normalize_reject_reason(input.reason);
+    let tx = db.begin().await?;
+    let model = repo::friend_links::find_by_id(&tx, id)
         .await?
         .ok_or(ServiceError::NotFound)?;
-    let reason = normalize_reject_reason(input.reason);
-    if repo::friend_links::delete_by_id(db, id).await? == 0 {
+    if repo::friend_links::delete_by_id(&tx, id).await? == 0 {
         return Err(ServiceError::NotFound);
     }
-
-    let recipient_email = model
-        .application_email
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty());
-
-    let (email_sent, email_error) =
-        if input.send_email && subscriptions::mail_enabled() && let Some(recipient) = recipient_email
-        {
-            let site_title = repo::settings::get_singleton(db)
-                .await
-                .ok()
-                .flatten()
-                .map(|settings| settings.site_title)
-                .filter(|title| !title.trim().is_empty())
-                .unwrap_or_else(|| "YukiLog".to_owned());
-            let public_origin = std::env::var("YUKILOG_PUBLIC_ORIGIN")
-                .unwrap_or_default()
-                .trim()
-                .trim_end_matches('/')
-                .to_owned();
-            let content = mail::friend_link_rejected_content(
-                &site_title,
-                &public_origin,
-                &model.name,
-                &model.url,
-                reason.as_deref(),
-            );
-            match mail::send_direct(recipient, &content).await {
-                Ok(()) => (true, None),
-                Err(error) => {
-                    tracing::warn!(
-                        friend_link_id = %id,
-                        %error,
-                        "failed to send friend link rejection email"
-                    );
-                    (false, Some(error))
-                }
-            }
-        } else {
-            (false, None)
-        };
+    let queued = if input.send_email {
+        outbox::enqueue_friend_rejected(&tx, &model, reason.as_deref()).await?
+    } else {
+        false
+    };
+    tx.commit().await?;
 
     Ok(RejectFriendResult {
         deleted: true,
-        email_sent,
-        email_error,
+        email_sent: queued,
+        email_error: None,
     })
 }
 

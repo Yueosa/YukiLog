@@ -192,6 +192,10 @@ DO UPDATE SET status = 'pending',
               attempt_count = 0,
               next_attempt_at = now(),
               locked_at = NULL,
+              claim_token = NULL,
+              frozen_subject = NULL,
+              frozen_html = NULL,
+              frozen_text = NULL,
               last_error = NULL,
               sent_at = NULL
 WHERE email_deliveries.status IN ('sent', 'cancelled', 'failed')
@@ -220,6 +224,10 @@ pub async fn cancel_deliveries_for_subscriber(
         .col_expr(
             email_deliveries::Column::LockedAt,
             sea_orm::sea_query::Expr::value(Option::<DateTime<FixedOffset>>::None),
+        )
+        .col_expr(
+            email_deliveries::Column::ClaimToken,
+            sea_orm::sea_query::Expr::value(Option::<Uuid>::None),
         )
         .exec(db.sea_conn())
         .await?;
@@ -344,6 +352,10 @@ pub async fn reset_delivery_pending(
     active.attempt_count = Set(0);
     active.next_attempt_at = Set(now);
     active.locked_at = Set(None);
+    active.claim_token = Set(None);
+    active.frozen_subject = Set(None);
+    active.frozen_html = Set(None);
+    active.frozen_text = Set(None);
     active.last_error = Set(None);
     active.sent_at = Set(None);
     Ok(active.update(db.sea_conn()).await?)
@@ -356,27 +368,32 @@ pub async fn mark_delivery_cancelled(
     let mut active = model.into_active_model();
     active.status = Set(DeliveryStatus::Cancelled.as_str().to_owned());
     active.locked_at = Set(None);
+    active.claim_token = Set(None);
     active.sent_at = Set(None);
     Ok(active.update(db.sea_conn()).await?)
 }
 
-pub async fn lock_subscriber_shared(
-    tx: &Tx,
+pub async fn find_subscriber_by_id(
+    db: &impl Executor,
     id: Uuid,
 ) -> Result<Option<subscribers::Model>, RepoError> {
     Ok(subscribers::Entity::find_by_id(id)
-        .lock_shared()
-        .one(tx.sea_tx())
+        .one(db.sea_conn())
         .await?)
 }
 
-pub async fn touch_confirmation_sent(
+pub async fn touch_confirmation_sent_by_id(
     db: &impl Executor,
-    subscriber: subscribers::Model,
+    subscriber_id: Uuid,
     sent_at: DateTime<FixedOffset>,
 ) -> Result<(), RepoError> {
-    let mut active = subscriber.into_active_model();
-    active.confirmation_sent_at = Set(Some(sent_at));
-    active.update(db.sea_conn()).await?;
+    subscribers::Entity::update_many()
+        .filter(subscribers::Column::Id.eq(subscriber_id))
+        .col_expr(
+            subscribers::Column::ConfirmationSentAt,
+            sea_orm::sea_query::Expr::value(Some(sent_at)),
+        )
+        .exec(db.sea_conn())
+        .await?;
     Ok(())
 }

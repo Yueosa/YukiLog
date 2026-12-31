@@ -133,12 +133,18 @@ mod tests {
             (DeliveryKind::ArticlePublished, "article_published"),
             (DeliveryKind::DynamicPublished, "dynamic_published"),
             (DeliveryKind::CommentReply, "comment_reply"),
+            (DeliveryKind::CommentApproved, "comment_approved"),
             (DeliveryKind::ArticleCreated, "article_created"),
             (DeliveryKind::ArticleUpdated, "article_updated"),
             (DeliveryKind::SeriesCreated, "series_created"),
             (DeliveryKind::SeriesUpdated, "series_updated"),
             (DeliveryKind::DynamicCreated, "dynamic_created"),
             (DeliveryKind::DynamicUpdated, "dynamic_updated"),
+            (DeliveryKind::FriendApproved, "friend_approved"),
+            (DeliveryKind::FriendRejected, "friend_rejected"),
+            (DeliveryKind::FriendAutoHidden, "friend_auto_hidden"),
+            (DeliveryKind::FriendAutoRestored, "friend_auto_restored"),
+            (DeliveryKind::TestEmail, "test_email"),
         ]);
         assert_round_trip(&[
             (DispatchChannel::Article, "article"),

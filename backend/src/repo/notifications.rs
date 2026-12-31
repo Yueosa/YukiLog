@@ -2,11 +2,14 @@ use chrono::{DateTime, FixedOffset};
 use sea_orm::{
     ActiveModelTrait, ActiveValue::NotSet, ColumnTrait, ConnectionTrait, DatabaseBackend,
     EntityTrait, FromQueryResult, IntoActiveModel, QueryFilter, QueryOrder, QuerySelect, Set,
-    Statement, prelude::Uuid,
+    Statement, prelude::Uuid, sea_query::Expr,
 };
 
 use super::{Executor, RepoError, Tx};
-use crate::entities::{admin_accounts, admin_notifications};
+use crate::{
+    domain::status::DeliveryStatus,
+    entities::{admin_accounts, admin_notifications},
+};
 
 pub struct InsertNotification {
     pub account_id: Uuid,
@@ -80,6 +83,10 @@ pub async fn insert(db: &impl Executor, input: InsertNotification) -> Result<(),
         email_due_at: Set(input.email_due_at),
         email_attempt_count: Set(0),
         email_locked_at: Set(None),
+        email_claim_token: Set(None),
+        frozen_subject: Set(None),
+        frozen_html: Set(None),
+        frozen_text: Set(None),
         email_last_error: Set(None),
         emailed_event_count: Set(0),
         email_sent_at: Set(None),
@@ -119,6 +126,7 @@ DO UPDATE SET
     END,
     email_attempt_count = 0,
     email_locked_at = NULL,
+    email_claim_token = NULL,
     email_last_error = NULL,
     email_sent_at = NULL
 "#,
@@ -197,6 +205,7 @@ DO UPDATE SET
     END,
     email_attempt_count = CASE WHEN $8 THEN 0 ELSE admin_notifications.email_attempt_count END,
     email_locked_at = CASE WHEN $8 THEN NULL ELSE admin_notifications.email_locked_at END,
+    email_claim_token = CASE WHEN $8 THEN NULL ELSE admin_notifications.email_claim_token END,
     email_last_error = CASE WHEN $8 THEN NULL ELSE admin_notifications.email_last_error END,
     email_sent_at = CASE WHEN $8 THEN NULL ELSE admin_notifications.email_sent_at END
 "#,
@@ -240,10 +249,7 @@ pub async fn mark_read(
     Ok(admin_notifications::Entity::update_many()
         .filter(admin_notifications::Column::Id.eq(id))
         .filter(admin_notifications::Column::AccountId.eq(account_id))
-        .col_expr(
-            admin_notifications::Column::ReadAt,
-            sea_orm::sea_query::Expr::value(Some(now)),
-        )
+        .col_expr(admin_notifications::Column::ReadAt, Expr::value(Some(now)))
         .exec(db.sea_conn())
         .await?
         .rows_affected)
@@ -257,10 +263,7 @@ pub async fn mark_all_read(
     admin_notifications::Entity::update_many()
         .filter(admin_notifications::Column::AccountId.eq(account_id))
         .filter(admin_notifications::Column::ReadAt.is_null())
-        .col_expr(
-            admin_notifications::Column::ReadAt,
-            sea_orm::sea_query::Expr::value(Some(now)),
-        )
+        .col_expr(admin_notifications::Column::ReadAt, Expr::value(Some(now)))
         .exec(db.sea_conn())
         .await?;
     Ok(())
@@ -284,10 +287,14 @@ pub async fn reset_email_for_retry(
     now: DateTime<FixedOffset>,
 ) -> Result<(), RepoError> {
     let mut active = model.into_active_model();
-    active.email_status = Set("pending".to_owned());
+    active.email_status = Set(DeliveryStatus::Pending.as_str().to_owned());
     active.email_due_at = Set(Some(now));
     active.email_attempt_count = Set(0);
     active.email_locked_at = Set(None);
+    active.email_claim_token = Set(None);
+    active.frozen_subject = Set(None);
+    active.frozen_html = Set(None);
+    active.frozen_text = Set(None);
     active.email_last_error = Set(None);
     active.email_sent_at = Set(None);
     active.update(db.sea_conn()).await?;
@@ -302,14 +309,18 @@ pub async fn cancel_email(
     Ok(admin_notifications::Entity::update_many()
         .filter(admin_notifications::Column::Id.eq(id))
         .filter(admin_notifications::Column::AccountId.eq(account_id))
-        .filter(admin_notifications::Column::EmailStatus.ne("sent"))
+        .filter(admin_notifications::Column::EmailStatus.ne(DeliveryStatus::Sent.as_str()))
         .col_expr(
             admin_notifications::Column::EmailStatus,
-            sea_orm::sea_query::Expr::value("cancelled"),
+            Expr::value(DeliveryStatus::Cancelled.as_str()),
         )
         .col_expr(
             admin_notifications::Column::EmailLockedAt,
-            sea_orm::sea_query::Expr::value(Option::<DateTime<FixedOffset>>::None),
+            Expr::value(Option::<DateTime<FixedOffset>>::None),
+        )
+        .col_expr(
+            admin_notifications::Column::EmailClaimToken,
+            Expr::value(Option::<Uuid>::None),
         )
         .exec(db.sea_conn())
         .await?
@@ -344,14 +355,18 @@ pub async fn reschedule_pending_for_account(
     let Some(due_at) = due_at.filter(|_| !enabled_kinds.is_empty()) else {
         admin_notifications::Entity::update_many()
             .filter(admin_notifications::Column::AccountId.eq(account_id))
-            .filter(admin_notifications::Column::EmailStatus.eq("pending"))
+            .filter(admin_notifications::Column::EmailStatus.eq(DeliveryStatus::Pending.as_str()))
             .col_expr(
                 admin_notifications::Column::EmailStatus,
-                sea_orm::sea_query::Expr::value("cancelled"),
+                Expr::value(DeliveryStatus::Cancelled.as_str()),
             )
             .col_expr(
                 admin_notifications::Column::EmailLockedAt,
-                sea_orm::sea_query::Expr::value(Option::<DateTime<FixedOffset>>::None),
+                Expr::value(Option::<DateTime<FixedOffset>>::None),
+            )
+            .col_expr(
+                admin_notifications::Column::EmailClaimToken,
+                Expr::value(Option::<Uuid>::None),
             )
             .exec(conn)
             .await?;
@@ -361,26 +376,30 @@ pub async fn reschedule_pending_for_account(
     let kinds: Vec<String> = enabled_kinds.iter().map(|s| (*s).to_owned()).collect();
     admin_notifications::Entity::update_many()
         .filter(admin_notifications::Column::AccountId.eq(account_id))
-        .filter(admin_notifications::Column::EmailStatus.eq("pending"))
+        .filter(admin_notifications::Column::EmailStatus.eq(DeliveryStatus::Pending.as_str()))
         .filter(admin_notifications::Column::Kind.is_in(kinds.clone()))
         .col_expr(
             admin_notifications::Column::EmailDueAt,
-            sea_orm::sea_query::Expr::value(Some(due_at)),
+            Expr::value(Some(due_at)),
         )
         .exec(conn)
         .await?;
 
     admin_notifications::Entity::update_many()
         .filter(admin_notifications::Column::AccountId.eq(account_id))
-        .filter(admin_notifications::Column::EmailStatus.eq("pending"))
+        .filter(admin_notifications::Column::EmailStatus.eq(DeliveryStatus::Pending.as_str()))
         .filter(admin_notifications::Column::Kind.is_not_in(kinds))
         .col_expr(
             admin_notifications::Column::EmailStatus,
-            sea_orm::sea_query::Expr::value("cancelled"),
+            Expr::value(DeliveryStatus::Cancelled.as_str()),
         )
         .col_expr(
             admin_notifications::Column::EmailLockedAt,
-            sea_orm::sea_query::Expr::value(Option::<DateTime<FixedOffset>>::None),
+            Expr::value(Option::<DateTime<FixedOffset>>::None),
+        )
+        .col_expr(
+            admin_notifications::Column::EmailClaimToken,
+            Expr::value(Option::<Uuid>::None),
         )
         .exec(conn)
         .await?;
@@ -400,6 +419,7 @@ pub async fn quarantine_stale_emails(
 UPDATE admin_notifications
    SET email_status = 'uncertain',
        email_locked_at = NULL,
+       email_claim_token = NULL,
        email_last_error = '投递结果未知：worker 在 SMTP 完成前后中断；为避免重复邮件，必须人工核对后处理'
  WHERE email_status = 'sending'
    AND email_locked_at < now() - interval '{stale_after_minutes} minutes'
@@ -410,38 +430,26 @@ UPDATE admin_notifications
     Ok(res.rows_affected())
 }
 
-pub async fn claim_next_email_batch(
-    db: &impl Executor,
+pub async fn lock_next_due_email(
+    tx: &Tx,
     max_attempts: i16,
-    batch_size: u32,
-) -> Result<Vec<admin_notifications::Model>, RepoError> {
+) -> Result<Option<admin_notifications::Model>, RepoError> {
     Ok(
-        admin_notifications::Model::find_by_statement(Statement::from_string(
+        admin_notifications::Model::find_by_statement(Statement::from_sql_and_values(
             DatabaseBackend::Postgres,
-            format!(
-                r#"
-WITH selected AS (
-    SELECT id
-      FROM admin_notifications
-     WHERE email_status IN ('pending', 'failed')
-       AND email_attempt_count < {max_attempts}
-       AND email_due_at <= now()
-     ORDER BY email_due_at, created_at
-     FOR UPDATE SKIP LOCKED
-     LIMIT {batch_size}
-)
-UPDATE admin_notifications AS notification
-   SET email_status = 'sending',
-       email_attempt_count = LEAST(notification.email_attempt_count + 1, 20),
-       email_locked_at = now(),
-       email_last_error = NULL
-  FROM selected
- WHERE notification.id = selected.id
-RETURNING notification.*
-"#
-            ),
+            r#"
+SELECT *
+  FROM admin_notifications
+ WHERE email_status IN ('pending', 'failed')
+   AND email_attempt_count < $1
+   AND email_due_at <= now()
+ ORDER BY email_due_at, created_at
+ FOR UPDATE SKIP LOCKED
+ LIMIT 1
+"#,
+            [max_attempts.into()],
         ))
-        .all(db.sea_conn())
+        .one(tx.sea_tx())
         .await?,
     )
 }
@@ -480,14 +488,188 @@ SELECT *
     )
 }
 
-pub async fn lock_by_id(
+pub async fn freeze_and_mark_email_sending(
     tx: &Tx,
-    id: Uuid,
-) -> Result<Option<admin_notifications::Model>, RepoError> {
-    Ok(admin_notifications::Entity::find_by_id(id)
-        .lock_exclusive()
-        .one(tx.sea_tx())
-        .await?)
+    items: Vec<admin_notifications::Model>,
+    claim_token: Uuid,
+    now: DateTime<FixedOffset>,
+    frozen_subject: String,
+    frozen_html: String,
+    frozen_text: String,
+) -> Result<(i16, Vec<(Uuid, i32)>), RepoError> {
+    let mut primary_next_attempt = 1_i16;
+    let mut claimed = Vec::with_capacity(items.len());
+    for (index, item) in items.into_iter().enumerate() {
+        let item_id = item.id;
+        let snapshot_events = item.event_count;
+        let next_attempt = item.email_attempt_count.saturating_add(1).min(20);
+        if index == 0 {
+            primary_next_attempt = next_attempt;
+        }
+        let mut active = item.into_active_model();
+        active.email_status = Set(DeliveryStatus::Sending.as_str().to_owned());
+        active.email_attempt_count = Set(next_attempt);
+        active.email_locked_at = Set(Some(now));
+        active.email_claim_token = Set(Some(claim_token));
+        active.email_last_error = Set(None);
+        if index == 0 {
+            active.frozen_subject = Set(Some(frozen_subject.clone()));
+            active.frozen_html = Set(Some(frozen_html.clone()));
+            active.frozen_text = Set(Some(frozen_text.clone()));
+        }
+        active.update(tx.sea_tx()).await?;
+        claimed.push((item_id, snapshot_events));
+    }
+    Ok((primary_next_attempt, claimed))
+}
+
+pub async fn finalize_email_sent_by_token(
+    tx: &Tx,
+    items: &[(Uuid, i32)],
+    claim_token: Uuid,
+    sent_at: DateTime<FixedOffset>,
+) -> Result<u64, RepoError> {
+    let mut total = 0_u64;
+    for &(id, snapshot_event_count) in items {
+        let res = tx
+            .sea_tx()
+            .execute(Statement::from_sql_and_values(
+                DatabaseBackend::Postgres,
+                r#"
+UPDATE admin_notifications
+   SET email_status = 'sent',
+       emailed_event_count = LEAST(event_count, GREATEST(emailed_event_count, $3)),
+       email_sent_at = $4,
+       email_locked_at = NULL,
+       email_claim_token = NULL,
+       email_last_error = NULL
+ WHERE id = $1
+   AND email_status = 'sending'
+   AND email_claim_token = $2
+"#,
+                [
+                    id.into(),
+                    claim_token.into(),
+                    snapshot_event_count.into(),
+                    sent_at.into(),
+                ],
+            ))
+            .await?;
+        total += res.rows_affected();
+    }
+    Ok(total)
+}
+
+pub async fn finalize_email_failed_retry_by_token(
+    tx: &Tx,
+    ids: &[Uuid],
+    claim_token: Uuid,
+    due_at: DateTime<FixedOffset>,
+    last_error: &str,
+) -> Result<u64, RepoError> {
+    if ids.is_empty() {
+        return Ok(0);
+    }
+    let res = admin_notifications::Entity::update_many()
+        .filter(admin_notifications::Column::Id.is_in(ids.iter().copied()))
+        .filter(admin_notifications::Column::EmailStatus.eq(DeliveryStatus::Sending.as_str()))
+        .filter(admin_notifications::Column::EmailClaimToken.eq(claim_token))
+        .col_expr(
+            admin_notifications::Column::EmailStatus,
+            Expr::value(DeliveryStatus::Failed.as_str()),
+        )
+        .col_expr(
+            admin_notifications::Column::EmailDueAt,
+            Expr::value(Some(due_at)),
+        )
+        .col_expr(
+            admin_notifications::Column::EmailLockedAt,
+            Expr::value(Option::<DateTime<FixedOffset>>::None),
+        )
+        .col_expr(
+            admin_notifications::Column::EmailClaimToken,
+            Expr::value(Option::<Uuid>::None),
+        )
+        .col_expr(
+            admin_notifications::Column::EmailLastError,
+            Expr::value(Some(last_error.to_owned())),
+        )
+        .exec(tx.sea_tx())
+        .await?;
+    Ok(res.rows_affected)
+}
+
+pub async fn finalize_email_failed_permanent_by_token(
+    tx: &Tx,
+    ids: &[Uuid],
+    claim_token: Uuid,
+    max_attempts: i16,
+    last_error: &str,
+) -> Result<u64, RepoError> {
+    if ids.is_empty() {
+        return Ok(0);
+    }
+    let res = admin_notifications::Entity::update_many()
+        .filter(admin_notifications::Column::Id.is_in(ids.iter().copied()))
+        .filter(admin_notifications::Column::EmailStatus.eq(DeliveryStatus::Sending.as_str()))
+        .filter(admin_notifications::Column::EmailClaimToken.eq(claim_token))
+        .col_expr(
+            admin_notifications::Column::EmailStatus,
+            Expr::value(DeliveryStatus::Failed.as_str()),
+        )
+        .col_expr(
+            admin_notifications::Column::EmailAttemptCount,
+            Expr::value(max_attempts),
+        )
+        .col_expr(
+            admin_notifications::Column::EmailLockedAt,
+            Expr::value(Option::<DateTime<FixedOffset>>::None),
+        )
+        .col_expr(
+            admin_notifications::Column::EmailClaimToken,
+            Expr::value(Option::<Uuid>::None),
+        )
+        .col_expr(
+            admin_notifications::Column::EmailLastError,
+            Expr::value(Some(last_error.to_owned())),
+        )
+        .exec(tx.sea_tx())
+        .await?;
+    Ok(res.rows_affected)
+}
+
+pub async fn finalize_email_uncertain_by_token(
+    tx: &Tx,
+    ids: &[Uuid],
+    claim_token: Uuid,
+    last_error: &str,
+) -> Result<u64, RepoError> {
+    if ids.is_empty() {
+        return Ok(0);
+    }
+    let res = admin_notifications::Entity::update_many()
+        .filter(admin_notifications::Column::Id.is_in(ids.iter().copied()))
+        .filter(admin_notifications::Column::EmailStatus.eq(DeliveryStatus::Sending.as_str()))
+        .filter(admin_notifications::Column::EmailClaimToken.eq(claim_token))
+        .col_expr(
+            admin_notifications::Column::EmailStatus,
+            Expr::value(DeliveryStatus::Uncertain.as_str()),
+        )
+        .col_expr(
+            admin_notifications::Column::EmailLockedAt,
+            Expr::value(Option::<DateTime<FixedOffset>>::None),
+        )
+        .col_expr(
+            admin_notifications::Column::EmailClaimToken,
+            Expr::value(Option::<Uuid>::None),
+        )
+        .col_expr(
+            admin_notifications::Column::EmailLastError,
+            Expr::value(Some(last_error.to_owned())),
+        )
+        .exec(tx.sea_tx())
+        .await?;
+    Ok(res.rows_affected)
 }
 
 pub async fn mark_email_cancelled(
@@ -495,8 +677,9 @@ pub async fn mark_email_cancelled(
     model: admin_notifications::Model,
 ) -> Result<(), RepoError> {
     let mut active = model.into_active_model();
-    active.email_status = Set("cancelled".to_owned());
+    active.email_status = Set(DeliveryStatus::Cancelled.as_str().to_owned());
     active.email_locked_at = Set(None);
+    active.email_claim_token = Set(None);
     active.update(db.sea_conn()).await?;
     Ok(())
 }
@@ -508,28 +691,14 @@ pub async fn mark_email_sent(
     sent_at: DateTime<FixedOffset>,
 ) -> Result<(), RepoError> {
     let mut active = model.into_active_model();
-    active.email_status = Set("sent".to_owned());
+    active.email_status = Set(DeliveryStatus::Sent.as_str().to_owned());
     if let Some(count) = emailed_event_count {
         active.emailed_event_count = Set(count);
         active.email_last_error = Set(None);
     }
     active.email_sent_at = Set(Some(sent_at));
     active.email_locked_at = Set(None);
-    active.update(db.sea_conn()).await?;
-    Ok(())
-}
-
-pub async fn mark_email_failed_retry(
-    db: &impl Executor,
-    model: admin_notifications::Model,
-    due_at: DateTime<FixedOffset>,
-    last_error: String,
-) -> Result<(), RepoError> {
-    let mut active = model.into_active_model();
-    active.email_status = Set("failed".to_owned());
-    active.email_due_at = Set(Some(due_at));
-    active.email_locked_at = Set(None);
-    active.email_last_error = Set(Some(last_error));
+    active.email_claim_token = Set(None);
     active.update(db.sea_conn()).await?;
     Ok(())
 }
@@ -541,22 +710,10 @@ pub async fn mark_email_failed_permanent(
     last_error: String,
 ) -> Result<(), RepoError> {
     let mut active = model.into_active_model();
-    active.email_status = Set("failed".to_owned());
+    active.email_status = Set(DeliveryStatus::Failed.as_str().to_owned());
     active.email_attempt_count = Set(max_attempts);
     active.email_locked_at = Set(None);
-    active.email_last_error = Set(Some(last_error));
-    active.update(db.sea_conn()).await?;
-    Ok(())
-}
-
-pub async fn mark_email_uncertain(
-    db: &impl Executor,
-    model: admin_notifications::Model,
-    last_error: String,
-) -> Result<(), RepoError> {
-    let mut active = model.into_active_model();
-    active.email_status = Set("uncertain".to_owned());
-    active.email_locked_at = Set(None);
+    active.email_claim_token = Set(None);
     active.email_last_error = Set(Some(last_error));
     active.update(db.sea_conn()).await?;
     Ok(())

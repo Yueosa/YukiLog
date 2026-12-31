@@ -287,7 +287,14 @@ pub async fn check_and_notify(
     let mut emails_queued = 0_usize;
 
     for alert in &status.alerts {
-        match notifications::upsert_system_alert(db, alert.key, &alert.title, &alert.message).await
+        match notifications::upsert_system_alert(
+            db,
+            alert.key,
+            &alert.title,
+            &alert.message,
+            Some(alert.action_hash),
+        )
+        .await
         {
             Ok(queued) => {
                 if queued {

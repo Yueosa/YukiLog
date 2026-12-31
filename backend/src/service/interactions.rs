@@ -167,7 +167,7 @@ pub async fn submit_friend_link_application(
                 .description
                 .clone()
                 .unwrap_or_else(|| model.url.clone()),
-            target_url: "/admin#friends".to_owned(),
+            target_url: "/admin/#/friends".to_owned(),
         },
     )
     .await?;
@@ -379,7 +379,11 @@ pub async fn create_article_comment(
                     friend_link_id: None,
                     title: format!("文章收到新评论：{}", article.title),
                     message: format_comment_notification_message(&model.content, image_count),
-                    target_url: format!("/articles/{}#comments", article.slug),
+                    target_url: if status == CommentStatus::Pending {
+                        "/admin/#/comments".to_owned()
+                    } else {
+                        format!("/articles/{}#comments", article.slug)
+                    },
                 },
             )
             .await?;
@@ -474,7 +478,11 @@ pub async fn create_dynamic_comment(
                     friend_link_id: None,
                     title: "动态收到新评论".to_owned(),
                     message: format_comment_notification_message(&model.content, image_count),
-                    target_url: format!("/dynamics/{}", crate::service::dynamics::short_id(dynamic_id)),
+                    target_url: if status == CommentStatus::Pending {
+                        "/admin/#/comments".to_owned()
+                    } else {
+                        format!("/dynamics/{}", crate::service::dynamics::short_id(dynamic_id))
+                    },
                 },
             )
             .await?;

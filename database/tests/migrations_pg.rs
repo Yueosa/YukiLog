@@ -191,14 +191,14 @@ async fn up_is_idempotent_and_status_verify_cover_all_migrations() {
     assert!(initial_status.iter().all(|row| row.applied_at.is_none()));
     assert!(verify(db).await.unwrap().is_empty());
 
-    // First `up`: applies 000..018 in strict order.
+    // First `up`: applies 000..019 in strict order.
     let first = up(db).await.unwrap();
     assert!(first.adopted.is_empty());
     assert_eq!(first.applied.len(), MIGRATIONS.len());
     assert_eq!(first.applied.first().copied(), Some("000_base"));
     assert_eq!(
         first.applied.last().copied(),
-        Some("018_arcade_game_configs")
+        Some("019_mail_system_v2")
     );
 
     // Second `up`: completely idempotent no-op.
@@ -214,7 +214,7 @@ async fn up_is_idempotent_and_status_verify_cover_all_migrations() {
     let verified = verify(db).await.unwrap();
     assert_eq!(verified.len(), MIGRATIONS.len());
     assert_eq!(verified[0].version, "000");
-    assert_eq!(verified[verified.len() - 1].version, "018");
+    assert_eq!(verified[verified.len() - 1].version, "019");
 
     test_db.finish().await;
 }

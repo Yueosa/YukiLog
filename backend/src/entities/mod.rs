@@ -22,6 +22,8 @@ pub mod dynamic_metrics;
 pub mod dynamics;
 pub mod email_deliveries;
 pub mod friend_links;
+pub mod mail_event_rules;
+pub mod mail_templates;
 pub mod media_assets;
 pub mod media_visual_pairs;
 pub mod series;

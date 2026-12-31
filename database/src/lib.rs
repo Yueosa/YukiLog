@@ -139,6 +139,11 @@ pub const MIGRATIONS: &[MigrationSpec] = &[
         name: "018_arcade_game_configs",
         sql: include_str!("../migrations/018_arcade_game_configs.sql"),
     },
+    MigrationSpec {
+        version: "019",
+        name: "019_mail_system_v2",
+        sql: include_str!("../migrations/019_mail_system_v2.sql"),
+    },
 ];
 
 #[derive(Clone, Debug)]
@@ -723,6 +728,37 @@ mod tests {
         assert!(sql.contains("CHECK (char_length(guide_source) <= 20000)"));
         assert!(sql.contains("CREATE TRIGGER arcade_game_configs_set_updated_at"));
         assert!(sql.contains("EXECUTE FUNCTION yukilog_set_updated_at();"));
+        assert!(!sql.contains("BEGIN;"));
+        assert!(!sql.contains("COMMIT;"));
+    }
+
+    #[test]
+    fn mail_system_v2_migration_creates_tables_freezes_fields_and_relaxes_fks() {
+        let sql = MIGRATIONS[19].sql;
+        assert_eq!(MIGRATIONS[19].version, "019");
+        assert_eq!(MIGRATIONS[19].name, "019_mail_system_v2");
+        assert!(sql.contains("CREATE TABLE IF NOT EXISTS mail_templates ("));
+        assert!(sql.contains("CREATE TABLE IF NOT EXISTS mail_event_rules ("));
+        assert!(sql.contains("ADD COLUMN IF NOT EXISTS claim_token uuid"));
+        assert!(sql.contains("ADD COLUMN IF NOT EXISTS frozen_subject text"));
+        assert!(sql.contains("ADD COLUMN IF NOT EXISTS friend_link_id uuid REFERENCES friend_links(id) ON DELETE SET NULL"));
+        assert!(sql.contains("ADD COLUMN IF NOT EXISTS context_json jsonb"));
+        assert!(sql.contains("FOREIGN KEY (article_id) REFERENCES articles(id) ON DELETE SET NULL"));
+        assert!(sql.contains("FOREIGN KEY (dynamic_id) REFERENCES dynamics(id) ON DELETE SET NULL"));
+        assert!(sql.contains("FOREIGN KEY (comment_id) REFERENCES comments(id) ON DELETE SET NULL"));
+        for kind in [
+            "'comment_approved'",
+            "'friend_approved'",
+            "'friend_rejected'",
+            "'friend_auto_hidden'",
+            "'friend_auto_restored'",
+            "'test_email'",
+        ] {
+            assert!(sql.contains(kind), "019_mail_system_v2.sql missing kind {kind}");
+        }
+        assert!(sql.contains("CREATE UNIQUE INDEX IF NOT EXISTS email_deliveries_comment_approved_uidx"));
+        assert!(sql.contains("CREATE INDEX IF NOT EXISTS email_deliveries_created_idx"));
+        assert!(sql.contains("ADD COLUMN IF NOT EXISTS email_claim_token uuid"));
         assert!(!sql.contains("BEGIN;"));
         assert!(!sql.contains("COMMIT;"));
     }

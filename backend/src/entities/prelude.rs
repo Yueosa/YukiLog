@@ -19,6 +19,8 @@ pub use super::dynamic_metrics::Entity as DynamicMetrics;
 pub use super::dynamics::Entity as Dynamics;
 pub use super::email_deliveries::Entity as EmailDeliveries;
 pub use super::friend_links::Entity as FriendLinks;
+pub use super::mail_event_rules::Entity as MailEventRules;
+pub use super::mail_templates::Entity as MailTemplates;
 pub use super::media_assets::Entity as MediaAssets;
 pub use super::media_visual_pairs::Entity as MediaVisualPairs;
 pub use super::series::Entity as Series;

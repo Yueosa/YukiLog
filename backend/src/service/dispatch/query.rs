@@ -165,6 +165,26 @@ fn format_single_delivery_target(row: &DispatchBatchRow) -> (String, String) {
             }
             ("评论回复通知".to_owned(), String::new())
         }
+        Some("comment_approved") => {
+            if let (Some(title), Some(slug)) = (row.article_title.as_deref(), row.article_slug.as_deref()) {
+                return (
+                    format!("评论审核通过 · {title}"),
+                    format!("/articles/{slug}#comments"),
+                );
+            }
+            if let Some(dynamic_id) = row.dynamic_id {
+                return (
+                    "评论审核通过 · 动态".to_owned(),
+                    format!("/dynamics/{}", crate::service::dynamics::short_id(dynamic_id)),
+                );
+            }
+            ("评论审核通过通知".to_owned(), String::new())
+        }
+        Some("friend_approved") => ("友链申请通过通知".to_owned(), "/admin/#/friends".to_owned()),
+        Some("friend_rejected") => ("友链申请退回通知".to_owned(), "/admin/#/friends".to_owned()),
+        Some("friend_auto_hidden") => ("友链失联隐藏提醒".to_owned(), "/admin/#/friends".to_owned()),
+        Some("friend_auto_restored") => ("友链恢复上架通知".to_owned(), "/admin/#/friends".to_owned()),
+        Some("test_email") => ("测试邮件".to_owned(), String::new()),
         _ => {
             if row.article_id.is_some() {
                 return match (row.article_title.as_deref(), row.article_slug.as_deref()) {

@@ -10,8 +10,9 @@ use yukilog_server::domain::status::{
 use common::{
     db::TestDb,
     fixtures::{
-        AdminSeed, ArticleSeed, CommentSeed, DynamicSeed, SubscriberSeed, seed_admin, seed_article,
-        seed_category, seed_comment, seed_dynamic, seed_series, seed_subscriber,
+        AdminSeed, ArticleSeed, CommentSeed, DynamicSeed, FriendLinkSeed, SubscriberSeed,
+        seed_admin, seed_article, seed_category, seed_comment, seed_dynamic, seed_friend_link,
+        seed_series, seed_subscriber,
     },
 };
 
@@ -340,18 +341,25 @@ async fn delivery_kind_delivery_status_and_dispatch_enums_match_pg_constraints()
         "dispatched event without dispatched_at must be rejected"
     );
 
-    // Every single one of the 10 DeliveryKind variants accepted by email_deliveries.
+    // Every single one of the 16 DeliveryKind variants accepted by email_deliveries.
+    let friend = seed_friend_link(db, FriendLinkSeed::visible("状态友链", "https://status-friend.example")).await;
     let all_kinds = [
         DeliveryKind::ConfirmSubscription,
         DeliveryKind::ArticlePublished,
         DeliveryKind::DynamicPublished,
         DeliveryKind::CommentReply,
+        DeliveryKind::CommentApproved,
         DeliveryKind::ArticleCreated,
         DeliveryKind::ArticleUpdated,
         DeliveryKind::SeriesCreated,
         DeliveryKind::SeriesUpdated,
         DeliveryKind::DynamicCreated,
         DeliveryKind::DynamicUpdated,
+        DeliveryKind::FriendApproved,
+        DeliveryKind::FriendRejected,
+        DeliveryKind::FriendAutoHidden,
+        DeliveryKind::FriendAutoRestored,
+        DeliveryKind::TestEmail,
     ];
     for (idx, kind) in all_kinds.into_iter().enumerate() {
         let sub = seed_subscriber(
@@ -359,32 +367,67 @@ async fn delivery_kind_delivery_status_and_dispatch_enums_match_pg_constraints()
             SubscriberSeed::active(&format!("kind-{idx}@example.com"), true, true, true),
         )
         .await;
-        let (sub_id, aid, sid, did, cid, recipient) = match kind {
-            DeliveryKind::ConfirmSubscription => (Some(sub.id), None, None, None, None, None),
+        let (sub_id, aid, sid, did, cid, fid, recipient) = match kind {
+            DeliveryKind::ConfirmSubscription => (Some(sub.id), None, None, None, None, None, None),
             DeliveryKind::ArticlePublished
             | DeliveryKind::ArticleCreated
-            | DeliveryKind::ArticleUpdated => (Some(sub.id), Some(article.id), None, None, None, None),
+            | DeliveryKind::ArticleUpdated => {
+                (Some(sub.id), Some(article.id), None, None, None, None, None)
+            }
             DeliveryKind::SeriesCreated | DeliveryKind::SeriesUpdated => {
-                (Some(sub.id), None, Some(series.id), None, None, None)
+                (Some(sub.id), None, Some(series.id), None, None, None, None)
             }
             DeliveryKind::DynamicPublished
             | DeliveryKind::DynamicCreated
-            | DeliveryKind::DynamicUpdated => (Some(sub.id), None, None, Some(dynamic.id), None, None),
+            | DeliveryKind::DynamicUpdated => {
+                (Some(sub.id), None, None, Some(dynamic.id), None, None, None)
+            }
             DeliveryKind::CommentReply => (
                 None,
                 Some(article.id),
                 None,
                 None,
                 Some(comment.id),
+                None,
                 Some("reply-target@example.com".to_owned()),
+            ),
+            DeliveryKind::CommentApproved => (
+                None,
+                Some(article.id),
+                None,
+                None,
+                Some(comment.id),
+                None,
+                Some("approved-author@example.com".to_owned()),
+            ),
+            DeliveryKind::FriendApproved
+            | DeliveryKind::FriendRejected
+            | DeliveryKind::FriendAutoHidden
+            | DeliveryKind::FriendAutoRestored => (
+                None,
+                None,
+                None,
+                None,
+                None,
+                Some(friend.id),
+                Some(format!("friend-{idx}@example.com")),
+            ),
+            DeliveryKind::TestEmail => (
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                Some("test-mail@example.com".to_owned()),
             ),
         };
         let res = db
             .execute(Statement::from_sql_and_values(
                 DatabaseBackend::Postgres,
                 "INSERT INTO email_deliveries \
-                 (subscriber_id, kind, article_id, series_id, dynamic_id, comment_id, recipient_email) \
-                 VALUES ($1, $2, $3, $4, $5, $6, $7)",
+                 (subscriber_id, kind, article_id, series_id, dynamic_id, comment_id, friend_link_id, recipient_email) \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
                 [
                     sub_id.into(),
                     kind.as_str().into(),
@@ -392,6 +435,7 @@ async fn delivery_kind_delivery_status_and_dispatch_enums_match_pg_constraints()
                     sid.into(),
                     did.into(),
                     cid.into(),
+                    fid.into(),
                     recipient.into(),
                 ],
             ))

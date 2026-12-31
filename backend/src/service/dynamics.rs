@@ -128,10 +128,14 @@ pub async fn update(
 }
 
 pub async fn delete(db: &Db, storage: &MediaStorage, id: Uuid) -> Result<(), ServiceError> {
-    let comment_images = repo::comment_media::list_for_dynamic(db, id).await?;
-    if repo::dynamics::delete_by_id(db, id).await? == 0 {
+    let tx = db.begin().await?;
+    let comment_images = repo::comment_media::list_for_dynamic(&tx, id).await?;
+    crate::service::dispatch::cancel_pending_for_dynamic(&tx, id).await?;
+    repo::deliveries::cancel_for_dynamic(&tx, id).await?;
+    if repo::dynamics::delete_by_id(&tx, id).await? == 0 {
         return Err(ServiceError::NotFound);
     }
+    tx.commit().await?;
     if !comment_images.is_empty() {
         let files: Vec<crate::domain::media::CommentMediaFiles> = comment_images
             .into_iter()

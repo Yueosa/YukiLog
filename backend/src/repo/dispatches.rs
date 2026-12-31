@@ -290,12 +290,27 @@ unified_batches AS (
         NULL::uuid AS dispatch_id,
         d.id AS delivery_id,
         d.kind::text AS delivery_kind,
-        (d.kind NOT IN ('confirm_subscription', 'comment_reply')) AS is_legacy,
+        (d.kind NOT IN (
+            'confirm_subscription',
+            'comment_reply',
+            'comment_approved',
+            'friend_approved',
+            'friend_rejected',
+            'friend_auto_hidden',
+            'friend_auto_restored',
+            'test_email'
+        )) AS is_legacy,
         FALSE AS in_reservoir,
         NULL::text AS dispatch_status,
         CASE d.kind
             WHEN 'confirm_subscription' THEN 'confirm'
             WHEN 'comment_reply' THEN 'reply'
+            WHEN 'comment_approved' THEN 'comment'
+            WHEN 'friend_approved' THEN 'friend'
+            WHEN 'friend_rejected' THEN 'friend'
+            WHEN 'friend_auto_hidden' THEN 'friend'
+            WHEN 'friend_auto_restored' THEN 'friend'
+            WHEN 'test_email' THEN 'test'
             WHEN 'article_published' THEN 'article'
             WHEN 'article_created' THEN 'article'
             WHEN 'article_updated' THEN 'article'
@@ -326,7 +341,16 @@ unified_batches AS (
         END::text AS status,
         d.article_id,
         CASE
-            WHEN d.kind IN ('confirm_subscription', 'comment_reply') THEN NULL::uuid
+            WHEN d.kind IN (
+                'confirm_subscription',
+                'comment_reply',
+                'comment_approved',
+                'friend_approved',
+                'friend_rejected',
+                'friend_auto_hidden',
+                'friend_auto_restored',
+                'test_email'
+            ) THEN NULL::uuid
             ELSE COALESCE(d.series_id, a.series_id)
         END AS series_id,
         d.dynamic_id,
@@ -334,11 +358,29 @@ unified_batches AS (
         a.title::text AS article_title,
         a.slug::text AS article_slug,
         CASE
-            WHEN d.kind IN ('confirm_subscription', 'comment_reply') THEN NULL::text
+            WHEN d.kind IN (
+                'confirm_subscription',
+                'comment_reply',
+                'comment_approved',
+                'friend_approved',
+                'friend_rejected',
+                'friend_auto_hidden',
+                'friend_auto_restored',
+                'test_email'
+            ) THEN NULL::text
             ELSE s.name::text
         END AS series_name,
         CASE
-            WHEN d.kind IN ('confirm_subscription', 'comment_reply') THEN NULL::text
+            WHEN d.kind IN (
+                'confirm_subscription',
+                'comment_reply',
+                'comment_approved',
+                'friend_approved',
+                'friend_rejected',
+                'friend_auto_hidden',
+                'friend_auto_restored',
+                'test_email'
+            ) THEN NULL::text
             ELSE s.slug::text
         END AS series_slug,
         dy.content_markdown::text AS dynamic_content_markdown,
@@ -371,6 +413,18 @@ unified_batches AS (
                             END
                     ELSE '评论回复通知'
                 END
+            WHEN d.kind = 'comment_approved' THEN
+                COALESCE(NULLIF(btrim(d.frozen_subject), ''), '评论审核通过通知')
+            WHEN d.kind = 'friend_approved' THEN
+                COALESCE(NULLIF(btrim(d.frozen_subject), ''), '友链申请通过通知')
+            WHEN d.kind = 'friend_rejected' THEN
+                COALESCE(NULLIF(btrim(d.frozen_subject), ''), '友链申请退回通知')
+            WHEN d.kind = 'friend_auto_hidden' THEN
+                COALESCE(NULLIF(btrim(d.frozen_subject), ''), '友链失联隐藏提醒')
+            WHEN d.kind = 'friend_auto_restored' THEN
+                COALESCE(NULLIF(btrim(d.frozen_subject), ''), '友链恢复上架通知')
+            WHEN d.kind = 'test_email' THEN
+                COALESCE(NULLIF(btrim(d.frozen_subject), ''), '测试邮件')
             ELSE
                 CASE
                     WHEN d.article_id IS NOT NULL THEN COALESCE(a.title::text, '已删除文章')
@@ -1039,6 +1093,10 @@ pub async fn cancel_unsent_deliveries_for_dispatch(
             Expr::value(Option::<DateTime<FixedOffset>>::None),
         )
         .col_expr(
+            email_deliveries::Column::ClaimToken,
+            Expr::value(Option::<Uuid>::None),
+        )
+        .col_expr(
             email_deliveries::Column::SentAt,
             Expr::value(Option::<DateTime<FixedOffset>>::None),
         )
@@ -1067,6 +1125,22 @@ pub async fn retry_failed_deliveries_for_dispatch(
         .col_expr(
             email_deliveries::Column::LockedAt,
             Expr::value(Option::<DateTime<FixedOffset>>::None),
+        )
+        .col_expr(
+            email_deliveries::Column::ClaimToken,
+            Expr::value(Option::<Uuid>::None),
+        )
+        .col_expr(
+            email_deliveries::Column::FrozenSubject,
+            Expr::value(Option::<String>::None),
+        )
+        .col_expr(
+            email_deliveries::Column::FrozenHtml,
+            Expr::value(Option::<String>::None),
+        )
+        .col_expr(
+            email_deliveries::Column::FrozenText,
+            Expr::value(Option::<String>::None),
         )
         .col_expr(
             email_deliveries::Column::LastError,

@@ -131,12 +131,18 @@ pub enum DeliveryKind {
     ArticlePublished,
     DynamicPublished,
     CommentReply,
+    CommentApproved,
     ArticleCreated,
     ArticleUpdated,
     SeriesCreated,
     SeriesUpdated,
     DynamicCreated,
     DynamicUpdated,
+    FriendApproved,
+    FriendRejected,
+    FriendAutoHidden,
+    FriendAutoRestored,
+    TestEmail,
 }
 
 impl DeliveryKind {
@@ -146,12 +152,18 @@ impl DeliveryKind {
             Self::ArticlePublished => "article_published",
             Self::DynamicPublished => "dynamic_published",
             Self::CommentReply => "comment_reply",
+            Self::CommentApproved => "comment_approved",
             Self::ArticleCreated => "article_created",
             Self::ArticleUpdated => "article_updated",
             Self::SeriesCreated => "series_created",
             Self::SeriesUpdated => "series_updated",
             Self::DynamicCreated => "dynamic_created",
             Self::DynamicUpdated => "dynamic_updated",
+            Self::FriendApproved => "friend_approved",
+            Self::FriendRejected => "friend_rejected",
+            Self::FriendAutoHidden => "friend_auto_hidden",
+            Self::FriendAutoRestored => "friend_auto_restored",
+            Self::TestEmail => "test_email",
         }
     }
 
@@ -168,6 +180,19 @@ impl DeliveryKind {
                 | Self::DynamicUpdated
         )
     }
+
+    pub const fn is_transactional(self) -> bool {
+        matches!(
+            self,
+            Self::CommentReply
+                | Self::CommentApproved
+                | Self::FriendApproved
+                | Self::FriendRejected
+                | Self::FriendAutoHidden
+                | Self::FriendAutoRestored
+                | Self::TestEmail
+        )
+    }
 }
 
 impl TryFrom<&str> for DeliveryKind {
@@ -179,12 +204,18 @@ impl TryFrom<&str> for DeliveryKind {
             "article_published" => Ok(Self::ArticlePublished),
             "dynamic_published" => Ok(Self::DynamicPublished),
             "comment_reply" => Ok(Self::CommentReply),
+            "comment_approved" => Ok(Self::CommentApproved),
             "article_created" => Ok(Self::ArticleCreated),
             "article_updated" => Ok(Self::ArticleUpdated),
             "series_created" => Ok(Self::SeriesCreated),
             "series_updated" => Ok(Self::SeriesUpdated),
             "dynamic_created" => Ok(Self::DynamicCreated),
             "dynamic_updated" => Ok(Self::DynamicUpdated),
+            "friend_approved" => Ok(Self::FriendApproved),
+            "friend_rejected" => Ok(Self::FriendRejected),
+            "friend_auto_hidden" => Ok(Self::FriendAutoHidden),
+            "friend_auto_restored" => Ok(Self::FriendAutoRestored),
+            "test_email" => Ok(Self::TestEmail),
             _ => Err(InvalidEnumValue {
                 kind: "DeliveryKind",
                 value: value.to_owned(),
@@ -502,16 +533,34 @@ mod tests {
             assert_eq!(kind.as_str(), text);
             assert_eq!(DeliveryKind::try_from(text), Ok(kind));
             assert!(kind.is_content());
+            assert!(!kind.is_transactional());
         }
 
-        let non_content_kinds = [
-            (DeliveryKind::ConfirmSubscription, "confirm_subscription"),
+        assert_eq!(
+            DeliveryKind::ConfirmSubscription.as_str(),
+            "confirm_subscription"
+        );
+        assert_eq!(
+            DeliveryKind::try_from("confirm_subscription"),
+            Ok(DeliveryKind::ConfirmSubscription)
+        );
+        assert!(!DeliveryKind::ConfirmSubscription.is_content());
+        assert!(!DeliveryKind::ConfirmSubscription.is_transactional());
+
+        let transactional_kinds = [
             (DeliveryKind::CommentReply, "comment_reply"),
+            (DeliveryKind::CommentApproved, "comment_approved"),
+            (DeliveryKind::FriendApproved, "friend_approved"),
+            (DeliveryKind::FriendRejected, "friend_rejected"),
+            (DeliveryKind::FriendAutoHidden, "friend_auto_hidden"),
+            (DeliveryKind::FriendAutoRestored, "friend_auto_restored"),
+            (DeliveryKind::TestEmail, "test_email"),
         ];
-        for (kind, text) in non_content_kinds {
+        for (kind, text) in transactional_kinds {
             assert_eq!(kind.as_str(), text);
             assert_eq!(DeliveryKind::try_from(text), Ok(kind));
             assert!(!kind.is_content());
+            assert!(kind.is_transactional());
         }
 
         assert!(DeliveryKind::try_from("unknown_kind").is_err());

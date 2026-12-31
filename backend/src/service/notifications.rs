@@ -76,6 +76,7 @@ pub struct NotificationSettingsWrite {
 
 #[derive(Debug)]
 pub struct NotificationSettingsDto {
+    pub mail_enabled: bool,
     pub notification_email: Option<String>,
     pub email_notifications_enabled: bool,
     pub notify_on_comments: bool,
@@ -112,6 +113,7 @@ impl From<admin_notifications::Model> for NotificationDto {
 impl From<admin_accounts::Model> for NotificationSettingsDto {
     fn from(model: admin_accounts::Model) -> Self {
         Self {
+            mail_enabled: mail_enabled(),
             notification_email: model.notification_email,
             email_notifications_enabled: model.email_notifications_enabled,
             notify_on_comments: model.notify_on_comments,
@@ -179,17 +181,38 @@ pub async fn create_article_like<C: Executor>(
     Ok(())
 }
 
+fn normalize_admin_alert_target_url(action_hash: Option<&str>) -> String {
+    let Some(raw) = action_hash.map(str::trim).filter(|value| !value.is_empty()) else {
+        return "/admin/#/status".to_owned();
+    };
+    if raw.starts_with("/admin/#/") {
+        return raw.to_owned();
+    }
+    if let Some(rest) = raw.strip_prefix("#/") {
+        return format!("/admin/#/{rest}");
+    }
+    if let Some(rest) = raw.strip_prefix('#') {
+        return format!("/admin/#/{}", rest.trim_start_matches('/'));
+    }
+    if raw.starts_with('/') {
+        return raw.to_owned();
+    }
+    format!("/admin/#/{raw}")
+}
+
 /// 写入/更新一条系统运行预警通知：站内实时更新，邮件按同 key 24 小时冷却防刷屏。
 pub async fn upsert_system_alert<C: Executor>(
     connection: &C,
     alert_key: &str,
     title: &str,
     message: &str,
+    action_hash: Option<&str>,
 ) -> Result<bool, ServiceError> {
     let accounts = repo::notifications::list_active_admins(connection).await?;
     let now = Utc::now().fixed_offset();
     let cooldown_since = now - Duration::hours(24);
     let aggregation_key = format!("system-alert:{alert_key}");
+    let target_url = normalize_admin_alert_target_url(action_hash);
     let mut queued_any_mail = false;
 
     for account in accounts {
@@ -216,7 +239,7 @@ pub async fn upsert_system_alert<C: Executor>(
                 account_id: account.id,
                 title: bounded(title, 200),
                 message: bounded(message, 500),
-                target_url: "/admin#/status".to_owned(),
+                target_url: bounded(&target_url, 500),
                 aggregation_key: aggregation_key.clone(),
                 email_status,
                 email_due_at,
