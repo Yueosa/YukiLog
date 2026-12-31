@@ -2,23 +2,40 @@
 
 :host {
   display: flex;
+  align-items: center;
+  justify-content: center;
   width: 100%;
   height: 100%;
   min-height: 0;
+  container-type: size;
   color: var(--yk-color-ink-inverse);
 }
 
 .stage-split {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(310px, 30vw, 392px);
+  grid-template-columns: minmax(0, 1fr) clamp(304px, 24vw, 384px);
   gap: var(--yk-space-4);
   width: min(var(--yk-container-wide), 100%);
   height: 100%;
   min-height: 0;
-  margin: 0 auto;
+  margin: auto;
 }
 
-/* ===== 左栏：暗夜星幕主战场（严格 720:620 逻辑视口等比缩放，杜绝矮屏/宽屏拉伸变形） ===== */
+@supports (width: 100cqw) {
+  .stage-split {
+    --s2099-gap: var(--yk-space-4);
+    --s2099-rail: clamp(304px, 24cqw, 384px);
+    --s2099-max-w: min(1680px, 100cqw);
+    --s2099-avail-w: calc(var(--s2099-max-w) - var(--s2099-rail) - var(--s2099-gap));
+    --s2099-h: min(100cqh, calc(var(--s2099-avail-w) * 620 / 720));
+    --s2099-arena-w: calc(var(--s2099-h) * 720 / 620);
+    grid-template-columns: var(--s2099-arena-w) var(--s2099-rail);
+    width: calc(var(--s2099-arena-w) + var(--s2099-rail) + var(--s2099-gap));
+    height: var(--s2099-h);
+  }
+}
+
+/* ===== 左栏：暗夜星幕主战场（严格 720:620 等比并与右侧面板等高对齐，零上下留黑） ===== */
 .arena-pane {
   min-width: 0;
   min-height: 0;
@@ -32,20 +49,15 @@
   height: 100%;
   min-width: 0;
   min-height: 0;
-  display: grid;
-  place-items: center;
-  container-type: size;
+  display: flex;
   border-radius: var(--yk-radius-lg);
-  background: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 74%, transparent);
   overflow: hidden;
 }
 
 .arena-canvas-wrap {
   position: relative;
-  aspect-ratio: 720 / 620;
   width: 100%;
-  max-width: 100%;
-  max-height: 100%;
+  height: 100%;
   border-radius: var(--yk-radius-lg);
   border: 1px solid color-mix(in srgb, var(--yk-color-primary) 36%, var(--yk-color-hero-glass-border));
   background: var(--yk-color-hero-bg-bottom);
@@ -56,13 +68,6 @@
   transition:
     border-color var(--yk-dur-normal) var(--yk-ease-out),
     box-shadow var(--yk-dur-normal) var(--yk-ease-out);
-}
-
-@supports (width: 100cqw) {
-  .arena-canvas-wrap {
-    width: min(100cqw, calc(100cqh * 720 / 620));
-    height: min(100cqh, calc(100cqw * 620 / 720));
-  }
 }
 
 /* 过载态同心圆角内辉光（纯 CSS border-radius: inherit，绝不出现直角内边！） */
@@ -935,8 +940,24 @@
 /* ===== 响应式适配（修复 ≤960px 右栏滚动裁切） ===== */
 @media (max-width: 960px) {
   .stage-split {
+    width: 100%;
+    height: 100%;
     grid-template-columns: 1fr;
     grid-template-rows: minmax(0, 1fr) auto;
+  }
+
+  .arena-stage {
+    display: grid;
+    place-items: center;
+    container-type: size;
+    background: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 74%, transparent);
+  }
+
+  @supports (width: 100cqw) {
+    .arena-canvas-wrap {
+      width: min(100cqw, calc(100cqh * 720 / 620));
+      height: min(100cqh, calc(100cqw * 620 / 720));
+    }
   }
 
   .build-rail {
