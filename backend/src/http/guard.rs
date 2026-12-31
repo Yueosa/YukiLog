@@ -16,7 +16,7 @@ use tokio::sync::Mutex;
 
 use crate::{
     AppState,
-    entities::admin_sessions,
+    domain::auth::VerifiedSession,
     error::AppError,
     service::auth::{self as auth_service, AuthenticatedAdmin, SESSION_DAYS},
 };
@@ -189,7 +189,7 @@ pub(crate) fn verify_csrf(
     auth: &AuthState,
     headers: &HeaderMap,
     jar: &CookieJar,
-    session: &admin_sessions::Model,
+    session: &VerifiedSession,
 ) -> Result<(), AppError> {
     verify_public_origin(auth, headers)?;
 
@@ -229,8 +229,7 @@ pub(crate) fn clear_auth_cookies(auth: &AuthState, jar: CookieJar) -> CookieJar 
 #[cfg(test)]
 mod tests {
     use axum::http::HeaderValue;
-    use chrono::{Duration as ChronoDuration, Utc};
-    use sea_orm::prelude::Uuid;
+    use uuid::Uuid;
 
     use super::*;
 
@@ -245,15 +244,10 @@ mod tests {
             HeaderValue::from_static("http://127.0.0.1:3000"),
         );
         headers.insert("x-csrf-token", HeaderValue::from_str(&token).unwrap());
-        let now = Utc::now().fixed_offset();
-        let session = admin_sessions::Model {
+        let session = VerifiedSession {
             id: Uuid::nil(),
             account_id: Uuid::nil(),
-            token_hash: vec![0; 32],
             csrf_token_hash: auth_service::token_hash(&token),
-            expires_at: now + ChronoDuration::days(1),
-            last_seen_at: now,
-            created_at: now,
         };
 
         assert!(verify_csrf(&auth, &headers, &jar, &session).is_ok());

@@ -44,7 +44,7 @@ pub struct ArticleDto {
     pub slug: String,
     pub summary: Option<String>,
     pub body_markdown: String,
-    pub status: String,
+    pub status: ContentStatus,
     pub allow_comments: bool,
     pub published_at: Option<DateTime<FixedOffset>>,
     pub featured_at: Option<DateTime<FixedOffset>>,
@@ -75,14 +75,13 @@ pub async fn list_all(db: &DatabaseConnection) -> Result<Vec<ArticleDto>, AppErr
     let ids: Vec<Uuid> = models.iter().map(|m| m.id).collect();
     let mut tags_map = repo::articles::list_tag_ids_batch(db, &ids).await?;
     let mut metrics_map = repo::articles::list_metrics_batch(db, &ids).await?;
-    Ok(models
-        .into_iter()
-        .map(|model| {
-            let tag_ids = tags_map.remove(&model.id).unwrap_or_default();
-            let metrics = metrics_map.remove(&model.id).unwrap_or((0, 0));
-            dto_from(model, tag_ids, metrics)
-        })
-        .collect())
+    let mut items = Vec::with_capacity(models.len());
+    for model in models {
+        let tag_ids = tags_map.remove(&model.id).unwrap_or_default();
+        let metrics = metrics_map.remove(&model.id).unwrap_or((0, 0));
+        items.push(dto_from(model, tag_ids, metrics)?);
+    }
+    Ok(items)
 }
 
 pub async fn get(db: &DatabaseConnection, id: Uuid) -> Result<ArticleDto, AppError> {
@@ -117,7 +116,7 @@ pub async fn create(db: &DatabaseConnection, input: ArticleWrite) -> Result<Arti
     tag_ids.dedup();
     repo::articles::replace_tags(&tx, model.id, &tag_ids).await?;
     tx.commit().await?;
-    Ok(dto_from(model, tag_ids, (0, 0)))
+    dto_from(model, tag_ids, (0, 0))
 }
 
 pub async fn update(
@@ -160,7 +159,7 @@ pub async fn update(
         .map(|row| (row.view_count, row.like_count))
         .unwrap_or((0, 0));
     tx.commit().await?;
-    Ok(dto_from(updated, tag_ids, metrics))
+    dto_from(updated, tag_ids, metrics)
 }
 
 pub async fn delete(
@@ -313,11 +312,16 @@ async fn to_dto(db: &DatabaseConnection, model: articles::Model) -> Result<Artic
         .await?
         .map(|row| (row.view_count, row.like_count))
         .unwrap_or((0, 0));
-    Ok(dto_from(model, tag_ids, metrics))
+    dto_from(model, tag_ids, metrics)
 }
 
-fn dto_from(article: articles::Model, tag_ids: Vec<Uuid>, metrics: (i64, i64)) -> ArticleDto {
-    ArticleDto {
+fn dto_from(
+    article: articles::Model,
+    tag_ids: Vec<Uuid>,
+    metrics: (i64, i64),
+) -> Result<ArticleDto, AppError> {
+    let status = ContentStatus::try_from(article.status.as_str())?;
+    Ok(ArticleDto {
         id: article.id,
         category_id: article.category_id,
         cover_media_id: article.cover_media_id,
@@ -326,7 +330,7 @@ fn dto_from(article: articles::Model, tag_ids: Vec<Uuid>, metrics: (i64, i64)) -
         slug: article.slug,
         summary: article.summary,
         body_markdown: article.body_markdown,
-        status: article.status,
+        status,
         allow_comments: article.allow_comments,
         published_at: article.published_at,
         featured_at: article.featured_at,
@@ -339,7 +343,7 @@ fn dto_from(article: articles::Model, tag_ids: Vec<Uuid>, metrics: (i64, i64)) -
         created_at: article.created_at,
         updated_at: article.updated_at,
         tag_ids,
-    }
+    })
 }
 
 #[cfg(test)]

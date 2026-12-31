@@ -7,6 +7,8 @@ use sea_orm::{DbErr, RuntimeErr, SqlErr};
 use serde::Serialize;
 use thiserror::Error;
 
+use crate::domain::{error::DomainError, status::InvalidEnumValue};
+
 #[derive(Debug, Error)]
 pub enum AppError {
     #[error("database operation failed")]
@@ -35,6 +37,23 @@ pub enum AppError {
     Io(#[from] std::io::Error),
     #[error("internal operation failed: {0}")]
     Internal(&'static str),
+}
+
+impl From<DomainError> for AppError {
+    fn from(error: DomainError) -> Self {
+        match error {
+            DomainError::InvalidInput(message) => Self::InvalidRequest(message),
+            DomainError::InvalidEnumValue { .. } => Self::BadRequest("状态或类型值无效"),
+            DomainError::InvalidStateTransition { .. } => Self::BadRequest("当前状态不允许此操作"),
+            DomainError::CorruptedData(message) => Self::Internal(message),
+        }
+    }
+}
+
+impl From<InvalidEnumValue> for AppError {
+    fn from(_: InvalidEnumValue) -> Self {
+        Self::BadRequest("状态或类型值无效")
+    }
 }
 
 #[derive(Serialize)]

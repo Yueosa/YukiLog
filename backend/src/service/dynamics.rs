@@ -45,7 +45,7 @@ pub struct DynamicDto {
     pub short_id: String,
     pub content_markdown: String,
     pub mood: Option<String>,
-    pub status: String,
+    pub status: ContentStatus,
     pub allow_comments: bool,
     pub published_at: Option<DateTime<FixedOffset>>,
     pub created_at: DateTime<FixedOffset>,
@@ -57,13 +57,12 @@ pub async fn list_all(db: &DatabaseConnection) -> Result<Vec<DynamicDto>, AppErr
     let models = repo::dynamics::list_all(db).await?;
     let ids: Vec<Uuid> = models.iter().map(|m| m.id).collect();
     let mut media_map = repo::dynamics::load_media_batch(db, &ids).await?;
-    Ok(models
-        .into_iter()
-        .map(|model| {
-            let assets = media_map.remove(&model.id).unwrap_or_default();
-            dto_from(model, assets)
-        })
-        .collect())
+    let mut items = Vec::with_capacity(models.len());
+    for model in models {
+        let assets = media_map.remove(&model.id).unwrap_or_default();
+        items.push(dto_from(model, assets)?);
+    }
+    Ok(items)
 }
 
 pub async fn get(db: &DatabaseConnection, id: Uuid) -> Result<DynamicDto, AppError> {
@@ -260,17 +259,21 @@ async fn to_dto(db: &DatabaseConnection, model: dynamics::Model) -> Result<Dynam
         .await?
         .remove(&model.id)
         .unwrap_or_default();
-    Ok(dto_from(model, assets))
+    dto_from(model, assets)
 }
 
-fn dto_from(model: dynamics::Model, assets: Vec<media_assets::Model>) -> DynamicDto {
+fn dto_from(
+    model: dynamics::Model,
+    assets: Vec<media_assets::Model>,
+) -> Result<DynamicDto, AppError> {
+    let status = ContentStatus::try_from(model.status.as_str())?;
     let short = short_id(model.id);
-    DynamicDto {
+    Ok(DynamicDto {
         id: model.id,
         short_id: short,
         content_markdown: model.content_markdown,
         mood: model.mood,
-        status: model.status,
+        status,
         allow_comments: model.allow_comments,
         published_at: model.published_at,
         created_at: model.created_at,
@@ -286,7 +289,7 @@ fn dto_from(model: dynamics::Model, assets: Vec<media_assets::Model>) -> Dynamic
                 height: media.height,
             })
             .collect(),
-    }
+    })
 }
 
 #[cfg(test)]

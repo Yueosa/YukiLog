@@ -9,7 +9,7 @@ use sea_orm::{DatabaseConnection, TransactionTrait, prelude::Uuid};
 use sha2::{Digest, Sha256};
 
 use crate::{
-    entities::{admin_accounts, admin_sessions},
+    domain::auth::{AdminIdentity, VerifiedSession},
     error::AppError,
     repo,
 };
@@ -20,12 +20,12 @@ pub const PASSWORD_MAX_BYTES: usize = 256;
 
 #[derive(Debug)]
 pub struct AuthenticatedAdmin {
-    pub account: admin_accounts::Model,
-    pub session: admin_sessions::Model,
+    pub account: AdminIdentity,
+    pub session: VerifiedSession,
 }
 
 pub struct LoginSuccess {
-    pub account: admin_accounts::Model,
+    pub account: AdminIdentity,
     pub session_token: String,
     pub csrf_token: String,
 }
@@ -52,7 +52,18 @@ pub async fn authenticate_token(
         return Err(AppError::Unauthorized);
     };
 
-    Ok(AuthenticatedAdmin { account, session })
+    Ok(AuthenticatedAdmin {
+        account: AdminIdentity {
+            id: account.id,
+            username: account.username,
+            display_name: account.display_name,
+        },
+        session: VerifiedSession {
+            id: session.id,
+            account_id: session.account_id,
+            csrf_token_hash: session.csrf_token_hash,
+        },
+    })
 }
 
 pub async fn login(
@@ -102,7 +113,11 @@ pub async fn login(
     tx.commit().await?;
 
     Ok(LoginSuccess {
-        account: updated,
+        account: AdminIdentity {
+            id: updated.id,
+            username: updated.username,
+            display_name: updated.display_name,
+        },
         session_token,
         csrf_token,
     })
@@ -114,12 +129,15 @@ pub async fn logout(db: &DatabaseConnection, session_id: Uuid) -> Result<(), App
 
 pub async fn change_password(
     db: &DatabaseConnection,
-    account: &admin_accounts::Model,
+    account_id: Uuid,
     current_password: String,
     new_password: String,
 ) -> Result<(), AppError> {
     validate_password(&new_password)?;
-    if !verify_password_async(current_password, account.password_hash.clone()).await? {
+    let Some(account) = repo::auth::find_account_by_id(db, account_id).await? else {
+        return Err(AppError::Unauthorized);
+    };
+    if !verify_password_async(current_password, account.password_hash).await? {
         return Err(AppError::Unauthorized);
     }
     let new_hash = hash_password_async(new_password).await?;

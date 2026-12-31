@@ -8,12 +8,12 @@ use axum::{
     http::HeaderMap,
 };
 use axum_extra::extract::cookie::CookieJar;
-use sea_orm::prelude::Uuid;
+use uuid::Uuid;
 use serde::{Deserialize, Serialize};
 
 use crate::{
     AppState,
-    entities::admin_accounts,
+    domain::auth::AdminIdentity,
     error::AppError,
     http::{guard, rate_limit::client_ip},
     service::auth as auth_service,
@@ -38,8 +38,8 @@ pub struct AdminResponse {
     display_name: String,
 }
 
-impl From<admin_accounts::Model> for AdminResponse {
-    fn from(account: admin_accounts::Model) -> Self {
+impl From<AdminIdentity> for AdminResponse {
+    fn from(account: AdminIdentity) -> Self {
         Self {
             id: account.id,
             username: account.username,
@@ -116,7 +116,7 @@ pub async fn change_password(
     guard::verify_csrf(&state.auth, &headers, &jar, &authenticated.session)?;
     auth_service::change_password(
         &state.database,
-        &authenticated.account,
+        authenticated.account.id,
         request.current_password,
         request.new_password,
     )

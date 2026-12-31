@@ -18,14 +18,17 @@ use super::{
     },
 };
 use crate::{
-    domain::status::{ContentStatus, DeliveryKind},
+    domain::status::{
+        CommentStatus, ContentStatus, DeliveryKind, DeliveryStatus, MAX_DELIVERY_ATTEMPTS,
+        NotificationFrequency, SubscriberStatus,
+    },
     entities::{admin_notifications, dispatch_events, email_deliveries, subscribers},
     markup, ops, repo,
     service::subscriptions::{SubscriptionSigner, TokenPurpose, mail_enabled},
 };
 
 const BATCH_SIZE: u32 = 1;
-const MAX_ATTEMPTS: i16 = 10;
+const MAX_ATTEMPTS: i16 = MAX_DELIVERY_ATTEMPTS;
 const STALE_AFTER_MINUTES: i16 = 15;
 const DIGEST_SIBLING_LIMIT: i64 = 30;
 const ADMIN_DIGEST_SIBLING_LIMIT: i64 = 50;
@@ -110,13 +113,19 @@ impl MailWorker {
     }
 
     async fn send_delivery(&self, delivery: &email_deliveries::Model) -> Result<(), WorkerError> {
-        if delivery.kind == "comment_reply" {
+        if delivery.kind == DeliveryKind::CommentReply.as_str() {
             return self.send_comment_reply(delivery).await;
         }
         let transaction = self.database.begin().await?;
         let Some(subscriber_id) = delivery.subscriber_id else {
             if let Some(current) = repo::deliveries::lock_by_id(&transaction, delivery.id).await? {
-                repo::deliveries::mark_status(&transaction, current, "cancelled", None).await?;
+                repo::deliveries::mark_status(
+                    &transaction,
+                    current,
+                    DeliveryStatus::Cancelled.as_str(),
+                    None,
+                )
+                .await?;
                 transaction.commit().await?;
                 return Ok(());
             }
@@ -129,24 +138,36 @@ impl MailWorker {
             transaction.rollback().await?;
             return Ok(());
         };
-        if current.status != "sending" {
+        if current.status != DeliveryStatus::Sending.as_str() {
             transaction.rollback().await?;
             return Ok(());
         }
         let Some(subscriber) = subscriber else {
-            repo::deliveries::mark_status(&transaction, current, "cancelled", None).await?;
+            repo::deliveries::mark_status(
+                &transaction,
+                current,
+                DeliveryStatus::Cancelled.as_str(),
+                None,
+            )
+            .await?;
             transaction.commit().await?;
             return Ok(());
         };
         if !delivery_is_allowed(&current, &subscriber) {
-            repo::deliveries::mark_status(&transaction, current, "cancelled", None).await?;
+            repo::deliveries::mark_status(
+                &transaction,
+                current,
+                DeliveryStatus::Cancelled.as_str(),
+                None,
+            )
+            .await?;
             transaction.commit().await?;
             return Ok(());
         }
 
         // 批量发布防风暴：当同一订阅者下同时有多条已到期的系列/文章/动态待发时，自动合并为一封汇总邮件
         let mut extra_deliveries: Vec<email_deliveries::Model> = Vec::new();
-        if subscriber.status == "active"
+        if subscriber.status == SubscriberStatus::Active.as_str()
             && DeliveryKind::try_from(current.kind.as_str()).is_ok_and(DeliveryKind::is_content)
         {
             let siblings = repo::deliveries::find_due_siblings_for_digest(
@@ -168,9 +189,21 @@ impl MailWorker {
             .await?
         else {
             for extra in extra_deliveries {
-                repo::deliveries::mark_status(&transaction, extra, "cancelled", None).await?;
+                repo::deliveries::mark_status(
+                    &transaction,
+                    extra,
+                    DeliveryStatus::Cancelled.as_str(),
+                    None,
+                )
+                .await?;
             }
-            repo::deliveries::mark_status(&transaction, current, "cancelled", None).await?;
+            repo::deliveries::mark_status(
+                &transaction,
+                current,
+                DeliveryStatus::Cancelled.as_str(),
+                None,
+            )
+            .await?;
             transaction.commit().await?;
             return Ok(());
         };
@@ -419,8 +452,11 @@ impl MailWorker {
                 | DeliveryKind::DynamicUpdated
         );
 
+        let sub_status = SubscriberStatus::try_from(subscriber.status.as_str()).ok();
         match kind {
-            DeliveryKind::ConfirmSubscription if subscriber.status == "pending" => {
+            DeliveryKind::ConfirmSubscription
+                if sub_status == Some(SubscriberStatus::Pending) =>
+            {
                 let token = self.signer.token(
                     subscriber.id,
                     &subscriber.token_nonce,
@@ -431,7 +467,9 @@ impl MailWorker {
                     &token,
                 )))
             }
-            DeliveryKind::ConfirmSubscription if subscriber.status == "active" => {
+            DeliveryKind::ConfirmSubscription
+                if sub_status == Some(SubscriberStatus::Active) =>
+            {
                 let (Some(articles), Some(series), Some(dynamics)) = (
                     subscriber.pending_subscribe_articles,
                     subscriber.pending_subscribe_series,
@@ -457,7 +495,8 @@ impl MailWorker {
             | DeliveryKind::ArticleUpdated
             | DeliveryKind::SeriesCreated
             | DeliveryKind::SeriesUpdated
-                if subscriber.status == "active" && current.article_id.is_some() =>
+                if sub_status == Some(SubscriberStatus::Active)
+                    && current.article_id.is_some() =>
             {
                 let Some(article_id) = current.article_id else {
                     return Ok(None);
@@ -497,7 +536,7 @@ impl MailWorker {
                 )))
             }
             DeliveryKind::SeriesCreated | DeliveryKind::SeriesUpdated
-                if subscriber.status == "active" && subscriber.subscribe_series =>
+                if sub_status == Some(SubscriberStatus::Active) && subscriber.subscribe_series =>
             {
                 let Some(series_id) = current.series_id else {
                     return Ok(None);
@@ -521,7 +560,8 @@ impl MailWorker {
             DeliveryKind::DynamicPublished
             | DeliveryKind::DynamicCreated
             | DeliveryKind::DynamicUpdated
-                if subscriber.status == "active" && subscriber.subscribe_dynamics =>
+                if sub_status == Some(SubscriberStatus::Active)
+                    && subscriber.subscribe_dynamics =>
             {
                 let Some(dynamic_id) = current.dynamic_id else {
                     return Ok(None);
@@ -598,12 +638,18 @@ impl MailWorker {
             transaction.rollback().await?;
             return Ok(());
         };
-        if current.status != "sending" {
+        if current.status != DeliveryStatus::Sending.as_str() {
             transaction.rollback().await?;
             return Ok(());
         }
         let Some(content) = self.comment_reply_content(&transaction, &current).await? else {
-            repo::deliveries::mark_status(&transaction, current, "cancelled", None).await?;
+            repo::deliveries::mark_status(
+                &transaction,
+                current,
+                DeliveryStatus::Cancelled.as_str(),
+                None,
+            )
+            .await?;
             transaction.commit().await?;
             return Ok(());
         };
@@ -670,14 +716,17 @@ impl MailWorker {
             return Ok(None);
         };
         let reply = repo::comments::find_by_id(connection, comment_id).await?;
-        let Some(reply) = reply.filter(|comment| comment.status == "visible") else {
+        let Some(reply) = reply.filter(|comment| comment.status == CommentStatus::Visible.as_str())
+        else {
             return Ok(None);
         };
         let Some(parent_id) = reply.reply_to_comment_id.or(reply.parent_id) else {
             return Ok(None);
         };
         let parent = repo::comments::find_by_id(connection, parent_id).await?;
-        let Some(parent) = parent.filter(|comment| comment.status == "visible") else {
+        let Some(parent) =
+            parent.filter(|comment| comment.status == CommentStatus::Visible.as_str())
+        else {
             return Ok(None);
         };
         let (title, link) = if let Some(article_id) = reply.article_id {
@@ -752,13 +801,14 @@ impl MailWorker {
             transaction.rollback().await?;
             return Ok(());
         };
-        if current.email_status != "sending" {
+        if current.email_status != DeliveryStatus::Sending.as_str() {
             transaction.rollback().await?;
             return Ok(());
         }
 
         // 每小时 / 每日汇总模式：合并同一管理员下全部已到期的待发通知为 1 封汇总邮件
-        let siblings = if account.notification_frequency != "immediate" {
+        let siblings = if account.notification_frequency != NotificationFrequency::Immediate.as_str()
+        {
             repo::notifications::find_due_siblings_for_digest(
                 &transaction,
                 account.id,
@@ -962,28 +1012,27 @@ fn delivery_is_allowed(
     let Ok(kind) = DeliveryKind::try_from(delivery.kind.as_str()) else {
         return false;
     };
+    let Ok(sub_status) = SubscriberStatus::try_from(subscriber.status.as_str()) else {
+        return false;
+    };
     match kind {
         DeliveryKind::ConfirmSubscription => {
-            subscriber.status == "pending"
-                || (subscriber.status == "active"
-                    && subscriber.pending_subscribe_articles.is_some())
+            sub_status.is_pending()
+                || (sub_status.is_active() && subscriber.pending_subscribe_articles.is_some())
         }
         DeliveryKind::ArticlePublished
         | DeliveryKind::ArticleCreated
         | DeliveryKind::ArticleUpdated => {
-            subscriber.status == "active"
-                && (subscriber.subscribe_articles || subscriber.subscribe_series)
+            sub_status.is_active() && (subscriber.subscribe_articles || subscriber.subscribe_series)
         }
         DeliveryKind::SeriesCreated | DeliveryKind::SeriesUpdated => {
-            subscriber.status == "active"
+            sub_status.is_active()
                 && (subscriber.subscribe_series
                     || (delivery.article_id.is_some() && subscriber.subscribe_articles))
         }
         DeliveryKind::DynamicPublished
         | DeliveryKind::DynamicCreated
-        | DeliveryKind::DynamicUpdated => {
-            subscriber.status == "active" && subscriber.subscribe_dynamics
-        }
+        | DeliveryKind::DynamicUpdated => sub_status.is_active() && subscriber.subscribe_dynamics,
         DeliveryKind::CommentReply => false,
     }
 }

@@ -1,6 +1,5 @@
 //! 访客互动业务服务：评论、浏览计数、文章/动态点赞与友链申请。
 
-use axum::http::Uri;
 use chrono::{DateTime, FixedOffset, Utc};
 use sea_orm::{ConnectionTrait, DatabaseConnection, TransactionTrait, prelude::Uuid};
 use serde::{Deserialize, Serialize};
@@ -8,8 +7,8 @@ use sha2::{Digest, Sha256};
 
 use crate::{
     domain::{
-        settings::validate_http_url,
         status::{CommentStatus, ContentStatus},
+        url::{ParsedHttpUrl, parse_http_url, validate_http_url},
     },
     entities::{articles, comment_media, comments, dynamics},
     error::AppError,
@@ -728,18 +727,17 @@ pub fn comment_avatar_urls(website: Option<&str>, email: Option<&str>) -> Vec<St
             format!("https://gravatar.com/avatar/{digest:x}?d=404&s=128"),
         );
     }
-    if let Some(uri) = website.and_then(|value| value.trim().parse::<Uri>().ok()) {
-        if let Some(gh_user) = extract_github_username(&uri) {
+    if let Some(parsed) = website.and_then(parse_http_url) {
+        if let Some(gh_user) = extract_github_username(parsed) {
             push_unique(
                 &mut urls,
                 format!("https://github.com/{gh_user}.png?size=128"),
             );
         }
-        if let Some(host) = uri.host() {
-            push_unique(&mut urls, format!("https://{host}/favicon.ico"));
-            push_unique(&mut urls, format!("https://{host}/favicon.png"));
-            push_unique(&mut urls, format!("https://{host}/favicon.svg"));
-        }
+        let host = parsed.host;
+        push_unique(&mut urls, format!("https://{host}/favicon.ico"));
+        push_unique(&mut urls, format!("https://{host}/favicon.png"));
+        push_unique(&mut urls, format!("https://{host}/favicon.svg"));
     }
     urls
 }
@@ -751,8 +749,8 @@ pub fn comment_avatar_url(website: Option<&str>, email: Option<&str>) -> String 
         .unwrap_or_default()
 }
 
-fn extract_github_username(uri: &Uri) -> Option<String> {
-    let host = uri.host()?.to_ascii_lowercase();
+fn extract_github_username(parsed: ParsedHttpUrl<'_>) -> Option<String> {
+    let host = parsed.host.to_ascii_lowercase();
     if let Some(sub) = host.strip_suffix(".github.io") {
         if !sub.contains('.') && is_valid_github_username(sub) && !matches!(sub, "www" | "pages") {
             return Some(sub.to_owned());
@@ -760,8 +758,8 @@ fn extract_github_username(uri: &Uri) -> Option<String> {
         return None;
     }
     if host == "github.com" || host == "www.github.com" {
-        let seg = uri
-            .path()
+        let seg = parsed
+            .path
             .trim_start_matches('/')
             .split('/')
             .next()
@@ -860,7 +858,8 @@ fn validate_website(value: Option<&str>) -> Result<(), AppError> {
         value,
         "评论网站 URL 无效",
         "评论网站 URL 必须使用 http 或 https",
-    )
+    )?;
+    Ok(())
 }
 
 fn excerpt(value: &str, maximum: usize) -> String {
