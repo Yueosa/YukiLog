@@ -8,7 +8,7 @@ use axum::{
     http::HeaderMap,
     response::Html,
 };
-use sea_orm::prelude::Uuid;
+use uuid::Uuid;
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -116,7 +116,7 @@ async fn subscribe_inner(
         return Err(AppError::RateLimited);
     }
     sub_service::upsert_pending_subscription(
-        &state.database,
+        &state.db,
         email,
         input.subscribe_articles,
         input.subscribe_dynamics,
@@ -131,7 +131,7 @@ pub async fn confirm(
     State(state): State<AppState>,
     Path(token): Path<String>,
 ) -> Result<Html<&'static str>, AppError> {
-    sub_service::confirm(&state.database, &state.subscriptions, &token).await?;
+    sub_service::confirm(&state.db, &state.subscriptions, &token).await?;
     state.events.publish(AdminEvent::subscriber_changed());
     Ok(Html(
         "<!doctype html><meta charset=\"utf-8\"><title>订阅已确认</title><p>订阅已确认，可以关闭此页面。</p>",
@@ -144,7 +144,7 @@ pub async fn unsubscribe(
     Json(input): Json<TokenRequest>,
 ) -> Result<Json<SubscriptionResponse>, AppError> {
     guard::verify_public_origin(&state.auth, &headers)?;
-    sub_service::unsubscribe(&state.database, &state.subscriptions, &input.token).await?;
+    sub_service::unsubscribe(&state.db, &state.subscriptions, &input.token).await?;
     state.events.publish(AdminEvent::subscriber_changed());
     Ok(Json(SubscriptionResponse {
         status: "unsubscribed",
@@ -169,7 +169,7 @@ pub async fn unsubscribe_form(
     State(state): State<AppState>,
     Path(token): Path<String>,
 ) -> Result<Html<&'static str>, AppError> {
-    sub_service::unsubscribe(&state.database, &state.subscriptions, &token).await?;
+    sub_service::unsubscribe(&state.db, &state.subscriptions, &token).await?;
     state.events.publish(AdminEvent::subscriber_changed());
     Ok(Html(
         "<!doctype html><meta charset=\"utf-8\"><title>已经退订</title><p>已经退订，可以关闭此页面。</p>",

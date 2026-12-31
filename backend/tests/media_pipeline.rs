@@ -3,9 +3,9 @@ mod common;
 use std::io::Cursor;
 
 use image::{DynamicImage, ImageBuffer, ImageFormat, Rgba};
-use yukilog_server::{
-    error::AppError,
-    ops::media::{
+use yukilog_server::ops::{
+    OpsError,
+    media::{
         MAX_COMMENT_IMAGE_BYTES, MediaStorage, process_comment_images, remove_processed_files,
     },
 };
@@ -102,10 +102,10 @@ async fn rejects_oversized_or_too_many_comment_images() {
     let err = process_comment_images(&storage, vec![vec![0; 10]; 4])
         .await
         .unwrap_err();
-    assert!(matches!(err, AppError::InvalidRequest(_)));
+    assert!(matches!(err, OpsError::InvalidInput(_)));
 
     let err = process_comment_images(&storage, vec![vec![0; MAX_COMMENT_IMAGE_BYTES + 1]])
         .await
         .unwrap_err();
-    assert!(matches!(err, AppError::InvalidRequest(_)));
+    assert!(matches!(err, OpsError::InvalidInput(_)));
 }

@@ -18,7 +18,7 @@ use sea_orm::DatabaseConnection;
 
 #[derive(Clone)]
 pub struct AppState {
-    pub(crate) database: DatabaseConnection,
+    pub(crate) db: repo::Db,
     pub(crate) auth: http::guard::AuthState,
     pub(crate) rate_limit: http::rate_limit::RateLimitState,
     pub(crate) media: ops::media::MediaStorage,
@@ -41,7 +41,7 @@ impl AppState {
         let subscriptions = service::subscriptions::SubscriptionSigner::new(subscription_secret)?;
         let traffic = ops::traffic::TrafficTelemetry::default();
         Ok(Self {
-            database,
+            db: repo::Db::new(database),
             auth,
             rate_limit: http::rate_limit::RateLimitState::with_traffic(traffic.clone()),
             media,
@@ -51,6 +51,10 @@ impl AppState {
             traffic,
             started_at: Utc::now().fixed_offset(),
         })
+    }
+
+    pub fn db(&self) -> &repo::Db {
+        &self.db
     }
 
     pub fn events(&self) -> ops::events::AdminEventBus {
@@ -70,14 +74,14 @@ impl AppState {
     }
 
     pub fn has_database(&self) -> bool {
-        !matches!(self.database, DatabaseConnection::Disconnected)
+        self.db.is_connected()
     }
 
     #[cfg(test)]
     pub(crate) fn for_test() -> Self {
         let traffic = ops::traffic::TrafficTelemetry::default();
         Self {
-            database: DatabaseConnection::Disconnected,
+            db: repo::Db::disconnected(),
             auth: http::guard::AuthState::for_test(),
             rate_limit: http::rate_limit::RateLimitState::with_traffic(traffic.clone()),
             media: ops::media::MediaStorage::for_test(),

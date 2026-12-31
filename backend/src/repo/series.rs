@@ -3,15 +3,15 @@ use std::collections::HashMap;
 use chrono::{DateTime, FixedOffset};
 use sea_orm::{
     ActiveModelTrait, ActiveValue::NotSet, ColumnTrait, ConnectionTrait, DatabaseBackend,
-    DatabaseTransaction, EntityTrait, IntoActiveModel, PaginatorTrait, QueryFilter, QueryOrder,
-    QuerySelect, Set, Statement, prelude::Uuid,
+    EntityTrait, IntoActiveModel, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, Set,
+    Statement, prelude::Uuid,
 };
 use serde::{Deserialize, Serialize};
 
+use super::{Executor, RepoError, Tx};
 use crate::{
     domain::status::ContentStatus,
     entities::{articles, series},
-    error::AppError,
 };
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -49,17 +49,29 @@ pub struct SeriesArticleAssignment {
     pub series_title: Option<String>,
 }
 
-pub async fn list_all(db: &impl ConnectionTrait) -> Result<Vec<series::Model>, AppError> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReplaceArticlesResult {
+    Applied,
+    MissingArticle,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WriteOutlineResult {
+    Applied,
+    ArticleNotInSeries,
+}
+
+pub async fn list_all(db: &impl Executor) -> Result<Vec<series::Model>, RepoError> {
     Ok(series::Entity::find()
         .order_by_asc(series::Column::Name)
-        .all(db)
+        .all(db.sea_conn())
         .await?)
 }
 
-pub async fn list_slugs_sorted(db: &impl ConnectionTrait) -> Result<Vec<String>, AppError> {
+pub async fn list_slugs_sorted(db: &impl Executor) -> Result<Vec<String>, RepoError> {
     Ok(series::Entity::find()
         .order_by_asc(series::Column::Slug)
-        .all(db)
+        .all(db.sea_conn())
         .await?
         .into_iter()
         .map(|model| model.slug)
@@ -67,36 +79,33 @@ pub async fn list_slugs_sorted(db: &impl ConnectionTrait) -> Result<Vec<String>,
 }
 
 pub async fn find_by_id(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     id: Uuid,
-) -> Result<Option<series::Model>, AppError> {
-    Ok(series::Entity::find_by_id(id).one(db).await?)
+) -> Result<Option<series::Model>, RepoError> {
+    Ok(series::Entity::find_by_id(id).one(db.sea_conn()).await?)
 }
 
 pub async fn find_by_slug(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     slug: &str,
-) -> Result<Option<series::Model>, AppError> {
+) -> Result<Option<series::Model>, RepoError> {
     Ok(series::Entity::find()
         .filter(series::Column::Slug.eq(slug))
-        .one(db)
+        .one(db.sea_conn())
         .await?)
 }
 
-pub async fn lock_by_id(
-    tx: &DatabaseTransaction,
-    id: Uuid,
-) -> Result<Option<series::Model>, AppError> {
+pub async fn lock_by_id(tx: &Tx, id: Uuid) -> Result<Option<series::Model>, RepoError> {
     Ok(series::Entity::find_by_id(id)
         .lock_exclusive()
-        .one(tx)
+        .one(tx.sea_tx())
         .await?)
 }
 
 pub async fn create(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     input: CreateSeries,
-) -> Result<series::Model, AppError> {
+) -> Result<series::Model, RepoError> {
     Ok(series::ActiveModel {
         id: NotSet,
         name: Set(input.name),
@@ -107,54 +116,55 @@ pub async fn create(
         created_at: NotSet,
         updated_at: NotSet,
     }
-    .insert(db)
+    .insert(db.sea_conn())
     .await?)
 }
 
 pub async fn update(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     model: series::Model,
     input: UpdateSeries,
-) -> Result<series::Model, AppError> {
+) -> Result<series::Model, RepoError> {
     let mut active = model.into_active_model();
     active.name = Set(input.name);
     active.slug = Set(input.slug);
     active.description = Set(input.description);
     active.cover_media_id = Set(input.cover_media_id);
     active.featured_at = Set(input.featured_at);
-    Ok(active.update(db).await?)
+    Ok(active.update(db.sea_conn()).await?)
 }
 
-pub async fn delete_by_id(db: &impl ConnectionTrait, id: Uuid) -> Result<u64, AppError> {
+pub async fn delete_by_id(db: &impl Executor, id: Uuid) -> Result<u64, RepoError> {
     Ok(series::Entity::delete_by_id(id)
-        .exec(db)
+        .exec(db.sea_conn())
         .await?
         .rows_affected)
 }
 
-pub async fn count_articles(db: &impl ConnectionTrait, series_id: Uuid) -> Result<i64, AppError> {
+pub async fn count_articles(db: &impl Executor, series_id: Uuid) -> Result<i64, RepoError> {
     Ok(articles::Entity::find()
         .filter(articles::Column::SeriesId.eq(series_id))
-        .count(db)
+        .count(db.sea_conn())
         .await? as i64)
 }
 
 pub async fn count_published_articles(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     series_id: Uuid,
-) -> Result<i64, AppError> {
+) -> Result<i64, RepoError> {
     Ok(articles::Entity::find()
         .filter(articles::Column::SeriesId.eq(series_id))
         .filter(articles::Column::Status.eq(ContentStatus::Published.as_str()))
-        .count(db)
+        .count(db.sea_conn())
         .await? as i64)
 }
 
 pub async fn outline(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     series_id: Uuid,
-) -> Result<Vec<ChapterGroup>, AppError> {
+) -> Result<Vec<ChapterGroup>, RepoError> {
     let rows = db
+        .sea_conn()
         .query_all(Statement::from_sql_and_values(
             DatabaseBackend::Postgres,
             "SELECT c.id, c.title, a.id AS article_id, a.section_number \
@@ -190,9 +200,9 @@ pub async fn outline(
 
 /// 按文章 ID 索引站长原始章名与节号，仅对调用方已筛出可见文章使用。
 pub async fn section_labels(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     series_id: Uuid,
-) -> Result<HashMap<Uuid, (String, i32)>, AppError> {
+) -> Result<HashMap<Uuid, (String, i32)>, RepoError> {
     let mut labels = HashMap::new();
     for group in outline(db, series_id).await? {
         for section in group.sections {
@@ -203,18 +213,19 @@ pub async fn section_labels(
 }
 
 pub async fn replace_articles(
-    tx: &DatabaseTransaction,
+    tx: &Tx,
     series_id: Uuid,
     assignments: &[SeriesArticleAssignment],
     remove: &[Uuid],
-) -> Result<(), AppError> {
+) -> Result<ReplaceArticlesResult, RepoError> {
+    let conn = tx.sea_tx();
     articles::Entity::update_many()
         .col_expr(
             articles::Column::SeriesOrder,
             sea_orm::sea_query::Expr::value(Option::<i32>::None),
         )
         .filter(articles::Column::SeriesId.eq(series_id))
-        .exec(tx)
+        .exec(conn)
         .await?;
 
     if !remove.is_empty() {
@@ -229,7 +240,7 @@ pub async fn replace_articles(
             )
             .filter(articles::Column::SeriesId.eq(series_id))
             .filter(articles::Column::Id.is_in(remove.iter().copied()))
-            .exec(tx)
+            .exec(conn)
             .await?;
     }
 
@@ -248,35 +259,36 @@ pub async fn replace_articles(
                 sea_orm::sea_query::Expr::value(item.series_title.clone()),
             )
             .filter(articles::Column::Id.eq(item.article_id))
-            .exec(tx)
+            .exec(conn)
             .await?;
         if result.rows_affected == 0 {
-            return Err(AppError::InvalidRequest("章节文章不存在"));
+            return Ok(ReplaceArticlesResult::MissingArticle);
         }
     }
-    Ok(())
+    Ok(ReplaceArticlesResult::Applied)
 }
 
 pub async fn write_outline(
-    tx: &DatabaseTransaction,
+    tx: &Tx,
     series_id: Uuid,
     groups: &[ChapterGroup],
-) -> Result<(), AppError> {
-    tx.execute(Statement::from_sql_and_values(
+) -> Result<WriteOutlineResult, RepoError> {
+    let conn = tx.sea_tx();
+    conn.execute(Statement::from_sql_and_values(
         DatabaseBackend::Postgres,
         "UPDATE articles SET chapter_id = NULL, section_number = NULL \
          WHERE series_id = $1 AND chapter_id IS NOT NULL",
         [series_id.into()],
     ))
     .await?;
-    tx.execute(Statement::from_sql_and_values(
+    conn.execute(Statement::from_sql_and_values(
         DatabaseBackend::Postgres,
         "DELETE FROM series_chapters WHERE series_id = $1",
         [series_id.into()],
     ))
     .await?;
     for (position, group) in groups.iter().enumerate() {
-        tx.execute(Statement::from_sql_and_values(
+        conn.execute(Statement::from_sql_and_values(
             DatabaseBackend::Postgres,
             "INSERT INTO series_chapters (id, series_id, title, position) VALUES ($1, $2, $3, $4)",
             [
@@ -288,7 +300,7 @@ pub async fn write_outline(
         ))
         .await?;
         for section in &group.sections {
-            let result = tx
+            let result = conn
                 .execute(Statement::from_sql_and_values(
                     DatabaseBackend::Postgres,
                     "UPDATE articles SET chapter_id = $1, section_number = $2 \
@@ -302,9 +314,9 @@ pub async fn write_outline(
                 ))
                 .await?;
             if result.rows_affected() != 1 {
-                return Err(AppError::InvalidRequest("文章不在本系列中"));
+                return Ok(WriteOutlineResult::ArticleNotInSeries);
             }
         }
     }
-    Ok(())
+    Ok(WriteOutlineResult::Applied)
 }

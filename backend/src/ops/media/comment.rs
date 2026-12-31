@@ -14,7 +14,7 @@ use tokio::fs;
 use super::storage::{MediaStorage, random_suffix, remove_media_file};
 use crate::{
     domain::media::{CommentMediaFiles, CommentMediaRecord},
-    error::AppError,
+    ops::OpsError,
 };
 
 pub const MAX_COMMENT_IMAGES: usize = 3;
@@ -43,12 +43,12 @@ struct EncodedCommentImage {
 pub async fn process_comment_images(
     storage: &MediaStorage,
     raw_files: Vec<Vec<u8>>,
-) -> Result<Vec<CommentMediaRecord>, AppError> {
+) -> Result<Vec<CommentMediaRecord>, OpsError> {
     if raw_files.is_empty() {
         return Ok(Vec::new());
     }
     if raw_files.len() > MAX_COMMENT_IMAGES {
-        return Err(AppError::InvalidRequest("每条评论最多上传 3 张图片"));
+        return Err(OpsError::InvalidInput("每条评论最多上传 3 张图片"));
     }
 
     let public_dir = storage.public_dir().to_owned();
@@ -92,28 +92,28 @@ async fn process_one_image(
     public_dir: &Path,
     month_bucket: &str,
     bytes: Vec<u8>,
-) -> Result<CommentMediaRecord, AppError> {
+) -> Result<CommentMediaRecord, OpsError> {
     if bytes.is_empty() {
-        return Err(AppError::InvalidRequest("上传的图片为空"));
+        return Err(OpsError::InvalidInput("上传的图片为空"));
     }
     if bytes.len() > MAX_COMMENT_IMAGE_BYTES {
-        return Err(AppError::InvalidRequest("单张评论图片不能超过 2 MB"));
+        return Err(OpsError::InvalidInput("单张评论图片不能超过 2 MB"));
     }
 
     let mime = infer::get(&bytes)
         .map(|kind| kind.mime_type())
-        .ok_or(AppError::InvalidRequest(
+        .ok_or(OpsError::InvalidInput(
             "仅支持 JPG、PNG、WebP 或 GIF 格式的图片",
         ))?;
     if !matches!(mime, "image/jpeg" | "image/png" | "image/webp" | "image/gif") {
-        return Err(AppError::InvalidRequest(
+        return Err(OpsError::InvalidInput(
             "仅支持 JPG、PNG、WebP 或 GIF 格式的图片",
         ));
     }
 
     let encoded = tokio::task::spawn_blocking(move || encode_comment_image(mime, bytes))
         .await
-        .map_err(|_| AppError::Internal("comment image worker"))??;
+        .map_err(|_| OpsError::Internal("comment image worker"))??;
 
     let id = random_suffix();
     let dir_rel = format!("comments/{month_bucket}");
@@ -142,15 +142,15 @@ async fn process_one_image(
         storage_key,
         thumb_key,
         media_type: encoded.media_type.to_owned(),
-        byte_size: i64::try_from(total_bytes).map_err(|_| AppError::Internal("size overflow"))?,
+        byte_size: i64::try_from(total_bytes).map_err(|_| OpsError::Internal("size overflow"))?,
         width: encoded.width,
         height: encoded.height,
     })
 }
 
-fn encode_comment_image(mime: &str, bytes: Vec<u8>) -> Result<EncodedCommentImage, AppError> {
+fn encode_comment_image(mime: &str, bytes: Vec<u8>) -> Result<EncodedCommentImage, OpsError> {
     let size = imagesize::blob_size(&bytes)
-        .map_err(|_| AppError::InvalidRequest("无法读取图片尺寸，请检查文件是否损坏"))?;
+        .map_err(|_| OpsError::InvalidInput("无法读取图片尺寸，请检查文件是否损坏"))?;
     let (max_edge, max_pixels) = if mime == "image/gif" {
         (COMMENT_GIF_MAX_EDGE, COMMENT_GIF_MAX_PIXELS)
     } else {
@@ -162,23 +162,23 @@ fn encode_comment_image(mime: &str, bytes: Vec<u8>) -> Result<EncodedCommentImag
         || size.height > max_edge
         || size.width.saturating_mul(size.height) > max_pixels
     {
-        return Err(AppError::InvalidRequest("图片分辨率过大，请缩小后重试"));
+        return Err(OpsError::InvalidInput("图片分辨率过大，请缩小后重试"));
     }
 
     if mime == "image/gif" {
         // 校验 GIF 首帧可正常解码以拒绝伪造/损坏文件；≤2MB 动图原样落盘以便评论区直接播放
         {
             let decoder = GifDecoder::new(Cursor::new(&bytes))
-                .map_err(|_| AppError::InvalidRequest("GIF 文件损坏或不受支持"))?;
+                .map_err(|_| OpsError::InvalidInput("GIF 文件损坏或不受支持"))?;
             let mut frames = decoder.into_frames();
             match frames.next() {
                 Some(Ok(_)) => {}
-                _ => return Err(AppError::InvalidRequest("GIF 文件损坏或不包含有效画面")),
+                _ => return Err(OpsError::InvalidInput("GIF 文件损坏或不包含有效画面")),
             }
         }
-        let width = i32::try_from(size.width).map_err(|_| AppError::InvalidRequest("图片尺寸无效"))?;
+        let width = i32::try_from(size.width).map_err(|_| OpsError::InvalidInput("图片尺寸无效"))?;
         let height =
-            i32::try_from(size.height).map_err(|_| AppError::InvalidRequest("图片尺寸无效"))?;
+            i32::try_from(size.height).map_err(|_| OpsError::InvalidInput("图片尺寸无效"))?;
         return Ok(EncodedCommentImage {
             display_bytes: bytes,
             display_ext: "gif",
@@ -191,11 +191,11 @@ fn encode_comment_image(mime: &str, bytes: Vec<u8>) -> Result<EncodedCommentImag
 
     // 静图：解码后重编码，自动清洗 EXIF（GPS/设备元数据）与尾部附加数据
     let decoded = image::load_from_memory(&bytes)
-        .map_err(|_| AppError::InvalidRequest("图片解码失败，请确认文件完整"))?;
+        .map_err(|_| OpsError::InvalidInput("图片解码失败，请确认文件完整"))?;
     let display_img = resize_within(&decoded, COMMENT_DISPLAY_EDGE, FilterType::Lanczos3);
     let (w, h) = display_img.dimensions();
-    let width = i32::try_from(w).map_err(|_| AppError::InvalidRequest("图片尺寸无效"))?;
-    let height = i32::try_from(h).map_err(|_| AppError::InvalidRequest("图片尺寸无效"))?;
+    let width = i32::try_from(w).map_err(|_| OpsError::InvalidInput("图片尺寸无效"))?;
+    let height = i32::try_from(h).map_err(|_| OpsError::InvalidInput("图片尺寸无效"))?;
 
     let transparent = has_transparency(&display_img);
     let (display_bytes, display_ext, media_type) = if transparent {
@@ -244,16 +244,16 @@ fn has_transparency(img: &DynamicImage) -> bool {
     img.to_rgba8().pixels().any(|pixel| pixel[3] < 255)
 }
 
-fn encode_jpeg(img: &DynamicImage, quality: u8) -> Result<Vec<u8>, AppError> {
+fn encode_jpeg(img: &DynamicImage, quality: u8) -> Result<Vec<u8>, OpsError> {
     let rgb = img.to_rgb8();
     let mut out = Vec::new();
     JpegEncoder::new_with_quality(&mut out, quality)
         .encode_image(&rgb)
-        .map_err(|_| AppError::Internal("encode comment jpeg"))?;
+        .map_err(|_| OpsError::Internal("encode comment jpeg"))?;
     Ok(out)
 }
 
-fn encode_jpeg_on_white(img: &DynamicImage, quality: u8) -> Result<Vec<u8>, AppError> {
+fn encode_jpeg_on_white(img: &DynamicImage, quality: u8) -> Result<Vec<u8>, OpsError> {
     if !img.color().has_alpha() {
         return encode_jpeg(img, quality);
     }
@@ -271,13 +271,13 @@ fn encode_jpeg_on_white(img: &DynamicImage, quality: u8) -> Result<Vec<u8>, AppE
     let mut out = Vec::new();
     JpegEncoder::new_with_quality(&mut out, quality)
         .encode_image(&rgb)
-        .map_err(|_| AppError::Internal("encode comment jpeg"))?;
+        .map_err(|_| OpsError::Internal("encode comment jpeg"))?;
     Ok(out)
 }
 
-fn encode_webp(img: &DynamicImage) -> Result<Vec<u8>, AppError> {
+fn encode_webp(img: &DynamicImage) -> Result<Vec<u8>, OpsError> {
     let mut out = Cursor::new(Vec::new());
     img.write_to(&mut out, ImageFormat::WebP)
-        .map_err(|_| AppError::Internal("encode comment webp"))?;
+        .map_err(|_| OpsError::Internal("encode comment webp"))?;
     Ok(out.into_inner())
 }

@@ -1,27 +1,20 @@
 //! 媒体资产管理 HTTP 边界（列表、Multipart 上传、URL 拉取、外链扫描、带引用保护删除）。
 
-use std::path::Path;
-
 use axum::{
     Json,
-    extract::{Multipart, Path as AxumPath, State, multipart::Field},
+    extract::{Multipart, Path as AxumPath, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
 };
 use axum_extra::extract::cookie::CookieJar;
-use sea_orm::prelude::Uuid;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
-use tokio::{
-    fs::{self, OpenOptions},
-    io::AsyncWriteExt,
-};
+use uuid::Uuid;
 
 use crate::{
     AppState,
     error::AppError,
     http::{admin::notify_content, guard},
-    ops::media::{MAX_UPLOAD_BYTES, SNIFF_BYTES},
+    ops::media::StagingWriter,
     service::media::{
         self, DuplicateReviewDto, ExternalRefDto, MediaDeleteOutcome, MediaDto, MediaReference,
         MediaUploadDto, StagedMedia,
@@ -57,7 +50,7 @@ pub async fn list_media(
     jar: CookieJar,
 ) -> Result<Json<Vec<MediaDto>>, AppError> {
     guard::authorize_read(&state, &jar).await?;
-    Ok(Json(media::list_all(&state.database, &state.media).await?))
+    Ok(Json(media::list_all(&state.db, &state.media).await?))
 }
 
 pub async fn review_duplicate(
@@ -68,7 +61,7 @@ pub async fn review_duplicate(
 ) -> Result<Json<DuplicateReviewDto>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
     let res = media::review_duplicate_pair(
-        &state.database,
+        &state.db,
         input.media_a_id,
         input.media_b_id,
         &input.decision,
@@ -102,24 +95,21 @@ pub async fn upload(
         return Err(AppError::InvalidRequest("文件名长度必须为 1–255 字节"));
     }
 
-    let staging_path = state.media.new_staging_path("upload");
-    let result = write_staging_multipart(&staging_path, &mut field).await;
-    let (byte_size, sha256, sniffed) = match result {
-        Ok(result) => result,
-        Err(error) => {
-            let _ = fs::remove_file(&staging_path).await;
-            return Err(error);
-        }
-    };
+    let mut writer = StagingWriter::create(state.media.new_staging_path("upload")).await?;
+    while let Some(chunk) = field
+        .chunk()
+        .await
+        .map_err(|_| AppError::InvalidRequest("上传数据中断"))?
+    {
+        writer.write_chunk(&chunk).await?;
+    }
+    let upload = writer.finish().await?;
 
     let (dto, inserted) = media::persist_staged(
-        &state.database,
+        &state.db,
         &state.media,
         StagedMedia {
-            staging_path,
-            byte_size,
-            sha256,
-            sniffed,
+            upload,
             original_name,
             origin: "upload",
             source_url: None,
@@ -139,8 +129,7 @@ pub async fn fetch_url(
     Json(input): Json<FetchUrlInput>,
 ) -> Result<Json<MediaUploadDto>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    let (dto, inserted) =
-        media::fetch_from_url(&state.database, &state.media, &input.url).await?;
+    let (dto, inserted) = media::fetch_from_url(&state.db, &state.media, &input.url).await?;
     if inserted {
         notify_content(&state, "media");
     }
@@ -152,7 +141,7 @@ pub async fn external_media_refs(
     jar: CookieJar,
 ) -> Result<Json<Vec<ExternalRefDto>>, AppError> {
     guard::authorize_read(&state, &jar).await?;
-    Ok(Json(media::external_media_refs(&state.database).await?))
+    Ok(Json(media::external_media_refs(&state.db).await?))
 }
 
 pub async fn rename(
@@ -163,7 +152,7 @@ pub async fn rename(
     Json(input): Json<RenameMediaInput>,
 ) -> Result<Json<MediaDto>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    let dto = media::rename(&state.database, id, &input.original_name).await?;
+    let dto = media::rename(&state.db, id, &input.original_name).await?;
     notify_content(&state, "media");
     Ok(Json(dto))
 }
@@ -175,7 +164,7 @@ pub async fn delete(
     jar: CookieJar,
 ) -> Result<Response, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    match media::delete(&state.database, &state.media, id).await? {
+    match media::delete(&state.db, &state.media, id).await? {
         MediaDeleteOutcome::InUse(references) => Ok((
             StatusCode::CONFLICT,
             Json(MediaDeleteConflict {
@@ -190,40 +179,4 @@ pub async fn delete(
             Ok(StatusCode::NO_CONTENT.into_response())
         }
     }
-}
-
-async fn write_staging_multipart(
-    path: &Path,
-    field: &mut Field<'_>,
-) -> Result<(u64, [u8; 32], Vec<u8>), AppError> {
-    let mut file = OpenOptions::new()
-        .create_new(true)
-        .write(true)
-        .open(path)
-        .await?;
-    let mut byte_size = 0_u64;
-    let mut hasher = Sha256::new();
-    let mut sniffed = Vec::with_capacity(SNIFF_BYTES);
-
-    while let Some(chunk) = field
-        .chunk()
-        .await
-        .map_err(|_| AppError::InvalidRequest("上传数据中断"))?
-    {
-        byte_size = byte_size
-            .checked_add(chunk.len() as u64)
-            .ok_or(AppError::PayloadTooLarge)?;
-        if byte_size > MAX_UPLOAD_BYTES as u64 {
-            return Err(AppError::PayloadTooLarge);
-        }
-        let remaining = SNIFF_BYTES.saturating_sub(sniffed.len());
-        sniffed.extend_from_slice(&chunk[..remaining.min(chunk.len())]);
-        hasher.update(&chunk);
-        file.write_all(&chunk).await?;
-    }
-    if byte_size == 0 {
-        return Err(AppError::InvalidRequest("上传文件不能为空"));
-    }
-    file.flush().await?;
-    Ok((byte_size, hasher.finalize().into(), sniffed))
 }

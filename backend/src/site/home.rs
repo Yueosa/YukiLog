@@ -38,7 +38,7 @@ pub async fn home(
     )
     .await?;
     let dynamics = load_dynamics(&state, 0, HOME_DYNAMIC_LIMIT).await?;
-    let stats = public_read::ssr::home_stats(&state.database).await?;
+    let stats = public_read::ssr::home_stats(&state.db).await?;
     let pulse = load_pulse(&state, 6).await?;
     let content = render_home(&RenderContext {
         site: &site,

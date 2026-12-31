@@ -8,20 +8,18 @@
 use std::collections::{HashMap, HashSet};
 
 use chrono::{DateTime, Duration, FixedOffset, Utc};
-use sea_orm::{
-    ConnectionTrait, DatabaseConnection, DatabaseTransaction, TransactionTrait, prelude::Uuid,
-};
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
+use super::ServiceError;
 use crate::{
     domain::status::{
         ContentStatus, DeliveryKind, DispatchAction, DispatchChannel, DispatchStatus,
         SubscriberStatus,
     },
     entities::{articles, dispatch_events, dynamics, email_deliveries, series, subscribers},
-    error::AppError,
     repo::{
-        self,
+        self, Db, Executor, Tx,
         dispatches::{CreateDispatchEvent, UpdatePendingDispatch},
     },
 };
@@ -252,24 +250,24 @@ fn slide_scheduled_at(
     existing_scheduled.max(existing_max.min(target_scheduled))
 }
 
-pub fn parse_batch_key(raw: &str) -> Result<BatchKey, AppError> {
+pub fn parse_batch_key(raw: &str) -> Result<BatchKey, ServiceError> {
     if let Some(id_str) = raw.strip_prefix("dispatch:") {
-        let id = Uuid::parse_str(id_str).map_err(|_| AppError::InvalidRequest("无效的推送批次标识"))?;
+        let id = Uuid::parse_str(id_str).map_err(|_| ServiceError::InvalidRequest("无效的推送批次标识"))?;
         return Ok(BatchKey::Dispatch(id));
     }
     if let Some(id_str) = raw.strip_prefix("legacy:article:") {
-        let id = Uuid::parse_str(id_str).map_err(|_| AppError::InvalidRequest("无效的推送批次标识"))?;
+        let id = Uuid::parse_str(id_str).map_err(|_| ServiceError::InvalidRequest("无效的推送批次标识"))?;
         return Ok(BatchKey::LegacyArticle(id));
     }
     if let Some(id_str) = raw.strip_prefix("legacy:dynamic:") {
-        let id = Uuid::parse_str(id_str).map_err(|_| AppError::InvalidRequest("无效的推送批次标识"))?;
+        let id = Uuid::parse_str(id_str).map_err(|_| ServiceError::InvalidRequest("无效的推送批次标识"))?;
         return Ok(BatchKey::LegacyDynamic(id));
     }
     if let Some(id_str) = raw.strip_prefix("delivery:") {
-        let id = Uuid::parse_str(id_str).map_err(|_| AppError::InvalidRequest("无效的推送批次标识"))?;
+        let id = Uuid::parse_str(id_str).map_err(|_| ServiceError::InvalidRequest("无效的推送批次标识"))?;
         return Ok(BatchKey::Delivery(id));
     }
-    Err(AppError::InvalidRequest("无效的推送批次标识"))
+    Err(ServiceError::InvalidRequest("无效的推送批次标识"))
 }
 
 pub fn resolve_batch_status(
@@ -320,7 +318,7 @@ fn dynamic_title_snippet(content_markdown: &str, max_chars: usize) -> String {
     }
 }
 
-fn normalize_update_note(note: Option<String>) -> Result<Option<String>, AppError> {
+fn normalize_update_note(note: Option<String>) -> Result<Option<String>, ServiceError> {
     let Some(raw) = note else {
         return Ok(None);
     };
@@ -329,7 +327,7 @@ fn normalize_update_note(note: Option<String>) -> Result<Option<String>, AppErro
         return Ok(None);
     }
     if trimmed.chars().count() > MAX_UPDATE_NOTE_CHARS {
-        return Err(AppError::InvalidRequest("更新附言最多 500 字"));
+        return Err(ServiceError::InvalidRequest("更新附言最多 500 字"));
     }
     Ok(Some(trimmed.to_owned()))
 }
@@ -339,12 +337,12 @@ fn normalize_update_note(note: Option<String>) -> Result<Option<String>, AppErro
 // ---------------------------------------------------------------------------
 
 pub async fn enqueue_article_created(
-    tx: &DatabaseTransaction,
+    tx: &Tx,
     article_id: Uuid,
     series_id: Option<Uuid>,
     title: &str,
     publish_at: DateTime<FixedOffset>,
-) -> Result<dispatch_events::Model, AppError> {
+) -> Result<dispatch_events::Model, ServiceError> {
     let now = Utc::now().fixed_offset();
     let delay = window_secs();
     let (scheduled_at, max_scheduled_at) = compute_schedule(publish_at, now, delay);
@@ -401,11 +399,11 @@ pub async fn enqueue_article_created(
 }
 
 pub async fn enqueue_dynamic_created(
-    tx: &DatabaseTransaction,
+    tx: &Tx,
     dynamic_id: Uuid,
     content_markdown: &str,
     publish_at: DateTime<FixedOffset>,
-) -> Result<dispatch_events::Model, AppError> {
+) -> Result<dispatch_events::Model, ServiceError> {
     let now = Utc::now().fixed_offset();
     let delay = window_secs();
     let (scheduled_at, max_scheduled_at) = compute_schedule(publish_at, now, delay);
@@ -460,19 +458,19 @@ pub async fn enqueue_dynamic_created(
 }
 
 pub async fn sync_pending_article_series(
-    tx: &DatabaseTransaction,
+    tx: &Tx,
     article_id: Uuid,
     series_id: Option<Uuid>,
-) -> Result<u64, AppError> {
-    repo::dispatches::sync_pending_article_series(tx, article_id, series_id).await
+) -> Result<u64, ServiceError> {
+    Ok(repo::dispatches::sync_pending_article_series(tx, article_id, series_id).await?)
 }
 
 pub async fn sync_pending_series_membership(
-    tx: &DatabaseTransaction,
+    tx: &Tx,
     series_id: Uuid,
     added_article_ids: &[Uuid],
     removed_article_ids: &[Uuid],
-) -> Result<u64, AppError> {
+) -> Result<u64, ServiceError> {
     let mut affected = 0_u64;
     for &article_id in added_article_ids {
         affected +=
@@ -485,26 +483,26 @@ pub async fn sync_pending_series_membership(
 }
 
 pub async fn handle_series_deleted(
-    tx: &DatabaseTransaction,
+    tx: &Tx,
     series_id: Uuid,
-) -> Result<(), AppError> {
+) -> Result<(), ServiceError> {
     repo::dispatches::cancel_pending_pure_for_series(tx, series_id).await?;
     repo::dispatches::detach_pending_articles_for_series(tx, series_id).await?;
     Ok(())
 }
 
 pub async fn cancel_pending_for_article(
-    tx: &DatabaseTransaction,
+    tx: &Tx,
     article_id: Uuid,
-) -> Result<u64, AppError> {
-    repo::dispatches::cancel_pending_for_article(tx, article_id).await
+) -> Result<u64, ServiceError> {
+    Ok(repo::dispatches::cancel_pending_for_article(tx, article_id).await?)
 }
 
 pub async fn cancel_pending_for_dynamic(
-    tx: &DatabaseTransaction,
+    tx: &Tx,
     dynamic_id: Uuid,
-) -> Result<u64, AppError> {
-    repo::dispatches::cancel_pending_for_dynamic(tx, dynamic_id).await
+) -> Result<u64, ServiceError> {
+    Ok(repo::dispatches::cancel_pending_for_dynamic(tx, dynamic_id).await?)
 }
 
 // ---------------------------------------------------------------------------
@@ -522,17 +520,17 @@ struct ResolvedTarget {
 }
 
 async fn resolve_eligible_target(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     target_type: DispatchTargetType,
     target_id: Uuid,
-) -> Result<ResolvedTarget, AppError> {
+) -> Result<ResolvedTarget, ServiceError> {
     match target_type {
         DispatchTargetType::Article => {
             let article = repo::articles::find_by_id(db, target_id)
                 .await?
-                .ok_or(AppError::NotFound)?;
+                .ok_or(ServiceError::NotFound)?;
             if article.status != ContentStatus::Published.as_str() {
-                return Err(AppError::InvalidRequest("仅已发布文章支持推送更新通知"));
+                return Err(ServiceError::InvalidRequest("仅已发布文章支持推送更新通知"));
             }
             let channel = if article.series_id.is_some() {
                 DispatchChannel::Series
@@ -559,10 +557,10 @@ async fn resolve_eligible_target(
         DispatchTargetType::Series => {
             let series_model = repo::series::find_by_id(db, target_id)
                 .await?
-                .ok_or(AppError::NotFound)?;
+                .ok_or(ServiceError::NotFound)?;
             let published_count = repo::series::count_published_articles(db, target_id).await?;
             if published_count == 0 {
-                return Err(AppError::InvalidRequest(
+                return Err(ServiceError::InvalidRequest(
                     "该系列下尚无已发布文章，暂不支持推送系列更新",
                 ));
             }
@@ -580,9 +578,9 @@ async fn resolve_eligible_target(
         DispatchTargetType::Dynamic => {
             let dynamic = repo::dynamics::find_by_id(db, target_id)
                 .await?
-                .ok_or(AppError::NotFound)?;
+                .ok_or(ServiceError::NotFound)?;
             if dynamic.status != ContentStatus::Published.as_str() {
-                return Err(AppError::InvalidRequest("仅已发布动态支持推送更新通知"));
+                return Err(ServiceError::InvalidRequest("仅已发布动态支持推送更新通知"));
             }
             let pending = repo::dispatches::find_pending_by_dynamic(db, target_id).await?;
             Ok(ResolvedTarget {
@@ -602,10 +600,10 @@ async fn resolve_eligible_target(
 }
 
 pub async fn preview_target(
-    db: &DatabaseConnection,
+    db: &Db,
     target_type: DispatchTargetType,
     target_id: Uuid,
-) -> Result<DispatchPreviewDto, AppError> {
+) -> Result<DispatchPreviewDto, ServiceError> {
     let target = resolve_eligible_target(db, target_type, target_id).await?;
     let estimated_recipients = repo::dispatches::count_estimated_recipients(
         db,
@@ -650,11 +648,11 @@ pub async fn preview_target(
 }
 
 pub async fn enqueue_manual_update(
-    db: &DatabaseConnection,
+    db: &Db,
     input: CreateDispatchInput,
-) -> Result<DispatchBatchDto, AppError> {
+) -> Result<DispatchBatchDto, ServiceError> {
     if !crate::service::subscriptions::mail_enabled() {
-        return Err(AppError::InvalidRequest(
+        return Err(ServiceError::InvalidRequest(
             "当前未开启邮件发信（YUKILOG_MAIL_ENABLED），无法创建推送任务",
         ));
     }
@@ -716,10 +714,10 @@ pub async fn enqueue_manual_update(
 // ---------------------------------------------------------------------------
 
 async fn expand_dispatch_in_tx(
-    tx: &DatabaseTransaction,
+    tx: &Tx,
     event: dispatch_events::Model,
     now: DateTime<FixedOffset>,
-) -> Result<(dispatch_events::Model, u64), AppError> {
+) -> Result<(dispatch_events::Model, u64), ServiceError> {
     let (live_channel, live_series_id, live_title) = if let Some(article_id) = event.article_id {
         let Some(article) = repo::articles::find_by_id(tx, article_id).await? else {
             let cancelled = repo::dispatches::mark_cancelled(tx, event).await?;
@@ -816,7 +814,7 @@ async fn expand_dispatch_in_tx(
     Ok((dispatched, inserted))
 }
 
-pub async fn expand_due_events(db: &DatabaseConnection) -> Result<usize, AppError> {
+pub async fn expand_due_events(db: &Db) -> Result<usize, ServiceError> {
     let tx = db.begin().await?;
     let due = repo::dispatches::claim_due_pending(&tx).await?;
     if due.is_empty() {
@@ -833,15 +831,15 @@ pub async fn expand_due_events(db: &DatabaseConnection) -> Result<usize, AppErro
 }
 
 pub async fn send_now(
-    db: &DatabaseConnection,
+    db: &Db,
     dispatch_id: Uuid,
-) -> Result<DispatchBatchDto, AppError> {
+) -> Result<DispatchBatchDto, ServiceError> {
     let tx = db.begin().await?;
     let event = repo::dispatches::lock_by_id(&tx, dispatch_id)
         .await?
-        .ok_or(AppError::NotFound)?;
+        .ok_or(ServiceError::NotFound)?;
     if event.status != DispatchStatus::Pending.as_str() {
-        return Err(AppError::InvalidRequest(
+        return Err(ServiceError::InvalidRequest(
             "仅蓄水等待中的推送批次支持立即发出",
         ));
     }
@@ -852,13 +850,13 @@ pub async fn send_now(
 }
 
 pub async fn cancel_dispatch(
-    db: &DatabaseConnection,
+    db: &Db,
     dispatch_id: Uuid,
-) -> Result<DispatchBatchDto, AppError> {
+) -> Result<DispatchBatchDto, ServiceError> {
     let tx = db.begin().await?;
     let event = repo::dispatches::lock_by_id(&tx, dispatch_id)
         .await?
-        .ok_or(AppError::NotFound)?;
+        .ok_or(ServiceError::NotFound)?;
     match event.status.as_str() {
         "pending" => {
             repo::dispatches::mark_cancelled(&tx, event).await?;
@@ -873,13 +871,13 @@ pub async fn cancel_dispatch(
 }
 
 pub async fn retry_failed_dispatch(
-    db: &DatabaseConnection,
+    db: &Db,
     dispatch_id: Uuid,
-) -> Result<RetryDispatchBatchDto, AppError> {
+) -> Result<RetryDispatchBatchDto, ServiceError> {
     let tx = db.begin().await?;
     let _event = repo::dispatches::lock_by_id(&tx, dispatch_id)
         .await?
-        .ok_or(AppError::NotFound)?;
+        .ok_or(ServiceError::NotFound)?;
     let now = Utc::now().fixed_offset();
     let retried_count =
         repo::dispatches::retry_failed_deliveries_for_dispatch(&tx, dispatch_id, now).await?;
@@ -1152,12 +1150,12 @@ fn build_event_batch_dto(
 }
 
 async fn load_dispatch_batch(
-    db: &DatabaseConnection,
+    db: &Db,
     dispatch_id: Uuid,
-) -> Result<DispatchBatchDto, AppError> {
+) -> Result<DispatchBatchDto, ServiceError> {
     let event = repo::dispatches::find_by_id(db, dispatch_id)
         .await?
-        .ok_or(AppError::NotFound)?;
+        .ok_or(ServiceError::NotFound)?;
     let deliveries = repo::dispatches::list_deliveries_by_dispatch(db, dispatch_id).await?;
 
     let article = match event.article_id {
@@ -1331,9 +1329,9 @@ fn normalize_filter(value: Option<&str>) -> Option<&str> {
 }
 
 pub async fn list_dispatches(
-    db: &DatabaseConnection,
+    db: &Db,
     query: DispatchListQuery,
-) -> Result<DispatchListResponse, AppError> {
+) -> Result<DispatchListResponse, ServiceError> {
     let all_events = repo::dispatches::list_all(db).await?;
     let all_deliveries = repo::subscriptions::list_all_deliveries(db).await?;
     let all_subscribers = repo::subscriptions::list_all_subscribers(db).await?;
@@ -1788,9 +1786,9 @@ pub async fn list_dispatches(
 }
 
 pub async fn list_batch_deliveries(
-    db: &DatabaseConnection,
+    db: &Db,
     batch_key: &str,
-) -> Result<Vec<AdminDeliveryDetailDto>, AppError> {
+) -> Result<Vec<AdminDeliveryDetailDto>, ServiceError> {
     let deliveries = match parse_batch_key(batch_key)? {
         BatchKey::Dispatch(dispatch_id) => {
             repo::dispatches::list_deliveries_by_dispatch(db, dispatch_id).await?
@@ -1804,7 +1802,7 @@ pub async fn list_batch_deliveries(
         BatchKey::Delivery(delivery_id) => {
             let item = repo::subscriptions::find_delivery_by_id(db, delivery_id)
                 .await?
-                .ok_or(AppError::NotFound)?;
+                .ok_or(ServiceError::NotFound)?;
             vec![item]
         }
     };

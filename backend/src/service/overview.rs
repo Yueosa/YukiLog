@@ -1,14 +1,14 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, FixedOffset};
-use sea_orm::{DatabaseConnection, prelude::Uuid};
 use serde::Serialize;
+use uuid::Uuid;
 
+use super::ServiceError;
 use crate::{
     entities::article_metrics,
-    error::AppError,
+    repo::{self, Db},
     service::notifications::NotificationDto as NotificationResponse,
-    repo,
 };
 
 #[derive(Debug, Serialize)]
@@ -65,10 +65,7 @@ pub struct OverviewRecentComment {
     pub target_title: String,
 }
 
-pub async fn build(
-    db: &DatabaseConnection,
-    account_id: Uuid,
-) -> Result<OverviewResponse, AppError> {
+pub async fn build(db: &Db, account_id: Uuid) -> Result<OverviewResponse, ServiceError> {
     let raw_counts = repo::overview::counts(db, account_id).await?;
     let counts = OverviewCounts {
         articles: raw_counts.articles,

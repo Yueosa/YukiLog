@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, FixedOffset};
-use sea_orm::{DatabaseConnection, prelude::Uuid};
+use uuid::Uuid;
 
 use super::{
     ArticleSeriesNav, SeriesChapterItem, SeriesChapterLink, SeriesDetailResponse, SeriesListItem,
@@ -11,12 +11,11 @@ use super::{
 };
 use crate::{
     entities::{articles, series},
-    error::AppError,
-    repo,
-    service::series as series_service,
+    repo::{self, Db},
+    service::{ServiceError, series as series_service},
 };
 
-pub async fn series_list(db: &DatabaseConnection) -> Result<SeriesListResponse, AppError> {
+pub async fn series_list(db: &Db) -> Result<SeriesListResponse, ServiceError> {
     let models = repo::series::list_all(db).await?;
     let chapters = repo::public_query::list_published_articles_in_any_series(db).await?;
     let rows = filter_and_sort_series_rows(models, &chapters);
@@ -73,9 +72,9 @@ fn filter_and_sort_series_rows(
 }
 
 pub async fn series_detail(
-    db: &DatabaseConnection,
+    db: &Db,
     slug: &str,
-) -> Result<SeriesDetailResponse, AppError> {
+) -> Result<SeriesDetailResponse, ServiceError> {
     let model = require(repo::series::find_by_slug(db, slug).await?)?;
     let chapters = repo::public_query::list_published_series_chapters(db, model.id).await?;
     let cover_url = series_cover_url(db, &model).await?;
@@ -83,7 +82,7 @@ pub async fn series_detail(
     let mut chapter_items = Vec::with_capacity(chapters.len());
     for chapter in chapters {
         let Some(published_at) = chapter.published_at else {
-            return Err(AppError::Internal("已发布文章缺少发布时间"));
+            return Err(ServiceError::DataIntegrity("已发布文章缺少发布时间"));
         };
         let cover_url = cover_media_url(db, chapter.cover_media_id).await?;
         let metrics = repo::articles::find_metrics(db, chapter.id).await?;
@@ -112,9 +111,9 @@ pub async fn series_detail(
 }
 
 async fn series_cover_url(
-    db: &DatabaseConnection,
+    db: &Db,
     model: &series::Model,
-) -> Result<Option<String>, AppError> {
+) -> Result<Option<String>, ServiceError> {
     if model.cover_media_id.is_some() {
         let url = cover_media_url(db, model.cover_media_id).await?;
         if !url.is_empty() {
@@ -133,11 +132,11 @@ async fn series_cover_url(
 }
 
 pub(super) async fn series_nav(
-    db: &DatabaseConnection,
+    db: &Db,
     series_id: Uuid,
     current_id: Uuid,
     current_order: Option<i32>,
-) -> Result<Option<ArticleSeriesNav>, AppError> {
+) -> Result<Option<ArticleSeriesNav>, ServiceError> {
     let Some(model) = repo::series::find_by_id(db, series_id).await? else {
         return Ok(None);
     };
@@ -221,7 +220,6 @@ fn series_nav_from(
 #[cfg(test)]
 mod tests {
     use chrono::{Duration, TimeZone, Utc};
-    use sea_orm::{DatabaseBackend, QueryTrait};
 
     use super::*;
 
@@ -280,14 +278,6 @@ mod tests {
 
     fn test_chapter(id: u128, order: Option<i32>) -> articles::Model {
         test_chapter_at(id, 0, order, id as i64, id as i64)
-    }
-
-    #[test]
-    fn series_chapters_query_orders_sorted_first_then_unsorted() {
-        let query =
-            repo::public_query::series_chapters_query(Uuid::nil(), Utc::now().fixed_offset());
-        let sql = QueryTrait::build(&query, DatabaseBackend::Postgres).to_string();
-        assert!(sql.contains(r#""series_order" ASC NULLS LAST"#));
     }
 
     #[test]

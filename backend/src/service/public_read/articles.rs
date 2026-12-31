@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use sea_orm::{DatabaseConnection, prelude::Uuid};
+use uuid::Uuid;
 
 use super::{
     ArticleDetailResponse, ArticleItem, ArticleLink, ArticleListResponse, CategoryCountRef,
@@ -11,19 +11,19 @@ use super::{
 };
 use crate::{
     entities::{articles as article_entity, comment_media, comments},
-    error::AppError,
-    markup, repo,
-    service::{comments::resolve_comment_avatar, settings as settings_service},
+    markup,
+    repo::{self, Db},
+    service::{ServiceError, comments::resolve_comment_avatar, settings as settings_service},
 };
 
 pub async fn articles(
-    db: &DatabaseConnection,
+    db: &Db,
     sort: Option<&str>,
     category_slug: Option<&str>,
     tag_slug: Option<&str>,
     page_num: Option<u64>,
     page_size: Option<u64>,
-) -> Result<ArticleListResponse, AppError> {
+) -> Result<ArticleListResponse, ServiceError> {
     let sort = parse_sort(sort)?;
     let page = Page::new(page_num, page_size);
     let category_id = match category_slug {
@@ -83,14 +83,14 @@ pub async fn articles(
 }
 
 pub async fn article_detail(
-    db: &DatabaseConnection,
+    db: &Db,
     slug: &str,
-) -> Result<ArticleDetailResponse, AppError> {
+) -> Result<ArticleDetailResponse, ServiceError> {
     let article = require(repo::public_query::find_published_article_by_slug(db, slug).await?)?;
     let rendered = markup::render(&article.body_markdown);
     let optimized_html = crate::service::media::optimize_prose_html(db, rendered.html).await;
     let Some(published_at) = article.published_at else {
-        return Err(AppError::Internal("已发布文章缺少发布时间"));
+        return Err(ServiceError::DataIntegrity("已发布文章缺少发布时间"));
     };
     let (prev, next) =
         repo::public_query::find_adjacent_published_articles(db, published_at).await?;
@@ -131,18 +131,18 @@ pub async fn article_detail(
 }
 
 pub async fn article_comments(
-    db: &DatabaseConnection,
+    db: &Db,
     slug: &str,
-) -> Result<CommentListResponse, AppError> {
+) -> Result<CommentListResponse, ServiceError> {
     let article = require(repo::public_query::find_published_article_by_slug(db, slug).await?)?;
     let models = repo::comments::list_visible_for_article(db, article.id).await?;
     build_comment_list_response(db, models).await
 }
 
 pub(super) async fn build_comment_list_response(
-    db: &DatabaseConnection,
+    db: &Db,
     models: Vec<comments::Model>,
-) -> Result<CommentListResponse, AppError> {
+) -> Result<CommentListResponse, ServiceError> {
     let ids: Vec<Uuid> = models.iter().map(|c| c.id).collect();
     let media_map = repo::comment_media::load_for_comments(db, &ids).await?;
     let owner_avatar = if models.iter().any(|c| c.is_owner) {
@@ -181,9 +181,9 @@ fn assemble_comment_list(
 }
 
 pub(super) async fn load_article_tags(
-    db: &DatabaseConnection,
+    db: &Db,
     article_id: Uuid,
-) -> Result<Vec<TagRef>, AppError> {
+) -> Result<Vec<TagRef>, ServiceError> {
     let tag_ids = repo::articles::list_tag_ids(db, article_id).await?;
     let mut tag_refs = Vec::with_capacity(tag_ids.len());
     for tag_id in tag_ids {
@@ -198,9 +198,9 @@ pub(super) async fn load_article_tags(
 }
 
 pub(super) async fn article_item(
-    db: &DatabaseConnection,
+    db: &Db,
     article: article_entity::Model,
-) -> Result<ArticleItem, AppError> {
+) -> Result<ArticleItem, ServiceError> {
     let category = repo::categories::find_by_id(db, article.category_id)
         .await?
         .map(|category| CategoryRef {
@@ -211,7 +211,7 @@ pub(super) async fn article_item(
     let tag_refs = load_article_tags(db, article.id).await?;
     let cover_url = cover_media_url(db, article.cover_media_id).await?;
     let Some(published_at) = article.published_at else {
-        return Err(AppError::Internal("已发布文章缺少发布时间"));
+        return Err(ServiceError::DataIntegrity("已发布文章缺少发布时间"));
     };
     Ok(ArticleItem {
         id: article.id,

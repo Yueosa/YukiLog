@@ -1,21 +1,21 @@
 //! 访客互动业务服务：评论、浏览计数、文章/动态点赞与友链申请。
 
 use chrono::{DateTime, FixedOffset, Utc};
-use sea_orm::{ConnectionTrait, DatabaseConnection, TransactionTrait, prelude::Uuid};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use uuid::Uuid;
 
+use super::ServiceError;
 use crate::{
     domain::{
         status::{CommentStatus, ContentStatus},
         url::{ParsedHttpUrl, parse_http_url, validate_http_url},
     },
     entities::{articles, comment_media, comments, dynamics},
-    error::AppError,
     ops::media::{
         MAX_COMMENT_IMAGES, MediaStorage, process_comment_images, remove_processed_files,
     },
-    repo,
+    repo::{self, Db, Executor},
     service::{
         comments::{
             self as comment_service, CommentImageDto, map_comment_images,
@@ -127,7 +127,7 @@ impl PublicCommentDto {
     }
 }
 
-pub fn validate_friend_link_application(url: &str, avatar_url: Option<&str>) -> Result<(), AppError> {
+pub fn validate_friend_link_application(url: &str, avatar_url: Option<&str>) -> Result<(), ServiceError> {
     validate_http_url(url, "友链 URL 无效", "友链 URL 必须使用 http 或 https")?;
     if let Some(avatar) = avatar_url {
         if !avatar.trim().is_empty() {
@@ -138,9 +138,9 @@ pub fn validate_friend_link_application(url: &str, avatar_url: Option<&str>) -> 
 }
 
 pub async fn submit_friend_link_application(
-    db: &DatabaseConnection,
+    db: &Db,
     input: FriendLinkApplication,
-) -> Result<(), AppError> {
+) -> Result<(), ServiceError> {
     let avatar_url = normalize_optional_text(input.avatar_url);
     validate_friend_link_application(&input.url, avatar_url.as_deref())?;
 
@@ -181,18 +181,18 @@ pub async fn submit_friend_link_application(
 }
 
 pub async fn list_article_comments(
-    db: &DatabaseConnection,
+    db: &Db,
     article_id: Uuid,
-) -> Result<Vec<PublicCommentDto>, AppError> {
+) -> Result<Vec<PublicCommentDto>, ServiceError> {
     ensure_article_published(db, article_id, false).await?;
     let models = repo::comments::list_visible_for_article(db, article_id).await?;
     attach_public_comment_images(db, models).await
 }
 
 pub async fn list_dynamic_comments(
-    db: &DatabaseConnection,
+    db: &Db,
     dynamic_id: Uuid,
-) -> Result<Vec<PublicCommentDto>, AppError> {
+) -> Result<Vec<PublicCommentDto>, ServiceError> {
     ensure_dynamic_published(db, dynamic_id, false).await?;
     let models = repo::comments::list_visible_for_dynamic(db, dynamic_id).await?;
     attach_public_comment_images(db, models).await
@@ -223,9 +223,9 @@ fn build_public_comment_dtos(
 }
 
 async fn attach_public_comment_images(
-    db: &DatabaseConnection,
+    db: &Db,
     models: Vec<comments::Model>,
-) -> Result<Vec<PublicCommentDto>, AppError> {
+) -> Result<Vec<PublicCommentDto>, ServiceError> {
     let ids: Vec<Uuid> = models.iter().map(|c| c.id).collect();
     let media_map: std::collections::HashMap<Uuid, Vec<comment_media::Model>> =
         repo::comment_media::load_for_comments(db, &ids).await?;
@@ -242,62 +242,62 @@ async fn attach_public_comment_images(
 }
 
 pub async fn find_published_article_by_slug(
-    db: &DatabaseConnection,
+    db: &Db,
     slug: &str,
     require_comments: bool,
-) -> Result<articles::Model, AppError> {
+) -> Result<articles::Model, ServiceError> {
     let model = repo::articles::find_by_slug(db, slug)
         .await?
-        .ok_or(AppError::NotFound)?;
+        .ok_or(ServiceError::NotFound)?;
     check_article_published(&model, require_comments)?;
     Ok(model)
 }
 
 pub async fn ensure_article_published(
-    db: &DatabaseConnection,
+    db: &Db,
     article_id: Uuid,
     require_comments: bool,
-) -> Result<articles::Model, AppError> {
+) -> Result<articles::Model, ServiceError> {
     let model = repo::articles::find_by_id(db, article_id)
         .await?
-        .ok_or(AppError::NotFound)?;
+        .ok_or(ServiceError::NotFound)?;
     check_article_published(&model, require_comments)?;
     Ok(model)
 }
 
 pub async fn ensure_dynamic_published(
-    db: &DatabaseConnection,
+    db: &Db,
     dynamic_id: Uuid,
     require_comments: bool,
-) -> Result<dynamics::Model, AppError> {
+) -> Result<dynamics::Model, ServiceError> {
     let model = repo::dynamics::find_by_id(db, dynamic_id)
         .await?
-        .ok_or(AppError::NotFound)?;
+        .ok_or(ServiceError::NotFound)?;
     if model.status != ContentStatus::Published.as_str()
         || model
             .published_at
             .is_none_or(|time| time > Utc::now().fixed_offset())
     {
-        return Err(AppError::NotFound);
+        return Err(ServiceError::NotFound);
     }
     if require_comments && !model.allow_comments {
-        return Err(AppError::Forbidden);
+        return Err(ServiceError::Forbidden);
     }
     Ok(model)
 }
 
-pub fn validate_comment_input(input: &CommentWrite, image_count: usize) -> Result<(), AppError> {
+pub fn validate_comment_input(input: &CommentWrite, image_count: usize) -> Result<(), ServiceError> {
     if input.display_name.trim().is_empty() {
-        return Err(AppError::InvalidRequest("请填写昵称"));
+        return Err(ServiceError::InvalidRequest("请填写昵称"));
     }
     if image_count > MAX_COMMENT_IMAGES {
-        return Err(AppError::InvalidRequest("每条评论最多上传 3 张图片"));
+        return Err(ServiceError::InvalidRequest("每条评论最多上传 3 张图片"));
     }
     if input.content.trim().is_empty() && image_count == 0 {
-        return Err(AppError::InvalidRequest("请填写评论内容或附带图片"));
+        return Err(ServiceError::InvalidRequest("请填写评论内容或附带图片"));
     }
     if input.content.trim().chars().count() > 5000 {
-        return Err(AppError::InvalidRequest("评论内容不能超过 5000 字"));
+        return Err(ServiceError::InvalidRequest("评论内容不能超过 5000 字"));
     }
     let email = normalize_optional_text(input.email.clone());
     let website = normalize_optional_text(input.website.clone());
@@ -324,14 +324,14 @@ fn format_comment_notification_message(content: &str, image_count: usize) -> Str
 }
 
 pub async fn create_article_comment(
-    db: &DatabaseConnection,
+    db: &Db,
     storage: &MediaStorage,
     article: &articles::Model,
     input: CommentWrite,
     raw_images: Vec<Vec<u8>>,
     user_agent: Option<String>,
     is_owner: bool,
-) -> Result<SubmittedCommentDto, AppError> {
+) -> Result<SubmittedCommentDto, ServiceError> {
     validate_comment_input(&input, raw_images.len())?;
     let email = normalize_optional_text(input.email);
     let website = normalize_optional_text(input.website);
@@ -344,7 +344,7 @@ pub async fn create_article_comment(
     let processed = process_comment_images(storage, raw_images).await?;
     let image_count = processed.len();
 
-    let result: Result<comments::Model, AppError> = async {
+    let result: Result<comments::Model, ServiceError> = async {
         let tx = db.begin().await?;
         let reply_target = resolve_visible_reply_target(
             &tx,
@@ -419,14 +419,14 @@ pub async fn create_article_comment(
 }
 
 pub async fn create_dynamic_comment(
-    db: &DatabaseConnection,
+    db: &Db,
     storage: &MediaStorage,
     dynamic_id: Uuid,
     input: CommentWrite,
     raw_images: Vec<Vec<u8>>,
     user_agent: Option<String>,
     is_owner: bool,
-) -> Result<SubmittedCommentDto, AppError> {
+) -> Result<SubmittedCommentDto, ServiceError> {
     validate_comment_input(&input, raw_images.len())?;
     let email = normalize_optional_text(input.email);
     let website = normalize_optional_text(input.website);
@@ -439,7 +439,7 @@ pub async fn create_dynamic_comment(
     let processed = process_comment_images(storage, raw_images).await?;
     let image_count = processed.len();
 
-    let result: Result<comments::Model, AppError> = async {
+    let result: Result<comments::Model, ServiceError> = async {
         let tx = db.begin().await?;
         let reply_target = resolve_visible_reply_target(
             &tx,
@@ -514,11 +514,11 @@ pub async fn create_dynamic_comment(
 }
 
 pub async fn record_article_view(
-    db: &DatabaseConnection,
+    db: &Db,
     article_id: Uuid,
     allow_increment: bool,
     visitor_hash: Option<Vec<u8>>,
-) -> Result<MetricsDto, AppError> {
+) -> Result<MetricsDto, ServiceError> {
     ensure_article_published(db, article_id, false).await?;
     if allow_increment {
         repo::articles::increment_view_count(db, article_id).await?;
@@ -527,10 +527,10 @@ pub async fn record_article_view(
 }
 
 pub async fn article_metrics(
-    db: &DatabaseConnection,
+    db: &Db,
     article_id: Uuid,
     visitor_hash: Option<Vec<u8>>,
-) -> Result<MetricsDto, AppError> {
+) -> Result<MetricsDto, ServiceError> {
     ensure_article_published(db, article_id, false).await?;
     let liked = match visitor_hash {
         Some(hash) => repo::articles::has_visitor_liked(db, article_id, hash).await?,
@@ -540,10 +540,10 @@ pub async fn article_metrics(
 }
 
 pub async fn like_article(
-    db: &DatabaseConnection,
+    db: &Db,
     article: &articles::Model,
     visitor_hash: Vec<u8>,
-) -> Result<MetricsDto, AppError> {
+) -> Result<MetricsDto, ServiceError> {
     let tx = db.begin().await?;
     let inserted = repo::articles::insert_like(&tx, article.id, visitor_hash).await?;
     if inserted {
@@ -554,20 +554,20 @@ pub async fn like_article(
 }
 
 pub async fn unlike_article(
-    db: &DatabaseConnection,
+    db: &Db,
     article_id: Uuid,
     visitor_hash: Vec<u8>,
-) -> Result<MetricsDto, AppError> {
+) -> Result<MetricsDto, ServiceError> {
     ensure_article_published(db, article_id, false).await?;
     repo::articles::delete_like(db, article_id, visitor_hash).await?;
     load_article_metrics(db, article_id, false).await
 }
 
 pub async fn dynamic_metrics(
-    db: &DatabaseConnection,
+    db: &Db,
     dynamic_id: Uuid,
     visitor_hash: Option<Vec<u8>>,
-) -> Result<DynamicMetricsDto, AppError> {
+) -> Result<DynamicMetricsDto, ServiceError> {
     ensure_dynamic_published(db, dynamic_id, false).await?;
     let liked = match visitor_hash {
         Some(hash) => repo::dynamics::has_visitor_liked(db, dynamic_id, hash).await?,
@@ -577,20 +577,20 @@ pub async fn dynamic_metrics(
 }
 
 pub async fn like_dynamic(
-    db: &DatabaseConnection,
+    db: &Db,
     dynamic_id: Uuid,
     visitor_hash: Vec<u8>,
-) -> Result<DynamicMetricsDto, AppError> {
+) -> Result<DynamicMetricsDto, ServiceError> {
     ensure_dynamic_published(db, dynamic_id, false).await?;
     repo::dynamics::insert_like(db, dynamic_id, visitor_hash).await?;
     load_dynamic_metrics(db, dynamic_id, true).await
 }
 
 pub async fn unlike_dynamic(
-    db: &DatabaseConnection,
+    db: &Db,
     dynamic_id: Uuid,
     visitor_hash: Vec<u8>,
-) -> Result<DynamicMetricsDto, AppError> {
+) -> Result<DynamicMetricsDto, ServiceError> {
     ensure_dynamic_published(db, dynamic_id, false).await?;
     repo::dynamics::delete_like(db, dynamic_id, visitor_hash).await?;
     load_dynamic_metrics(db, dynamic_id, false).await
@@ -599,16 +599,16 @@ pub async fn unlike_dynamic(
 fn check_article_published(
     model: &articles::Model,
     require_comments: bool,
-) -> Result<(), AppError> {
+) -> Result<(), ServiceError> {
     if model.status != ContentStatus::Published.as_str()
         || model
             .published_at
             .is_none_or(|time| time > Utc::now().fixed_offset())
     {
-        return Err(AppError::NotFound);
+        return Err(ServiceError::NotFound);
     }
     if require_comments && !model.allow_comments {
-        return Err(AppError::Forbidden);
+        return Err(ServiceError::Forbidden);
     }
     Ok(())
 }
@@ -639,13 +639,13 @@ pub(crate) fn normalize_reply_target_from_comment(
     }
 }
 
-async fn resolve_visible_reply_target<C: ConnectionTrait>(
+async fn resolve_visible_reply_target<C: Executor>(
     db: &C,
     parent_id: Option<Uuid>,
     reply_to_comment_id: Option<Uuid>,
     article_id: Option<Uuid>,
     dynamic_id: Option<Uuid>,
-) -> Result<NormalizedReplyTarget, AppError> {
+) -> Result<NormalizedReplyTarget, ServiceError> {
     let (target_id, explicit_reply_to) = match (reply_to_comment_id, parent_id) {
         (Some(id), _) => (id, true),
         (None, Some(id)) => (id, false),
@@ -658,7 +658,7 @@ async fn resolve_visible_reply_target<C: ConnectionTrait>(
     };
     let target = repo::comments::find_visible_parent(db, target_id, article_id, dynamic_id)
         .await?
-        .ok_or(AppError::InvalidRequest("回复的评论不存在或尚未公开"))?;
+        .ok_or(ServiceError::InvalidRequest("回复的评论不存在或尚未公开"))?;
     Ok(normalize_reply_target_from_comment(
         target.id,
         target.parent_id,
@@ -667,13 +667,13 @@ async fn resolve_visible_reply_target<C: ConnectionTrait>(
 }
 
 async fn load_article_metrics(
-    db: &DatabaseConnection,
+    db: &Db,
     article_id: Uuid,
     liked: bool,
-) -> Result<MetricsDto, AppError> {
+) -> Result<MetricsDto, ServiceError> {
     let model = repo::articles::find_metrics(db, article_id)
         .await?
-        .ok_or(AppError::NotFound)?;
+        .ok_or(ServiceError::NotFound)?;
     Ok(MetricsDto {
         view_count: model.view_count,
         like_count: model.like_count,
@@ -682,13 +682,13 @@ async fn load_article_metrics(
 }
 
 async fn load_dynamic_metrics(
-    db: &DatabaseConnection,
+    db: &Db,
     dynamic_id: Uuid,
     liked: bool,
-) -> Result<DynamicMetricsDto, AppError> {
+) -> Result<DynamicMetricsDto, ServiceError> {
     let model = repo::dynamics::find_metrics(db, dynamic_id)
         .await?
-        .ok_or(AppError::NotFound)?;
+        .ok_or(ServiceError::NotFound)?;
     Ok(DynamicMetricsDto {
         like_count: model.like_count,
         liked,
@@ -835,7 +835,7 @@ pub fn stable_rate_key(value: &str) -> Uuid {
     Uuid::from_bytes(bytes)
 }
 
-fn validate_comment_email(value: Option<&str>) -> Result<(), AppError> {
+fn validate_comment_email(value: Option<&str>) -> Result<(), ServiceError> {
     let Some(value) = value else {
         return Ok(());
     };
@@ -846,11 +846,11 @@ fn validate_comment_email(value: Option<&str>) -> Result<(), AppError> {
     if valid {
         Ok(())
     } else {
-        Err(AppError::InvalidRequest("评论邮箱格式无效"))
+        Err(ServiceError::InvalidRequest("评论邮箱格式无效"))
     }
 }
 
-fn validate_website(value: Option<&str>) -> Result<(), AppError> {
+fn validate_website(value: Option<&str>) -> Result<(), ServiceError> {
     let Some(value) = value else {
         return Ok(());
     };

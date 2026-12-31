@@ -14,7 +14,7 @@ use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use cookie::time::Duration as CookieDuration;
 use rand::{RngCore, rngs::OsRng};
-use sea_orm::prelude::Uuid;
+use uuid::Uuid;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
@@ -57,7 +57,7 @@ pub async fn apply_friend_link(
     interactions::validate_friend_link_application(&input.url, input.avatar_url.as_deref())?;
     enforce_friend_link_limit(&state, &headers, peer, &input.url).await?;
     let applicant = input.name.clone();
-    interactions::submit_friend_link_application(&state.database, input).await?;
+    interactions::submit_friend_link_application(&state.db, input).await?;
     state.events.publish(AdminEvent::friend_applied(format!(
         "收到来自「{applicant}」的友链申请"
     )));
@@ -69,7 +69,7 @@ pub async fn list_article_comments(
     Path(article_id): Path<Uuid>,
 ) -> Result<Json<Vec<PublicCommentDto>>, AppError> {
     Ok(Json(
-        interactions::list_article_comments(&state.database, article_id).await?,
+        interactions::list_article_comments(&state.db, article_id).await?,
     ))
 }
 
@@ -84,7 +84,7 @@ pub async fn create_article_comment(
     guard::verify_public_origin(&state.auth, &headers)?;
     let (input, images) = extract_comment_submission(&headers, request).await?;
     interactions::validate_comment_input(&input, images.len())?;
-    let article = interactions::ensure_article_published(&state.database, article_id, true).await?;
+    let article = interactions::ensure_article_published(&state.db, article_id, true).await?;
     let is_owner = guard::authorize_write(&state, &headers, &jar).await.is_ok();
     if !is_owner {
         enforce_comment_limit(&state, &headers, peer, article_id).await?;
@@ -94,7 +94,7 @@ pub async fn create_article_comment(
     }
     let author = input.display_name.trim().to_owned();
     let submitted = interactions::create_article_comment(
-        &state.database,
+        &state.db,
         &state.media,
         &article,
         input,
@@ -120,7 +120,7 @@ pub async fn list_dynamic_comments(
     Path(dynamic_id): Path<Uuid>,
 ) -> Result<Json<Vec<PublicCommentDto>>, AppError> {
     Ok(Json(
-        interactions::list_dynamic_comments(&state.database, dynamic_id).await?,
+        interactions::list_dynamic_comments(&state.db, dynamic_id).await?,
     ))
 }
 
@@ -135,7 +135,7 @@ pub async fn create_dynamic_comment(
     guard::verify_public_origin(&state.auth, &headers)?;
     let (input, images) = extract_comment_submission(&headers, request).await?;
     interactions::validate_comment_input(&input, images.len())?;
-    interactions::ensure_dynamic_published(&state.database, dynamic_id, true).await?;
+    interactions::ensure_dynamic_published(&state.db, dynamic_id, true).await?;
     let is_owner = guard::authorize_write(&state, &headers, &jar).await.is_ok();
     if !is_owner {
         enforce_comment_limit(&state, &headers, peer, dynamic_id).await?;
@@ -145,7 +145,7 @@ pub async fn create_dynamic_comment(
     }
     let author = input.display_name.trim().to_owned();
     let submitted = interactions::create_dynamic_comment(
-        &state.database,
+        &state.db,
         &state.media,
         dynamic_id,
         input,
@@ -307,7 +307,7 @@ pub async fn record_view(
         .await;
     let visitor = visitor_hash_if_present(&state, &jar);
     Ok(Json(
-        interactions::record_article_view(&state.database, article_id, allow_increment, visitor)
+        interactions::record_article_view(&state.db, article_id, allow_increment, visitor)
             .await?,
     ))
 }
@@ -319,7 +319,7 @@ pub async fn get_metrics(
 ) -> Result<Json<MetricsDto>, AppError> {
     let visitor = visitor_hash_if_present(&state, &jar);
     Ok(Json(
-        interactions::article_metrics(&state.database, article_id, visitor).await?,
+        interactions::article_metrics(&state.db, article_id, visitor).await?,
     ))
 }
 
@@ -332,10 +332,10 @@ pub async fn like_article(
 ) -> Result<(CookieJar, Json<MetricsDto>), AppError> {
     guard::verify_public_origin(&state.auth, &headers)?;
     let article =
-        interactions::ensure_article_published(&state.database, article_id, false).await?;
+        interactions::ensure_article_published(&state.db, article_id, false).await?;
     enforce_like_limit(&state, &headers, peer, article_id).await?;
     let (jar, visitor_hash) = visitor_identity(&state, jar);
-    let metrics = interactions::like_article(&state.database, &article, visitor_hash).await?;
+    let metrics = interactions::like_article(&state.db, &article, visitor_hash).await?;
     state.events.publish(AdminEvent::like_changed());
     Ok((jar, Json(metrics)))
 }
@@ -348,7 +348,7 @@ pub async fn unlike_article(
 ) -> Result<(CookieJar, Json<MetricsDto>), AppError> {
     guard::verify_public_origin(&state.auth, &headers)?;
     let (jar, visitor_hash) = visitor_identity(&state, jar);
-    let metrics = interactions::unlike_article(&state.database, article_id, visitor_hash).await?;
+    let metrics = interactions::unlike_article(&state.db, article_id, visitor_hash).await?;
     state.events.publish(AdminEvent::like_changed());
     Ok((jar, Json(metrics)))
 }
@@ -360,7 +360,7 @@ pub async fn get_dynamic_metrics(
 ) -> Result<Json<DynamicMetricsDto>, AppError> {
     let visitor = visitor_hash_if_present(&state, &jar);
     Ok(Json(
-        interactions::dynamic_metrics(&state.database, dynamic_id, visitor).await?,
+        interactions::dynamic_metrics(&state.db, dynamic_id, visitor).await?,
     ))
 }
 
@@ -372,10 +372,10 @@ pub async fn like_dynamic(
     jar: CookieJar,
 ) -> Result<(CookieJar, Json<DynamicMetricsDto>), AppError> {
     guard::verify_public_origin(&state.auth, &headers)?;
-    interactions::ensure_dynamic_published(&state.database, dynamic_id, false).await?;
+    interactions::ensure_dynamic_published(&state.db, dynamic_id, false).await?;
     enforce_like_limit(&state, &headers, peer, dynamic_id).await?;
     let (jar, visitor_hash) = visitor_identity(&state, jar);
-    let metrics = interactions::like_dynamic(&state.database, dynamic_id, visitor_hash).await?;
+    let metrics = interactions::like_dynamic(&state.db, dynamic_id, visitor_hash).await?;
     state.events.publish(AdminEvent::like_changed());
     Ok((jar, Json(metrics)))
 }
@@ -388,7 +388,7 @@ pub async fn unlike_dynamic(
 ) -> Result<(CookieJar, Json<DynamicMetricsDto>), AppError> {
     guard::verify_public_origin(&state.auth, &headers)?;
     let (jar, visitor_hash) = visitor_identity(&state, jar);
-    let metrics = interactions::unlike_dynamic(&state.database, dynamic_id, visitor_hash).await?;
+    let metrics = interactions::unlike_dynamic(&state.db, dynamic_id, visitor_hash).await?;
     state.events.publish(AdminEvent::like_changed());
     Ok((jar, Json(metrics)))
 }

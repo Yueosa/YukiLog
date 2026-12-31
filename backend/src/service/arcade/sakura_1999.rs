@@ -1,6 +1,6 @@
 //! 《夜樱 1999》内置电玩插件：星图魔物扫雷与 5 阶星灵推理收服成绩校验。
 
-use crate::error::AppError;
+use crate::service::ServiceError;
 
 use super::{ArcadeGamePlugin, SubmitArcadeScoreInput, ValidatedPluginPayload};
 
@@ -23,20 +23,20 @@ pub static SAKURA_1999_PLUGIN: Sakura1999Plugin = Sakura1999Plugin;
 
 fn require_meta_map<'a>(
     meta: Option<&'a serde_json::Value>,
-) -> Result<&'a serde_json::Map<String, serde_json::Value>, AppError> {
+) -> Result<&'a serde_json::Map<String, serde_json::Value>, ServiceError> {
     meta.and_then(serde_json::Value::as_object)
-        .ok_or(AppError::BadRequest("成绩扩展数据缺失或格式无效"))
+        .ok_or(ServiceError::BadRequest("成绩扩展数据缺失或格式无效"))
 }
 
 fn read_i32_field(
     map: &serde_json::Map<String, serde_json::Value>,
     key: &str,
     err_msg: &'static str,
-) -> Result<i32, AppError> {
+) -> Result<i32, ServiceError> {
     map.get(key)
         .and_then(serde_json::Value::as_i64)
         .and_then(|v| i32::try_from(v).ok())
-        .ok_or(AppError::BadRequest(err_msg))
+        .ok_or(ServiceError::BadRequest(err_msg))
 }
 
 fn read_optional_i32_field(
@@ -44,13 +44,13 @@ fn read_optional_i32_field(
     key: &str,
     default: i32,
     err_msg: &'static str,
-) -> Result<i32, AppError> {
+) -> Result<i32, ServiceError> {
     match map.get(key) {
         None | Some(serde_json::Value::Null) => Ok(default),
         Some(raw) => raw
             .as_i64()
             .and_then(|v| i32::try_from(v).ok())
-            .ok_or(AppError::BadRequest(err_msg)),
+            .ok_or(ServiceError::BadRequest(err_msg)),
     }
 }
 
@@ -59,10 +59,10 @@ fn read_optional_bool_field(
     key: &str,
     default: bool,
     err_msg: &'static str,
-) -> Result<bool, AppError> {
+) -> Result<bool, ServiceError> {
     match map.get(key) {
         None | Some(serde_json::Value::Null) => Ok(default),
-        Some(raw) => raw.as_bool().ok_or(AppError::BadRequest(err_msg)),
+        Some(raw) => raw.as_bool().ok_or(ServiceError::BadRequest(err_msg)),
     }
 }
 
@@ -107,55 +107,55 @@ impl ArcadeGamePlugin for Sakura1999Plugin {
         &self,
         variant: &str,
         input: &SubmitArcadeScoreInput,
-    ) -> Result<ValidatedPluginPayload, AppError> {
+    ) -> Result<ValidatedPluginPayload, ServiceError> {
         let total_monsters = match variant {
             "classic" => CLASSIC_TOTAL_MONSTERS,
             "expert" => EXPERT_TOTAL_MONSTERS,
-            _ => return Err(AppError::BadRequest("不支持的游戏模式")),
+            _ => return Err(ServiceError::BadRequest("不支持的游戏模式")),
         };
 
         if input.score <= 0 {
-            return Err(AppError::BadRequest(
+            return Err(ServiceError::BadRequest(
                 "还没有收获星辉，先收服几只星灵再上榜吧！",
             ));
         }
         if input.score > MAX_SCORE {
-            return Err(AppError::BadRequest("星辉得分超出合理范围"));
+            return Err(ServiceError::BadRequest("星辉得分超出合理范围"));
         }
 
         let map = require_meta_map(input.meta.as_ref())?;
 
         let level = read_i32_field(map, "level", "星灵等阶数值异常")?;
         if !(MIN_LEVEL..=MAX_LEVEL).contains(&level) {
-            return Err(AppError::BadRequest("星灵等阶超出合理范围"));
+            return Err(ServiceError::BadRequest("星灵等阶超出合理范围"));
         }
 
         let defeated = read_i32_field(map, "defeated", "收服星灵数异常")?;
         if !(0..=MAX_DEFEATED).contains(&defeated) {
-            return Err(AppError::BadRequest("收服星灵数超出合理范围"));
+            return Err(ServiceError::BadRequest("收服星灵数超出合理范围"));
         }
         if defeated > total_monsters {
-            return Err(AppError::BadRequest("收服星灵数超出当前模式上限"));
+            return Err(ServiceError::BadRequest("收服星灵数超出当前模式上限"));
         }
 
         let cleared = read_optional_bool_field(map, "cleared", false, "通关状态异常")?;
 
         let hp_left = read_optional_i32_field(map, "hpLeft", 0, "剩余生命值异常")?;
         if !(0..=MAX_HP_LEFT).contains(&hp_left) {
-            return Err(AppError::BadRequest("剩余生命值超出合理范围"));
+            return Err(ServiceError::BadRequest("剩余生命值超出合理范围"));
         }
 
         let mistakes = read_optional_i32_field(map, "mistakes", 0, "失误次数异常")?;
         if !(0..=MAX_MISTAKES).contains(&mistakes) {
-            return Err(AppError::BadRequest("失误次数超出合理范围"));
+            return Err(ServiceError::BadRequest("失误次数超出合理范围"));
         }
 
         if cleared {
             if defeated != total_monsters {
-                return Err(AppError::BadRequest("通关状态与收服星灵数不匹配"));
+                return Err(ServiceError::BadRequest("通关状态与收服星灵数不匹配"));
             }
             if hp_left < 1 {
-                return Err(AppError::BadRequest("通关状态下剩余生命值异常"));
+                return Err(ServiceError::BadRequest("通关状态下剩余生命值异常"));
             }
         }
 
@@ -165,7 +165,7 @@ impl ArcadeGamePlugin for Sakura1999Plugin {
             + hp_left * 2_000
             + 3_000;
         if input.score > max_plausible {
-            return Err(AppError::BadRequest("星辉得分与战绩不匹配"));
+            return Err(ServiceError::BadRequest("星辉得分与战绩不匹配"));
         }
 
         Ok(ValidatedPluginPayload {
@@ -300,7 +300,7 @@ mod tests {
             let err = validate_submission(GAME_1999, &input).unwrap_err();
             assert!(matches!(
                 err,
-                AppError::BadRequest("还没有收获星辉，先收服几只星灵再上榜吧！")
+                ServiceError::BadRequest("还没有收获星辉，先收服几只星灵再上榜吧！")
             ));
         }
     }
@@ -315,11 +315,11 @@ mod tests {
         );
         assert!(matches!(
             SAKURA_1999_PLUGIN.validate_payload("nightmare", &direct_bad_variant),
-            Err(AppError::BadRequest("不支持的游戏模式"))
+            Err(ServiceError::BadRequest("不支持的游戏模式"))
         ));
         assert!(matches!(
             validate_submission(GAME_1999, &direct_bad_variant),
-            Err(AppError::BadRequest("不支持的游戏模式"))
+            Err(ServiceError::BadRequest("不支持的游戏模式"))
         ));
 
         let missing_meta = sample_input(Some("classic"), 5_000, None, None);
@@ -472,7 +472,7 @@ mod tests {
         );
         assert!(matches!(
             validate_submission(GAME_1999, &over_limit),
-            Err(AppError::BadRequest("星辉得分与战绩不匹配"))
+            Err(ServiceError::BadRequest("星辉得分与战绩不匹配"))
         ));
 
         let over_max = sample_input(

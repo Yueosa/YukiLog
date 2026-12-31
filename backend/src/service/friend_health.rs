@@ -8,13 +8,13 @@
 use std::time::Duration;
 
 use chrono::{Duration as ChronoDuration, Utc};
-use sea_orm::{DatabaseConnection, prelude::Uuid};
+use uuid::Uuid;
 
+use super::ServiceError;
 use crate::{
     entities::friend_links,
-    error::AppError,
     ops::http_probe::{HttpProber, ReqwestHttpProber},
-    repo::{self, friend_links::HealthCheckOutcome},
+    repo::{self, Db, friend_links::HealthCheckOutcome},
     service::{
         friend_links::FriendLinkDto,
         notifications::{self, NewNotification, NotificationKind},
@@ -30,33 +30,33 @@ const WORKER_INITIAL_DELAY_SECS: u64 = 120;
 const WORKER_POLL_INTERVAL_SECS: u64 = 1800;
 
 /// 手动立即探测单条友链（供管理端「立即检测」按钮调用）。
-pub async fn probe_one(db: &DatabaseConnection, id: Uuid) -> Result<FriendLinkDto, AppError> {
+pub async fn probe_one(db: &Db, id: Uuid) -> Result<FriendLinkDto, ServiceError> {
     let prober = ReqwestHttpProber::new();
     probe_one_with(db, id, &prober).await
 }
 
 pub async fn probe_one_with(
-    db: &DatabaseConnection,
+    db: &Db,
     id: Uuid,
     prober: &impl HttpProber,
-) -> Result<FriendLinkDto, AppError> {
+) -> Result<FriendLinkDto, ServiceError> {
     let model = repo::friend_links::find_by_id(db, id)
         .await?
-        .ok_or(AppError::NotFound)?;
+        .ok_or(ServiceError::NotFound)?;
     let updated = check_and_record(db, model, prober).await?;
     Ok(updated.into())
 }
 
 /// 巡检一批到期的友链，返回本轮实际探测条数。
-pub async fn run_due_checks(db: &DatabaseConnection) -> Result<usize, AppError> {
+pub async fn run_due_checks(db: &Db) -> Result<usize, ServiceError> {
     let prober = ReqwestHttpProber::new();
     run_due_checks_with(db, &prober).await
 }
 
 pub async fn run_due_checks_with(
-    db: &DatabaseConnection,
+    db: &Db,
     prober: &impl HttpProber,
-) -> Result<usize, AppError> {
+) -> Result<usize, ServiceError> {
     let now = Utc::now().fixed_offset();
     let due = repo::friend_links::list_due_for_health_check(db, now, BATCH_LIMIT).await?;
     let mut checked = 0;
@@ -74,10 +74,7 @@ pub async fn run_due_checks_with(
 }
 
 /// 启动后台定期友链巡检协程（默认开启，设 `YUKILOG_FRIEND_CHECK_ENABLED=false` 可关闭）。
-pub fn spawn_background_checker(
-    db: DatabaseConnection,
-    events: crate::ops::events::AdminEventBus,
-) {
+pub fn spawn_background_checker(db: Db, events: crate::ops::events::AdminEventBus) {
     if !health_check_enabled() {
         tracing::info!("friend link background health checker disabled by env");
         return;
@@ -108,20 +105,20 @@ fn health_check_enabled() -> bool {
 }
 
 async fn check_and_record(
-    db: &DatabaseConnection,
+    db: &Db,
     model: friend_links::Model,
     prober: &impl HttpProber,
-) -> Result<friend_links::Model, AppError> {
+) -> Result<friend_links::Model, ServiceError> {
     let probe = prober.probe(&model.url).await;
     record_probe_result(db, model, probe).await
 }
 
 /// 将单次探测结果按策略落盘并按需生成自动下架/恢复站内通知。
 pub async fn record_probe_result(
-    db: &DatabaseConnection,
+    db: &Db,
     model: friend_links::Model,
     probe: ProbeOutcome,
-) -> Result<friend_links::Model, AppError> {
+) -> Result<friend_links::Model, ServiceError> {
     let now = Utc::now().fixed_offset();
     let next_check_at = now + ChronoDuration::hours(CHECK_INTERVAL_HOURS);
     let was_visible = model.is_visible;

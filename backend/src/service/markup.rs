@@ -1,8 +1,8 @@
 use serde::{Deserialize, Serialize};
 
+use super::ServiceError;
 use crate::{
     domain::front_matter::{self, FrontMatter},
-    error::AppError,
     markup,
 };
 
@@ -24,7 +24,7 @@ pub struct PreviewResponse {
 }
 
 /// 渲染 LianMarkup 草稿并同步解析 Front Matter 元数据（供管理端写作工作台预览与元数据差异导入）。
-pub async fn render_preview(source: String, inspect: bool) -> Result<PreviewResponse, AppError> {
+pub async fn render_preview(source: String, inspect: bool) -> Result<PreviewResponse, ServiceError> {
     tokio::task::spawn_blocking(move || {
         let front_matter = front_matter::extract(&source);
         let rendered = if inspect {
@@ -40,5 +40,5 @@ pub async fn render_preview(source: String, inspect: bool) -> Result<PreviewResp
         }
     })
     .await
-    .map_err(|_| AppError::Internal("正文预览失败"))
+    .map_err(|_| ServiceError::Internal("正文预览失败"))
 }

@@ -1,13 +1,13 @@
 use chrono::{DateTime, FixedOffset, Utc};
-use sea_orm::{ConnectionTrait, DatabaseConnection, TransactionTrait, prelude::Uuid};
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
+use super::ServiceError;
 use crate::{
     domain::status::ContentStatus,
     entities::articles,
-    error::AppError,
     ops::media::{MediaStorage, remove_comment_media_files},
-    repo,
+    repo::{self, Db, Executor},
     service::{ensure_image_media, normalize_optional_text},
 };
 
@@ -70,7 +70,7 @@ pub struct FeaturedWrite {
     pub featured: bool,
 }
 
-pub async fn list_all(db: &DatabaseConnection) -> Result<Vec<ArticleDto>, AppError> {
+pub async fn list_all(db: &Db) -> Result<Vec<ArticleDto>, ServiceError> {
     let models = repo::articles::list_all(db).await?;
     let ids: Vec<Uuid> = models.iter().map(|m| m.id).collect();
     let mut tags_map = repo::articles::list_tag_ids_batch(db, &ids).await?;
@@ -84,14 +84,14 @@ pub async fn list_all(db: &DatabaseConnection) -> Result<Vec<ArticleDto>, AppErr
     Ok(items)
 }
 
-pub async fn get(db: &DatabaseConnection, id: Uuid) -> Result<ArticleDto, AppError> {
+pub async fn get(db: &Db, id: Uuid) -> Result<ArticleDto, ServiceError> {
     let model = repo::articles::find_by_id(db, id)
         .await?
-        .ok_or(AppError::NotFound)?;
+        .ok_or(ServiceError::NotFound)?;
     to_dto(db, model).await
 }
 
-pub async fn create(db: &DatabaseConnection, input: ArticleWrite) -> Result<ArticleDto, AppError> {
+pub async fn create(db: &Db, input: ArticleWrite) -> Result<ArticleDto, ServiceError> {
     let tx = db.begin().await?;
     ensure_image_media(&tx, input.cover_media_id, "封面媒体不存在", "封面必须是图片").await?;
     validate_series_membership(&tx, input.series_id, input.series_order).await?;
@@ -120,14 +120,14 @@ pub async fn create(db: &DatabaseConnection, input: ArticleWrite) -> Result<Arti
 }
 
 pub async fn update(
-    db: &DatabaseConnection,
+    db: &Db,
     id: Uuid,
     input: ArticleWrite,
-) -> Result<ArticleDto, AppError> {
+) -> Result<ArticleDto, ServiceError> {
     let tx = db.begin().await?;
     let model = repo::articles::lock_by_id(&tx, id)
         .await?
-        .ok_or(AppError::NotFound)?;
+        .ok_or(ServiceError::NotFound)?;
     ensure_image_media(&tx, input.cover_media_id, "封面媒体不存在", "封面必须是图片").await?;
     validate_series_membership(&tx, input.series_id, input.series_order).await?;
     let published_at = resolve_update_published_at(&model.status, input.published_at);
@@ -162,14 +162,10 @@ pub async fn update(
     dto_from(updated, tag_ids, metrics)
 }
 
-pub async fn delete(
-    db: &DatabaseConnection,
-    storage: &MediaStorage,
-    id: Uuid,
-) -> Result<(), AppError> {
+pub async fn delete(db: &Db, storage: &MediaStorage, id: Uuid) -> Result<(), ServiceError> {
     let comment_images = repo::comment_media::list_for_article(db, id).await?;
     if repo::articles::delete_by_id(db, id).await? == 0 {
-        return Err(AppError::NotFound);
+        return Err(ServiceError::NotFound);
     }
     if !comment_images.is_empty() {
         let files: Vec<crate::domain::media::CommentMediaFiles> = comment_images
@@ -185,16 +181,16 @@ pub async fn delete(
 }
 
 pub async fn publish(
-    db: &DatabaseConnection,
+    db: &Db,
     id: Uuid,
     input: Option<PublishWrite>,
-) -> Result<ArticleDto, AppError> {
+) -> Result<ArticleDto, ServiceError> {
     let now = Utc::now().fixed_offset();
     let requested_publish_at = input.and_then(|item| item.published_at);
     let tx = db.begin().await?;
     let model = repo::articles::lock_by_id(&tx, id)
         .await?
-        .ok_or(AppError::NotFound)?;
+        .ok_or(ServiceError::NotFound)?;
     let updated = match decide_publish_action(&model.status, model.published_at, requested_publish_at, now) {
         PublishAction::Noop => model,
         PublishAction::UpdatePublishedAtOnly(ts) => {
@@ -219,11 +215,11 @@ pub async fn publish(
     to_dto(db, updated).await
 }
 
-pub async fn withdraw(db: &DatabaseConnection, id: Uuid) -> Result<ArticleDto, AppError> {
+pub async fn withdraw(db: &Db, id: Uuid) -> Result<ArticleDto, ServiceError> {
     let tx = db.begin().await?;
     let model = repo::articles::lock_by_id(&tx, id)
         .await?
-        .ok_or(AppError::NotFound)?;
+        .ok_or(ServiceError::NotFound)?;
     let updated = repo::articles::set_draft(&tx, model).await?;
     crate::service::dispatch::cancel_pending_for_article(&tx, id).await?;
     repo::deliveries::cancel_for_article(&tx, id).await?;
@@ -232,32 +228,32 @@ pub async fn withdraw(db: &DatabaseConnection, id: Uuid) -> Result<ArticleDto, A
 }
 
 pub async fn set_featured(
-    db: &DatabaseConnection,
+    db: &Db,
     id: Uuid,
     featured: bool,
-) -> Result<ArticleDto, AppError> {
+) -> Result<ArticleDto, ServiceError> {
     let model = repo::articles::find_by_id(db, id)
         .await?
-        .ok_or(AppError::NotFound)?;
+        .ok_or(ServiceError::NotFound)?;
     let featured_at = featured.then(|| Utc::now().fixed_offset());
     let updated = repo::articles::set_featured_at(db, model, featured_at).await?;
     to_dto(db, updated).await
 }
 
 async fn validate_series_membership(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     series_id: Option<Uuid>,
     series_order: Option<i32>,
-) -> Result<(), AppError> {
+) -> Result<(), ServiceError> {
     if let Some(order) = series_order {
         if order < 0 {
-            return Err(AppError::InvalidRequest("系列章节序号不能为负"));
+            return Err(ServiceError::InvalidRequest("系列章节序号不能为负"));
         }
     }
     if let Some(series_id) = series_id {
         repo::series::find_by_id(db, series_id)
             .await?
-            .ok_or(AppError::InvalidRequest("系列不存在"))?;
+            .ok_or(ServiceError::InvalidRequest("系列不存在"))?;
     }
     Ok(())
 }
@@ -306,7 +302,7 @@ pub(crate) fn resolve_publish_at(
     input.and_then(|item| item.published_at).unwrap_or(now)
 }
 
-async fn to_dto(db: &DatabaseConnection, model: articles::Model) -> Result<ArticleDto, AppError> {
+async fn to_dto(db: &Db, model: articles::Model) -> Result<ArticleDto, ServiceError> {
     let tag_ids = repo::articles::list_tag_ids(db, model.id).await?;
     let metrics = repo::articles::find_metrics(db, model.id)
         .await?
@@ -319,7 +315,7 @@ fn dto_from(
     article: articles::Model,
     tag_ids: Vec<Uuid>,
     metrics: (i64, i64),
-) -> Result<ArticleDto, AppError> {
+) -> Result<ArticleDto, ServiceError> {
     let status = ContentStatus::try_from(article.status.as_str())?;
     Ok(ArticleDto {
         id: article.id,

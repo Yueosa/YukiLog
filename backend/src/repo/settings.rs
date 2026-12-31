@@ -1,24 +1,27 @@
 use sea_orm::{
-    ActiveModelTrait, ActiveValue::NotSet, ConnectionTrait, EntityTrait, IntoActiveModel, Set,
-    prelude::Uuid,
+    ActiveModelTrait, ActiveValue::NotSet, EntityTrait, IntoActiveModel, Set, prelude::Uuid,
 };
 
+use super::{Executor, RepoError};
 use crate::{
     domain::settings::{SiteSettings, SiteSettingsInput},
     entities::site_settings,
-    error::AppError,
 };
 
 /// 将 ORM `site_settings::Model` 翻译为纯领域 `SiteSettings`（映射归口在 `repo`，不污染 `domain`）。
-pub fn to_domain(model: site_settings::Model) -> Result<SiteSettings, AppError> {
+pub fn to_domain(model: site_settings::Model) -> Result<SiteSettings, RepoError> {
     let social_links = match serde_json::from_value(model.social_links) {
         Ok(links) => links,
-        Err(_) => return Err(AppError::Internal("stored social links do not match schema")),
+        Err(_) => {
+            return Err(RepoError::CorruptedData(
+                "stored social links do not match schema",
+            ));
+        }
     };
     let hero_background_media_ids = match serde_json::from_value(model.hero_background_media_ids) {
         Ok(items) => items,
         Err(_) => {
-            return Err(AppError::Internal(
+            return Err(RepoError::CorruptedData(
                 "stored hero backgrounds do not match schema",
             ));
         }
@@ -37,7 +40,9 @@ pub fn to_domain(model: site_settings::Model) -> Result<SiteSettings, AppError> 
         social_links,
     };
     if fields.validate().is_err() {
-        return Err(AppError::Internal("stored site settings failed validation"));
+        return Err(RepoError::CorruptedData(
+            "stored site settings failed validation",
+        ));
     }
     Ok(SiteSettings {
         fields,
@@ -60,16 +65,19 @@ pub struct UpsertSiteSettings {
 }
 
 pub async fn get_singleton(
-    db: &impl ConnectionTrait,
-) -> Result<Option<site_settings::Model>, AppError> {
-    Ok(site_settings::Entity::find_by_id(true).one(db).await?)
+    db: &impl Executor,
+) -> Result<Option<site_settings::Model>, RepoError> {
+    Ok(site_settings::Entity::find_by_id(true)
+        .one(db.sea_conn())
+        .await?)
 }
 
 pub async fn upsert_singleton(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     input: UpsertSiteSettings,
-) -> Result<site_settings::Model, AppError> {
-    if let Some(model) = site_settings::Entity::find_by_id(true).one(db).await? {
+) -> Result<site_settings::Model, RepoError> {
+    let conn = db.sea_conn();
+    if let Some(model) = site_settings::Entity::find_by_id(true).one(conn).await? {
         let mut active = model.into_active_model();
         active.site_title = Set(input.site_title);
         active.site_description = Set(input.site_description);
@@ -82,7 +90,7 @@ pub async fn upsert_singleton(
         active.hero_title_accent = Set(input.hero_title_accent);
         active.hero_quote = Set(input.hero_quote);
         active.social_links = Set(input.social_links);
-        Ok(active.update(db).await?)
+        Ok(active.update(conn).await?)
     } else {
         Ok(site_settings::ActiveModel {
             singleton: Set(true),
@@ -99,7 +107,7 @@ pub async fn upsert_singleton(
             social_links: Set(input.social_links),
             updated_at: NotSet,
         }
-        .insert(db)
+        .insert(conn)
         .await?)
     }
 }

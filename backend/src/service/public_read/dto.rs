@@ -1,7 +1,7 @@
 //! 公开站只读 JSON API 响应 DTO 与查询输入定义。
 
 use chrono::{DateTime, FixedOffset};
-use sea_orm::prelude::Uuid;
+use uuid::Uuid;
 use serde::Serialize;
 
 use crate::{domain::settings::SocialLink, markup};

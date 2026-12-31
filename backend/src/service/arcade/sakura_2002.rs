@@ -1,6 +1,6 @@
 //! 《夜樱 2002》内置电玩插件：终端星流打字防线成绩与反作弊校验。
 
-use crate::error::AppError;
+use crate::service::ServiceError;
 
 use super::{ArcadeGamePlugin, SubmitArcadeScoreInput, ValidatedPluginPayload};
 
@@ -26,20 +26,20 @@ pub static SAKURA_2002_PLUGIN: Sakura2002Plugin = Sakura2002Plugin;
 
 fn require_meta_map<'a>(
     meta: Option<&'a serde_json::Value>,
-) -> Result<&'a serde_json::Map<String, serde_json::Value>, AppError> {
+) -> Result<&'a serde_json::Map<String, serde_json::Value>, ServiceError> {
     meta.and_then(serde_json::Value::as_object)
-        .ok_or(AppError::BadRequest("成绩扩展数据缺失或格式无效"))
+        .ok_or(ServiceError::BadRequest("成绩扩展数据缺失或格式无效"))
 }
 
 fn read_i32_field(
     map: &serde_json::Map<String, serde_json::Value>,
     key: &str,
     err_msg: &'static str,
-) -> Result<i32, AppError> {
+) -> Result<i32, ServiceError> {
     map.get(key)
         .and_then(serde_json::Value::as_i64)
         .and_then(|v| i32::try_from(v).ok())
-        .ok_or(AppError::BadRequest(err_msg))
+        .ok_or(ServiceError::BadRequest(err_msg))
 }
 
 fn read_optional_i32_field(
@@ -47,13 +47,13 @@ fn read_optional_i32_field(
     key: &str,
     default: i32,
     err_msg: &'static str,
-) -> Result<i32, AppError> {
+) -> Result<i32, ServiceError> {
     match map.get(key) {
         None | Some(serde_json::Value::Null) => Ok(default),
         Some(raw) => raw
             .as_i64()
             .and_then(|v| i32::try_from(v).ok())
-            .ok_or(AppError::BadRequest(err_msg)),
+            .ok_or(ServiceError::BadRequest(err_msg)),
     }
 }
 
@@ -98,57 +98,57 @@ impl ArcadeGamePlugin for Sakura2002Plugin {
         &self,
         variant: &str,
         input: &SubmitArcadeScoreInput,
-    ) -> Result<ValidatedPluginPayload, AppError> {
+    ) -> Result<ValidatedPluginPayload, ServiceError> {
         if !VARIANTS.contains(&variant) {
-            return Err(AppError::BadRequest("不支持的游戏模式"));
+            return Err(ServiceError::BadRequest("不支持的游戏模式"));
         }
 
         if input.score <= 0 {
-            return Err(AppError::BadRequest(
+            return Err(ServiceError::BadRequest(
                 "还没有击落词舰，先敲完几个词条再上榜吧！",
             ));
         }
         if input.score > MAX_SCORE {
-            return Err(AppError::BadRequest("战绩分超出合理范围"));
+            return Err(ServiceError::BadRequest("战绩分超出合理范围"));
         }
 
         let map = require_meta_map(input.meta.as_ref())?;
 
         let wave = read_i32_field(map, "wave", "波次数值异常")?;
         if !(MIN_WAVE..=MAX_WAVE).contains(&wave) {
-            return Err(AppError::BadRequest("波次超出合理范围"));
+            return Err(ServiceError::BadRequest("波次超出合理范围"));
         }
 
         let words = read_i32_field(map, "words", "击落词条数异常")?;
         if words < MIN_WORDS {
-            return Err(AppError::BadRequest("还没有击落词舰，先敲完几个词条再上榜吧！"));
+            return Err(ServiceError::BadRequest("还没有击落词舰，先敲完几个词条再上榜吧！"));
         }
         if words > MAX_WORDS {
-            return Err(AppError::BadRequest("击落词条数超出合理范围"));
+            return Err(ServiceError::BadRequest("击落词条数超出合理范围"));
         }
         let max_words_for_wave = wave.saturating_mul(120).saturating_add(60);
         if words > max_words_for_wave {
-            return Err(AppError::BadRequest("击落词条数与波次不匹配"));
+            return Err(ServiceError::BadRequest("击落词条数与波次不匹配"));
         }
 
         let wpm = read_i32_field(map, "wpm", "输入速度数值异常")?;
         if !(MIN_WPM..=MAX_WPM).contains(&wpm) {
-            return Err(AppError::BadRequest("输入速度超出合理范围"));
+            return Err(ServiceError::BadRequest("输入速度超出合理范围"));
         }
 
         let accuracy = read_i32_field(map, "accuracy", "准确率数值异常")?;
         if !(MIN_ACCURACY..=MAX_ACCURACY).contains(&accuracy) {
-            return Err(AppError::BadRequest("准确率超出合理范围"));
+            return Err(ServiceError::BadRequest("准确率超出合理范围"));
         }
 
         let max_combo = read_optional_i32_field(map, "maxCombo", 0, "最高连击数异常")?;
         if !(0..=MAX_COMBO).contains(&max_combo) {
-            return Err(AppError::BadRequest("最高连击数超出合理范围"));
+            return Err(ServiceError::BadRequest("最高连击数超出合理范围"));
         }
 
         let emp_used = read_optional_i32_field(map, "empUsed", 0, "脉冲使用次数异常")?;
         if !(0..=MAX_EMP_USED).contains(&emp_used) {
-            return Err(AppError::BadRequest("脉冲使用次数超出合理范围"));
+            return Err(ServiceError::BadRequest("脉冲使用次数超出合理范围"));
         }
 
         let max_plausible = (i64::from(words) * 900
@@ -157,7 +157,7 @@ impl ArcadeGamePlugin for Sakura2002Plugin {
             + 4_000)
             .min(i64::from(MAX_SCORE)) as i32;
         if input.score > max_plausible {
-            return Err(AppError::BadRequest("战绩分与词条/波次不匹配"));
+            return Err(ServiceError::BadRequest("战绩分与词条/波次不匹配"));
         }
 
         Ok(ValidatedPluginPayload {
@@ -282,7 +282,7 @@ mod tests {
             let err = validate_submission(GAME_2002, &input).unwrap_err();
             assert!(matches!(
                 err,
-                AppError::BadRequest("还没有击落词舰，先敲完几个词条再上榜吧！")
+                ServiceError::BadRequest("还没有击落词舰，先敲完几个词条再上榜吧！")
             ));
         }
     }
@@ -302,11 +302,11 @@ mod tests {
         );
         assert!(matches!(
             SAKURA_2002_PLUGIN.validate_payload("zen", &bad_variant),
-            Err(AppError::BadRequest("不支持的游戏模式"))
+            Err(ServiceError::BadRequest("不支持的游戏模式"))
         ));
         assert!(matches!(
             validate_submission(GAME_2002, &bad_variant),
-            Err(AppError::BadRequest("不支持的游戏模式"))
+            Err(ServiceError::BadRequest("不支持的游戏模式"))
         ));
 
         let missing_meta = sample_input(Some("geek"), 5_000, None, None);

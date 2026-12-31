@@ -1,9 +1,13 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, FixedOffset, Utc};
-use sea_orm::DatabaseConnection;
+use uuid::Uuid;
 
-use crate::{error::AppError, markup, repo};
+use super::ServiceError;
+use crate::{
+    markup,
+    repo::{self, Db},
+};
 
 const FEED_LIMIT: u64 = 50;
 
@@ -25,14 +29,14 @@ struct FeedItem {
 }
 
 pub async fn render_xml(
-    db: &DatabaseConnection,
+    db: &Db,
     origin: &str,
     kind: FeedKind<'_>,
     self_path: &str,
-) -> Result<String, AppError> {
+) -> Result<String, ServiceError> {
     let settings = repo::settings::get_singleton(db)
         .await?
-        .ok_or(AppError::NotConfigured)?;
+        .ok_or(ServiceError::NotConfigured)?;
     let now = Utc::now().fixed_offset();
     let mut items = Vec::new();
     let mut custom_title: Option<String> = None;
@@ -42,7 +46,7 @@ pub async fn render_xml(
         let models = repo::articles::list_published_recent(db, now, Some(FEED_LIMIT)).await?;
         for article in models {
             let Some(published_at) = article.published_at else {
-                return Err(AppError::Internal("已发布文章缺少发布时间"));
+                return Err(ServiceError::DataIntegrity("已发布文章缺少发布时间"));
             };
             let link = format!("{origin}/articles/{}", article.slug);
             items.push(FeedItem {
@@ -78,7 +82,7 @@ pub async fn render_xml(
         }
         for dynamic in models {
             let Some(published_at) = dynamic.published_at else {
-                return Err(AppError::Internal("已发布动态缺少发布时间"));
+                return Err(ServiceError::DataIntegrity("已发布动态缺少发布时间"));
             };
             let link = format!(
                 "{origin}/dynamics/{}",
@@ -101,8 +105,7 @@ pub async fn render_xml(
     if matches!(kind, FeedKind::All | FeedKind::AllSeries) {
         let all_series = repo::series::list_all(db).await?;
         let chapters = repo::public_query::list_published_articles_in_any_series(db).await?;
-        let mut latest_by_series: HashMap<sea_orm::prelude::Uuid, (usize, DateTime<FixedOffset>)> =
-            HashMap::new();
+        let mut latest_by_series: HashMap<Uuid, (usize, DateTime<FixedOffset>)> = HashMap::new();
         for ch in chapters {
             let Some(series_id) = ch.series_id else {
                 continue;
@@ -138,7 +141,7 @@ pub async fn render_xml(
     if let FeedKind::Series(slug) = kind {
         let model = repo::series::find_by_slug(db, slug)
             .await?
-            .ok_or(AppError::NotFound)?;
+            .ok_or(ServiceError::NotFound)?;
         custom_title = Some(format!("{} · 系列：{}", settings.site_title, model.name));
         if let Some(desc) = &model.description {
             custom_desc = Some(desc.clone());
@@ -146,7 +149,7 @@ pub async fn render_xml(
         let chapters = repo::public_query::list_published_series_chapters(db, model.id).await?;
         for article in chapters {
             let Some(published_at) = article.published_at else {
-                return Err(AppError::Internal("已发布文章缺少发布时间"));
+                return Err(ServiceError::DataIntegrity("已发布文章缺少发布时间"));
             };
             let title = article.series_title.unwrap_or(article.title);
             items.push(FeedItem {

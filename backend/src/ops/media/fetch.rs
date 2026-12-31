@@ -2,90 +2,90 @@
 
 use std::{net::IpAddr, time::Duration};
 
-use crate::error::AppError;
+use crate::ops::OpsError;
 
 pub const MAX_FETCH_BYTES: usize = 15 * 1024 * 1024;
 const MAX_FETCH_REDIRECTS: usize = 3;
 
-pub async fn download_remote(input: &str) -> Result<(Vec<u8>, String), AppError> {
+pub async fn download_remote(input: &str) -> Result<(Vec<u8>, String), OpsError> {
     let mut url = validate_fetch_url(input)?;
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(15))
         .redirect(reqwest::redirect::Policy::none())
         .user_agent("YukiLog-MediaFetcher/1.0")
         .build()
-        .map_err(|_| AppError::Internal("http client init failed"))?;
+        .map_err(|_| OpsError::Internal("http client init failed"))?;
     for _ in 0..=MAX_FETCH_REDIRECTS {
         assert_public_url(&url).await?;
         let response = client
             .get(url.as_str())
             .send()
             .await
-            .map_err(|_| AppError::InvalidRequest("下载失败：无法连接目标"))?;
+            .map_err(|_| OpsError::RemoteFetch("下载失败：无法连接目标"))?;
         let status = response.status();
         if status.is_redirection() {
             let location = response
                 .headers()
                 .get(reqwest::header::LOCATION)
                 .and_then(|value| value.to_str().ok())
-                .ok_or(AppError::InvalidRequest("重定向缺少 Location"))?;
+                .ok_or(OpsError::RemoteFetch("重定向缺少 Location"))?;
             url = validate_fetch_url(&location.to_owned())?;
             continue;
         }
         if !status.is_success() {
-            return Err(AppError::InvalidRequest("下载失败：目标返回错误状态"));
+            return Err(OpsError::RemoteFetch("下载失败：目标返回错误状态"));
         }
         if let Some(length) = response.content_length() {
             if length > MAX_FETCH_BYTES as u64 {
-                return Err(AppError::PayloadTooLarge);
+                return Err(OpsError::PayloadTooLarge);
             }
         }
         let bytes = response
             .bytes()
             .await
-            .map_err(|_| AppError::InvalidRequest("下载失败：读取内容出错"))?
+            .map_err(|_| OpsError::RemoteFetch("下载失败：读取内容出错"))?
             .to_vec();
         if bytes.len() > MAX_FETCH_BYTES {
-            return Err(AppError::PayloadTooLarge);
+            return Err(OpsError::PayloadTooLarge);
         }
         return Ok((bytes, url.to_string()));
     }
-    Err(AppError::InvalidRequest("重定向次数过多"))
+    Err(OpsError::RemoteFetch("重定向次数过多"))
 }
 
-pub(crate) fn validate_fetch_url(input: &str) -> Result<reqwest::Url, AppError> {
+pub(crate) fn validate_fetch_url(input: &str) -> Result<reqwest::Url, OpsError> {
     if input.len() > 2048 {
-        return Err(AppError::InvalidRequest("URL 过长"));
+        return Err(OpsError::InvalidInput("URL 过长"));
     }
-    let url = reqwest::Url::parse(input.trim()).map_err(|_| AppError::InvalidRequest("URL 无效"))?;
+    let url = reqwest::Url::parse(input.trim()).map_err(|_| OpsError::InvalidInput("URL 无效"))?;
     if !matches!(url.scheme(), "http" | "https") {
-        return Err(AppError::InvalidRequest("仅支持 http(s) URL"));
+        return Err(OpsError::InvalidInput("仅支持 http(s) URL"));
     }
     if !url.username().is_empty() || url.password().is_some() {
-        return Err(AppError::InvalidRequest("URL 不允许携带凭据"));
+        return Err(OpsError::InvalidInput("URL 不允许携带凭据"));
     }
     if url.host_str().is_none() {
-        return Err(AppError::InvalidRequest("URL 缺少主机"));
+        return Err(OpsError::InvalidInput("URL 缺少主机"));
     }
     Ok(url)
 }
 
 /// 域名解析后逐 IP 检查：任何一条落在内网/保留地址都拒绝（防 DNS 分拆应答）。
-pub(crate) async fn assert_public_url(url: &reqwest::Url) -> Result<(), AppError> {
+pub(crate) async fn assert_public_url(url: &reqwest::Url) -> Result<(), OpsError> {
     let host = url
         .host_str()
-        .ok_or(AppError::InvalidRequest("URL 缺少主机"))?;
+        .ok_or(OpsError::InvalidInput("URL 缺少主机"))?;
     let port = url.port_or_known_default().unwrap_or(80);
     let addresses: Vec<std::net::SocketAddr> = tokio::net::lookup_host((host, port))
         .await
-        .map_err(|_| AppError::InvalidRequest("域名解析失败"))?
+        .map_err(|_| OpsError::RemoteFetch("域名解析失败"))?
         .collect();
     if addresses.is_empty() {
-        return Err(AppError::InvalidRequest("域名解析失败"));
+        return Err(OpsError::RemoteFetch("域名解析失败"));
     }
     for address in addresses {
         if !is_public_ip(&address.ip()) {
-            return Err(AppError::InvalidRequest(
+            return Err(OpsError::RemoteFetch(
                 "目标地址不允许访问（内网或保留地址）",
             ));
         }

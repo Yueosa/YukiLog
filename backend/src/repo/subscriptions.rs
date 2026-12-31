@@ -3,67 +3,68 @@ use std::collections::HashMap;
 use chrono::{DateTime, FixedOffset};
 use sea_orm::{
     ActiveModelTrait, ActiveValue::NotSet, ColumnTrait, ConnectionTrait, DatabaseBackend,
-    DatabaseTransaction, EntityTrait, FromQueryResult, IntoActiveModel, QueryFilter, QueryOrder,
-    QuerySelect, Set, Statement, prelude::Uuid,
+    EntityTrait, FromQueryResult, IntoActiveModel, QueryFilter, QueryOrder, QuerySelect, Set,
+    Statement, prelude::Uuid,
 };
 
+use super::{Executor, RepoError, Tx};
 use crate::{
     domain::status::{DeliveryKind, DeliveryStatus, SubscriberStatus},
     entities::{email_deliveries, subscribers},
-    error::AppError,
 };
 
-pub async fn lock_email_key(tx: &DatabaseTransaction, email: &str) -> Result<(), AppError> {
-    tx.execute(Statement::from_sql_and_values(
-        DatabaseBackend::Postgres,
-        "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
-        [email.into()],
-    ))
-    .await?;
+pub async fn lock_email_key(tx: &Tx, email: &str) -> Result<(), RepoError> {
+    tx.sea_tx()
+        .execute(Statement::from_sql_and_values(
+            DatabaseBackend::Postgres,
+            "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+            [email.into()],
+        ))
+        .await?;
     Ok(())
 }
 
 pub async fn lock_subscriber_by_email(
-    tx: &DatabaseTransaction,
+    tx: &Tx,
     email: &str,
-) -> Result<Option<subscribers::Model>, AppError> {
+) -> Result<Option<subscribers::Model>, RepoError> {
     Ok(subscribers::Entity::find()
         .filter(subscribers::Column::Email.eq(email))
         .lock_exclusive()
-        .one(tx)
+        .one(tx.sea_tx())
         .await?)
 }
 
 pub async fn lock_subscriber_by_id(
-    tx: &DatabaseTransaction,
+    tx: &Tx,
     id: Uuid,
-) -> Result<Option<subscribers::Model>, AppError> {
+) -> Result<Option<subscribers::Model>, RepoError> {
     Ok(subscribers::Entity::find_by_id(id)
         .lock_exclusive()
-        .one(tx)
+        .one(tx.sea_tx())
         .await?)
 }
 
 pub async fn lock_confirmation_delivery(
-    tx: &DatabaseTransaction,
+    tx: &Tx,
     subscriber_id: Uuid,
-) -> Result<Option<email_deliveries::Model>, AppError> {
+) -> Result<Option<email_deliveries::Model>, RepoError> {
     Ok(email_deliveries::Entity::find()
         .filter(email_deliveries::Column::SubscriberId.eq(subscriber_id))
         .filter(email_deliveries::Column::Kind.eq(DeliveryKind::ConfirmSubscription.as_str()))
         .lock_exclusive()
-        .one(tx)
+        .one(tx.sea_tx())
         .await?)
 }
 
 pub async fn create_pending_subscriber(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     email: String,
     subscribe_articles: bool,
     subscribe_dynamics: bool,
     subscribe_series: bool,
     nonce: Vec<u8>,
-) -> Result<subscribers::Model, AppError> {
+) -> Result<subscribers::Model, RepoError> {
     Ok(subscribers::ActiveModel {
         id: NotSet,
         email: Set(email),
@@ -81,18 +82,18 @@ pub async fn create_pending_subscriber(
         created_at: NotSet,
         updated_at: NotSet,
     }
-    .insert(db)
+    .insert(db.sea_conn())
     .await?)
 }
 
 pub async fn reset_subscriber_pending(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     model: subscribers::Model,
     subscribe_articles: bool,
     subscribe_dynamics: bool,
     subscribe_series: bool,
     nonce: Vec<u8>,
-) -> Result<subscribers::Model, AppError> {
+) -> Result<subscribers::Model, RepoError> {
     let mut active = model.into_active_model();
     active.subscribe_articles = Set(subscribe_articles);
     active.subscribe_dynamics = Set(subscribe_dynamics);
@@ -105,14 +106,14 @@ pub async fn reset_subscriber_pending(
     active.confirmation_sent_at = Set(None);
     active.confirmed_at = Set(None);
     active.unsubscribed_at = Set(None);
-    Ok(active.update(db).await?)
+    Ok(active.update(db.sea_conn()).await?)
 }
 
 pub async fn mark_subscriber_active(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     model: subscribers::Model,
     now: DateTime<FixedOffset>,
-) -> Result<subscribers::Model, AppError> {
+) -> Result<subscribers::Model, RepoError> {
     let mut active = model.into_active_model();
     active.pending_subscribe_articles = Set(None);
     active.pending_subscribe_dynamics = Set(None);
@@ -120,28 +121,28 @@ pub async fn mark_subscriber_active(
     active.status = Set(SubscriberStatus::Active.as_str().to_owned());
     active.confirmed_at = Set(Some(now));
     active.unsubscribed_at = Set(None);
-    Ok(active.update(db).await?)
+    Ok(active.update(db.sea_conn()).await?)
 }
 
 pub async fn set_pending_preferences(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     model: subscribers::Model,
     articles: bool,
     dynamics: bool,
     series: bool,
-) -> Result<subscribers::Model, AppError> {
+) -> Result<subscribers::Model, RepoError> {
     let mut active = model.into_active_model();
     active.pending_subscribe_articles = Set(Some(articles));
     active.pending_subscribe_dynamics = Set(Some(dynamics));
     active.pending_subscribe_series = Set(Some(series));
-    Ok(active.update(db).await?)
+    Ok(active.update(db.sea_conn()).await?)
 }
 
 pub async fn apply_pending_preferences(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     model: subscribers::Model,
     now: DateTime<FixedOffset>,
-) -> Result<subscribers::Model, AppError> {
+) -> Result<subscribers::Model, RepoError> {
     let (Some(articles), Some(dynamics), Some(series)) = (
         model.pending_subscribe_articles,
         model.pending_subscribe_dynamics,
@@ -159,30 +160,31 @@ pub async fn apply_pending_preferences(
     active.status = Set(SubscriberStatus::Active.as_str().to_owned());
     active.confirmed_at = Set(Some(now));
     active.unsubscribed_at = Set(None);
-    Ok(active.update(db).await?)
+    Ok(active.update(db.sea_conn()).await?)
 }
 
 pub async fn mark_subscriber_unsubscribed(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     model: subscribers::Model,
     now: DateTime<FixedOffset>,
-) -> Result<subscribers::Model, AppError> {
+) -> Result<subscribers::Model, RepoError> {
     let mut active = model.into_active_model();
     active.pending_subscribe_articles = Set(None);
     active.pending_subscribe_dynamics = Set(None);
     active.pending_subscribe_series = Set(None);
     active.status = Set(SubscriberStatus::Unsubscribed.as_str().to_owned());
     active.unsubscribed_at = Set(Some(now));
-    Ok(active.update(db).await?)
+    Ok(active.update(db.sea_conn()).await?)
 }
 
 pub async fn queue_confirmation(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     subscriber_id: Uuid,
-) -> Result<(), AppError> {
-    db.execute(Statement::from_sql_and_values(
-        DatabaseBackend::Postgres,
-        r#"
+) -> Result<(), RepoError> {
+    db.sea_conn()
+        .execute(Statement::from_sql_and_values(
+            DatabaseBackend::Postgres,
+            r#"
 INSERT INTO email_deliveries (subscriber_id, kind)
 VALUES ($1, 'confirm_subscription')
 ON CONFLICT (subscriber_id) WHERE kind = 'confirm_subscription'
@@ -194,16 +196,16 @@ DO UPDATE SET status = 'pending',
               sent_at = NULL
 WHERE email_deliveries.status IN ('sent', 'cancelled', 'failed')
 "#,
-        [subscriber_id.into()],
-    ))
-    .await?;
+            [subscriber_id.into()],
+        ))
+        .await?;
     Ok(())
 }
 
 pub async fn cancel_deliveries_for_subscriber(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     subscriber_id: Uuid,
-) -> Result<(), AppError> {
+) -> Result<(), RepoError> {
     email_deliveries::Entity::update_many()
         .filter(email_deliveries::Column::SubscriberId.eq(subscriber_id))
         .filter(email_deliveries::Column::Status.is_in([
@@ -219,47 +221,47 @@ pub async fn cancel_deliveries_for_subscriber(
             email_deliveries::Column::LockedAt,
             sea_orm::sea_query::Expr::value(Option::<DateTime<FixedOffset>>::None),
         )
-        .exec(db)
+        .exec(db.sea_conn())
         .await?;
     Ok(())
 }
 
 pub async fn list_subscribers(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     limit: u64,
-) -> Result<Vec<subscribers::Model>, AppError> {
+) -> Result<Vec<subscribers::Model>, RepoError> {
     Ok(subscribers::Entity::find()
         .order_by_desc(subscribers::Column::CreatedAt)
         .limit(limit)
-        .all(db)
+        .all(db.sea_conn())
         .await?)
 }
 
 pub async fn list_all_subscribers(
-    db: &impl ConnectionTrait,
-) -> Result<Vec<subscribers::Model>, AppError> {
+    db: &impl Executor,
+) -> Result<Vec<subscribers::Model>, RepoError> {
     Ok(subscribers::Entity::find()
         .order_by_desc(subscribers::Column::CreatedAt)
-        .all(db)
+        .all(db.sea_conn())
         .await?)
 }
 
 pub async fn find_subscribers_by_ids(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     ids: &[Uuid],
-) -> Result<Vec<subscribers::Model>, AppError> {
+) -> Result<Vec<subscribers::Model>, RepoError> {
     if ids.is_empty() {
         return Ok(Vec::new());
     }
     Ok(subscribers::Entity::find()
         .filter(subscribers::Column::Id.is_in(ids.iter().copied()))
-        .all(db)
+        .all(db.sea_conn())
         .await?)
 }
 
 pub async fn count_deliveries_by_subscriber(
-    db: &impl ConnectionTrait,
-) -> Result<HashMap<Uuid, i64>, AppError> {
+    db: &impl Executor,
+) -> Result<HashMap<Uuid, i64>, RepoError> {
     #[derive(FromQueryResult)]
     struct Row {
         subscriber_id: Uuid,
@@ -277,7 +279,7 @@ SELECT subscriber_id,
 "#
         .to_owned(),
     ))
-    .all(db)
+    .all(db.sea_conn())
     .await?;
 
     Ok(rows
@@ -286,55 +288,57 @@ SELECT subscriber_id,
         .collect())
 }
 
-pub async fn delete_subscriber(db: &impl ConnectionTrait, id: Uuid) -> Result<u64, AppError> {
+pub async fn delete_subscriber(db: &impl Executor, id: Uuid) -> Result<u64, RepoError> {
     Ok(subscribers::Entity::delete_by_id(id)
-        .exec(db)
+        .exec(db.sea_conn())
         .await?
         .rows_affected)
 }
 
 pub async fn list_deliveries(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     limit: u64,
-) -> Result<Vec<email_deliveries::Model>, AppError> {
+) -> Result<Vec<email_deliveries::Model>, RepoError> {
     Ok(email_deliveries::Entity::find()
         .order_by_desc(email_deliveries::Column::CreatedAt)
         .limit(limit)
-        .all(db)
+        .all(db.sea_conn())
         .await?)
 }
 
 pub async fn list_all_deliveries(
-    db: &impl ConnectionTrait,
-) -> Result<Vec<email_deliveries::Model>, AppError> {
+    db: &impl Executor,
+) -> Result<Vec<email_deliveries::Model>, RepoError> {
     Ok(email_deliveries::Entity::find()
         .order_by_desc(email_deliveries::Column::CreatedAt)
-        .all(db)
+        .all(db.sea_conn())
         .await?)
 }
 
 pub async fn find_delivery_by_id(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     id: Uuid,
-) -> Result<Option<email_deliveries::Model>, AppError> {
-    Ok(email_deliveries::Entity::find_by_id(id).one(db).await?)
+) -> Result<Option<email_deliveries::Model>, RepoError> {
+    Ok(email_deliveries::Entity::find_by_id(id)
+        .one(db.sea_conn())
+        .await?)
 }
 
 pub async fn lock_delivery_by_id(
-    tx: &DatabaseTransaction,
+    tx: &Tx,
     id: Uuid,
-) -> Result<Option<email_deliveries::Model>, AppError> {
+) -> Result<Option<email_deliveries::Model>, RepoError> {
     Ok(email_deliveries::Entity::find_by_id(id)
         .lock_exclusive()
-        .one(tx)
+        .one(tx.sea_tx())
         .await?)
 }
 
 pub async fn reset_delivery_pending(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     model: email_deliveries::Model,
     now: DateTime<FixedOffset>,
-) -> Result<email_deliveries::Model, AppError> {
+) -> Result<email_deliveries::Model, RepoError> {
     let mut active = model.into_active_model();
     active.status = Set(DeliveryStatus::Pending.as_str().to_owned());
     active.attempt_count = Set(0);
@@ -342,37 +346,37 @@ pub async fn reset_delivery_pending(
     active.locked_at = Set(None);
     active.last_error = Set(None);
     active.sent_at = Set(None);
-    Ok(active.update(db).await?)
+    Ok(active.update(db.sea_conn()).await?)
 }
 
 pub async fn mark_delivery_cancelled(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     model: email_deliveries::Model,
-) -> Result<email_deliveries::Model, AppError> {
+) -> Result<email_deliveries::Model, RepoError> {
     let mut active = model.into_active_model();
     active.status = Set(DeliveryStatus::Cancelled.as_str().to_owned());
     active.locked_at = Set(None);
     active.sent_at = Set(None);
-    Ok(active.update(db).await?)
+    Ok(active.update(db.sea_conn()).await?)
 }
 
 pub async fn lock_subscriber_shared(
-    tx: &DatabaseTransaction,
+    tx: &Tx,
     id: Uuid,
-) -> Result<Option<subscribers::Model>, sea_orm::DbErr> {
-    subscribers::Entity::find_by_id(id)
+) -> Result<Option<subscribers::Model>, RepoError> {
+    Ok(subscribers::Entity::find_by_id(id)
         .lock_shared()
-        .one(tx)
-        .await
+        .one(tx.sea_tx())
+        .await?)
 }
 
 pub async fn touch_confirmation_sent(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     subscriber: subscribers::Model,
     sent_at: DateTime<FixedOffset>,
-) -> Result<(), sea_orm::DbErr> {
+) -> Result<(), RepoError> {
     let mut active = subscriber.into_active_model();
     active.confirmation_sent_at = Set(Some(sent_at));
-    active.update(db).await?;
+    active.update(db.sea_conn()).await?;
     Ok(())
 }

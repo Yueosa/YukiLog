@@ -17,7 +17,7 @@ pub async fn get_status(
     guard::authorize_read(&state, &jar).await?;
     Ok(Json(
         system::snapshot(
-            &state.database,
+            &state.db,
             &state.media,
             &state.traffic,
             state.started_at(),
@@ -33,7 +33,7 @@ pub async fn check_alerts(
 ) -> Result<Json<SystemAlertCheckResult>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
     let report = system::check_and_notify(
-        &state.database,
+        &state.db,
         &state.media,
         &state.traffic,
         state.started_at(),
@@ -50,7 +50,7 @@ pub async fn put_thresholds(
     Json(input): Json<AlertThresholdsDto>,
 ) -> Result<Json<AlertThresholdsDto>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    let saved = system::update_thresholds(&state.database, input).await?;
+    let saved = system::update_thresholds(&state.db, input).await?;
     notify_content(&state, "system");
     Ok(Json(saved))
 }

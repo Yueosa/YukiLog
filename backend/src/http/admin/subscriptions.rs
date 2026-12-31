@@ -6,7 +6,7 @@ use axum::{
     http::HeaderMap,
 };
 use axum_extra::extract::cookie::CookieJar;
-use sea_orm::prelude::Uuid;
+use uuid::Uuid;
 
 use crate::{
     AppState,
@@ -21,7 +21,7 @@ pub async fn list_subscribers(
     jar: CookieJar,
 ) -> Result<Json<Vec<AdminSubscriberDto>>, AppError> {
     guard::authorize_read(&state, &jar).await?;
-    Ok(Json(sub_service::list_subscribers(&state.database).await?))
+    Ok(Json(sub_service::list_subscribers(&state.db).await?))
 }
 
 pub async fn delete_subscriber(
@@ -31,7 +31,7 @@ pub async fn delete_subscriber(
     jar: CookieJar,
 ) -> Result<(), AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    sub_service::delete_subscriber(&state.database, id).await?;
+    sub_service::delete_subscriber(&state.db, id).await?;
     state.events.publish(AdminEvent::subscriber_changed());
     Ok(())
 }
@@ -41,7 +41,7 @@ pub async fn list_deliveries(
     jar: CookieJar,
 ) -> Result<Json<Vec<AdminDeliveryDto>>, AppError> {
     guard::authorize_read(&state, &jar).await?;
-    Ok(Json(sub_service::list_deliveries(&state.database).await?))
+    Ok(Json(sub_service::list_deliveries(&state.db).await?))
 }
 
 pub async fn retry_delivery(
@@ -51,7 +51,7 @@ pub async fn retry_delivery(
     jar: CookieJar,
 ) -> Result<Json<AdminDeliveryDto>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    let updated = sub_service::retry_delivery(&state.database, id).await?;
+    let updated = sub_service::retry_delivery(&state.db, id).await?;
     state.events.publish(AdminEvent::subscriber_changed());
     Ok(Json(updated))
 }
@@ -63,7 +63,7 @@ pub async fn cancel_delivery(
     jar: CookieJar,
 ) -> Result<Json<AdminDeliveryDto>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    let updated = sub_service::cancel_delivery(&state.database, id).await?;
+    let updated = sub_service::cancel_delivery(&state.db, id).await?;
     state.events.publish(AdminEvent::subscriber_changed());
     Ok(Json(updated))
 }

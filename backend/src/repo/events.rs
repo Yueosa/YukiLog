@@ -2,16 +2,15 @@
 
 use sea_orm::{ConnectionTrait, DatabaseBackend, Statement};
 
-pub async fn pg_notify(
-    db: &impl ConnectionTrait,
-    channel: &str,
-    payload: &str,
-) -> Result<(), sea_orm::DbErr> {
-    db.execute(Statement::from_sql_and_values(
-        DatabaseBackend::Postgres,
-        "SELECT pg_notify($1, $2)",
-        [channel.into(), payload.into()],
-    ))
-    .await?;
+use super::{Executor, RepoError};
+
+pub async fn pg_notify(db: &impl Executor, channel: &str, payload: &str) -> Result<(), RepoError> {
+    db.sea_conn()
+        .execute(Statement::from_sql_and_values(
+            DatabaseBackend::Postgres,
+            "SELECT pg_notify($1, $2)",
+            [channel.into(), payload.into()],
+        ))
+        .await?;
     Ok(())
 }

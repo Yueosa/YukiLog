@@ -6,7 +6,7 @@ use axum::{
     http::HeaderMap,
 };
 use axum_extra::extract::cookie::CookieJar;
-use sea_orm::prelude::Uuid;
+use uuid::Uuid;
 
 use crate::{
     AppState,
@@ -24,7 +24,7 @@ pub async fn list_articles(
     jar: CookieJar,
 ) -> Result<Json<Vec<ArticleDto>>, AppError> {
     guard::authorize_read(&state, &jar).await?;
-    Ok(Json(articles::list_all(&state.database).await?))
+    Ok(Json(articles::list_all(&state.db).await?))
 }
 
 pub async fn get_article(
@@ -33,7 +33,7 @@ pub async fn get_article(
     jar: CookieJar,
 ) -> Result<Json<ArticleDto>, AppError> {
     guard::authorize_read(&state, &jar).await?;
-    Ok(Json(articles::get(&state.database, id).await?))
+    Ok(Json(articles::get(&state.db, id).await?))
 }
 
 pub async fn create_article(
@@ -43,7 +43,7 @@ pub async fn create_article(
     Json(input): Json<ArticleWrite>,
 ) -> Result<Json<ArticleDto>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    let created = articles::create(&state.database, input).await?;
+    let created = articles::create(&state.db, input).await?;
     notify_content(&state, "articles");
     Ok(Json(created))
 }
@@ -56,7 +56,7 @@ pub async fn update_article(
     Json(input): Json<ArticleWrite>,
 ) -> Result<Json<ArticleDto>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    let updated = articles::update(&state.database, id, input).await?;
+    let updated = articles::update(&state.db, id, input).await?;
     notify_content(&state, "articles");
     Ok(Json(updated))
 }
@@ -68,7 +68,7 @@ pub async fn delete_article(
     jar: CookieJar,
 ) -> Result<(), AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    articles::delete(&state.database, &state.media, id).await?;
+    articles::delete(&state.db, &state.media, id).await?;
     notify_content(&state, "articles");
     Ok(())
 }
@@ -81,7 +81,7 @@ pub async fn publish_article(
     input: Option<Json<PublishWrite>>,
 ) -> Result<Json<ArticleDto>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    let published = articles::publish(&state.database, id, input.map(|Json(v)| v)).await?;
+    let published = articles::publish(&state.db, id, input.map(|Json(v)| v)).await?;
     notify_content(&state, "articles");
     state.events.publish(AdminEvent::subscriber_changed());
     Ok(Json(published))
@@ -94,7 +94,7 @@ pub async fn withdraw_article(
     jar: CookieJar,
 ) -> Result<Json<ArticleDto>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    let withdrawn = articles::withdraw(&state.database, id).await?;
+    let withdrawn = articles::withdraw(&state.db, id).await?;
     notify_content(&state, "articles");
     state.events.publish(AdminEvent::subscriber_changed());
     Ok(Json(withdrawn))
@@ -108,7 +108,7 @@ pub async fn set_article_featured(
     Json(input): Json<FeaturedWrite>,
 ) -> Result<Json<ArticleDto>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    let updated = articles::set_featured(&state.database, id, input.featured).await?;
+    let updated = articles::set_featured(&state.db, id, input.featured).await?;
     notify_content(&state, "articles");
     Ok(Json(updated))
 }

@@ -1,13 +1,13 @@
 use chrono::{DateTime, Duration, FixedOffset, Utc};
 use sea_orm::{
-    ActiveModelTrait, ConnectionTrait, DatabaseBackend, DatabaseTransaction, EntityTrait,
-    FromQueryResult, IntoActiveModel, QuerySelect, Set, Statement, prelude::Uuid,
+    ActiveModelTrait, ConnectionTrait, DatabaseBackend, EntityTrait, FromQueryResult,
+    IntoActiveModel, QuerySelect, Set, Statement, prelude::Uuid,
 };
 
+use super::{Executor, RepoError, Tx};
 use crate::{
     domain::status::{DeliveryKind, DeliveryStatus, SubscriberStatus},
     entities::email_deliveries,
-    error::AppError,
 };
 
 /// 批量发布防风暴静默窗口（秒）：默认 600 秒（10 分钟）。
@@ -27,14 +27,15 @@ fn scheduled_attempt_at(publish_at: DateTime<FixedOffset>) -> DateTime<FixedOffs
 }
 
 pub async fn queue_article_published(
-    tx: &DatabaseTransaction,
+    tx: &Tx,
     article_id: Uuid,
     publish_at: DateTime<FixedOffset>,
-) -> Result<(), AppError> {
+) -> Result<(), RepoError> {
+    let conn = tx.sea_tx();
     let attempt_at = scheduled_attempt_at(publish_at);
     // 若文章属于某个系列，则同时覆盖「订阅文章」和「订阅系列」的活跃订阅者；
     // UNIQUE (subscriber_id, article_id) 天然去重，同时勾选两者绝不双发！
-    tx.execute(Statement::from_sql_and_values(
+    conn.execute(Statement::from_sql_and_values(
         DatabaseBackend::Postgres,
         r#"
 INSERT INTO email_deliveries (subscriber_id, kind, article_id, next_attempt_at)
@@ -64,7 +65,7 @@ WHERE email_deliveries.status IN ('cancelled', 'pending', 'failed')
 
     // 滑动推迟同订阅者未发出的 pending 通知，避免连续批量上传产生邮件风暴
     if digest_delay_secs() > 0 {
-        tx.execute(Statement::from_sql_and_values(
+        conn.execute(Statement::from_sql_and_values(
             DatabaseBackend::Postgres,
             r#"
 UPDATE email_deliveries
@@ -94,12 +95,13 @@ UPDATE email_deliveries
 }
 
 pub async fn queue_dynamic_published(
-    tx: &DatabaseTransaction,
+    tx: &Tx,
     dynamic_id: Uuid,
     publish_at: DateTime<FixedOffset>,
-) -> Result<(), AppError> {
+) -> Result<(), RepoError> {
+    let conn = tx.sea_tx();
     let attempt_at = scheduled_attempt_at(publish_at);
-    tx.execute(Statement::from_sql_and_values(
+    conn.execute(Statement::from_sql_and_values(
         DatabaseBackend::Postgres,
         r#"
 INSERT INTO email_deliveries (subscriber_id, kind, dynamic_id, next_attempt_at)
@@ -126,7 +128,7 @@ WHERE email_deliveries.status IN ('cancelled', 'pending', 'failed')
     .await?;
 
     if digest_delay_secs() > 0 {
-        tx.execute(Statement::from_sql_and_values(
+        conn.execute(Statement::from_sql_and_values(
             DatabaseBackend::Postgres,
             r#"
 UPDATE email_deliveries
@@ -150,64 +152,62 @@ UPDATE email_deliveries
     Ok(())
 }
 
-pub async fn cancel_for_article(
-    tx: &DatabaseTransaction,
-    article_id: Uuid,
-) -> Result<(), AppError> {
-    tx.execute(Statement::from_sql_and_values(
-        DatabaseBackend::Postgres,
-        "UPDATE email_deliveries SET status = $1, locked_at = NULL \
-         WHERE article_id = $2 AND status IN ('pending', 'failed', 'sending')",
-        [DeliveryStatus::Cancelled.as_str().into(), article_id.into()],
-    ))
-    .await?;
+pub async fn cancel_for_article(tx: &Tx, article_id: Uuid) -> Result<(), RepoError> {
+    tx.sea_tx()
+        .execute(Statement::from_sql_and_values(
+            DatabaseBackend::Postgres,
+            "UPDATE email_deliveries SET status = $1, locked_at = NULL \
+             WHERE article_id = $2 AND status IN ('pending', 'failed', 'sending')",
+            [DeliveryStatus::Cancelled.as_str().into(), article_id.into()],
+        ))
+        .await?;
     Ok(())
 }
 
-pub async fn cancel_for_dynamic(
-    tx: &DatabaseTransaction,
-    dynamic_id: Uuid,
-) -> Result<(), AppError> {
-    tx.execute(Statement::from_sql_and_values(
-        DatabaseBackend::Postgres,
-        "UPDATE email_deliveries SET status = $1, locked_at = NULL \
-         WHERE dynamic_id = $2 AND status IN ('pending', 'failed', 'sending')",
-        [DeliveryStatus::Cancelled.as_str().into(), dynamic_id.into()],
-    ))
-    .await?;
+pub async fn cancel_for_dynamic(tx: &Tx, dynamic_id: Uuid) -> Result<(), RepoError> {
+    tx.sea_tx()
+        .execute(Statement::from_sql_and_values(
+            DatabaseBackend::Postgres,
+            "UPDATE email_deliveries SET status = $1, locked_at = NULL \
+             WHERE dynamic_id = $2 AND status IN ('pending', 'failed', 'sending')",
+            [DeliveryStatus::Cancelled.as_str().into(), dynamic_id.into()],
+        ))
+        .await?;
     Ok(())
 }
 
 pub async fn queue_comment_reply(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     article_id: Option<Uuid>,
     dynamic_id: Option<Uuid>,
     comment_id: Uuid,
     recipient_email: &str,
-) -> Result<(), AppError> {
-    db.execute(Statement::from_sql_and_values(
-        DatabaseBackend::Postgres,
-        r#"
+) -> Result<(), RepoError> {
+    db.sea_conn()
+        .execute(Statement::from_sql_and_values(
+            DatabaseBackend::Postgres,
+            r#"
 INSERT INTO email_deliveries (kind, article_id, dynamic_id, comment_id, recipient_email)
 VALUES ('comment_reply', $1, $2, $3, $4)
 ON CONFLICT (comment_id) WHERE kind = 'comment_reply' DO NOTHING
 "#,
-        [
-            article_id.into(),
-            dynamic_id.into(),
-            comment_id.into(),
-            recipient_email.into(),
-        ],
-    ))
-    .await?;
+            [
+                article_id.into(),
+                dynamic_id.into(),
+                comment_id.into(),
+                recipient_email.into(),
+            ],
+        ))
+        .await?;
     Ok(())
 }
 
 pub async fn quarantine_stale(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     stale_after_minutes: i16,
-) -> Result<u64, sea_orm::DbErr> {
+) -> Result<u64, RepoError> {
     let res = db
+        .sea_conn()
         .execute(Statement::from_string(
             DatabaseBackend::Postgres,
             format!(
@@ -226,14 +226,15 @@ UPDATE email_deliveries
 }
 
 pub async fn claim_next_batch(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     max_attempts: i16,
     batch_size: u32,
-) -> Result<Vec<email_deliveries::Model>, sea_orm::DbErr> {
-    email_deliveries::Model::find_by_statement(Statement::from_string(
-        DatabaseBackend::Postgres,
-        format!(
-            r#"
+) -> Result<Vec<email_deliveries::Model>, RepoError> {
+    Ok(
+        email_deliveries::Model::find_by_statement(Statement::from_string(
+            DatabaseBackend::Postgres,
+            format!(
+                r#"
 WITH selected AS (
     SELECT id
       FROM email_deliveries
@@ -255,21 +256,23 @@ UPDATE email_deliveries AS delivery
  WHERE delivery.id = selected.id
 RETURNING delivery.*
 "#
-        ),
-    ))
-    .all(db)
-    .await
+            ),
+        ))
+        .all(db.sea_conn())
+        .await?,
+    )
 }
 
 pub async fn find_due_siblings_for_digest(
-    tx: &DatabaseTransaction,
+    tx: &Tx,
     subscriber_id: Uuid,
     exclude_id: Uuid,
     limit: i64,
-) -> Result<Vec<email_deliveries::Model>, sea_orm::DbErr> {
-    email_deliveries::Model::find_by_statement(Statement::from_sql_and_values(
-        DatabaseBackend::Postgres,
-        r#"
+) -> Result<Vec<email_deliveries::Model>, RepoError> {
+    Ok(
+        email_deliveries::Model::find_by_statement(Statement::from_sql_and_values(
+            DatabaseBackend::Postgres,
+            r#"
 SELECT *
   FROM email_deliveries
  WHERE subscriber_id = $1
@@ -290,89 +293,87 @@ SELECT *
  FOR UPDATE SKIP LOCKED
  LIMIT $3
 "#,
-        [subscriber_id.into(), exclude_id.into(), limit.into()],
-    ))
-    .all(tx)
-    .await
+            [subscriber_id.into(), exclude_id.into(), limit.into()],
+        ))
+        .all(tx.sea_tx())
+        .await?,
+    )
 }
 
-pub async fn lock_by_id(
-    tx: &DatabaseTransaction,
-    id: Uuid,
-) -> Result<Option<email_deliveries::Model>, sea_orm::DbErr> {
-    email_deliveries::Entity::find_by_id(id)
+pub async fn lock_by_id(tx: &Tx, id: Uuid) -> Result<Option<email_deliveries::Model>, RepoError> {
+    Ok(email_deliveries::Entity::find_by_id(id)
         .lock_exclusive()
-        .one(tx)
-        .await
+        .one(tx.sea_tx())
+        .await?)
 }
 
 pub async fn mark_status(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     model: email_deliveries::Model,
     status: &'static str,
     last_error: Option<String>,
-) -> Result<(), sea_orm::DbErr> {
+) -> Result<(), RepoError> {
     let mut active = model.into_active_model();
     active.status = Set(status.to_owned());
     active.locked_at = Set(None);
     active.last_error = Set(last_error);
-    active.update(db).await?;
+    active.update(db.sea_conn()).await?;
     Ok(())
 }
 
 pub async fn mark_sent(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     model: email_deliveries::Model,
     sent_at: DateTime<FixedOffset>,
-) -> Result<(), sea_orm::DbErr> {
+) -> Result<(), RepoError> {
     let mut active = model.into_active_model();
     active.status = Set("sent".to_owned());
     active.sent_at = Set(Some(sent_at));
     active.locked_at = Set(None);
     active.last_error = Set(None);
-    active.update(db).await?;
+    active.update(db.sea_conn()).await?;
     Ok(())
 }
 
 pub async fn mark_failed_retry(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     model: email_deliveries::Model,
     retry_at: DateTime<FixedOffset>,
     last_error: String,
-) -> Result<(), sea_orm::DbErr> {
+) -> Result<(), RepoError> {
     let mut active = model.into_active_model();
     active.status = Set("failed".to_owned());
     active.next_attempt_at = Set(retry_at);
     active.locked_at = Set(None);
     active.last_error = Set(Some(last_error));
-    active.update(db).await?;
+    active.update(db.sea_conn()).await?;
     Ok(())
 }
 
 pub async fn mark_failed_permanent(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     model: email_deliveries::Model,
     max_attempts: i16,
     last_error: String,
-) -> Result<(), sea_orm::DbErr> {
+) -> Result<(), RepoError> {
     let mut active = model.into_active_model();
     active.status = Set("failed".to_owned());
     active.attempt_count = Set(max_attempts);
     active.locked_at = Set(None);
     active.last_error = Set(Some(last_error));
-    active.update(db).await?;
+    active.update(db.sea_conn()).await?;
     Ok(())
 }
 
 pub async fn mark_uncertain(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     model: email_deliveries::Model,
     last_error: String,
-) -> Result<(), sea_orm::DbErr> {
+) -> Result<(), RepoError> {
     let mut active = model.into_active_model();
     active.status = Set("uncertain".to_owned());
     active.locked_at = Set(None);
     active.last_error = Set(Some(last_error));
-    active.update(db).await?;
+    active.update(db.sea_conn()).await?;
     Ok(())
 }

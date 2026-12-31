@@ -17,7 +17,7 @@ pub async fn series_list(
     uri: Uri,
 ) -> Result<Html<String>, AppError> {
     let site = load_site(&state).await?;
-    let response = public_read::series_list(&state.database).await?;
+    let response = public_read::series_list(&state.db).await?;
     let mut content = page_head(
         &site,
         "YukiLog — Series",
@@ -71,7 +71,7 @@ pub async fn series_detail(
     uri: Uri,
 ) -> Result<Html<String>, AppError> {
     let site = load_site(&state).await?;
-    let detail = public_read::series_detail(&state.database, &slug).await?;
+    let detail = public_read::series_detail(&state.db, &slug).await?;
     let description = detail.description.unwrap_or_default();
     let lede = if description.is_empty() {
         format!("共 {} 篇，按收录次序排列。", detail.chapters.len())

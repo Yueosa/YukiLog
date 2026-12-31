@@ -1,18 +1,30 @@
+//! HTTP / SSR 边界错误映射器：严格位于最外层，将五层错误链映射为对外 HTTP 状态码与中文 JSON 响应。
+
 use axum::{
     Json,
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use sea_orm::{DbErr, RuntimeErr, SqlErr};
 use serde::Serialize;
 use thiserror::Error;
 
-use crate::domain::{error::DomainError, status::InvalidEnumValue};
+use crate::{
+    domain::{error::DomainError, status::InvalidEnumValue},
+    ops::OpsError,
+    repo::RepoError,
+    service::ServiceError,
+};
 
 #[derive(Debug, Error)]
 pub enum AppError {
-    #[error("database operation failed")]
-    Database(#[from] DbErr),
+    #[error(transparent)]
+    Service(#[from] ServiceError),
+    #[error(transparent)]
+    Ops(#[from] OpsError),
+    #[error(transparent)]
+    Repo(#[from] RepoError),
+    #[error(transparent)]
+    Domain(#[from] DomainError),
     #[error("invalid request: {0}")]
     InvalidRequest(&'static str),
     #[error("bad request: {0}")]
@@ -39,17 +51,6 @@ pub enum AppError {
     Internal(&'static str),
 }
 
-impl From<DomainError> for AppError {
-    fn from(error: DomainError) -> Self {
-        match error {
-            DomainError::InvalidInput(message) => Self::InvalidRequest(message),
-            DomainError::InvalidEnumValue { .. } => Self::BadRequest("状态或类型值无效"),
-            DomainError::InvalidStateTransition { .. } => Self::BadRequest("当前状态不允许此操作"),
-            DomainError::CorruptedData(message) => Self::Internal(message),
-        }
-    }
-}
-
 impl From<InvalidEnumValue> for AppError {
     fn from(_: InvalidEnumValue) -> Self {
         Self::BadRequest("状态或类型值无效")
@@ -64,52 +65,7 @@ struct ErrorResponse {
 
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
-        let (status, code, message) = match &self {
-            Self::Database(error) => classify_database_error(error),
-            Self::InvalidRequest(message) => (
-                StatusCode::UNPROCESSABLE_ENTITY,
-                "invalid_request",
-                *message,
-            ),
-            Self::BadRequest(message) => (StatusCode::BAD_REQUEST, "bad_request", *message),
-            Self::Unauthorized => (
-                StatusCode::UNAUTHORIZED,
-                "invalid_credentials",
-                "登录信息无效",
-            ),
-            Self::NotFound => (StatusCode::NOT_FOUND, "not_found", "资源不存在"),
-            Self::NotConfigured => (
-                StatusCode::SERVICE_UNAVAILABLE,
-                "site_not_configured",
-                "站点尚未完成初始化",
-            ),
-            Self::Unavailable(message) => (
-                StatusCode::SERVICE_UNAVAILABLE,
-                "service_unavailable",
-                *message,
-            ),
-            Self::Forbidden => (StatusCode::FORBIDDEN, "forbidden", "请求验证失败"),
-            Self::RateLimited => (
-                StatusCode::TOO_MANY_REQUESTS,
-                "rate_limited",
-                "尝试次数过多，请稍后再试",
-            ),
-            Self::PayloadTooLarge => (
-                StatusCode::PAYLOAD_TOO_LARGE,
-                "payload_too_large",
-                "上传文件过大",
-            ),
-            Self::UnsupportedMedia => (
-                StatusCode::UNSUPPORTED_MEDIA_TYPE,
-                "unsupported_media",
-                "不支持或无法识别该媒体文件",
-            ),
-            Self::Io(_) | Self::Internal(_) => (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "internal_error",
-                "服务器内部错误",
-            ),
-        };
+        let (status, code, message) = classify_app_error(&self);
 
         if status.is_server_error() {
             tracing::error!(error = ?self, "request failed");
@@ -119,65 +75,185 @@ impl IntoResponse for AppError {
     }
 }
 
-fn classify_database_error(error: &DbErr) -> (StatusCode, &'static str, &'static str) {
-    match error.sql_err() {
-        Some(SqlErr::UniqueConstraintViolation(_)) => {
-            return (StatusCode::CONFLICT, "conflict", "数据已经存在");
-        }
-        Some(SqlErr::ForeignKeyConstraintViolation(_)) => {
-            return (
-                StatusCode::UNPROCESSABLE_ENTITY,
-                "invalid_reference",
-                "引用的数据不存在或仍在使用",
-            );
-        }
-        Some(_) | None => {}
-    }
-
-    if let Some(code) = postgres_error_code(error) {
-        return classify_postgres_code(&code);
-    }
-
-    if matches!(error, DbErr::ConnectionAcquire(_) | DbErr::Conn(_)) {
-        return (
+fn classify_app_error(error: &AppError) -> (StatusCode, &'static str, &'static str) {
+    match error {
+        AppError::Service(error) => classify_service_error(error),
+        AppError::Ops(error) => classify_ops_error(error),
+        AppError::Repo(error) => classify_repo_error(error),
+        AppError::Domain(error) => classify_domain_error(error),
+        AppError::InvalidRequest(message) => (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invalid_request",
+            *message,
+        ),
+        AppError::BadRequest(message) => (StatusCode::BAD_REQUEST, "bad_request", *message),
+        AppError::Unauthorized => (
+            StatusCode::UNAUTHORIZED,
+            "invalid_credentials",
+            "登录信息无效",
+        ),
+        AppError::NotFound => (StatusCode::NOT_FOUND, "not_found", "资源不存在"),
+        AppError::NotConfigured => (
             StatusCode::SERVICE_UNAVAILABLE,
-            "database_unavailable",
-            "数据库暂时不可用",
-        );
+            "site_not_configured",
+            "站点尚未完成初始化",
+        ),
+        AppError::Unavailable(message) => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "service_unavailable",
+            *message,
+        ),
+        AppError::Forbidden => (StatusCode::FORBIDDEN, "forbidden", "请求验证失败"),
+        AppError::RateLimited => (
+            StatusCode::TOO_MANY_REQUESTS,
+            "rate_limited",
+            "尝试次数过多，请稍后再试",
+        ),
+        AppError::PayloadTooLarge => (
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "payload_too_large",
+            "上传文件过大",
+        ),
+        AppError::UnsupportedMedia => (
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "unsupported_media",
+            "不支持或无法识别该媒体文件",
+        ),
+        AppError::Io(_) | AppError::Internal(_) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal_error",
+            "服务器内部错误",
+        ),
     }
-
-    (
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "database_error",
-        "数据库操作失败",
-    )
 }
 
-fn postgres_error_code(error: &DbErr) -> Option<String> {
-    let runtime_error = match error {
-        DbErr::Conn(error) | DbErr::Exec(error) | DbErr::Query(error) => error,
-        _ => return None,
-    };
-    let RuntimeErr::SqlxError(sqlx::Error::Database(error)) = runtime_error else {
-        return None;
-    };
-    error.code().map(|code| code.into_owned())
+fn classify_service_error(error: &ServiceError) -> (StatusCode, &'static str, &'static str) {
+    match error {
+        ServiceError::Domain(error) => classify_domain_error(error),
+        ServiceError::InvalidEnum(_) => {
+            (StatusCode::BAD_REQUEST, "bad_request", "状态或类型值无效")
+        }
+        ServiceError::Repo(error) => classify_repo_error(error),
+        ServiceError::Ops(error) => classify_ops_error(error),
+        ServiceError::InvalidRequest(message) => (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invalid_request",
+            *message,
+        ),
+        ServiceError::BadRequest(message) => (StatusCode::BAD_REQUEST, "bad_request", *message),
+        ServiceError::Unauthorized => (
+            StatusCode::UNAUTHORIZED,
+            "invalid_credentials",
+            "登录信息无效",
+        ),
+        ServiceError::Forbidden => (StatusCode::FORBIDDEN, "forbidden", "请求验证失败"),
+        ServiceError::NotFound => (StatusCode::NOT_FOUND, "not_found", "资源不存在"),
+        ServiceError::NotConfigured => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "site_not_configured",
+            "站点尚未完成初始化",
+        ),
+        ServiceError::Unavailable(message) => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "service_unavailable",
+            *message,
+        ),
+        ServiceError::RateLimited => (
+            StatusCode::TOO_MANY_REQUESTS,
+            "rate_limited",
+            "尝试次数过多，请稍后再试",
+        ),
+        ServiceError::PayloadTooLarge => (
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "payload_too_large",
+            "上传文件过大",
+        ),
+        ServiceError::UnsupportedMedia => (
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "unsupported_media",
+            "不支持或无法识别该媒体文件",
+        ),
+        ServiceError::DataIntegrity(_) | ServiceError::Internal(_) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal_error",
+            "服务器内部错误",
+        ),
+    }
 }
 
-fn classify_postgres_code(code: &str) -> (StatusCode, &'static str, &'static str) {
-    match code {
-        "23505" => (StatusCode::CONFLICT, "conflict", "数据已经存在"),
-        "23502" | "23503" | "23514" | "22001" | "22P02" => (
+fn classify_domain_error(error: &DomainError) -> (StatusCode, &'static str, &'static str) {
+    match error {
+        DomainError::InvalidInput(message) => (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invalid_request",
+            *message,
+        ),
+        DomainError::InvalidEnumValue { .. } => {
+            (StatusCode::BAD_REQUEST, "bad_request", "状态或类型值无效")
+        }
+        DomainError::InvalidStateTransition { .. } => (
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+            "当前状态不允许此操作",
+        ),
+        DomainError::CorruptedData(_) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal_error",
+            "服务器内部错误",
+        ),
+    }
+}
+
+fn classify_ops_error(error: &OpsError) -> (StatusCode, &'static str, &'static str) {
+    match error {
+        OpsError::InvalidInput(message) | OpsError::RemoteFetch(message) => (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invalid_request",
+            *message,
+        ),
+        OpsError::BadRequest(message) => (StatusCode::BAD_REQUEST, "bad_request", *message),
+        OpsError::PayloadTooLarge => (
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "payload_too_large",
+            "上传文件过大",
+        ),
+        OpsError::UnsupportedMedia => (
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "unsupported_media",
+            "不支持或无法识别该媒体文件",
+        ),
+        OpsError::Io(_) | OpsError::Internal(_) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal_error",
+            "服务器内部错误",
+        ),
+    }
+}
+
+fn classify_repo_error(error: &RepoError) -> (StatusCode, &'static str, &'static str) {
+    match error {
+        RepoError::UniqueConflict(_) => (StatusCode::CONFLICT, "conflict", "数据已经存在"),
+        RepoError::ForeignKeyViolation(_) => (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invalid_reference",
+            "引用的数据不存在或仍在使用",
+        ),
+        RepoError::ConstraintViolation(_) => (
             StatusCode::UNPROCESSABLE_ENTITY,
             "invalid_data",
             "数据不符合约束",
         ),
-        code if code.starts_with("08") || matches!(code, "57P01" | "57P02" | "57P03") => (
+        RepoError::Unavailable(_) => (
             StatusCode::SERVICE_UNAVAILABLE,
             "database_unavailable",
             "数据库暂时不可用",
         ),
-        _ => (
+        RepoError::CorruptedData(_) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal_error",
+            "服务器内部错误",
+        ),
+        RepoError::QueryFailed(_) => (
             StatusCode::INTERNAL_SERVER_ERROR,
             "database_error",
             "数据库操作失败",
@@ -196,23 +272,34 @@ mod tests {
     }
 
     #[test]
-    fn maps_postgres_constraint_codes() {
-        assert_eq!(classify_postgres_code("23505").0, StatusCode::CONFLICT);
+    fn maps_layered_repo_and_service_errors_to_expected_statuses() {
+        let conflict = AppError::from(ServiceError::from(RepoError::UniqueConflict("dup".into())));
+        assert_eq!(conflict.into_response().status(), StatusCode::CONFLICT);
+
+        let fk = AppError::from(ServiceError::from(RepoError::ForeignKeyViolation(
+            "fk".into(),
+        )));
         assert_eq!(
-            classify_postgres_code("23514").0,
+            fk.into_response().status(),
             StatusCode::UNPROCESSABLE_ENTITY
         );
-    }
 
-    #[test]
-    fn maps_postgres_connection_codes() {
+        let unavailable = AppError::from(ServiceError::from(RepoError::Unavailable("down".into())));
         assert_eq!(
-            classify_postgres_code("08006").0,
+            unavailable.into_response().status(),
             StatusCode::SERVICE_UNAVAILABLE
         );
+
+        let data_err = AppError::from(ServiceError::DataIntegrity("missing published_at"));
         assert_eq!(
-            classify_postgres_code("57P01").0,
-            StatusCode::SERVICE_UNAVAILABLE
+            data_err.into_response().status(),
+            StatusCode::INTERNAL_SERVER_ERROR
+        );
+
+        let media_err = AppError::from(ServiceError::from(OpsError::UnsupportedMedia));
+        assert_eq!(
+            media_err.into_response().status(),
+            StatusCode::UNSUPPORTED_MEDIA_TYPE
         );
     }
 }

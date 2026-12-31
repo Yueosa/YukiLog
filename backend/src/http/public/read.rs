@@ -12,7 +12,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use axum_extra::extract::cookie::CookieJar;
-use sea_orm::prelude::Uuid;
+use uuid::Uuid;
 use serde::Deserialize;
 
 use crate::{
@@ -64,7 +64,7 @@ pub struct SearchParams {
 }
 
 pub async fn site(State(state): State<AppState>) -> Result<Json<PublicSiteResponse>, AppError> {
-    Ok(Json(public_read::site(&state.database).await?))
+    Ok(Json(public_read::site(&state.db).await?))
 }
 
 /// 公开站访客身份探测：静默校验管理员会话 Cookie，未登录永远返回 HTTP 200 `{ isOwner: false, ... }`（绝不返回 401）。
@@ -77,7 +77,7 @@ pub async fn viewer(
         return Ok((cache, Json(PublicViewerResponse::guest())));
     };
     let profile = public_read::viewer(
-        &state.database,
+        &state.db,
         authenticated.account.id,
         state.auth.public_origin(),
     )
@@ -86,7 +86,7 @@ pub async fn viewer(
 }
 
 pub async fn avatar(State(state): State<AppState>) -> Result<Response, AppError> {
-    let Some((bytes, mime)) = public_read::avatar_bytes(&state.database, &state.media).await?
+    let Some((bytes, mime)) = public_read::avatar_bytes(&state.db, &state.media).await?
     else {
         return Ok(StatusCode::NOT_FOUND.into_response());
     };
@@ -109,7 +109,7 @@ pub async fn articles(
     rate_limit(&state, &headers, peer, "public-articles", LIST_COOLDOWN).await?;
     Ok(Json(
         public_read::articles(
-            &state.database,
+            &state.db,
             params.sort.as_deref(),
             params.category.as_deref(),
             params.tag.as_deref(),
@@ -125,14 +125,14 @@ pub async fn article_detail(
     Path(slug): Path<String>,
 ) -> Result<Json<ArticleDetailResponse>, AppError> {
     Ok(Json(
-        public_read::article_detail(&state.database, &slug).await?,
+        public_read::article_detail(&state.db, &slug).await?,
     ))
 }
 
 pub async fn series_list(
     State(state): State<AppState>,
 ) -> Result<Json<SeriesListResponse>, AppError> {
-    Ok(Json(public_read::series_list(&state.database).await?))
+    Ok(Json(public_read::series_list(&state.db).await?))
 }
 
 pub async fn series_detail(
@@ -140,7 +140,7 @@ pub async fn series_detail(
     Path(slug): Path<String>,
 ) -> Result<Json<SeriesDetailResponse>, AppError> {
     Ok(Json(
-        public_read::series_detail(&state.database, &slug).await?,
+        public_read::series_detail(&state.db, &slug).await?,
     ))
 }
 
@@ -149,7 +149,7 @@ pub async fn article_comments(
     Path(slug): Path<String>,
 ) -> Result<Json<CommentListResponse>, AppError> {
     Ok(Json(
-        public_read::article_comments(&state.database, &slug).await?,
+        public_read::article_comments(&state.db, &slug).await?,
     ))
 }
 
@@ -162,7 +162,7 @@ pub async fn dynamic_list(
     rate_limit(&state, &headers, peer, "public-dynamics", LIST_COOLDOWN).await?;
     Ok(Json(
         public_read::dynamic_list(
-            &state.database,
+            &state.db,
             params.page,
             params.page_size,
             params.focus.as_deref(),
@@ -176,12 +176,12 @@ pub async fn dynamic_comments(
     Path(id): Path<Uuid>,
 ) -> Result<Json<CommentListResponse>, AppError> {
     Ok(Json(
-        public_read::dynamic_comments(&state.database, id).await?,
+        public_read::dynamic_comments(&state.db, id).await?,
     ))
 }
 
 pub async fn friends(State(state): State<AppState>) -> Result<Json<FriendListResponse>, AppError> {
-    Ok(Json(public_read::friends(&state.database).await?))
+    Ok(Json(public_read::friends(&state.db).await?))
 }
 
 pub async fn pulse(
@@ -190,13 +190,13 @@ pub async fn pulse(
     headers: HeaderMap,
 ) -> Result<Json<PulseResponse>, AppError> {
     rate_limit(&state, &headers, peer, "public-pulse", LIST_COOLDOWN).await?;
-    Ok(Json(public_read::pulse(&state.database).await?))
+    Ok(Json(public_read::pulse(&state.db).await?))
 }
 
 pub async fn search_facets(
     State(state): State<AppState>,
 ) -> Result<Json<SearchFacetsResponse>, AppError> {
-    Ok(Json(public_read::search_facets(&state.database).await?))
+    Ok(Json(public_read::search_facets(&state.db).await?))
 }
 
 pub async fn search(
@@ -208,7 +208,7 @@ pub async fn search(
     rate_limit(&state, &headers, peer, "public-search", SEARCH_COOLDOWN).await?;
     Ok(Json(
         public_read::search(
-            &state.database,
+            &state.db,
             SearchQueryInput {
                 query: params.q.as_deref(),
                 scope: params.scope.as_deref(),

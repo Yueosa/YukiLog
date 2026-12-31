@@ -17,6 +17,7 @@ use common::{
 async fn three_consecutive_failures_auto_hide_and_emit_admin_notification() {
     let test_db = TestDb::new().await;
     let db = test_db.conn();
+    let repo_db = test_db.db();
 
     let admin = seed_admin(db, AdminSeed::basic("health_admin", "valid-password-1234")).await;
 
@@ -26,12 +27,12 @@ async fn three_consecutive_failures_auto_hide_and_emit_admin_notification() {
     let link = seed_friend_link(db, link_seed).await;
 
     // Failure #1 & #2: remain visible, no admin notification yet.
-    let after_1 = probe_one(db, link.id).await.unwrap();
+    let after_1 = probe_one(repo_db, link.id).await.unwrap();
     assert_eq!(after_1.consecutive_failures, 1);
     assert!(after_1.is_visible);
     assert!(!after_1.auto_hidden);
 
-    let after_2 = probe_one(db, link.id).await.unwrap();
+    let after_2 = probe_one(repo_db, link.id).await.unwrap();
     assert_eq!(after_2.consecutive_failures, 2);
     assert!(after_2.is_visible);
     assert!(!after_2.auto_hidden);
@@ -44,7 +45,7 @@ async fn three_consecutive_failures_auto_hide_and_emit_admin_notification() {
     assert!(notifs_before_3.is_empty());
 
     // Failure #3: hits threshold -> auto-hidden and emits admin notification.
-    let after_3 = probe_one(db, link.id).await.unwrap();
+    let after_3 = probe_one(repo_db, link.id).await.unwrap();
     assert_eq!(after_3.consecutive_failures, 3);
     assert!(!after_3.is_visible);
     assert!(after_3.auto_hidden);
@@ -69,6 +70,7 @@ async fn three_consecutive_failures_auto_hide_and_emit_admin_notification() {
 async fn recovery_auto_restores_auto_hidden_friend_and_emits_notification() {
     let test_db = TestDb::new().await;
     let db = test_db.conn();
+    let repo_db = test_db.db();
 
     let admin = seed_admin(db, AdminSeed::basic("restore_admin", "valid-password-1234")).await;
 
@@ -79,7 +81,7 @@ async fn recovery_auto_restores_auto_hidden_friend_and_emits_notification() {
     let link = seed_friend_link(db, link_seed).await;
 
     let updated = record_probe_result(
-        db,
+        repo_db,
         link.clone(),
         ProbeOutcome {
             reachable: true,
@@ -123,6 +125,7 @@ async fn recovery_auto_restores_auto_hidden_friend_and_emits_notification() {
 async fn manually_hidden_friend_is_skipped_by_due_checks_and_never_auto_restored() {
     let test_db = TestDb::new().await;
     let db = test_db.conn();
+    let repo_db = test_db.db();
 
     let admin = seed_admin(db, AdminSeed::basic("manual_admin", "valid-password-1234")).await;
 
@@ -133,12 +136,12 @@ async fn manually_hidden_friend_is_skipped_by_due_checks_and_never_auto_restored
     let link = seed_friend_link(db, link_seed).await;
 
     // Scheduled due checks must ignore manually hidden friends completely.
-    let checked = run_due_checks(db).await.unwrap();
+    let checked = run_due_checks(repo_db).await.unwrap();
     assert_eq!(checked, 0);
 
     // Even an explicit reachable probe result must keep a manually hidden friend hidden.
     let updated = record_probe_result(
-        db,
+        repo_db,
         link.clone(),
         ProbeOutcome {
             reachable: true,

@@ -1,17 +1,17 @@
 use chrono::Utc;
 use sea_orm::{
-    ActiveModelTrait, ActiveValue::NotSet, ColumnTrait, ConnectionTrait, EntityTrait,
-    IntoActiveModel, QueryFilter, QueryOrder, Set, prelude::Uuid,
+    ActiveModelTrait, ActiveValue::NotSet, ColumnTrait, EntityTrait, IntoActiveModel, QueryFilter,
+    QueryOrder, Set, prelude::Uuid,
 };
 use serde::Serialize;
 
+use super::{Executor, RepoError};
 use crate::{
     domain::settings::HeroBackground,
     entities::{
         articles, dynamic_media, dynamics, friend_links, media_assets, media_visual_pairs, series,
         site_settings,
     },
-    error::AppError,
 };
 
 pub struct InsertMediaAsset {
@@ -37,53 +37,55 @@ pub struct MediaReference {
     pub label: String,
 }
 
-pub async fn list_all(db: &impl ConnectionTrait) -> Result<Vec<media_assets::Model>, AppError> {
+pub async fn list_all(db: &impl Executor) -> Result<Vec<media_assets::Model>, RepoError> {
     Ok(media_assets::Entity::find()
         .order_by_desc(media_assets::Column::CreatedAt)
-        .all(db)
+        .all(db.sea_conn())
         .await?)
 }
 
 pub async fn find_by_id(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     id: Uuid,
-) -> Result<Option<media_assets::Model>, AppError> {
-    Ok(media_assets::Entity::find_by_id(id).one(db).await?)
+) -> Result<Option<media_assets::Model>, RepoError> {
+    Ok(media_assets::Entity::find_by_id(id)
+        .one(db.sea_conn())
+        .await?)
 }
 
 pub async fn update_original_name(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     model: media_assets::Model,
     original_name: String,
-) -> Result<media_assets::Model, AppError> {
+) -> Result<media_assets::Model, RepoError> {
     let mut active = model.into_active_model();
     active.original_name = Set(original_name);
-    Ok(active.update(db).await?)
+    Ok(active.update(db.sea_conn()).await?)
 }
 
 pub async fn find_by_ids(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     ids: &[Uuid],
-) -> Result<Vec<media_assets::Model>, AppError> {
+) -> Result<Vec<media_assets::Model>, RepoError> {
     if ids.is_empty() {
         return Ok(Vec::new());
     }
     Ok(media_assets::Entity::find()
         .filter(media_assets::Column::Id.is_in(ids.iter().copied()))
-        .all(db)
+        .all(db.sea_conn())
         .await?)
 }
 
 pub async fn find_by_storage_keys(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     keys: &[String],
-) -> Result<Vec<media_assets::Model>, AppError> {
+) -> Result<Vec<media_assets::Model>, RepoError> {
     if keys.is_empty() {
         return Ok(Vec::new());
     }
     Ok(media_assets::Entity::find()
         .filter(media_assets::Column::StorageKey.is_in(keys.iter().cloned()))
-        .all(db)
+        .all(db.sea_conn())
         .await?)
 }
 
@@ -92,24 +94,27 @@ pub fn canonical_pair(a: Uuid, b: Uuid) -> (Uuid, Uuid) {
 }
 
 pub async fn list_visual_pairs(
-    db: &impl ConnectionTrait,
-) -> Result<Vec<media_visual_pairs::Model>, AppError> {
-    Ok(media_visual_pairs::Entity::find().all(db).await?)
+    db: &impl Executor,
+) -> Result<Vec<media_visual_pairs::Model>, RepoError> {
+    Ok(media_visual_pairs::Entity::find()
+        .all(db.sea_conn())
+        .await?)
 }
 
 /// 写入或更新 Level 2/3 自动复核缓存，保留已有的人工裁决 `decision`。
 pub async fn upsert_visual_pair_cache(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     a: Uuid,
     b: Uuid,
     is_match: bool,
     similarity: u8,
     refine_level: i16,
-) -> Result<media_visual_pairs::Model, AppError> {
+) -> Result<media_visual_pairs::Model, RepoError> {
+    let conn = db.sea_conn();
     let (lo, hi) = canonical_pair(a, b);
     let now = Utc::now().fixed_offset();
     if let Some(existing) = media_visual_pairs::Entity::find_by_id((lo, hi))
-        .one(db)
+        .one(conn)
         .await?
     {
         let mut active = existing.into_active_model();
@@ -117,7 +122,7 @@ pub async fn upsert_visual_pair_cache(
         active.refined_similarity = Set(Some(i16::from(similarity)));
         active.refine_level = Set(refine_level);
         active.updated_at = Set(now);
-        return Ok(active.update(db).await?);
+        return Ok(active.update(conn).await?);
     }
     Ok(media_visual_pairs::ActiveModel {
         media_a_id: Set(lo),
@@ -128,27 +133,28 @@ pub async fn upsert_visual_pair_cache(
         refine_level: Set(refine_level),
         updated_at: Set(now),
     }
-    .insert(db)
+    .insert(conn)
     .await?)
 }
 
 /// 设置或清除人工视觉重复裁决（`Some("confirmed")` / `Some("ignored")` / `None`）。
 pub async fn set_visual_pair_decision(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     a: Uuid,
     b: Uuid,
     decision: Option<&str>,
-) -> Result<media_visual_pairs::Model, AppError> {
+) -> Result<media_visual_pairs::Model, RepoError> {
+    let conn = db.sea_conn();
     let (lo, hi) = canonical_pair(a, b);
     let now = Utc::now().fixed_offset();
     if let Some(existing) = media_visual_pairs::Entity::find_by_id((lo, hi))
-        .one(db)
+        .one(conn)
         .await?
     {
         let mut active = existing.into_active_model();
         active.decision = Set(decision.map(str::to_owned));
         active.updated_at = Set(now);
-        return Ok(active.update(db).await?);
+        return Ok(active.update(conn).await?);
     }
     Ok(media_visual_pairs::ActiveModel {
         media_a_id: Set(lo),
@@ -159,59 +165,59 @@ pub async fn set_visual_pair_decision(
         refine_level: Set(1),
         updated_at: Set(now),
     }
-    .insert(db)
+    .insert(conn)
     .await?)
 }
 
 pub async fn find_by_sha256(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     sha256: &[u8],
-) -> Result<Option<media_assets::Model>, AppError> {
+) -> Result<Option<media_assets::Model>, RepoError> {
     Ok(media_assets::Entity::find()
         .filter(media_assets::Column::Sha256.eq(sha256.to_vec()))
-        .one(db)
+        .one(db.sea_conn())
         .await?)
 }
 
 pub async fn list_missing_fingerprint(
-    db: &impl ConnectionTrait,
-) -> Result<Vec<media_assets::Model>, AppError> {
+    db: &impl Executor,
+) -> Result<Vec<media_assets::Model>, RepoError> {
     Ok(media_assets::Entity::find()
         .filter(media_assets::Column::MediaType.starts_with("image/"))
         .filter(media_assets::Column::MediaType.ne("image/avif"))
         .filter(media_assets::Column::VisualFingerprint.is_null())
         .order_by_desc(media_assets::Column::CreatedAt)
-        .all(db)
+        .all(db.sea_conn())
         .await?)
 }
 
 pub async fn list_with_fingerprint(
-    db: &impl ConnectionTrait,
-) -> Result<Vec<media_assets::Model>, AppError> {
+    db: &impl Executor,
+) -> Result<Vec<media_assets::Model>, RepoError> {
     Ok(media_assets::Entity::find()
         .filter(media_assets::Column::VisualFingerprint.is_not_null())
         .order_by_desc(media_assets::Column::CreatedAt)
-        .all(db)
+        .all(db.sea_conn())
         .await?)
 }
 
 pub async fn update_fingerprint(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     model: media_assets::Model,
     perceptual_hash: i64,
     visual_fingerprint: Vec<u8>,
-) -> Result<media_assets::Model, AppError> {
+) -> Result<media_assets::Model, RepoError> {
     let mut active = model.into_active_model();
     active.perceptual_hash = Set(Some(perceptual_hash));
     active.visual_fingerprint = Set(Some(visual_fingerprint));
-    Ok(active.update(db).await?)
+    Ok(active.update(db.sea_conn()).await?)
 }
 
 pub async fn insert(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     input: InsertMediaAsset,
-) -> Result<media_assets::Model, sea_orm::DbErr> {
-    media_assets::ActiveModel {
+) -> Result<media_assets::Model, RepoError> {
+    Ok(media_assets::ActiveModel {
         id: NotSet,
         storage_key: Set(input.storage_key),
         original_name: Set(input.original_name),
@@ -228,24 +234,27 @@ pub async fn insert(
         visual_fingerprint: Set(input.visual_fingerprint),
         created_at: NotSet,
     }
-    .insert(db)
-    .await
+    .insert(db.sea_conn())
+    .await?)
 }
 
-pub async fn delete_by_id(db: &impl ConnectionTrait, id: Uuid) -> Result<(), AppError> {
-    media_assets::Entity::delete_by_id(id).exec(db).await?;
+pub async fn delete_by_id(db: &impl Executor, id: Uuid) -> Result<(), RepoError> {
+    media_assets::Entity::delete_by_id(id)
+        .exec(db.sea_conn())
+        .await?;
     Ok(())
 }
 
 pub async fn find_references(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     media: &media_assets::Model,
-) -> Result<Vec<MediaReference>, AppError> {
+) -> Result<Vec<MediaReference>, RepoError> {
+    let conn = db.sea_conn();
     let id = media.id;
     let mut references = Vec::new();
     let covering = articles::Entity::find()
         .filter(articles::Column::CoverMediaId.eq(id))
-        .all(db)
+        .all(conn)
         .await?;
     references.extend(covering.into_iter().map(|article| MediaReference {
         kind: "article_cover",
@@ -255,7 +264,7 @@ pub async fn find_references(
 
     let series_covering = series::Entity::find()
         .filter(series::Column::CoverMediaId.eq(id))
-        .all(db)
+        .all(conn)
         .await?;
     references.extend(series_covering.into_iter().map(|item| MediaReference {
         kind: "series_cover",
@@ -265,13 +274,13 @@ pub async fn find_references(
 
     let attachments = dynamic_media::Entity::find()
         .filter(dynamic_media::Column::MediaId.eq(id))
-        .all(db)
+        .all(conn)
         .await?;
     if !attachments.is_empty() {
         let dynamic_ids: Vec<Uuid> = attachments.iter().map(|row| row.dynamic_id).collect();
         let attached = dynamics::Entity::find()
             .filter(dynamics::Column::Id.is_in(dynamic_ids))
-            .all(db)
+            .all(conn)
             .await?;
         references.extend(attached.into_iter().map(|dynamic| MediaReference {
             kind: "dynamic_media",
@@ -280,7 +289,7 @@ pub async fn find_references(
         }));
     }
 
-    if let Some(row) = site_settings::Entity::find_by_id(true).one(db).await? {
+    if let Some(row) = site_settings::Entity::find_by_id(true).one(conn).await? {
         if row.avatar_media_id == Some(id) {
             references.push(MediaReference {
                 kind: "site_avatar",
@@ -310,7 +319,7 @@ pub async fn find_references(
 
     let linked = friend_links::Entity::find()
         .filter(friend_links::Column::AvatarMediaId.eq(id))
-        .all(db)
+        .all(conn)
         .await?;
     references.extend(linked.into_iter().map(|friend| MediaReference {
         kind: "friend_link_avatar",
@@ -326,7 +335,7 @@ pub async fn find_references(
     if let Some(thumb_key) = media.thumb_key.as_deref() {
         needles.push(format!("/media/{thumb_key}"));
     }
-    let all_articles = articles::Entity::find().all(db).await?;
+    let all_articles = articles::Entity::find().all(conn).await?;
     for article in all_articles {
         if needles
             .iter()
@@ -339,7 +348,7 @@ pub async fn find_references(
             });
         }
     }
-    let all_dynamics = dynamics::Entity::find().all(db).await?;
+    let all_dynamics = dynamics::Entity::find().all(conn).await?;
     for dynamic in all_dynamics {
         if needles
             .iter()

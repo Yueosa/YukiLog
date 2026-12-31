@@ -45,7 +45,7 @@ async fn respond(
     self_path: &str,
 ) -> Result<(HeaderMap, String), AppError> {
     let xml =
-        feed::render_xml(&state.database, state.auth.public_origin(), kind, self_path).await?;
+        feed::render_xml(&state.db, state.auth.public_origin(), kind, self_path).await?;
     let mut headers = HeaderMap::new();
     headers.insert(
         header::CONTENT_TYPE,

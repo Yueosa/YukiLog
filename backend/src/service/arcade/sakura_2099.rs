@@ -1,6 +1,6 @@
 //! 《夜樱 2099》内置电玩插件：星轨自动防线 Roguelike 塔防成绩与反作弊校验。
 
-use crate::error::AppError;
+use crate::service::ServiceError;
 
 use super::{ArcadeGamePlugin, SubmitArcadeScoreInput, ValidatedPluginPayload};
 
@@ -20,20 +20,20 @@ pub static SAKURA_2099_PLUGIN: Sakura2099Plugin = Sakura2099Plugin;
 
 fn require_meta_map<'a>(
     meta: Option<&'a serde_json::Value>,
-) -> Result<&'a serde_json::Map<String, serde_json::Value>, AppError> {
+) -> Result<&'a serde_json::Map<String, serde_json::Value>, ServiceError> {
     meta.and_then(serde_json::Value::as_object)
-        .ok_or(AppError::BadRequest("成绩扩展数据缺失或格式无效"))
+        .ok_or(ServiceError::BadRequest("成绩扩展数据缺失或格式无效"))
 }
 
 fn read_i32_field(
     map: &serde_json::Map<String, serde_json::Value>,
     key: &str,
     err_msg: &'static str,
-) -> Result<i32, AppError> {
+) -> Result<i32, ServiceError> {
     map.get(key)
         .and_then(serde_json::Value::as_i64)
         .and_then(|v| i32::try_from(v).ok())
-        .ok_or(AppError::BadRequest(err_msg))
+        .ok_or(ServiceError::BadRequest(err_msg))
 }
 
 fn read_optional_i32_field(
@@ -41,13 +41,13 @@ fn read_optional_i32_field(
     key: &str,
     default: i32,
     err_msg: &'static str,
-) -> Result<i32, AppError> {
+) -> Result<i32, ServiceError> {
     match map.get(key) {
         None | Some(serde_json::Value::Null) => Ok(default),
         Some(raw) => raw
             .as_i64()
             .and_then(|v| i32::try_from(v).ok())
-            .ok_or(AppError::BadRequest(err_msg)),
+            .ok_or(ServiceError::BadRequest(err_msg)),
     }
 }
 
@@ -91,31 +91,31 @@ impl ArcadeGamePlugin for Sakura2099Plugin {
         &self,
         variant: &str,
         input: &SubmitArcadeScoreInput,
-    ) -> Result<ValidatedPluginPayload, AppError> {
+    ) -> Result<ValidatedPluginPayload, ServiceError> {
         if variant != "endless" {
-            return Err(AppError::BadRequest("不支持的游戏模式"));
+            return Err(ServiceError::BadRequest("不支持的游戏模式"));
         }
 
         if input.score <= 0 {
-            return Err(AppError::BadRequest("还没有战绩，先打掉几只敌人再上榜吧！"));
+            return Err(ServiceError::BadRequest("还没有战绩，先打掉几只敌人再上榜吧！"));
         }
         if input.score > MAX_SCORE {
-            return Err(AppError::BadRequest("战绩分超出合理范围"));
+            return Err(ServiceError::BadRequest("战绩分超出合理范围"));
         }
 
         let map = require_meta_map(input.meta.as_ref())?;
         let wave = read_i32_field(map, "wave", "波次数值异常")?;
         if !(MIN_WAVE..=MAX_WAVE).contains(&wave) {
-            return Err(AppError::BadRequest("波次超出合理范围"));
+            return Err(ServiceError::BadRequest("波次超出合理范围"));
         }
 
         let kills = read_i32_field(map, "kills", "击杀数异常")?;
         if !(0..=MAX_KILLS).contains(&kills) {
-            return Err(AppError::BadRequest("击杀数超出合理范围"));
+            return Err(ServiceError::BadRequest("击杀数超出合理范围"));
         }
         let max_kills_for_wave = wave.saturating_mul(420).saturating_add(80);
         if kills > max_kills_for_wave {
-            return Err(AppError::BadRequest("击杀数与波次不匹配"));
+            return Err(ServiceError::BadRequest("击杀数与波次不匹配"));
         }
 
         let weapon = map
@@ -123,18 +123,18 @@ impl ArcadeGamePlugin for Sakura2099Plugin {
             .and_then(serde_json::Value::as_str)
             .map(str::trim)
             .filter(|id| WEAPONS.contains(id))
-            .ok_or(AppError::BadRequest("无效的主武器类型"))?;
+            .ok_or(ServiceError::BadRequest("无效的主武器类型"))?;
 
         let relics = read_optional_i32_field(map, "relics", 0, "遗物数量异常")?;
         let max_relics = (wave / 5).saturating_add(2).min(64);
         if relics < 0 || relics > max_relics {
-            return Err(AppError::BadRequest("遗物数量与波次不匹配"));
+            return Err(ServiceError::BadRequest("遗物数量与波次不匹配"));
         }
 
         let cards = read_optional_i32_field(map, "cards", 0, "强化卡数量异常")?;
         let max_cards = wave.saturating_add(8).min(600);
         if cards < 0 || cards > max_cards {
-            return Err(AppError::BadRequest("强化卡数量与波次不匹配"));
+            return Err(ServiceError::BadRequest("强化卡数量与波次不匹配"));
         }
 
         let max_plausible_score = (i64::from(kills) * 420
@@ -143,7 +143,7 @@ impl ArcadeGamePlugin for Sakura2099Plugin {
             + 2_500)
             .min(i64::from(MAX_SCORE)) as i32;
         if input.score > max_plausible_score {
-            return Err(AppError::BadRequest("战绩分与波次/击杀不匹配"));
+            return Err(ServiceError::BadRequest("战绩分与波次/击杀不匹配"));
         }
 
         Ok(ValidatedPluginPayload {

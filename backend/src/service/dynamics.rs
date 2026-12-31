@@ -2,15 +2,15 @@ use std::collections::HashSet;
 
 use chrono::{DateTime, FixedOffset, Utc};
 use rand::{RngCore, rngs::OsRng};
-use sea_orm::{DatabaseConnection, DatabaseTransaction, TransactionTrait, prelude::Uuid};
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
+use super::ServiceError;
 use crate::{
     domain::status::ContentStatus,
     entities::{dynamics, media_assets},
-    error::AppError,
     ops::media::{MediaStorage, remove_comment_media_files},
-    repo,
+    repo::{self, Db, Tx},
     service::articles::{PublishWrite, resolve_publish_at},
 };
 
@@ -53,7 +53,7 @@ pub struct DynamicDto {
     pub media: Vec<DynamicMediaItem>,
 }
 
-pub async fn list_all(db: &DatabaseConnection) -> Result<Vec<DynamicDto>, AppError> {
+pub async fn list_all(db: &Db) -> Result<Vec<DynamicDto>, ServiceError> {
     let models = repo::dynamics::list_all(db).await?;
     let ids: Vec<Uuid> = models.iter().map(|m| m.id).collect();
     let mut media_map = repo::dynamics::load_media_batch(db, &ids).await?;
@@ -65,14 +65,14 @@ pub async fn list_all(db: &DatabaseConnection) -> Result<Vec<DynamicDto>, AppErr
     Ok(items)
 }
 
-pub async fn get(db: &DatabaseConnection, id: Uuid) -> Result<DynamicDto, AppError> {
+pub async fn get(db: &Db, id: Uuid) -> Result<DynamicDto, ServiceError> {
     let model = repo::dynamics::find_by_id(db, id)
         .await?
-        .ok_or(AppError::NotFound)?;
+        .ok_or(ServiceError::NotFound)?;
     to_dto(db, model).await
 }
 
-pub async fn create(db: &DatabaseConnection, input: DynamicWrite) -> Result<DynamicDto, AppError> {
+pub async fn create(db: &Db, input: DynamicWrite) -> Result<DynamicDto, ServiceError> {
     let mood = normalize_mood(input.mood)?;
     if let Some(media_ids) = &input.media_ids {
         validate_dynamic_media_shape(media_ids)?;
@@ -99,10 +99,10 @@ pub async fn create(db: &DatabaseConnection, input: DynamicWrite) -> Result<Dyna
 }
 
 pub async fn update(
-    db: &DatabaseConnection,
+    db: &Db,
     id: Uuid,
     input: DynamicWrite,
-) -> Result<DynamicDto, AppError> {
+) -> Result<DynamicDto, ServiceError> {
     let mood = normalize_mood(input.mood)?;
     if let Some(media_ids) = &input.media_ids {
         validate_dynamic_media_shape(media_ids)?;
@@ -111,7 +111,7 @@ pub async fn update(
     let tx = db.begin().await?;
     let model = repo::dynamics::find_by_id(&tx, id)
         .await?
-        .ok_or(AppError::NotFound)?;
+        .ok_or(ServiceError::NotFound)?;
     let updated = repo::dynamics::update(
         &tx,
         model,
@@ -130,14 +130,10 @@ pub async fn update(
     to_dto(db, updated).await
 }
 
-pub async fn delete(
-    db: &DatabaseConnection,
-    storage: &MediaStorage,
-    id: Uuid,
-) -> Result<(), AppError> {
+pub async fn delete(db: &Db, storage: &MediaStorage, id: Uuid) -> Result<(), ServiceError> {
     let comment_images = repo::comment_media::list_for_dynamic(db, id).await?;
     if repo::dynamics::delete_by_id(db, id).await? == 0 {
-        return Err(AppError::NotFound);
+        return Err(ServiceError::NotFound);
     }
     if !comment_images.is_empty() {
         let files: Vec<crate::domain::media::CommentMediaFiles> = comment_images
@@ -153,16 +149,16 @@ pub async fn delete(
 }
 
 pub async fn publish(
-    db: &DatabaseConnection,
+    db: &Db,
     id: Uuid,
     input: Option<PublishWrite>,
-) -> Result<DynamicDto, AppError> {
+) -> Result<DynamicDto, ServiceError> {
     let now = Utc::now().fixed_offset();
     let publish_at = resolve_publish_at(input, now);
     let tx = db.begin().await?;
     let model = repo::dynamics::lock_by_id(&tx, id)
         .await?
-        .ok_or(AppError::NotFound)?;
+        .ok_or(ServiceError::NotFound)?;
     let updated = if model.status == ContentStatus::Published.as_str()
         && model.published_at.is_some_and(|ts| ts <= now)
     {
@@ -184,11 +180,11 @@ pub async fn publish(
     to_dto(db, updated).await
 }
 
-pub async fn withdraw(db: &DatabaseConnection, id: Uuid) -> Result<DynamicDto, AppError> {
+pub async fn withdraw(db: &Db, id: Uuid) -> Result<DynamicDto, ServiceError> {
     let tx = db.begin().await?;
     let model = repo::dynamics::lock_by_id(&tx, id)
         .await?
-        .ok_or(AppError::NotFound)?;
+        .ok_or(ServiceError::NotFound)?;
     let updated = repo::dynamics::set_draft(&tx, model).await?;
     crate::service::dispatch::cancel_pending_for_dynamic(&tx, id).await?;
     repo::deliveries::cancel_for_dynamic(&tx, id).await?;
@@ -196,7 +192,7 @@ pub async fn withdraw(db: &DatabaseConnection, id: Uuid) -> Result<DynamicDto, A
     to_dto(db, updated).await
 }
 
-fn normalize_mood(input: Option<String>) -> Result<Option<String>, AppError> {
+fn normalize_mood(input: Option<String>) -> Result<Option<String>, ServiceError> {
     let Some(mood) = input else {
         return Ok(None);
     };
@@ -205,32 +201,29 @@ fn normalize_mood(input: Option<String>) -> Result<Option<String>, AppError> {
         return Ok(None);
     }
     if trimmed.chars().count() > 40 {
-        return Err(AppError::InvalidRequest("心情最长 40 字"));
+        return Err(ServiceError::InvalidRequest("心情最长 40 字"));
     }
     Ok(Some(trimmed.to_owned()))
 }
 
-fn validate_dynamic_media_shape(media_ids: &[Uuid]) -> Result<(), AppError> {
+fn validate_dynamic_media_shape(media_ids: &[Uuid]) -> Result<(), ServiceError> {
     if media_ids.len() > 9 {
-        return Err(AppError::InvalidRequest("动态配图最多 9 张"));
+        return Err(ServiceError::InvalidRequest("动态配图最多 9 张"));
     }
     let mut seen = HashSet::with_capacity(media_ids.len());
     if !media_ids.iter().all(|id| seen.insert(id)) {
-        return Err(AppError::InvalidRequest("动态配图不能重复"));
+        return Err(ServiceError::InvalidRequest("动态配图不能重复"));
     }
     Ok(())
 }
 
-async fn ensure_media_exists(
-    tx: &DatabaseTransaction,
-    media_ids: &[Uuid],
-) -> Result<(), AppError> {
+async fn ensure_media_exists(tx: &Tx, media_ids: &[Uuid]) -> Result<(), ServiceError> {
     if media_ids.is_empty() {
         return Ok(());
     }
     let found = repo::media::find_by_ids(tx, media_ids).await?;
     if found.len() != media_ids.len() {
-        return Err(AppError::InvalidRequest("动态配图包含不存在的媒体"));
+        return Err(ServiceError::InvalidRequest("动态配图包含不存在的媒体"));
     }
     Ok(())
 }
@@ -243,7 +236,7 @@ fn random_uuid_v4() -> Uuid {
     Uuid::from_bytes(bytes)
 }
 
-async fn allocate_unique_dynamic_id(tx: &DatabaseTransaction) -> Result<Uuid, AppError> {
+async fn allocate_unique_dynamic_id(tx: &Tx) -> Result<Uuid, ServiceError> {
     for _ in 0..16 {
         let candidate = random_uuid_v4();
         let prefix = short_id(candidate);
@@ -251,10 +244,12 @@ async fn allocate_unique_dynamic_id(tx: &DatabaseTransaction) -> Result<Uuid, Ap
             return Ok(candidate);
         }
     }
-    Err(AppError::Internal("unable to allocate unique dynamic short id"))
+    Err(ServiceError::Internal(
+        "unable to allocate unique dynamic short id",
+    ))
 }
 
-async fn to_dto(db: &DatabaseConnection, model: dynamics::Model) -> Result<DynamicDto, AppError> {
+async fn to_dto(db: &Db, model: dynamics::Model) -> Result<DynamicDto, ServiceError> {
     let assets = repo::dynamics::load_media_batch(db, &[model.id])
         .await?
         .remove(&model.id)
@@ -265,7 +260,7 @@ async fn to_dto(db: &DatabaseConnection, model: dynamics::Model) -> Result<Dynam
 fn dto_from(
     model: dynamics::Model,
     assets: Vec<media_assets::Model>,
-) -> Result<DynamicDto, AppError> {
+) -> Result<DynamicDto, ServiceError> {
     let status = ContentStatus::try_from(model.status.as_str())?;
     let short = short_id(model.id);
     Ok(DynamicDto {

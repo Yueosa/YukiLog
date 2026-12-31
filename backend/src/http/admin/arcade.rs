@@ -6,7 +6,7 @@ use axum::{
     http::HeaderMap,
 };
 use axum_extra::extract::cookie::CookieJar;
-use sea_orm::prelude::Uuid;
+use uuid::Uuid;
 
 use crate::{
     AppState,
@@ -24,7 +24,7 @@ pub async fn list_games(
     jar: CookieJar,
 ) -> Result<Json<AdminArcadeOverviewResponse>, AppError> {
     guard::authorize_read(&state, &jar).await?;
-    Ok(Json(arcade::admin_list_games(&state.database).await?))
+    Ok(Json(arcade::admin_list_games(&state.db).await?))
 }
 
 pub async fn update_game(
@@ -35,7 +35,7 @@ pub async fn update_game(
     Json(input): Json<UpdateArcadeGameConfigInput>,
 ) -> Result<Json<AdminArcadeGameItem>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    let updated = arcade::admin_update_game_config(&state.database, &game, input).await?;
+    let updated = arcade::admin_update_game_config(&state.db, &game, input).await?;
     notify_content(&state, "arcade");
     Ok(Json(updated))
 }
@@ -46,7 +46,7 @@ pub async fn list_scores(
     Query(query): Query<AdminArcadeScoresQuery>,
 ) -> Result<Json<AdminArcadeScoresResponse>, AppError> {
     guard::authorize_read(&state, &jar).await?;
-    Ok(Json(arcade::admin_list_scores(&state.database, query).await?))
+    Ok(Json(arcade::admin_list_scores(&state.db, query).await?))
 }
 
 pub async fn delete_score(
@@ -56,7 +56,7 @@ pub async fn delete_score(
     jar: CookieJar,
 ) -> Result<(), AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    arcade::admin_delete_score(&state.database, id).await?;
+    arcade::admin_delete_score(&state.db, id).await?;
     notify_content(&state, "arcade");
     Ok(())
 }
@@ -68,7 +68,7 @@ pub async fn batch_delete_scores(
     Json(input): Json<BatchDeleteArcadeScoresInput>,
 ) -> Result<Json<DeleteArcadeScoresResult>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    let result = arcade::admin_batch_delete_scores(&state.database, input).await?;
+    let result = arcade::admin_batch_delete_scores(&state.db, input).await?;
     notify_content(&state, "arcade");
     Ok(Json(result))
 }
@@ -81,7 +81,7 @@ pub async fn clear_game_scores(
     Json(input): Json<ClearArcadeScoresInput>,
 ) -> Result<Json<DeleteArcadeScoresResult>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    let result = arcade::admin_clear_scores(&state.database, &game, input).await?;
+    let result = arcade::admin_clear_scores(&state.db, &game, input).await?;
     notify_content(&state, "arcade");
     Ok(Json(result))
 }

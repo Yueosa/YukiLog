@@ -1,4 +1,4 @@
-//! Service 层（细腰核心）：纯业务规则、用例编排与事务边界，不依赖 HTTP / Axum 类型。
+//! Service 层（细腰核心）：纯业务规则、用例编排与事务边界，不依赖 HTTP / Axum 或 SeaORM 类型。
 
 pub mod arcade;
 pub mod articles;
@@ -7,6 +7,7 @@ pub mod categories;
 pub mod comments;
 pub mod dispatch;
 pub mod dynamics;
+pub mod error;
 pub mod feed;
 pub mod friend_health;
 pub mod friend_links;
@@ -24,9 +25,11 @@ pub mod subscriptions;
 pub mod system;
 pub mod tags;
 
-use sea_orm::{ConnectionTrait, prelude::Uuid};
+pub use error::ServiceError;
 
-use crate::{error::AppError, repo};
+use uuid::Uuid;
+
+use crate::repo::{self, Executor};
 
 pub(crate) fn normalize_optional_text(value: Option<String>) -> Option<String> {
     value.and_then(|text| {
@@ -36,19 +39,19 @@ pub(crate) fn normalize_optional_text(value: Option<String>) -> Option<String> {
 }
 
 pub(crate) async fn ensure_image_media(
-    db: &impl ConnectionTrait,
+    db: &impl Executor,
     id: Option<Uuid>,
     missing_msg: &'static str,
     not_image_msg: &'static str,
-) -> Result<(), AppError> {
+) -> Result<(), ServiceError> {
     let Some(id) = id else {
         return Ok(());
     };
     let asset = repo::media::find_by_id(db, id)
         .await?
-        .ok_or(AppError::InvalidRequest(missing_msg))?;
+        .ok_or(ServiceError::InvalidRequest(missing_msg))?;
     if !asset.media_type.starts_with("image/") {
-        return Err(AppError::InvalidRequest(not_image_msg));
+        return Err(ServiceError::InvalidRequest(not_image_msg));
     }
     Ok(())
 }

@@ -3,14 +3,17 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, FixedOffset, Utc};
-use sea_orm::{DatabaseConnection, prelude::Uuid};
+use uuid::Uuid;
 
 use super::{
     SEARCH_LIMIT, SearchArticleHit, SearchDynamicHit, SearchFacetItem, SearchFacetsResponse,
     SearchQueryInput, SearchResponse, SearchSection, SearchSeriesHit, TagRef,
     articles::article_item, dynamics::dynamic_items, series::series_list,
 };
-use crate::{error::AppError, repo, service::search_snippet};
+use crate::{
+    repo::{self, Db},
+    service::{ServiceError, search_snippet},
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SearchScope {
@@ -66,7 +69,7 @@ impl SearchSort {
 }
 
 /// 公开搜索元数据（分类 / 标签 / 系列 / 年月刻度），仅反映已发布公开内容。
-pub async fn search_facets(db: &DatabaseConnection) -> Result<SearchFacetsResponse, AppError> {
+pub async fn search_facets(db: &Db) -> Result<SearchFacetsResponse, ServiceError> {
     let category_counts = repo::public_query::list_published_category_counts(db).await?;
     let categories = repo::categories::list_all(db)
         .await?
@@ -118,9 +121,9 @@ pub async fn search_facets(db: &DatabaseConnection) -> Result<SearchFacetsRespon
 }
 
 pub async fn search(
-    db: &DatabaseConnection,
+    db: &Db,
     input: SearchQueryInput<'_>,
-) -> Result<SearchResponse, AppError> {
+) -> Result<SearchResponse, ServiceError> {
     const MAX_CANDIDATES: u64 = 200;
     const ALL_PREVIEW_ARTICLES: usize = 6;
     const ALL_PREVIEW_SERIES: usize = 4;
@@ -237,7 +240,7 @@ pub async fn search(
             Vec::with_capacity(candidates.len());
         for model in candidates {
             let Some(published_at) = model.published_at else {
-                return Err(AppError::Internal("已发布文章缺少发布时间"));
+                return Err(ServiceError::DataIntegrity("已发布文章缺少发布时间"));
             };
             let body_ly = model.body_markdown.clone();
             let raw_summary = model.summary.clone();
@@ -394,7 +397,7 @@ pub async fn search(
             HashMap::with_capacity(candidates.len());
         for m in &candidates {
             let Some(published_at) = m.published_at else {
-                return Err(AppError::Internal("已发布动态缺少发布时间"));
+                return Err(ServiceError::DataIntegrity("已发布动态缺少发布时间"));
             };
             raw_sources.insert(
                 m.id,
