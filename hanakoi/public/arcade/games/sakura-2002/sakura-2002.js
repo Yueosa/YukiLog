@@ -1,7 +1,7 @@
 /**
- * 《夜樱 2002》终端星流打字防线游戏插件：<yukilog-game-2002>。
+ * 《夜樱 2002》中英双模星空打字防线游戏插件：<yukilog-game-2002>。
  * - 72:28 左右分栏全屏沉浸舞台：左侧星夜极光与水晶键帽 Canvas 2D 画布，右侧终端遥测面板；
- * - 开局准备层支持词库选择、点击启动或直接敲任意字母即时开火；
+ * - 4 大精选词库（极客 / 英文 / 古风诗意 / 赛博日常），中文词库无缝支持拼音直敲与中文输入法直打；
  * - 严格遵守电玩厅插件契约：零排行榜 UI、接入统一波次检查点存档、永不拦截 Escape、paused 时 100% 键盘静默。
  */
 
@@ -20,17 +20,16 @@ import {
   validateGameSlot,
 } from '../../saves.js';
 import { SynthAudio2002 } from './audio.js';
-import { Sakura2002Engine } from './engine.js';
-import { normalizeVariant2002 } from './words.js';
+import { Sakura2002Engine, createIdleHubState2002 } from './engine.js';
+import { isChineseVariant2002, normalizeVariant2002 } from './words.js';
 
 const arcadeDarkSheet = await loadStyleSheet(new URL('../../../../shared/tokens/game.css', import.meta.url));
 const sheet = await loadStyleSheet(new URL('./sakura-2002.css', import.meta.url));
 
 function enemyBadgeTone(kind) {
-  if (kind === 'boss') return 'secondary';
+  if (kind === 'boss' || kind === 'cruiser') return 'secondary';
   if (kind === 'comet') return 'warn';
   if (kind === 'carrier') return 'primary';
-  if (kind === 'cruiser') return 'secondary';
   return 'default';
 }
 
@@ -49,6 +48,7 @@ export class YukilogGame2002 extends YukilogElement {
   #prevCombo = 0;
   #prevEmpReady = null;
   #imeNotified = false;
+  #composing = false;
   #resumeSlot = null;
 
   get fullscreen() {
@@ -67,7 +67,9 @@ export class YukilogGame2002 extends YukilogElement {
     this.#paused = next;
     this.#engine?.setExternalPaused(this.#paused);
     if (this.#paused) {
-      this.$('#mobile-key-input')?.blur();
+      this.#blurOwnInputs();
+    } else if (isChineseVariant2002(this.#variant) && this.#engine?.phase === 'playing') {
+      this.#focusImeInput();
     } else {
       this.#blurDeepActive();
     }
@@ -96,17 +98,66 @@ export class YukilogGame2002 extends YukilogElement {
   #blurDeepActive() {
     let cur = document.activeElement;
     const chain = [];
-    let guard = 0;
-    while (cur && guard < 12) {
+    for (let guard = 0; cur && guard < 12; guard += 1) {
       chain.push(cur);
       const next = cur.shadowRoot?.activeElement || null;
       if (!next || next === cur) break;
       cur = next;
-      guard += 1;
     }
     for (let i = chain.length - 1; i >= 0; i -= 1) {
       if (typeof chain[i].blur === 'function') chain[i].blur();
     }
+  }
+
+  #blurOwnInputs() {
+    this.#composing = false;
+    this.#updateImePill('');
+    for (const sel of ['#ime-key-input', '#mobile-key-input']) {
+      const el = this.$(sel);
+      if (el) {
+        el.value = '';
+        el.blur();
+      }
+    }
+  }
+
+  #focusImeInput({ allowTouch = false } = {}) {
+    if (this.#paused || !isChineseVariant2002(this.#variant)) return;
+    const phase = this.#engine?.phase || 'ready';
+    if (phase !== 'playing' && phase !== 'ready') return;
+    if (!allowTouch && window.matchMedia?.('(pointer: coarse)')?.matches) return;
+    this.$('#ime-key-input')?.focus({ preventScroll: true });
+  }
+
+  #restoreFocusAfterButton() {
+    if (isChineseVariant2002(this.#variant) && this.#engine?.phase === 'playing') {
+      this.#focusImeInput();
+    } else {
+      this.#blurDeepActive();
+    }
+  }
+
+  #updateImePill(composingText = '') {
+    const c = ARCADE_2002_COPY;
+    const pill = this.$('#ime-pill');
+    const textEl = this.$('#ime-status');
+    if (!pill || !textEl) return;
+    const active = Boolean(composingText);
+    pill.classList.toggle('is-composing', active);
+    textEl.textContent = active ? c.imePillComposing(composingText) : c.imePillReady;
+  }
+
+  #syncInputModeUi() {
+    const c = ARCADE_2002_COPY;
+    const isZh = isChineseVariant2002(this.#variant);
+    const showPill = isZh && (this.#engine?.phase || 'ready') === 'playing';
+    const pill = this.$('#ime-pill');
+    if (pill) {
+      pill.hidden = !showPill;
+      if (!showPill) this.#updateImePill('');
+    }
+    const hint = this.$('#arena-hint');
+    if (hint) hint.textContent = isZh ? c.arenaHintZh : c.arenaHint;
   }
 
   #syncEmpButton(ready) {
@@ -117,9 +168,13 @@ export class YukilogGame2002 extends YukilogElement {
     empBtn.disabled = !this.#prevEmpReady;
     empBtn.setAttribute('tone', this.#prevEmpReady ? 'primary' : 'secondary');
     const labelEl = empBtn.querySelector('.emp-btn-label');
-    if (labelEl) {
-      labelEl.textContent = this.#prevEmpReady ? c.empTriggerBtn : c.empChargingBtn;
-    }
+    if (labelEl) labelEl.textContent = this.#prevEmpReady ? c.empTriggerBtn : c.empChargingBtn;
+  }
+
+  #resetUiCounters(combo = 0) {
+    this.#renderedFeedSig = null;
+    this.#prevCombo = combo;
+    this.#prevEmpReady = null;
   }
 
   /** 公共插件接口：导出当前波次检查点存档。 */
@@ -136,91 +191,66 @@ export class YukilogGame2002 extends YukilogElement {
     this.#resumeSlot = slot;
     setLastVariant('2002', this.#variant);
     setGameSaveSlot('2002', this.#variant, slot);
-    this.#renderedFeedSig = '';
-    this.#prevCombo = slot.combo || 0;
-    this.#prevEmpReady = null;
+    this.#resetUiCounters(slot.combo || 0);
     this.#syncVariantControls();
     this.#renderGameOver(null);
     this.#syncReadyOverlayCopy();
     this.#showReadyOverlay(true);
     this.#syncPauseOverlay();
     this.#engine?.loadCheckpointReady(slot);
+    this.#syncInputModeUi();
     this.emit('arcade-state', this.getState());
     return true;
   }
 
   #syncReadyOverlayCopy() {
     const c = ARCADE_2002_COPY;
-    const badgeEl = this.$('#ready-badge');
-    const leadEl = this.$('#ready-lead');
-    const btnLabelEl = this.$('#btn-start-label');
-    const hintEl = this.$('#ready-start-hint');
+    const isZh = isChineseVariant2002(this.#variant);
     const slot = this.#resumeSlot && this.#resumeSlot.variant === this.#variant ? this.#resumeSlot : null;
-
-    if (slot) {
-      if (badgeEl) {
-        badgeEl.textContent = c.resumeBadge(slot.wave);
-        badgeEl.setAttribute('tone', 'warn');
-      }
-      if (leadEl) {
-        leadEl.textContent = c.resumeMeta(
-          Number(slot.score || 0).toLocaleString('en-US'),
-          slot.words || 0,
-          slot.shield || 4,
-        );
-      }
-      if (btnLabelEl) btnLabelEl.textContent = c.resumeStartBtn(slot.wave);
-      if (hintEl) hintEl.textContent = c.resumeStartHint;
-    } else {
-      if (badgeEl) {
-        badgeEl.textContent = c.readyBadge;
-        badgeEl.setAttribute('tone', 'secondary');
-      }
-      if (leadEl) leadEl.textContent = c.readyLead;
-      if (btnLabelEl) btnLabelEl.textContent = c.readyStartBtn;
-      if (hintEl) hintEl.textContent = c.readyStartHint;
+    const badgeEl = this.$('#ready-badge');
+    if (badgeEl) {
+      badgeEl.textContent = slot ? c.resumeBadge(slot.wave) : c.readyBadge;
+      badgeEl.setAttribute('tone', slot ? 'warn' : 'secondary');
+    }
+    const leadEl = this.$('#ready-lead');
+    if (leadEl) {
+      leadEl.textContent = slot
+        ? c.resumeMeta(Number(slot.score || 0).toLocaleString('en-US'), slot.words || 0, slot.shield || 4)
+        : c.readyLead;
+    }
+    const btnLabelEl = this.$('#btn-start-label');
+    if (btnLabelEl) btnLabelEl.textContent = slot ? c.resumeStartBtn(slot.wave) : c.readyStartBtn;
+    const hintEl = this.$('#ready-start-hint');
+    if (hintEl) {
+      hintEl.textContent = slot
+        ? (isZh ? c.resumeStartHintZh : c.resumeStartHint)
+        : (isZh ? c.readyStartHintZh : c.readyStartHint);
     }
   }
 
   restart() {
+    this.#blurOwnInputs();
     this.#blurDeepActive();
     clearGameSaveSlot('2002', this.#variant);
     this.#resumeSlot = null;
-    this.#renderedFeedSig = '';
-    this.#prevCombo = 0;
-    this.#prevEmpReady = null;
+    this.#resetUiCounters(0);
     this.#syncEmpButton(false);
     this.#renderGameOver(null);
     this.#syncReadyOverlayCopy();
     this.#showReadyOverlay(true);
     this.#syncPauseOverlay();
     this.#engine?.resetToReady(this.#variant);
+    this.#syncInputModeUi();
+    this.#focusImeInput();
     this.emit('arcade-state', this.getState());
   }
 
   getState() {
-    if (this.#engine) {
-      return this.#engine.getHubState();
-    }
-    const c = ARCADE_2002_COPY;
-    const variantSpec = c.variants[this.#variant] || c.variants.geek;
-    return {
-      score: 0,
-      canSubmit: false,
-      canUndo: false,
-      variant: this.#variant,
-      variantLabel: variantSpec.label,
-      durationMs: 0,
-      meta: { wave: 1, words: 0, wpm: 0, accuracy: 100, maxCombo: 0, empUsed: 0 },
-      metrics: [
-        { key: 'score', label: c.scoreLabel, value: '0', tone: 'primary' },
-        { key: 'wpm', label: c.wpmLabel, value: c.wpmUnit(0), tone: 'secondary' },
-        { key: 'wave', label: c.waveLabel, value: c.waveUnit(1), tone: 'default' },
-      ],
-    };
+    return this.#engine ? this.#engine.getHubState() : createIdleHubState2002(this.#variant);
   }
 
   #selectVariant(nextRaw, { fromRail = false } = {}) {
+    this.#blurOwnInputs();
     this.#blurDeepActive();
     const next = normalizeVariant2002(nextRaw);
     if (next === this.#variant) return;
@@ -235,11 +265,8 @@ export class YukilogGame2002 extends YukilogElement {
     if (phase === 'gameover') {
       toast.info(c.variantSwitchedToast(label));
       const saved = getGameSaveSlot('2002', next);
-      if (saved) {
-        this.importSave(saved);
-      } else {
-        this.restart();
-      }
+      if (saved) this.importSave(saved);
+      else this.restart();
       return;
     }
 
@@ -265,14 +292,14 @@ export class YukilogGame2002 extends YukilogElement {
       this.#syncReadyOverlayCopy();
       this.#engine?.resetToReady(next);
     }
+    this.#syncInputModeUi();
+    this.#focusImeInput();
     this.emit('arcade-state', this.getState());
   }
 
   #syncVariantControls() {
     const seg = this.$('#seg-variant');
-    if (seg && seg.value !== this.#variant) {
-      seg.value = this.#variant;
-    }
+    if (seg && seg.value !== this.#variant) seg.value = this.#variant;
     for (const card of this.$$('[data-dict]')) {
       const selected = card.dataset.dict === this.#variant;
       card.classList.toggle('is-selected', selected);
@@ -280,26 +307,25 @@ export class YukilogGame2002 extends YukilogElement {
     }
   }
 
-  #startRun(openingLetter = '') {
+  #startRun(openingLetter = '', openingChinese = '') {
     this.#blurDeepActive();
     this.#audio.unlock();
-    this.#renderedFeedSig = '';
-    this.#prevCombo = 0;
-    this.#prevEmpReady = null;
+    this.#resetUiCounters(0);
     this.#syncEmpButton(false);
     this.#showReadyOverlay(false);
     this.#renderGameOver(null);
     this.#syncCanvasSize();
+
     const resumeSlot =
       this.#resumeSlot && this.#resumeSlot.variant === this.#variant ? this.#resumeSlot : null;
     this.#resumeSlot = null;
     this.#syncReadyOverlayCopy();
-    if (resumeSlot) {
-      this.#engine?.resumeFromCheckpoint(resumeSlot, openingLetter);
-    } else {
-      this.#engine?.startRun(this.#variant, openingLetter);
-    }
+    if (resumeSlot) this.#engine?.resumeFromCheckpoint(resumeSlot, openingLetter, openingChinese);
+    else this.#engine?.startRun(this.#variant, openingLetter, openingChinese);
     this.#syncPauseOverlay();
+    this.#syncInputModeUi();
+    if (isChineseVariant2002(this.#variant)) this.#focusImeInput();
+    else this.#blurOwnInputs();
   }
 
   #showReadyOverlay(visible) {
@@ -309,18 +335,14 @@ export class YukilogGame2002 extends YukilogElement {
 
   #syncPauseOverlay() {
     const el = this.$('#pause-overlay');
-    if (!el) return;
-    const show = Boolean(this.#paused && this.#engine?.phase === 'playing');
-    el.hidden = !show;
+    if (el) el.hidden = !(this.#paused && this.#engine?.phase === 'playing');
   }
 
   #syncCanvasSize() {
     const wrap = this.$('#arena-canvas-wrap');
     if (!wrap || !this.#engine) return;
     const rect = wrap.getBoundingClientRect();
-    if (rect.width > 0 && rect.height > 0) {
-      this.#engine.resize(rect.width, rect.height);
-    }
+    if (rect.width > 0 && rect.height > 0) this.#engine.resize(rect.width, rect.height);
   }
 
   #toggleMute() {
@@ -329,129 +351,150 @@ export class YukilogGame2002 extends YukilogElement {
     if (!nextMuted) this.#audio.unlock();
     setGameMuted('2002', nextMuted);
     this.#syncAudioButton();
-    this.#blurDeepActive();
+    this.#restoreFocusAfterButton();
   }
 
   #syncAudioButton() {
     const c = ARCADE_2002_COPY;
     const muted = this.#audio.muted;
     const audioBtn = this.$('#btn-audio');
-    if (audioBtn) {
-      audioBtn.classList.toggle('is-muted', muted);
-      audioBtn.setAttribute('data-tip', muted ? c.audioOffTip : c.audioOnTip);
-      audioBtn.setAttribute('aria-label', muted ? c.audioOffTip : c.audioOnTip);
-    }
+    if (!audioBtn) return;
+    const tip = muted ? c.audioOffTip : c.audioOnTip;
+    audioBtn.classList.toggle('is-muted', muted);
+    audioBtn.setAttribute('data-tip', tip);
+    audioBtn.setAttribute('aria-label', tip);
   }
 
   #onKeyDown = (event) => {
     // 严格红线：外部暂停（例如排行榜抽屉输入昵称）时 100% 静默不吞键！
     if (this.#paused) return;
     // 严格红线：绝不拦截 Escape（留给 hub.js 退出全屏或关闭抽屉）！
-    if (event.key === 'Escape') return;
-    // 防长按键盘连发误断连击
-    if (event.repeat) return;
-    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.key === 'Escape') {
+      if (!this.#composing && !event.isComposing) this.#blurOwnInputs();
+      return;
+    }
+    if (event.repeat || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
 
     const path = typeof event.composedPath === 'function' ? event.composedPath() : [];
+    const imeInput = this.$('#ime-key-input');
     const mobileInput = this.$('#mobile-key-input');
+    const isFromIme = Boolean(imeInput && path[0] === imeInput);
     const isFromMobile = Boolean(mobileInput && path[0] === mobileInput);
-    if (!isFromMobile) {
+    if (!isFromIme && !isFromMobile) {
       const origin = path[0] || event.target;
       const tag = origin?.tagName?.toLowerCase?.();
       if (tag === 'input' || tag === 'textarea' || origin?.isContentEditable) return;
     }
 
-    const isIme = Boolean(event.isComposing || event.key === 'Process' || event.keyCode === 229);
+    const isZh = isChineseVariant2002(this.#variant);
+    const isIme = Boolean(this.#composing || event.isComposing || event.key === 'Process' || event.keyCode === 229);
     let key = event.key;
 
     if (isIme) {
-      // 移动端软键盘 IME 留给 input / compositionend 消费；桌面端自动按物理键位兜底开火
-      if (isFromMobile) return;
+      if (isFromMobile || (isZh && isFromIme)) return;
+      if (isZh) this.#focusImeInput();
       const codeMatch = /^Key([A-Z])$/.exec(event.code || '');
       if (!codeMatch) return;
       key = codeMatch[1].toLowerCase();
-      if (!this.#imeNotified) {
+      if (!isZh && !this.#imeNotified) {
         this.#imeNotified = true;
         toast.info(ARCADE_2002_COPY.imeFallbackToast);
       }
     }
 
     const phase = this.#engine?.phase || 'ready';
-
     if (phase === 'ready') {
       if (/^[a-zA-Z]$/.test(key)) {
         event.preventDefault();
         this.#startRun(key.toLowerCase());
-        return;
-      }
-      if (key === 'Enter' || key === ' ') {
+      } else if (key === 'Enter' || key === ' ') {
         event.preventDefault();
         this.#startRun();
       }
       return;
     }
-
     if (phase !== 'playing') return;
 
     if (key === 'Tab') {
       event.preventDefault();
       this.#engine?.cancelLock();
-      return;
-    }
-
-    if (key === ' ') {
+    } else if (key === ' ') {
       event.preventDefault();
       this.#engine?.triggerEmp({ fromSpace: true });
-      return;
-    }
-
-    if (key === 'Enter') {
+    } else if (key === 'Enter') {
       event.preventDefault();
       this.#engine?.triggerEmp({ fromSpace: false });
-      return;
-    }
-
-    if (/^[a-zA-Z]$/.test(key)) {
+    } else if (/^[a-zA-Z]$/.test(key)) {
       event.preventDefault();
       this.#engine?.handleLetter(key.toLowerCase());
+    } else if (isZh && !isFromIme && !isFromMobile && /^[\u4e00-\u9fff]$/.test(key)) {
+      event.preventDefault();
+      this.#engine?.handleChineseText(key);
     }
   };
 
-  #consumeMobileChars(raw) {
+  /** 统一双模文本消费：中文词库含汉字走汉字齐射，纯英文/拼音字母逐键开火。 */
+  #consumeDualInput(raw) {
     if (this.#paused || !raw) return;
-    for (const ch of raw) {
+    const str = String(raw);
+    if (isChineseVariant2002(this.#variant) && /[\u4e00-\u9fff]/.test(str)) {
+      if (this.#engine?.phase === 'ready') this.#startRun('', str);
+      else if (this.#engine?.phase === 'playing') this.#engine.handleChineseText(str);
+      return;
+    }
+    for (const ch of str) {
       if (/^[a-zA-Z]$/.test(ch)) {
         const lower = ch.toLowerCase();
-        if (this.#engine?.phase === 'ready') {
-          this.#startRun(lower);
-        } else if (this.#engine?.phase === 'playing') {
-          this.#engine.handleLetter(lower);
-        }
+        if (this.#engine?.phase === 'ready') this.#startRun(lower);
+        else if (this.#engine?.phase === 'playing') this.#engine.handleLetter(lower);
       } else if (ch === ' ' && this.#engine?.phase === 'playing') {
         this.#engine.triggerEmp({ fromSpace: true });
       }
     }
   }
 
-  #onMobileInput = (event) => {
-    // Shadow DOM 表单原生 input 事件阻止穿透冒泡；Gboard 组合中留给 compositionend 统一消费
+  #onProxyInput = (event) => {
     event.stopPropagation();
-    if (event.isComposing) return;
     const input = event.target;
     if (!input) return;
+    const isImeProxy = input.id === 'ime-key-input';
+    if (event.isComposing || (isImeProxy && this.#composing)) {
+      if (isImeProxy) this.#updateImePill(String(input.value || ''));
+      return;
+    }
     const raw = String(input.value || '');
     input.value = '';
-    this.#consumeMobileChars(raw);
+    this.#consumeDualInput(raw);
   };
 
-  #onMobileCompositionEnd = (event) => {
+  #onProxyChange = (event) => {
+    event.stopPropagation();
+  };
+
+  #onImeCompositionStart = (event) => {
+    event.stopPropagation();
+    this.#composing = true;
+    this.#updateImePill('');
+  };
+
+  #onImeCompositionUpdate = (event) => {
+    event.stopPropagation();
+    this.#composing = true;
+    this.#updateImePill(String(event.data || ''));
+  };
+
+  #onProxyCompositionEnd = (event) => {
     event.stopPropagation();
     const input = event.target;
     if (!input) return;
+    if (input.id === 'ime-key-input') {
+      this.#composing = false;
+      this.#updateImePill('');
+    }
     // 仅消费仍滞留在 input.value 中的文本并清空，杜绝跨浏览器 input/compositionend 双重触发
     const raw = String(input.value || '');
     input.value = '';
-    this.#consumeMobileChars(raw);
+    this.#consumeDualInput(raw);
   };
 
   #onUiTick(snap) {
@@ -487,19 +530,16 @@ export class YukilogGame2002 extends YukilogElement {
     if (wordsEl) wordsEl.textContent = String(snap.words);
     if (waveSubEl) waveSubEl.textContent = c.statWaveSub(snap.wave);
 
-    // 4 格防线护盾条
     const shieldVal = this.$('#shield-val');
     const shieldHost = this.$('#shield-slots');
     if (shieldVal) shieldVal.textContent = c.shieldVal(snap.shield, snap.maxShield);
     if (shieldHost) {
       shieldHost.classList.toggle('is-critical', snap.shield <= 1);
-      const slots = shieldHost.querySelectorAll('.shield-slot');
-      slots.forEach((slot, idx) => {
+      shieldHost.querySelectorAll('.shield-slot').forEach((slot, idx) => {
         slot.classList.toggle('is-on', idx < snap.shield);
       });
     }
 
-    // EMP 极光脉冲充能条与释放按钮
     const empFill = this.$('#emp-fill');
     const empBadge = this.$('#emp-badge');
     if (empFill) {
@@ -510,11 +550,8 @@ export class YukilogGame2002 extends YukilogElement {
       empBadge.textContent = snap.empReady ? c.empReadyBadge : c.empPctBadge(snap.empCharge);
       empBadge.setAttribute('tone', snap.empReady ? 'secondary' : 'default');
     }
-    if (snap.empReady !== this.#prevEmpReady) {
-      this.#syncEmpButton(snap.empReady);
-    }
+    if (snap.empReady !== this.#prevEmpReady) this.#syncEmpButton(snap.empReady);
 
-    // 击破词舰终端日志流（仅签名变更时局部重绘）
     this.#syncKillFeed(snap.recentKills, snap.words);
   }
 
@@ -566,7 +603,14 @@ export class YukilogGame2002 extends YukilogElement {
     const scoreText = Number(state.score || 0).toLocaleString('en-US');
     const grade = recap.grade || 'C';
     const isTopGrade = grade === 'S+' || grade === 'S';
-    const gradeNote = c.gradeNotes[grade] || c.gradeNotes.C;
+    const cells = [
+      { k: c.recapWpm, v: c.wpmUnit(recap.wpm), cls: 'is-primary' },
+      { k: c.recapAccuracy, v: `${recap.accuracy}%`, cls: '' },
+      { k: c.recapMaxCombo, v: recap.maxCombo, cls: 'is-secondary' },
+      { k: c.recapWave, v: c.waveUnit(recap.wave), cls: '' },
+      { k: c.recapWords, v: recap.words, cls: '' },
+      { k: c.recapEmp, v: recap.empUsed, cls: '' },
+    ];
 
     host.hidden = false;
     renderInto(
@@ -577,7 +621,7 @@ export class YukilogGame2002 extends YukilogElement {
             <span class="grade-emblem">${grade}</span>
             <div class="grade-meta">
               <span class="grade-k">${c.gradeLabel}</span>
-              <strong class="grade-note">${gradeNote}</strong>
+              <strong class="grade-note">${c.gradeNotes[grade] || c.gradeNotes.C}</strong>
             </div>
           </div>
 
@@ -585,40 +629,18 @@ export class YukilogGame2002 extends YukilogElement {
           <p class="gameover-desc">${c.gameOverDesc(recap.wave, recap.words, scoreText)}</p>
 
           <div class="recap-grid">
-            <div class="recap-cell is-primary">
-              <span class="recap-k">${c.recapWpm}</span>
-              <strong class="recap-v">${c.wpmUnit(recap.wpm)}</strong>
-            </div>
-            <div class="recap-cell">
-              <span class="recap-k">${c.recapAccuracy}</span>
-              <strong class="recap-v">${recap.accuracy}%</strong>
-            </div>
-            <div class="recap-cell is-secondary">
-              <span class="recap-k">${c.recapMaxCombo}</span>
-              <strong class="recap-v">${recap.maxCombo}</strong>
-            </div>
-            <div class="recap-cell">
-              <span class="recap-k">${c.recapWave}</span>
-              <strong class="recap-v">${c.waveUnit(recap.wave)}</strong>
-            </div>
-            <div class="recap-cell">
-              <span class="recap-k">${c.recapWords}</span>
-              <strong class="recap-v">${recap.words}</strong>
-            </div>
-            <div class="recap-cell">
-              <span class="recap-k">${c.recapEmp}</span>
-              <strong class="recap-v">${recap.empUsed}</strong>
-            </div>
+            ${cells.map(
+              (cell) => html`
+                <div class="recap-cell ${cell.cls}">
+                  <span class="recap-k">${cell.k}</span>
+                  <strong class="recap-v">${cell.v}</strong>
+                </div>
+              `,
+            )}
           </div>
 
           <div class="gameover-actions">
-            <yukilog-button
-              id="btn-go-submit"
-              tone="primary"
-              size="md"
-              pill
-              ${state.canSubmit ? '' : 'disabled'}
-            >
+            <yukilog-button id="btn-go-submit" tone="primary" size="md" pill ${state.canSubmit ? '' : 'disabled'}>
               <yukilog-icon name="trophy" size="14"></yukilog-icon>
               <span>${c.gameOverSubmitBtn}</span>
             </yukilog-button>
@@ -649,7 +671,7 @@ export class YukilogGame2002 extends YukilogElement {
     if (this.#shellMounted) return null;
     this.#shellMounted = true;
     const c = ARCADE_2002_COPY;
-    const dictList = [c.variants.geek, c.variants.starlight];
+    const dictList = [c.variants.geek, c.variants.starlight, c.variants.poetry, c.variants.cyber];
 
     return html`
       <div class="stage-split arcade-dark-scope">
@@ -657,29 +679,21 @@ export class YukilogGame2002 extends YukilogElement {
           <div class="arena-canvas-wrap" id="arena-canvas-wrap">
             <canvas class="arena-canvas" id="arena-canvas"></canvas>
 
-            <input
-              class="mobile-key-input"
-              id="mobile-key-input"
-              type="text"
-              inputmode="text"
-              autocomplete="off"
-              autocapitalize="off"
-              autocorrect="off"
-              spellcheck="false"
-              aria-label="${c.mobileInputAria}"
-            >
+            <input class="ime-key-input" id="ime-key-input" type="text" inputmode="text"
+              autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
+              tabindex="-1" aria-label="${c.imeInputAria}">
+            <input class="mobile-key-input" id="mobile-key-input" type="text" inputmode="text"
+              autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
+              tabindex="-1" aria-label="${c.mobileInputAria}">
 
             <div class="arena-bottom-hud">
-              <p class="arena-hint">${c.arenaHint}</p>
-              <yukilog-button
-                class="mobile-kbd-trigger"
-                id="btn-mobile-kbd"
-                size="xs"
-                tone="secondary"
-                pill
-                data-tip="${c.mobileKeyTip}"
-                data-tip-pos="top"
-              >
+              <button type="button" class="ime-pill" id="ime-pill" hidden>
+                <span class="ime-dot" aria-hidden="true"></span>
+                <span class="ime-status" id="ime-status">${c.imePillReady}</span>
+              </button>
+              <p class="arena-hint" id="arena-hint">${c.arenaHint}</p>
+              <yukilog-button class="mobile-kbd-trigger" id="btn-mobile-kbd" size="xs" tone="secondary" pill
+                data-tip="${c.mobileKeyTip}" data-tip-pos="top">
                 <yukilog-icon name="gamepad" size="13"></yukilog-icon>
                 <span>${c.mobileKeyBtn}</span>
               </yukilog-button>
@@ -699,14 +713,13 @@ export class YukilogGame2002 extends YukilogElement {
                     ${dictList.map((item) => {
                       const selected = item.value === this.#variant;
                       return html`
-                        <button
-                          type="button"
-                          class="dict-card is-${item.value} ${selected ? 'is-selected' : ''}"
-                          data-dict="${item.value}"
-                          aria-pressed="${selected ? 'true' : 'false'}"
-                        >
+                        <button type="button" class="dict-card is-${item.value} ${selected ? 'is-selected' : ''}"
+                          data-dict="${item.value}" aria-pressed="${selected ? 'true' : 'false'}">
                           <div class="dict-card-top">
-                            <strong class="dict-name">${item.label}</strong>
+                            <div class="dict-title-group">
+                              <strong class="dict-name">${item.label}</strong>
+                              <span class="dict-tag">${item.badge}</span>
+                            </div>
                             <span class="dict-check" aria-hidden="true">
                               <yukilog-icon name="check" size="12"></yukilog-icon>
                             </span>
@@ -757,16 +770,8 @@ export class YukilogGame2002 extends YukilogElement {
         <aside class="telemetry-rail" aria-label="${c.railAria}">
           <div class="rail-top-bar">
             <yukilog-segmented id="seg-variant" tone="ink" value="${this.#variant}"></yukilog-segmented>
-            <yukilog-button
-              id="btn-audio"
-              size="sm"
-              tone="ghost"
-              icon
-              pill
-              data-tip="${c.audioOnTip}"
-              data-tip-pos="bottom"
-              aria-label="${c.audioOnTip}"
-            >
+            <yukilog-button id="btn-audio" size="sm" tone="ghost" icon pill
+              data-tip="${c.audioOnTip}" data-tip-pos="bottom" aria-label="${c.audioOnTip}">
               <yukilog-icon name="music" size="15"></yukilog-icon>
             </yukilog-button>
           </div>
@@ -781,9 +786,7 @@ export class YukilogGame2002 extends YukilogElement {
             </div>
             <div class="tele-card">
               <span class="tele-label">${c.statAccuracy}</span>
-              <div class="tele-num-row">
-                <span class="tele-num" id="tele-acc">100%</span>
-              </div>
+              <div class="tele-num-row"><span class="tele-num" id="tele-acc">100%</span></div>
             </div>
             <div class="tele-card is-combo">
               <span class="tele-label">${c.statCombo}</span>
@@ -808,10 +811,8 @@ export class YukilogGame2002 extends YukilogElement {
                 <span class="vital-val" id="shield-val">${c.shieldVal(4, 4)}</span>
               </div>
               <div class="shield-slots" id="shield-slots" aria-hidden="true">
-                <span class="shield-slot is-on"></span>
-                <span class="shield-slot is-on"></span>
-                <span class="shield-slot is-on"></span>
-                <span class="shield-slot is-on"></span>
+                <span class="shield-slot is-on"></span><span class="shield-slot is-on"></span>
+                <span class="shield-slot is-on"></span><span class="shield-slot is-on"></span>
               </div>
             </div>
 
@@ -820,20 +821,10 @@ export class YukilogGame2002 extends YukilogElement {
                 <span class="vital-label">${c.empHeading}</span>
                 <yukilog-badge id="emp-badge" size="xs" tone="default">0%</yukilog-badge>
               </div>
-              <div class="emp-track">
-                <div class="emp-fill" id="emp-fill"></div>
-              </div>
+              <div class="emp-track"><div class="emp-fill" id="emp-fill"></div></div>
               <div class="emp-action-wrap">
-                <yukilog-button
-                  id="btn-emp"
-                  size="sm"
-                  tone="secondary"
-                  pill
-                  full
-                  disabled
-                  data-tip="${c.empTip}"
-                  data-tip-pos="top"
-                >
+                <yukilog-button id="btn-emp" size="sm" tone="secondary" pill full disabled
+                  data-tip="${c.empTip}" data-tip-pos="top">
                   <yukilog-icon name="activity" size="13"></yukilog-icon>
                   <span class="emp-btn-label">${c.empChargingBtn}</span>
                 </yukilog-button>
@@ -844,19 +835,13 @@ export class YukilogGame2002 extends YukilogElement {
           <section class="rail-feed-sec">
             <div class="rail-sec-head">
               <span class="rail-sec-title">${c.feedHeading}</span>
-              <yukilog-badge id="feed-count-badge" size="xs" tone="default">
-                ${c.feedCount(0)}
-              </yukilog-badge>
+              <yukilog-badge id="feed-count-badge" size="xs" tone="default">${c.feedCount(0)}</yukilog-badge>
             </div>
-            <div class="kill-feed" id="kill-feed">
-              <p class="feed-empty">${c.feedEmpty}</p>
-            </div>
+            <div class="kill-feed" id="kill-feed"><p class="feed-empty">${c.feedEmpty}</p></div>
           </section>
 
           <section class="rail-keys">
-            <div class="rail-sec-head">
-              <span class="rail-sec-title">${c.controlsHeading}</span>
-            </div>
+            <div class="rail-sec-head"><span class="rail-sec-title">${c.controlsHeading}</span></div>
             <div class="keys-grid">
               ${c.controlsList.map(
                 (item) => html`
@@ -882,62 +867,50 @@ export class YukilogGame2002 extends YukilogElement {
     if (seg) {
       seg.options = c.variantOptions;
       seg.value = this.#variant;
-      seg.addEventListener(
-        'change',
-        (event) => {
-          const next = event.detail?.value;
-          if (next) {
-            this.#selectVariant(next, { fromRail: true });
-          }
-        },
-        opts,
-      );
+      seg.addEventListener('change', (e) => {
+        if (e.detail?.value) this.#selectVariant(e.detail.value, { fromRail: true });
+      }, opts);
     }
 
     for (const card of this.$$('[data-dict]')) {
-      card.addEventListener(
-        'click',
-        () => {
-          this.#selectVariant(card.dataset.dict, { fromRail: false });
-        },
-        opts,
-      );
+      card.addEventListener('click', () => this.#selectVariant(card.dataset.dict), opts);
     }
 
     this.$('#btn-start-run')?.addEventListener('click', () => this.#startRun(), opts);
-
     this.$('#btn-audio')?.addEventListener('click', () => this.#toggleMute(), opts);
+    this.$('#btn-emp')?.addEventListener('click', () => {
+      this.#engine?.triggerEmp({ fromSpace: false });
+      this.#restoreFocusAfterButton();
+    }, opts);
 
-    this.$('#btn-emp')?.addEventListener(
-      'click',
-      () => {
-        this.#blurDeepActive();
-        this.#engine?.triggerEmp({ fromSpace: false });
-      },
-      opts,
-    );
-
+    const bindProxy = (input, isImeProxy) => {
+      if (!input) return;
+      input.addEventListener('input', this.#onProxyInput, opts);
+      input.addEventListener('change', this.#onProxyChange, opts);
+      input.addEventListener('compositionend', this.#onProxyCompositionEnd, opts);
+      if (!isImeProxy) return;
+      input.addEventListener('compositionstart', this.#onImeCompositionStart, opts);
+      input.addEventListener('compositionupdate', this.#onImeCompositionUpdate, opts);
+      input.addEventListener('blur', () => {
+        this.#composing = false;
+        this.#updateImePill('');
+      }, opts);
+    };
+    bindProxy(this.$('#ime-key-input'), true);
     const mobileInput = this.$('#mobile-key-input');
-    mobileInput?.addEventListener('input', this.#onMobileInput, opts);
-    mobileInput?.addEventListener('compositionend', this.#onMobileCompositionEnd, opts);
+    bindProxy(mobileInput, false);
 
-    this.$('#btn-mobile-kbd')?.addEventListener(
-      'click',
-      () => {
-        if (this.#paused) return;
-        this.#audio.unlock();
-        if (this.#engine?.phase === 'ready') {
-          this.#startRun();
-        }
-        mobileInput?.focus({ preventScroll: true });
-      },
-      opts,
-    );
+    this.$('#ime-pill')?.addEventListener('click', () => this.#focusImeInput({ allowTouch: true }), opts);
+    this.$('#btn-mobile-kbd')?.addEventListener('click', () => {
+      if (this.#paused) return;
+      this.#audio.unlock();
+      if (this.#engine?.phase === 'ready') this.#startRun();
+      mobileInput?.focus({ preventScroll: true });
+    }, opts);
 
     this.#audio.setMuted(getGameMuted('2002'));
     this.#syncAudioButton();
-    const initialVariant = normalizeVariant2002(getLastVariant('2002', 'geek'));
-    this.#variant = initialVariant;
+    this.#variant = normalizeVariant2002(getLastVariant('2002', 'geek'));
     this.#syncVariantControls();
 
     const canvas = this.$('#arena-canvas');
@@ -955,6 +928,8 @@ export class YukilogGame2002 extends YukilogElement {
           onGameOver: (state, recap) => {
             clearGameSaveSlot('2002', this.#variant);
             this.#resumeSlot = null;
+            this.#blurOwnInputs();
+            this.#syncInputModeUi();
             this.#renderGameOver(state, recap);
             this.emit('arcade-gameover', state);
           },
@@ -963,14 +938,13 @@ export class YukilogGame2002 extends YukilogElement {
       this.#engine.setVariant(this.#variant);
       this.#engine.setExternalPaused(this.#paused);
 
-      // 点击画布自动清空工具栏按钮残留焦点，避免误触发
-      canvas.addEventListener(
-        'pointerdown',
-        () => {
+      canvas.addEventListener('pointerdown', () => {
+        if (isChineseVariant2002(this.#variant) && !this.#paused && this.#engine?.phase === 'playing') {
+          requestAnimationFrame(() => this.#focusImeInput());
+        } else {
           this.#blurDeepActive();
-        },
-        opts,
-      );
+        }
+      }, opts);
     }
 
     const saved = getGameSaveSlot('2002', this.#variant);
@@ -978,7 +952,9 @@ export class YukilogGame2002 extends YukilogElement {
       this.importSave(saved);
     } else {
       this.#syncReadyOverlayCopy();
+      this.#syncInputModeUi();
     }
+    this.#focusImeInput();
 
     if (wrap && typeof ResizeObserver === 'function') {
       this.#resizeObserver = new ResizeObserver(() => this.#syncCanvasSize());

@@ -1418,7 +1418,8 @@ export const ADMIN_COPY = Object.freeze({
     durationSec: (s) => `${s}s`,
     meta2048: (tile, moves) => `最大 ${tile} · ${moves} 步`,
     meta2099: (wave, kills, weapon) => `第 ${wave} 波 · ${kills} 击杀${weapon ? ` · ${weapon}` : ''}`,
-    meta1999: (lv, killed, cleared) => `Lv.${lv} · 清理 ${killed} 怪${cleared ? ' · 通关' : ''}`,
+    meta1999: (floor, kills, cleared) => `第 ${floor} 层 · 击败 ${kills} 敌${cleared ? ' · 登顶' : ''}`,
+    meta1999Legacy: (lv, killed, cleared) => `Lv.${lv} · 清理 ${killed} 怪${cleared ? ' · 通关' : ''}`,
     meta2002: (wpm, acc, wave) => `${wpm} WPM · ${acc}% · 第 ${wave} 波`,
     meta2067: (maxDist, six, seven) => `最远 ${maxDist} 格 · 6×${six} / 7×${seven}`,
     weapons2099: Object.freeze({

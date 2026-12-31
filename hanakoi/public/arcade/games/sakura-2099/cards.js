@@ -77,6 +77,9 @@ export const SYNERGIES_2099 = Object.freeze({
 
 const CARD_BY_ID = new Map([...UNIVERSAL_CARDS, ...EXCLUSIVE_CARDS].map((card) => [card.id, card]));
 const RELIC_BY_ID = new Map(BOSS_RELICS.map((relic) => [relic.id, relic]));
+const CORE_OFFENSE_CARD_IDS = Object.freeze(
+  new Set(['u_dmg', 'u_rate', 'u_crit', 'u_multi', 'u_exec', 'u_boss_slayer', 'u_crit_surge']),
+);
 
 export function findCard2099(id) {
   return CARD_BY_ID.get(id) || null;
@@ -129,6 +132,20 @@ export function rollWaveDraft(weaponId, cardCounts, wave, excludeIds = new Set()
     if (pick) {
       chosen.push(pick);
       pickedIds.add(pick.id);
+    }
+  }
+
+  // 保底第 2 槽优先供给核心输出/流派联动卡，避免非酋连续三选纯防御卡导致中盘卡死
+  if (chosen.length < 3) {
+    const coreRemaining = combined.filter(
+      (c) => !pickedIds.has(c.id) && (c.scope === 'exclusive' || CORE_OFFENSE_CARD_IDS.has(c.id)),
+    );
+    if (coreRemaining.length) {
+      const pick = weightedPick(coreRemaining.map((card) => ({ card, weight: weightOf(card) })));
+      if (pick) {
+        chosen.push(pick);
+        pickedIds.add(pick.id);
+      }
     }
   }
 
@@ -201,38 +218,38 @@ export function computeBuildStats(weaponId, cardCounts, ownedRelics) {
   const synergies = computeSynergies(weaponId, cardCounts, ownedRelics);
   const hasSynergy = (id) => synergies.some((s) => s.id === id);
 
-  // 全局伤害乘区（绝不被 u_multi 扣减，确保所有副武装遗物与特效公平缩放！）
-  const globalDmgMult = (1 + count('u_dmg') * 0.24) * (1 + awakenLv * 0.35);
+  // 全局伤害乘区（收敛叠层膨胀，消除神装 500× vs 非酋 6× 剪刀差，并保持副武装公平缩放）
+  const globalDmgMult = (1 + count('u_dmg') * 0.18) * (1 + awakenLv * 0.22);
 
-  // 主武器独立修饰：仅在主炮自身生效（消除火球/齐射对副武装的跨系统污染）
+  // 主武器独立修饰：仅在主炮自身生效（多重发射按 0.84^n 折算，确保 1.68×/2.12×/2.37× 合理强卡而非 3× 数值崩坏）
   const multiLv = count('u_multi');
-  const mainMultiFactor = multiLv > 0 ? Math.pow(0.9, multiLv) : 1;
-  const fireMeteorDmgMult = weapon.id === 'fireball' ? 1 + count('fire_meteor') * 0.32 : 1;
-  const bladeGiantDmgMult = weapon.id === 'blade' ? 1 + count('blade_giant') * 0.3 : 1;
+  const mainMultiFactor = multiLv > 0 ? Math.pow(0.84, multiLv) : 1;
+  const fireMeteorDmgMult = weapon.id === 'fireball' ? 1 + count('fire_meteor') * 0.2 : 1;
+  const bladeGiantDmgMult = weapon.id === 'blade' ? 1 + count('blade_giant') * 0.2 : 1;
 
   const mainDamage = Math.max(
     1,
     Math.round(weapon.base.damage * globalDmgMult * mainMultiFactor * fireMeteorDmgMult * bladeGiantDmgMult),
   );
 
-  // 归一化跨流派副武装/遗物/星震基准伤害（彻底消除激光拿遗物刮痧、火球拿遗物变神仙的 8× 剪刀差）
-  const relicPowerBase = Math.round(28 * globalDmgMult);
+  // 归一化跨流派副武装/遗物/星震基准伤害（锚定 30 × 全局增伤，保证 6 把武器拿遗物收益一致）
+  const relicPowerBase = Math.round(30 * globalDmgMult);
 
-  const rateMult = (1 + count('u_rate') * 0.2) * (1 + awakenLv * 0.22);
+  const rateMult = (1 + count('u_rate') * 0.15) * (1 + awakenLv * 0.15);
   const critChance = Math.min(
-    0.85,
-    weapon.base.critChance + count('u_crit') * 0.11 + count('u_crit_surge') * 0.08 + awakenLv * 0.07,
+    0.78,
+    weapon.base.critChance + count('u_crit') * 0.09 + count('u_crit_surge') * 0.08 + awakenLv * 0.05,
   );
   const critMult =
     weapon.base.critMult +
-    count('u_crit') * 0.35 +
+    count('u_crit') * 0.25 +
     relicLv('cryo_field') * 0.28;
 
   const maxShield = 100 + count('u_shield') * 35;
   const slowFactor = Math.min(0.56, count('u_frost') * 0.18);
   const cryoSlow = relicLv('cryo_field') > 0 ? Math.min(0.55, 0.35 + (relicLv('cryo_field') - 1) * 0.08) : 0;
-  const executeBonus = count('u_exec') * 0.35;
-  const bossBonus = count('u_boss_slayer') * 0.4;
+  const executeBonus = count('u_exec') * 0.24;
+  const bossBonus = count('u_boss_slayer') * 0.26;
   const overdriveChargeMult = 1 + count('u_overdrive') * 0.32 + relicLv('perpetual_core') * 0.45;
   const overdriveDuration = 6.0 + count('u_overdrive') * 1.2 + relicLv('perpetual_core') * 3.0;
   const critChargeBonus = count('u_crit_surge') * 1.5;
@@ -244,7 +261,7 @@ export function computeBuildStats(weaponId, cardCounts, ownedRelics) {
     multiLv +
     (weapon.id === 'bow' ? count('bow_fan') : 0) +
     (weapon.id === 'laser' ? count('laser_beam') : 0) +
-    (weapon.id === 'blade' ? Math.min(2, awakenLv) : 0);
+    (weapon.id === 'blade' ? Math.min(1, awakenLv) : 0);
 
   return {
     weaponId: weapon.id,
@@ -280,20 +297,20 @@ export function computeBuildStats(weaponId, cardCounts, ownedRelics) {
 
     // 激光
     prismForks: (weapon.base.prismForks || 0) + count('laser_prism') * 2 + awakenLv,
-    maxHeat: Number(((weapon.base.maxHeat || 2.4) + count('laser_heat') * 0.7 + awakenLv * 0.5).toFixed(2)),
+    maxHeat: Number(((weapon.base.maxHeat || 2.2) + count('laser_heat') * 0.7 + awakenLv * 0.5).toFixed(2)),
     laserDetonateLv: count('laser_detonate'),
 
     // 冲击波（控场有度，配合击退递减与霸体彻底杜绝无脑挂机锁屏）
-    knockback: Math.round((weapon.base.knockback || 44) * (1 + count('wave_domino') * 0.22) * (1 + awakenLv * 0.12)),
+    knockback: Math.round((weapon.base.knockback || 48) * (1 + count('wave_domino') * 0.22) * (1 + awakenLv * 0.12)),
     dominoMult: 1 + count('wave_domino') * 0.85,
-    waveWidth: Math.min(140, (weapon.base.waveWidth || 68) + count('wave_wide') * 16 + awakenLv * 16),
-    waveRange: Math.round((weapon.base.waveRange || 500) + count('wave_wide') * 40 + awakenLv * 40),
+    waveWidth: Math.min(140, (weapon.base.waveWidth || 74) + count('wave_wide') * 16 + awakenLv * 16),
+    waveRange: Math.round((weapon.base.waveRange || 520) + count('wave_wide') * 40 + awakenLv * 40),
     waveAftershockLv: count('wave_aftershock') + (awakened ? 1 : 0),
     waveVortexLv: count('wave_vortex'),
 
     // 火球
-    blastRadius: Math.round((weapon.base.blastRadius || 74) * (1 + count('fire_meteor') * 0.32) * (1 + awakenLv * 0.16)),
-    burnDps: Math.round((weapon.base.burnDps || 16) * (1 + count('fire_scorch') * 0.45) * globalDmgMult * fireMeteorDmgMult),
+    blastRadius: Math.round((weapon.base.blastRadius || 76) * (1 + count('fire_meteor') * 0.32) * (1 + awakenLv * 0.16)),
+    burnDps: Math.round((weapon.base.burnDps || 18) * (1 + count('fire_scorch') * 0.45) * globalDmgMult * fireMeteorDmgMult),
     scorchRadius: Math.round(62 * (1 + count('fire_scorch') * 0.32)),
     scorchDuration: 3.2 + count('fire_scorch') * 2.0 + awakenLv * 1.2,
     clusterCount: count('fire_cluster') * 3 + awakenLv * 2,
@@ -304,17 +321,17 @@ export function computeBuildStats(weaponId, cardCounts, ownedRelics) {
     arcChainDecay: Math.min(0.96, 0.84 + count('arc_chain') * 0.025 + awakenLv * 0.03),
     arcReboundLv: count('arc_rebound') + (awakened ? 1 : 0),
     arcCloudLv: count('arc_cloud'),
-    shockAmp: Number(((weapon.base.shockAmp || 0.22) + count('arc_shock') * 0.22 + awakenLv * 0.1).toFixed(2)),
+    shockAmp: Number(((weapon.base.shockAmp || 0.2) + count('arc_shock') * 0.22 + awakenLv * 0.1).toFixed(2)),
     arcShockBurstLv: count('arc_shock'),
 
     // 星刃
     bladeCount: baseProjectiles,
-    dwellTime: Number(((weapon.base.dwellTime || 0.35) + count('blade_hover') * 0.7 + awakenLv * 0.3).toFixed(2)),
+    dwellTime: Number(((weapon.base.dwellTime || 0.4) + count('blade_hover') * 0.7 + awakenLv * 0.18).toFixed(2)),
     orbitBladeCount: count('blade_orbit') * 2 + relicLv('sub_blade') * 3,
     bladeSplitLv: count('blade_split') + (awakened ? 1 : 0),
     bladeRadius: Math.round(20 * (1 + count('blade_giant') * 0.28) * (1 + awakenLv * 0.15)),
     patrolBladeRadius: Math.round(16 * (1 + count('blade_giant') * 0.28)),
-    patrolBladeDmg: Math.round(relicPowerBase * (1 + count('blade_giant') * 0.3) * (1 + Math.max(0, relicLv('sub_blade') - 1) * 0.3)),
+    patrolBladeDmg: Math.round(relicPowerBase * (1 + count('blade_giant') * 0.2) * (1 + Math.max(0, relicLv('sub_blade') - 1) * 0.3)),
     bladeGiantLv: count('blade_giant'),
 
     // 跨流派遗物等级

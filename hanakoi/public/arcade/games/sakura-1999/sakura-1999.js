@@ -1,75 +1,64 @@
 /**
- * 《夜樱 1999》星图魔物扫雷（Mamono Sweeper）游戏插件：<yukilog-game-1999>
- * - 双规格星盘：标准星图 16×16（35 只星灵）与深渊星域 20×16（52 只星灵）；
- * - 首击 3×3 零星灵安全区 + 洪泛展开；
- * - 丝滑动态「剩余星灵等级之和」+ 收服自动递减跳变 + 安全洞察呼吸光晕 + 智能快捷连开（Chord）；
- * - 右键循环星印 / 悬停 1–5 速标 / 0 清除 / 右栏星印画笔与可点击五阶星灵图鉴；
- * - 接入游戏厅统一存档契约（`exportSave` / `importSave` / 双图独立自动续玩），不拦截 Escape 键。
+ * 《夜樱 1999 · 星夜尖塔》十层肉鸽构筑卡牌游戏插件：<yukilog-game-1999>
+ * - 双模式独立进度存档（标准十层 / 深渊进阶），接入游戏厅统一存档契约；
+ * - 清晰十层爬塔节点条、敌方意图预演、动态伤害/格挡预览、10 件遗物、篝火回血/锻牌；
+ * - 快捷键 1–9 出牌、E/空格 结束回合、M 静音；绝不拦截 Escape 键。
  */
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../../../../shared/core/element.js';
 import { html, renderInto } from '../../../../shared/core/html.js';
 import { ARCADE_1999_COPY } from '../../copy/arcade-1999.js';
 import {
-  clearGameSaveSlot,
-  getGameMuted,
-  getGameSaveSlot,
-  getLastVariant,
-  setGameMuted,
-  setGameSaveSlot,
-  setLastVariant,
-  validateGameSlot,
+  clearGameSaveSlot, getGameMuted, getGameSaveSlot, getLastVariant,
+  setGameMuted, setGameSaveSlot, setLastVariant, validateGameSlot,
 } from '../../saves.js';
 import { SynthAudio1999 } from './audio.js';
-import { renderAstrolabeBadgeSvg, renderShieldHeartSvg, renderSpiritSvg } from './sprites.js';
+import {
+  FLOORS_1999, MAX_FLOOR_1999, findCard1999, findRelic1999, formatCardDesc, getCardSpec,
+} from './cards.js';
+import { SpireEngine1999 } from './engine.js';
+import { renderCampfireSvg, renderCardIconSvg, renderEnemySvg, renderRelicSvg } from './sprites.js';
 
 const arcadeDarkSheet = await loadStyleSheet(new URL('../../../../shared/tokens/game.css', import.meta.url));
 const sheet = await loadStyleSheet(new URL('./sakura-1999.css', import.meta.url));
 
-const MAX_HP = 5;
-const MAX_LEVEL = 5;
-const EXP_BY_LEVEL = Object.freeze([0, 1, 2, 4, 8, 16]);
+const formatNum = (v) => Number(v || 0).toLocaleString('en-US');
+const getModeMeta = (v) => ARCADE_1999_COPY.modes.find((m) => m.value === v) || ARCADE_1999_COPY.modes[0];
 
-const MODE_CONFIGS = Object.freeze({
-  classic: Object.freeze({
-    variant: 'classic',
-    cols: 16,
-    rows: 16,
-    counts: Object.freeze([0, 10, 9, 7, 5, 4]),
-    thresholds: Object.freeze([0, 7, 22, 46, 82]),
-    clearBonus: 8000,
-    speedCap: 3000,
-  }),
-  expert: Object.freeze({
-    variant: 'expert',
-    cols: 20,
-    rows: 16,
-    counts: Object.freeze([0, 14, 12, 10, 9, 7]),
-    thresholds: Object.freeze([0, 10, 30, 64, 120]),
-    clearBonus: 12000,
-    speedCap: 4000,
-  }),
-});
-
-function formatNum(value) {
-  return Number(value || 0).toLocaleString('en-US');
+function renderStatuses(entity, isPlayer = false) {
+  const s = ARCADE_1999_COPY.statuses;
+  const items = [];
+  if (entity.strength > 0) items.push({ cls: 'is-str', label: `${s.strength.name} +${entity.strength}`, tip: s.strength.tip(entity.strength) });
+  if (entity.thorns > 0) items.push({ cls: 'is-thorns', label: `${s.thorns.name} ${entity.thorns}`, tip: s.thorns.tip(entity.thorns) });
+  if (isPlayer && entity.echoNext > 0) items.push({ cls: 'is-echo', label: `${s.echo.name} ×${entity.echoNext}`, tip: s.echo.tip() });
+  if (entity.vulnerable > 0) items.push({ cls: 'is-vuln', label: `${s.vulnerable.name} ${entity.vulnerable}`, tip: s.vulnerable.tip(entity.vulnerable) });
+  if (entity.weak > 0) items.push({ cls: 'is-weak', label: `${s.weak.name} ${entity.weak}`, tip: s.weak.tip(entity.weak) });
+  if (!isPlayer && entity.burn > 0) items.push({ cls: 'is-burn', label: `${s.burn.name} ${entity.burn}`, tip: s.burn.tip(entity.burn) });
+  return html`<div class="status-row">${items.map((st) => html`<span class="status-chip ${st.cls}" data-tip="${st.tip}">${st.label}</span>`)}</div>`;
 }
 
-function numTierClass(sum) {
-  if (sum <= 2) return 'tier-1';
-  if (sum <= 5) return 'tier-2';
-  if (sum <= 9) return 'tier-3';
-  return 'tier-4';
-}
-
-function getModeMeta(variant) {
-  return ARCADE_1999_COPY.modes.find((m) => m.value === variant) || ARCADE_1999_COPY.modes[0];
-}
-
-function totalSpiritsOf(cfg) {
-  let total = 0;
-  for (let lv = 1; lv <= MAX_LEVEL; lv += 1) total += cfg.counts[lv];
-  return total;
+function renderCardButton(cardInst, { playable = true, staticView = false, kbd = '', dataAttr = '', preview = null } = {}) {
+  const def = findCard1999(cardInst.id);
+  if (!def) return html``;
+  const spec = getCardSpec(def, cardInst.upgraded);
+  const c = ARCADE_1999_COPY;
+  const desc = formatCardDesc(def, cardInst.upgraded, preview);
+  const descMod = preview?.mod === 'up' ? 'is-boosted' : preview?.mod === 'down' ? 'is-weakened' : '';
+  return html`
+    <button type="button" class="card-item type-${def.type} rarity-${def.rarity} ${cardInst.upgraded ? 'is-upgraded' : ''} ${!playable ? 'is-unplayable' : ''} ${staticView ? 'is-static' : ''}" ${dataAttr ? html`data-card-action="${dataAttr}"` : ''} ${!playable && !staticView ? 'aria-disabled="true"' : ''}>
+      <div class="card-top">
+        <span class="card-cost ${spec.cost === 0 ? 'is-zero' : ''}">${spec.cost}</span>
+        ${kbd ? html`<span class="card-kbd">${kbd}</span>` : ''}
+      </div>
+      <div class="card-art">${renderCardIconSvg(def.icon, { size: 28 })}</div>
+      <div class="card-name">${def.name}${cardInst.upgraded ? '+' : ''}</div>
+      <div class="card-tags">
+        <span>${c.cardTypes[def.type]}</span><span>·</span><span>${c.archetypes[def.archetype]}</span>
+        ${def.exhaust ? html`<span>· ${c.exhaustTag}</span>` : ''}
+      </div>
+      <p class="card-desc ${descMod}">${desc}</p>
+    </button>
+  `;
 }
 
 export class YukilogGame1999 extends YukilogElement {
@@ -80,47 +69,21 @@ export class YukilogGame1999 extends YukilogElement {
   #listenersBound = false;
   #paused = false;
   #audio = new SynthAudio1999();
-  #resizeObserver = null;
-
-  #variant = 'classic';
-  #cfg = MODE_CONFIGS.classic;
-  #totalSpirits = totalSpiritsOf(MODE_CONFIGS.classic);
-  #phase = 'ready'; // 'ready' | 'playing' | 'victory' | 'gameover'
-
-  #cells = [];
-  #cellEls = [];
-  #cellSigs = [];
-
-  #level = 1;
-  #exp = 0;
-  #hp = MAX_HP;
-  #score = 0;
-  #streak = 0;
-  #defeated = 0;
-  #mistakes = 0;
-  #cleared = false;
-  #clearBonusAwarded = 0;
-  #remainByLv = [0, 10, 9, 7, 5, 4];
-
-  #brush = 0; // 0 = explore, 1..5 = mark Lv.1..5
-  #hoveredIdx = -1;
-  #inspectingBoard = false;
+  #engine = new SpireEngine1999();
 
   #accumulatedMs = 0;
   #runActiveSince = 0;
-
+  #enemyTurnBusy = false;
+  #campfireSmithMode = false;
+  #pileModalKind = '';
+  #poses = { lya: 'idle', cat: 'idle' };
+  #timers = new Set();
   #bannerTimer = 0;
-  #shakeTimer = 0;
-  #peekTimer = 0;
-  #peekIndices = [];
-
-  #renderedGridSig = '';
-  #renderedHp = -1;
 
   set paused(val) {
     const next = Boolean(val);
     if (next === this.#paused) return;
-    if (this.#phase === 'playing') {
+    if (this.#isRunActive()) {
       if (next && this.#runActiveSince > 0) {
         this.#accumulatedMs += Math.max(0, performance.now() - this.#runActiveSince);
         this.#runActiveSince = 0;
@@ -136,36 +99,17 @@ export class YukilogGame1999 extends YukilogElement {
   }
 
   attributeChangedCallback(name, _old, next) {
-    if (name === 'fullscreen' && this.isConnected) {
-      requestAnimationFrame(() => this.#syncBoardGeometry());
-    } else if (name === 'paused') {
-      this.paused = next !== null;
-    }
+    if (name === 'paused') this.paused = next !== null;
   }
 
-  onDisconnect() {
-    this.#persistSave();
-    clearTimeout(this.#bannerTimer);
-    clearTimeout(this.#shakeTimer);
-    clearTimeout(this.#peekTimer);
-    this.#bannerTimer = 0;
-    this.#shakeTimer = 0;
-    this.#peekTimer = 0;
-    this.#resizeObserver?.disconnect();
-    this.#resizeObserver = null;
-    this.#listenersBound = false;
-    this.#shellMounted = false;
-    this.#renderedGridSig = '';
-    this.#renderedHp = -1;
-    this.#audio.destroy();
+  #isRunActive() {
+    const p = this.#engine.phase;
+    return p === 'combat' || p === 'reward' || p === 'campfire';
   }
 
   #getDurationMs() {
-    if (this.#phase === 'ready') return 0;
     let total = this.#accumulatedMs;
-    if (this.#phase === 'playing' && this.#runActiveSince > 0) {
-      total += Math.max(0, performance.now() - this.#runActiveSince);
-    }
+    if (this.#isRunActive() && this.#runActiveSince > 0) total += Math.max(0, performance.now() - this.#runActiveSince);
     return Math.max(0, Math.round(total));
   }
 
@@ -176,795 +120,310 @@ export class YukilogGame1999 extends YukilogElement {
     }
   }
 
+  #later(fn, ms) {
+    const id = setTimeout(() => {
+      this.#timers.delete(id);
+      if (this.isConnected) fn();
+    }, ms);
+    this.#timers.add(id);
+    return id;
+  }
+
+  #clearTimers() {
+    for (const id of this.#timers) clearTimeout(id);
+    this.#timers.clear();
+    clearTimeout(this.#bannerTimer);
+    this.#bannerTimer = 0;
+  }
+
+  onDisconnect() {
+    this.#persistSave();
+    this.#clearTimers();
+    this.#listenersBound = false;
+    this.#shellMounted = false;
+    this.#audio.destroy();
+  }
+
+  /* ===== 游戏厅标准插件接口 ===== */
+
   getState() {
     const c = ARCADE_1999_COPY;
-    const modeMeta = getModeMeta(this.#variant);
-    const remainTotal = Math.max(0, this.#totalSpirits - this.#defeated);
+    const e = this.#engine;
+    const lowHp = e.hp > 0 && e.hp <= Math.ceil(e.maxHp * 0.3);
     return {
-      score: this.#score,
-      canSubmit: this.#score > 0,
+      score: e.score,
+      canSubmit: e.score > 0,
       canUndo: false,
-      variant: this.#variant,
-      variantLabel: modeMeta.variantLabel,
+      variant: e.variant,
+      variantLabel: getModeMeta(e.variant).variantLabel,
       durationMs: this.#getDurationMs(),
       meta: {
-        level: this.#level,
-        defeated: this.#defeated,
-        cleared: this.#cleared,
-        hpLeft: this.#hp,
-        mistakes: this.#mistakes,
+        floor: e.floor,
+        kills: e.kills,
+        cleared: e.cleared,
+        hpLeft: e.hp,
+        deckSize: e.deck.length,
+        relics: e.relics.length,
+        turns: e.turns,
       },
       metrics: [
-        { key: 'score', label: c.scoreLabel, value: formatNum(this.#score), tone: 'primary' },
-        { key: 'level', label: c.levelLabel, value: c.levelUnit(this.#level), tone: 'secondary' },
-        { key: 'remain', label: c.remainLabel, value: c.remainUnit(remainTotal), tone: 'default' },
+        { key: 'score', label: c.scoreLabel, value: formatNum(e.score), tone: 'primary' },
+        { key: 'floor', label: c.floorLabel, value: c.floorUnit(e.floor, MAX_FLOOR_1999), tone: 'secondary' },
+        { key: 'hp', label: c.hpLabel, value: c.hpUnit(e.hp, e.maxHp), tone: lowHp ? 'danger' : 'default' },
       ],
     };
   }
 
-  /** 公共插件接口：导出当前进行中星盘存档。 */
   exportSave() {
-    if (this.#phase !== 'playing') return null;
-    const total = this.#cells.length;
-    if (total !== this.#cfg.cols * this.#cfg.rows) return null;
-    const spirits = new Array(total);
-    const states = new Array(total);
-    const marks = new Array(total);
-    for (let i = 0; i < total; i += 1) {
-      const cell = this.#cells[i];
-      spirits[i] = String(cell.spiritLv || 0);
-      states[i] = cell.captured ? '2' : cell.exposed ? '3' : cell.revealed ? '1' : '0';
-      marks[i] = String(cell.mark || 0);
-    }
-    return {
-      variant: this.#variant,
-      level: this.#level,
-      exp: this.#exp,
-      hp: this.#hp,
-      score: this.#score,
-      streak: this.#streak,
-      defeated: this.#defeated,
-      mistakes: this.#mistakes,
-      brush: this.#brush,
-      durationMs: this.#getDurationMs(),
-      spirits: spirits.join(''),
-      states: states.join(''),
-      marks: marks.join(''),
-    };
+    return this.#engine.exportSnapshot(this.#getDurationMs());
   }
 
-  /** 公共插件接口：热加载并恢复一份已校验的星盘存档。 */
   importSave(rawSlot) {
     const slot = validateGameSlot('1999', rawSlot);
     if (!slot) return false;
+    this.#resetUiFlags();
+    if (!this.#engine.loadSnapshot(slot)) return false;
 
-    clearTimeout(this.#bannerTimer);
-    clearTimeout(this.#shakeTimer);
-    clearTimeout(this.#peekTimer);
-    this.#clearPeek();
-
-    this.#variant = slot.variant === 'expert' ? 'expert' : 'classic';
-    this.#cfg = MODE_CONFIGS[this.#variant];
-    this.#totalSpirits = totalSpiritsOf(this.#cfg);
-    this.#phase = 'playing';
-
-    this.#level = slot.level;
-    this.#exp = slot.exp;
-    this.#hp = slot.hp;
-    this.#score = slot.score;
-    this.#streak = slot.streak;
-    this.#defeated = slot.defeated;
-    this.#mistakes = slot.mistakes;
-    this.#cleared = false;
-    this.#clearBonusAwarded = 0;
-    this.#brush = slot.brush || 0;
-    this.#hoveredIdx = -1;
-    this.#inspectingBoard = false;
-    this.#accumulatedMs = slot.durationMs || 0;
+    this.#accumulatedMs = Number(slot.durationMs) || 0;
     this.#runActiveSince = this.#paused ? 0 : performance.now();
-    this.#renderedHp = -1;
-
-    const totalCells = this.#cfg.cols * this.#cfg.rows;
-    const remainByLv = [0, 0, 0, 0, 0, 0];
-    this.#cells = new Array(totalCells);
-    for (let i = 0; i < totalCells; i += 1) {
-      const sp = slot.spirits.charCodeAt(i) - 48;
-      const st = slot.states.charCodeAt(i) - 48;
-      const mk = slot.marks.charCodeAt(i) - 48;
-      const captured = st === 2;
-      const exposed = st === 3;
-      const revealed = st === 1 || captured;
-      if (sp > 0 && !captured) remainByLv[sp] += 1;
-      this.#cells[i] = {
-        idx: i,
-        r: Math.floor(i / this.#cfg.cols),
-        c: i % this.#cfg.cols,
-        spiritLv: sp,
-        captured,
-        wasCaptured: captured,
-        revealed,
-        exposed,
-        finalReveal: false,
-        mark: revealed || exposed ? 0 : mk,
-        remSum: 0,
-      };
-    }
-    this.#remainByLv = remainByLv;
-    for (const cell of this.#cells) {
-      cell.remSum = this.#computeCellRemainingSum(cell);
-    }
-
-    setLastVariant('1999', this.#variant);
-    const seg = this.$('#seg-mode');
-    if (seg && seg.value !== this.#variant) {
-      seg.value = this.#variant;
-    }
-
-    this.$('#fx-layer')?.replaceChildren();
-    const frame = this.$('#board-frame');
-    frame?.classList.remove('is-shake', 'is-hurt-flash', 'is-levelup-flash');
-    frame?.classList.toggle('is-brush-active', this.#brush > 0);
+    setLastVariant('1999', this.#engine.variant);
+    this.#syncModeSeg();
     this.#hideBanner();
-    this.#renderResultOverlay(false);
-    this.#mountBoardCells();
-    this.#syncAllCells();
-    this.#syncBoardGeometry();
-    this.#syncRail();
-    this.#syncStageFoot();
+    this.$('#fx-layer')?.replaceChildren();
+    this.#renderAll();
     this.#persistSave();
     this.emit('arcade-state', this.getState());
     return true;
   }
 
-  #persistSave() {
-    if (this.#phase === 'playing') {
-      const snap = this.exportSave();
-      if (snap) setGameSaveSlot('1999', this.#variant, snap);
-      return;
-    }
-    if (this.#phase === 'victory' || this.#phase === 'gameover') {
-      clearGameSaveSlot('1999', this.#variant);
-    }
+  restart() {
+    clearGameSaveSlot('1999', this.#engine.variant);
+    this.#initNewRun(this.#engine.variant);
   }
 
-  restart() {
-    clearGameSaveSlot('1999', this.#variant);
-    this.#initNewRun(this.#variant);
+  #resetUiFlags() {
+    this.#clearTimers();
+    this.#enemyTurnBusy = false;
+    this.#campfireSmithMode = false;
+    this.#pileModalKind = '';
+    this.#poses = { lya: 'idle', cat: 'idle' };
+  }
+
+  #persistSave() {
+    const p = this.#engine.phase;
+    if (p === 'victory' || p === 'gameover') {
+      clearGameSaveSlot('1999', this.#engine.variant);
+      return;
+    }
+    const snap = this.exportSave();
+    if (snap) setGameSaveSlot('1999', this.#engine.variant, snap);
   }
 
   #switchMode(nextVariant) {
     const key = nextVariant === 'expert' ? 'expert' : 'classic';
-    if (key === this.#variant && this.#phase === 'ready') return;
+    if (key === this.#engine.variant) return;
     this.#persistSave();
     setLastVariant('1999', key);
     const saved = getGameSaveSlot('1999', key);
-    if (saved) {
-      this.importSave(saved);
-      return;
-    }
+    if (saved && this.importSave(saved)) return;
     this.#initNewRun(key);
   }
 
   #initNewRun(variant) {
-    clearTimeout(this.#bannerTimer);
-    clearTimeout(this.#shakeTimer);
-    clearTimeout(this.#peekTimer);
-    this.#clearPeek();
-
-    this.#variant = variant === 'expert' ? 'expert' : 'classic';
-    this.#cfg = MODE_CONFIGS[this.#variant];
-    this.#totalSpirits = totalSpiritsOf(this.#cfg);
-    this.#phase = 'ready';
-
-    this.#level = 1;
-    this.#exp = 0;
-    this.#hp = MAX_HP;
-    this.#score = 0;
-    this.#streak = 0;
-    this.#defeated = 0;
-    this.#mistakes = 0;
-    this.#cleared = false;
-    this.#clearBonusAwarded = 0;
-    this.#remainByLv = [...this.#cfg.counts];
-    this.#brush = 0;
-    this.#hoveredIdx = -1;
-    this.#inspectingBoard = false;
+    this.#resetUiFlags();
+    this.#engine.startNewRun(variant);
     this.#accumulatedMs = 0;
-    this.#runActiveSince = 0;
-    this.#renderedHp = -1;
-
-    const totalCells = this.#cfg.cols * this.#cfg.rows;
-    this.#cells = new Array(totalCells);
-    for (let i = 0; i < totalCells; i += 1) {
-      this.#cells[i] = {
-        idx: i,
-        r: Math.floor(i / this.#cfg.cols),
-        c: i % this.#cfg.cols,
-        spiritLv: 0,
-        captured: false,
-        wasCaptured: false,
-        revealed: false,
-        exposed: false,
-        finalReveal: false,
-        mark: 0,
-        remSum: 0,
-      };
-    }
-
-    const seg = this.$('#seg-mode');
-    if (seg && seg.value !== this.#variant) {
-      seg.value = this.#variant;
-    }
-
-    this.$('#fx-layer')?.replaceChildren();
-    this.$('#board-frame')?.classList.remove(
-      'is-brush-active',
-      'is-shake',
-      'is-hurt-flash',
-      'is-levelup-flash',
-    );
+    this.#runActiveSince = this.#paused ? 0 : performance.now();
+    this.#syncModeSeg();
     this.#hideBanner();
-    this.#renderResultOverlay(false);
-    this.#mountBoardCells();
-    this.#syncAllCells();
-    this.#syncBoardGeometry();
-    this.#syncRail();
-    this.#syncStageFoot();
+    this.$('#fx-layer')?.replaceChildren();
+    this.#renderAll();
     this.emit('arcade-state', this.getState());
   }
 
-  #neighborsOf(r, c) {
-    const { rows, cols } = this.#cfg;
-    const out = [];
-    for (let dr = -1; dr <= 1; dr += 1) {
-      const nr = r + dr;
-      if (nr < 0 || nr >= rows) continue;
-      for (let dc = -1; dc <= 1; dc += 1) {
-        if (dr === 0 && dc === 0) continue;
-        const nc = c + dc;
-        if (nc < 0 || nc >= cols) continue;
-        out.push(this.#cells[nr * cols + nc]);
-      }
-    }
-    return out;
+  #syncModeSeg() {
+    const seg = this.$('#seg-mode');
+    if (seg && seg.value !== this.#engine.variant) seg.value = this.#engine.variant;
   }
 
-  #generateBoardSafe(firstIdx) {
-    const { cols, rows, counts } = this.#cfg;
-    const total = cols * rows;
-    const first = this.#cells[firstIdx];
-    const forbidden = new Set([firstIdx]);
-    for (const n of this.#neighborsOf(first.r, first.c)) {
-      forbidden.add(n.idx);
-    }
+  /* ===== 战斗与交互驱动 ===== */
 
-    const baseCandidates = [];
-    for (let i = 0; i < total; i += 1) {
-      if (!forbidden.has(i)) baseCandidates.push(i);
-    }
-
-    const minOpen = this.#variant === 'expert' ? 18 : 16;
-    const minOnes = 2;
-    const maxAttempts = 24;
-    let bestSpirits = null;
-    let bestQuality = -1;
-
-    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
-      const candidates = baseCandidates.slice();
-      for (let i = candidates.length - 1; i > 0; i -= 1) {
-        const j = Math.floor(Math.random() * (i + 1));
-        const tmp = candidates[i];
-        candidates[i] = candidates[j];
-        candidates[j] = tmp;
-      }
-
-      const spirits = new Uint8Array(total);
-      let cursor = 0;
-      for (let lv = 1; lv <= MAX_LEVEL; lv += 1) {
-        for (let k = 0; k < counts[lv]; k += 1) {
-          spirits[candidates[cursor]] = lv;
-          cursor += 1;
-        }
-      }
-
-      // 轻量化模拟首击 BFS：优先确保大片安全空域 + 至少 2 个数字 1 的零猜测开局线索
-      const visited = new Uint8Array(total);
-      const queue = [firstIdx];
-      visited[firstIdx] = 1;
-      let head = 0;
-      let openedCount = 0;
-      let onesCount = 0;
-
-      while (head < queue.length) {
-        const curIdx = queue[head];
-        head += 1;
-        if (spirits[curIdx] > 0) continue;
-        openedCount += 1;
-
-        const r = Math.floor(curIdx / cols);
-        const c = curIdx % cols;
-        let sum = 0;
-        for (let dr = -1; dr <= 1; dr += 1) {
-          const nr = r + dr;
-          if (nr < 0 || nr >= rows) continue;
-          for (let dc = -1; dc <= 1; dc += 1) {
-            if (dr === 0 && dc === 0) continue;
-            const nc = c + dc;
-            if (nc < 0 || nc >= cols) continue;
-            sum += spirits[nr * cols + nc];
-          }
-        }
-
-        if (sum === 1) {
-          onesCount += 1;
-        } else if (sum === 0) {
-          for (let dr = -1; dr <= 1; dr += 1) {
-            const nr = r + dr;
-            if (nr < 0 || nr >= rows) continue;
-            for (let dc = -1; dc <= 1; dc += 1) {
-              if (dr === 0 && dc === 0) continue;
-              const nc = c + dc;
-              if (nc < 0 || nc >= cols) continue;
-              const nIdx = nr * cols + nc;
-              if (!visited[nIdx] && spirits[nIdx] === 0) {
-                visited[nIdx] = 1;
-                queue.push(nIdx);
-              }
-            }
-          }
-        }
-      }
-
-      if (openedCount >= minOpen && onesCount >= minOnes) {
-        bestSpirits = spirits;
-        break;
-      }
-
-      const quality = (onesCount >= minOnes ? 1000 : onesCount * 300) + openedCount;
-      if (quality > bestQuality) {
-        bestQuality = quality;
-        bestSpirits = spirits;
-      }
-    }
-
-    if (bestSpirits) {
-      for (let i = 0; i < total; i += 1) {
-        this.#cells[i].spiritLv = bestSpirits[i];
-      }
-    }
-
-    this.#recomputeAllRemainingSums();
+  #runInterludeAction(res, sfxFn) {
+    if (!res?.ok) return;
+    sfxFn?.();
+    this.#campfireSmithMode = false;
+    this.#processEvents(res.events);
+    this.#afterAction();
   }
 
-  #computeCellRemainingSum(cell) {
-    let sum = 0;
-    for (const n of this.#neighborsOf(cell.r, cell.c)) {
-      if (n.spiritLv > 0 && !n.captured) {
-        sum += n.spiritLv;
-      }
-    }
-    return sum;
-  }
-
-  #recomputeAllRemainingSums() {
-    for (let i = 0; i < this.#cells.length; i += 1) {
-      this.#cells[i].remSum = this.#computeCellRemainingSum(this.#cells[i]);
-    }
-  }
-
-  #recomputeLevel() {
-    const thresholds = this.#cfg.thresholds;
-    let next = 1;
-    for (let lv = 2; lv <= MAX_LEVEL; lv += 1) {
-      if (this.#exp >= thresholds[lv - 1]) {
-        next = lv;
-      }
-    }
-    return next;
-  }
-
-  #capScore(rawScore, cleared) {
-    const maxAllowed =
-      this.#defeated * 1400 +
-      this.#level * 4000 +
-      (cleared ? 22000 : 0) +
-      this.#hp * 2000 +
-      3000;
-    return Math.min(Math.round(rawScore), maxAllowed);
-  }
-
-  /** 分析已翻开格是否可快捷连开，并统一返回模式与待开目标（保证亮圈与点击行为 100% 一致） */
-  #analyzeChord(cell) {
-    if (!cell || !cell.revealed) {
-      return { mode: 'none', targets: [] };
-    }
-
-    const neighbors = this.#neighborsOf(cell.r, cell.c);
-    const unopenedAll = neighbors.filter((n) => !n.revealed && !n.exposed);
-    const exposedCapturable = neighbors.filter(
-      (n) => n.exposed && !n.captured && n.spiritLv <= this.#level,
-    );
-
-    if (cell.remSum === 0) {
-      return unopenedAll.length > 0
-        ? { mode: 'zero', targets: unopenedAll }
-        : { mode: 'none', targets: [] };
-    }
-
-    if (cell.remSum <= this.#level) {
-      const targets = [...exposedCapturable, ...unopenedAll];
-      return targets.length > 0
-        ? { mode: 'safe', targets }
-        : { mode: 'none', targets: [] };
-    }
-
-    const unopenedUnmarked = unopenedAll.filter((n) => n.mark === 0);
-    let accounted = 0;
-    for (const n of neighbors) {
-      if (n.exposed && !n.captured) accounted += n.spiritLv;
-      else if (!n.revealed && n.mark > 0) accounted += n.mark;
-    }
-    const residual = cell.remSum - accounted;
-    if (accounted > 0 && residual >= 0 && residual <= this.#level) {
-      const targets = [...exposedCapturable, ...unopenedUnmarked];
-      if (targets.length > 0) {
-        return { mode: 'deduced', targets };
-      }
-    }
-
-    return { mode: 'none', targets: [] };
-  }
-
-  /** BFS 洪泛展开安全空域（数字 0 自动级联周围未标记安全格） */
-  #cascadeRevealFrom(startIdx) {
-    const queue = [startIdx];
-    const visited = new Set([startIdx]);
-    let opened = 0;
-
-    while (queue.length > 0) {
-      const idx = queue.shift();
-      const cell = this.#cells[idx];
-      if (!cell.revealed) {
-        if (cell.spiritLv > 0 && !cell.captured) continue;
-        cell.revealed = true;
-        cell.mark = 0;
-        opened += 1;
-      }
-      if (cell.remSum !== 0) continue;
-
-      for (const n of this.#neighborsOf(cell.r, cell.c)) {
-        if (visited.has(n.idx)) continue;
-        if (n.revealed || n.exposed) continue;
-        if (n.mark > 0) continue;
-        if (n.spiritLv > 0 && !n.captured) continue;
-        visited.add(n.idx);
-        queue.push(n.idx);
-      }
-    }
-
-    return opened;
-  }
-
-  #handleCellClick(idx) {
-    if (this.#paused) return;
-    if (this.#phase !== 'ready' && this.#phase !== 'playing') return;
+  #handlePlayCard(handIdx) {
+    if (this.#paused || this.#enemyTurnBusy || this.#pileModalKind || this.#engine.phase !== 'combat') return;
     this.#audio.unlock();
-
-    const cell = this.#cells[idx];
-    if (!cell) return;
-
-    // 首击保护：尚未开局时自动归零星印画笔，保证首次左键必开安全星域
-    if (this.#phase === 'ready') {
-      if (this.#brush !== 0) {
-        this.#brush = 0;
-        this.$('#board-frame')?.classList.remove('is-brush-active');
-      }
-      this.#generateBoardSafe(idx);
-      this.#phase = 'playing';
-      this.#accumulatedMs = 0;
-      this.#runActiveSince = performance.now();
-      const opened = this.#cascadeRevealFrom(idx);
-      this.#audio.playReveal(opened);
-      this.#syncAllCells();
-      this.#syncRail();
-      this.#syncStageFoot();
-      this.#persistSave();
-      this.emit('arcade-state', this.getState());
-      return;
-    }
-
-    // 星印画笔模式下，点击未翻开未现形格直接切换对应星印
-    if (this.#brush > 0 && !cell.revealed && !cell.exposed) {
-      const nextMark = cell.mark === this.#brush ? 0 : this.#brush;
-      this.#setCellMark(idx, nextMark);
-      return;
-    }
-
-    // 点击已翻开格：尝试智能快捷展开（Chord）
-    if (cell.revealed) {
-      this.#handleChord(idx);
-      return;
-    }
-
-    // 探索模式下保护高阶星印（防误触自爆；若已达标则允许一键直接收服）
-    if (!cell.exposed && cell.mark > 0 && cell.mark > this.#level) {
+    const res = this.#engine.playCard(handIdx);
+    if (!res.ok) {
       this.#audio.playBlocked();
-      this.#pulseCellWiggle(idx);
-      this.#showBanner('info', ARCADE_1999_COPY.markProtectedTip(cell.mark), '', 0);
+      this.#processEvents(res.events);
       return;
     }
-
-    const shiftedSet = new Set();
-    const outcome = this.#resolveOpenCell(idx, shiftedSet);
-    this.#afterBoardMutation(shiftedSet, outcome);
+    this.#processEvents(res.events);
+    this.#afterAction();
   }
 
-  /** 解析单次探索 / 战斗逻辑，返回 { captured, hurt, opened, blocked } */
-  #resolveOpenCell(idx, shiftedSet) {
-    const cell = this.#cells[idx];
-    if (!cell || cell.revealed) {
-      return { captured: false, hurt: false, opened: 0, blocked: false };
-    }
+  #handleEndTurn() {
+    if (this.#paused || this.#enemyTurnBusy || this.#pileModalKind || this.#engine.phase !== 'combat') return;
+    this.#audio.unlock();
+    this.#audio.playEndTurn();
+    this.#enemyTurnBusy = true;
+    this.#syncEndTurnButton();
+    for (const unit of this.$$('.enemy-unit:not(.is-dead)')) unit.classList.add('is-acting');
 
-    // 情况 1：空格（无未收服星灵）
-    if (cell.spiritLv === 0 || cell.captured) {
-      const opened = this.#cascadeRevealFrom(idx);
-      return { captured: false, hurt: false, opened, blocked: false };
-    }
-
-    // 情况 2：遇星灵且当前等级压制（spiritLv <= level）→ 瞬间收服！
-    if (cell.spiritLv <= this.#level) {
-      const spLv = cell.spiritLv;
-      cell.captured = true;
-      cell.wasCaptured = true;
-      cell.revealed = true;
-      cell.exposed = false;
-      cell.mark = 0;
-
-      this.#defeated += 1;
-      this.#remainByLv[spLv] = Math.max(0, this.#remainByLv[spLv] - 1);
-      this.#streak += 1;
-
-      const expGain = EXP_BY_LEVEL[spLv];
-      const rawGain = spLv * 280 + Math.min(this.#streak, 15) * 35;
-      this.#exp += expGain;
-
-      const prevLevel = this.#level;
-      this.#level = this.#recomputeLevel();
-      this.#score = this.#capScore(this.#score + rawGain, false);
-
-      // 动态刷新自身与周围 8 格剩余等级之和，标记数字递减的格子触发微动效
-      cell.remSum = this.#computeCellRemainingSum(cell);
-      for (const n of this.#neighborsOf(cell.r, cell.c)) {
-        const prevSum = n.remSum;
-        n.remSum = this.#computeCellRemainingSum(n);
-        if (n.revealed && n.remSum !== prevSum) {
-          shiftedSet.add(n.idx);
-        }
-      }
-
-      // 若收服格自身周围剩余等级之和为 0，顺势展开相邻空域
-      if (cell.remSum === 0) {
-        this.#cascadeRevealFrom(idx);
-      }
-
-      this.#spawnCaptureFx(idx, spLv, rawGain);
-
-      if (this.#defeated < this.#totalSpirits) {
-        if (this.#level > prevLevel) {
-          const unlocked = ARCADE_1999_COPY.spirits[this.#level];
-          this.#audio.playLevelUp(this.#level);
-          this.#triggerLevelUpFx(this.#level, unlocked?.name || '');
-        } else {
-          this.#audio.playCapture(spLv, this.#streak);
-        }
-      }
-
-      return { captured: true, hurt: false, opened: 1, blocked: false };
-    }
-
-    // 情况 3：遇高阶星灵（spiritLv > level）
-    if (cell.exposed) {
-      // 已现形星灵不重复扣血，轻触提示升级后再来收服
-      const sp = ARCADE_1999_COPY.spirits[cell.spiritLv];
-      this.#audio.playBlocked();
-      this.#pulseCellWiggle(idx);
-      this.#showBanner('hurt', ARCADE_1999_COPY.needLevelTitle(cell.spiritLv, sp?.name || ''), '', cell.spiritLv);
-      return { captured: false, hurt: false, opened: 0, blocked: true };
-    }
-
-    const dmg = cell.spiritLv - this.#level;
-    cell.exposed = true;
-    cell.mark = 0;
-    this.#hp = Math.max(0, this.#hp - dmg);
-    this.#mistakes += 1;
-    this.#streak = 0;
-
-    const sp = ARCADE_1999_COPY.spirits[cell.spiritLv];
-    this.#audio.playShieldBreak(dmg);
-    this.#triggerHurtFx(cell.spiritLv, sp?.name || '', dmg);
-    return { captured: false, hurt: true, opened: 0, blocked: false };
+    this.#later(() => {
+      this.#enemyTurnBusy = false;
+      const res = this.#engine.endTurn();
+      this.#processEvents(res.events);
+      this.#afterAction();
+    }, 240);
   }
 
-  #handleChord(idx) {
-    const cell = this.#cells[idx];
-    if (!cell || !cell.revealed) return;
-
-    const { mode, targets } = this.#analyzeChord(cell);
-    if (mode === 'none' || targets.length === 0) {
-      this.#flashPeekNeighbors(idx);
+  #afterAction() {
+    const p = this.#engine.phase;
+    if (p === 'victory' || p === 'gameover') {
+      this.#freezeClock();
+      clearGameSaveSlot('1999', this.#engine.variant);
+      this.#renderAll();
+      const finalState = this.getState();
+      this.emit('arcade-state', finalState);
+      this.emit('arcade-gameover', finalState);
       return;
     }
-
-    const shiftedSet = new Set();
-    let anyCaptured = false;
-    let anyHurt = false;
-    let totalOpened = 0;
-
-    for (const t of targets) {
-      if (this.#phase !== 'playing') break;
-      if (t.revealed) continue;
-      if (mode === 'deduced' && !t.exposed && t.mark > 0) continue;
-      const res = this.#resolveOpenCell(t.idx, shiftedSet);
-      if (res.captured) anyCaptured = true;
-      totalOpened += res.opened;
-      if (res.hurt) {
-        anyHurt = true;
-        break; // 错标触发高阶遇敌时立即中止本批连开，避免单次连带扣血
-      }
-      if (this.#defeated >= this.#totalSpirits || this.#hp <= 0) break;
-    }
-
-    let sfxPlayed = false;
-    if (!anyCaptured && !anyHurt && totalOpened > 0) {
-      this.#audio.playChord();
-      sfxPlayed = true;
-    }
-
-    this.#afterBoardMutation(shiftedSet, {
-      captured: anyCaptured,
-      hurt: anyHurt,
-      opened: totalOpened,
-      blocked: false,
-      sfxPlayed,
-    });
-  }
-
-  #afterBoardMutation(shiftedSet, outcome) {
-    if (!outcome.sfxPlayed && !outcome.captured && !outcome.hurt && outcome.opened > 0 && !outcome.blocked) {
-      this.#audio.playReveal(outcome.opened);
-    }
-
-    if (this.#defeated >= this.#totalSpirits && this.#phase === 'playing') {
-      this.#completeVictory();
-      return;
-    }
-
-    if (this.#hp <= 0 && this.#phase === 'playing') {
-      this.#completeGameOver();
-      return;
-    }
-
-    this.#syncAllCells(shiftedSet);
-    this.#syncRail();
+    this.#renderAll();
     this.#persistSave();
     this.emit('arcade-state', this.getState());
   }
 
-  #completeVictory() {
-    this.#freezeClock();
-    const durationMs = this.#getDurationMs();
+  #processEvents(events = []) {
+    let anyEnemyHit = false;
+    let anyKilled = false;
+    let anyBlock = false;
+    let anyRelic = false;
+    let anyBossPhase2 = false;
+    let cardType = '';
 
-    // 自动揭开剩余空星格，让整张星盘澄明闪耀
-    for (const cell of this.#cells) {
-      if (!cell.revealed) {
-        cell.revealed = true;
-        cell.mark = 0;
+    for (const ev of events) {
+      if (ev.type === 'card_play') {
+        cardType = ev.cardType;
+        this.#setActorPose('lya', ev.cardType === 'attack' ? 'attack' : 'happy', 380);
+        if (ev.cardId === 'hakimi_pounce' || ev.cardId === 'hakimi_cheer') this.#setActorPose('cat', 'pounce', 460);
+      } else if (ev.type === 'enemy_hit') {
+        anyEnemyHit = true;
+        if (ev.killed) anyKilled = true;
+        if (ev.source === 'hakimi') this.#setActorPose('cat', 'pounce', 480);
+        const tone = ev.source === 'hakimi' ? 'hakimi' : ev.isCrit ? 'crit' : 'dmg';
+        const txt = ev.dmg > 0 ? (ev.source === 'burn' ? `灼烧 -${ev.dmg}` : ev.isCrit ? `-${ev.dmg}!` : `-${ev.dmg}`) : '格挡';
+        const idx = this.#engine.enemies.findIndex((e) => e.uid === ev.enemyUid);
+        const xPct = this.#engine.enemies.length <= 1 ? 72 : idx === 0 ? 62 : 83;
+        this.#spawnFloat(xPct, 42, txt, tone);
+        this.#flashSelector(`[data-enemy-uid="${ev.enemyUid}"]`, 'is-hit');
+      } else if (ev.type === 'player_block') {
+        anyBlock = true;
+        this.#spawnFloat(26, 44, `+${ev.amount} 盾`, 'block');
+      } else if (ev.type === 'player_heal') {
+        this.#audio.playHeal();
+        this.#setActorPose('lya', 'happy', 460);
+        this.#spawnFloat(26, 44, `+${ev.amount} 血`, 'heal');
+      } else if (ev.type === 'player_hit') {
+        if (ev.dmg > 0) {
+          this.#setActorPose('lya', 'hurt', 460);
+          this.#shakeArena();
+          this.#spawnFloat(26, 44, `-${ev.dmg}`, 'hurt');
+        } else if (ev.blocked > 0) {
+          this.#spawnFloat(26, 44, '完全格挡', 'block');
+        }
+        this.#audio.playPlayerHit(ev.dmg);
+      } else if (ev.type === 'boss_phase2') {
+        anyBossPhase2 = true;
+        this.#shakeArena();
+      } else if (ev.type === 'relic_proc') {
+        anyRelic = true;
+        this.#flashSelector(`[data-relic-id="${ev.relicId}"]`, 'is-pulse');
+      } else if (ev.type === 'banner') {
+        this.#showBanner(ev.tone || 'warn', ev.text);
+      } else if (ev.type === 'floor_clear') {
+        this.#audio.playFloorClear();
+      } else if (ev.type === 'victory') {
+        this.#audio.playVictory();
+      } else if (ev.type === 'gameover') {
+        this.#audio.playGameOver();
       }
     }
 
-    const baseBonus = this.#cfg.clearBonus;
-    const hpBonus = this.#hp * 1200;
-    const speedBonus = Math.max(0, Math.round(this.#cfg.speedCap - (durationMs / 1000) * 10));
-    const rawTotal = this.#score + baseBonus + hpBonus + speedBonus;
-    const cappedTotal = this.#capScore(rawTotal, true);
-    this.#clearBonusAwarded = Math.max(0, cappedTotal - this.#score);
-    this.#score = cappedTotal;
-    this.#cleared = true;
-    this.#phase = 'victory';
-    this.#inspectingBoard = false;
-
-    this.#audio.playVictory();
-    this.#spawnCenterRing();
-    this.#syncAllCells();
-    this.#syncRail();
-    this.#syncStageFoot();
-    this.#renderResultOverlay(true);
-    clearGameSaveSlot('1999', this.#variant);
-
-    const finalState = this.getState();
-    this.emit('arcade-state', finalState);
-    this.emit('arcade-gameover', finalState);
+    if (cardType) this.#audio.playCard(cardType);
+    if (anyEnemyHit) this.#audio.playEnemyHit(anyKilled);
+    if (anyBlock && !cardType) this.#audio.playBlock();
+    if (anyRelic) this.#audio.playRelic();
+    if (anyBossPhase2) this.#audio.playBossRoar();
   }
 
-  #completeGameOver() {
-    this.#freezeClock();
-    this.#phase = 'gameover';
-    this.#cleared = false;
-    this.#inspectingBoard = false;
+  #setActorPose(which, pose, ms) {
+    this.#poses[which] = pose;
+    const baseCls = which === 'lya' ? 'lya-sprite' : 'cat-sprite';
+    const sel = which === 'lya' ? '#lya-sprite' : '#cat-sprite';
+    const el = this.$(sel);
+    if (el) el.className = `${baseCls}${pose !== 'idle' ? ` is-${pose}` : ''}`;
+    this.#later(() => {
+      if (this.#poses[which] !== pose) return;
+      this.#poses[which] = 'idle';
+      const cur = this.$(sel);
+      if (cur) cur.className = baseCls;
+    }, ms);
+  }
 
-    // 战败后温柔现形剩余星灵供玩家复盘
-    for (const cell of this.#cells) {
-      if (cell.spiritLv > 0 && !cell.captured && !cell.exposed) {
-        cell.exposed = true;
-        cell.finalReveal = true;
-        cell.mark = 0;
-      }
+  #shakeArena() {
+    const arena = this.$('#arena-stage');
+    if (!arena) return;
+    arena.classList.remove('is-shake');
+    void arena.offsetWidth;
+    arena.classList.add('is-shake');
+    this.#later(() => arena.classList.remove('is-shake'), 420);
+  }
+
+  #flashSelector(sel, cls) {
+    const el = this.root?.querySelector(sel);
+    if (!el) return;
+    el.classList.remove(cls);
+    void el.offsetWidth;
+    el.classList.add(cls);
+  }
+
+  #spawnFloat(xPct, yPct, text, tone) {
+    const fx = this.$('#fx-layer');
+    if (!fx) return;
+    const node = document.createElement('span');
+    node.className = `fx-float is-${tone}`;
+    node.textContent = text;
+    node.style.setProperty('--fx-x', `${xPct + (Math.random() - 0.5) * 8}%`);
+    node.style.setProperty('--fx-y', `${yPct + (Math.random() - 0.5) * 6}%`);
+    node.addEventListener('animationend', () => node.remove(), { once: true });
+    fx.appendChild(node);
+  }
+
+  #showBanner(tone, text) {
+    const host = this.$('#combat-banner');
+    if (!host || !text) return;
+    clearTimeout(this.#bannerTimer);
+    host.className = `combat-banner is-${tone}`;
+    host.textContent = text;
+    host.hidden = false;
+    this.#bannerTimer = setTimeout(() => this.#hideBanner(), 2100);
+  }
+
+  #hideBanner() {
+    clearTimeout(this.#bannerTimer);
+    const host = this.$('#combat-banner');
+    if (host) {
+      host.hidden = true;
+      host.textContent = '';
     }
-
-    this.#audio.playGameOver();
-    this.#syncAllCells();
-    this.#syncRail();
-    this.#syncStageFoot();
-    this.#renderResultOverlay(true);
-    clearGameSaveSlot('1999', this.#variant);
-
-    const finalState = this.getState();
-    this.emit('arcade-state', finalState);
-    this.emit('arcade-gameover', finalState);
-  }
-
-  #setCellMark(idx, nextMark) {
-    if (this.#paused || this.#phase !== 'playing') return;
-    const cell = this.#cells[idx];
-    if (!cell || cell.revealed || cell.exposed) return;
-
-    const clamped = Math.max(0, Math.min(MAX_LEVEL, Number(nextMark) || 0));
-    if (cell.mark === clamped) return;
-
-    this.#audio.unlock();
-    cell.mark = clamped;
-    this.#audio.playMark(clamped);
-    this.#syncCell(idx, false);
-    for (const n of this.#neighborsOf(cell.r, cell.c)) {
-      if (n.revealed) this.#syncCell(n.idx, false);
-    }
-    this.#syncRail();
-    this.#persistSave();
-  }
-
-  #handleCellRightClick(idx, backwards = false) {
-    if (this.#paused || this.#phase !== 'playing') return;
-    const cell = this.#cells[idx];
-    if (!cell || cell.revealed || cell.exposed) return;
-
-    let next = 0;
-    if (this.#level < MAX_LEVEL) {
-      const startLv = this.#level + 1;
-      if (!backwards) {
-        if (cell.mark === 0) next = startLv;
-        else if (cell.mark < MAX_LEVEL) next = cell.mark + 1;
-        else next = 0;
-      } else {
-        if (cell.mark === 0) next = MAX_LEVEL;
-        else if (cell.mark > startLv) next = cell.mark - 1;
-        else next = 0;
-      }
-    } else {
-      next = backwards
-        ? (cell.mark + MAX_LEVEL) % (MAX_LEVEL + 1)
-        : (cell.mark + 1) % (MAX_LEVEL + 1);
-    }
-    this.#setCellMark(idx, next);
-  }
-
-  #setBrush(nextBrush) {
-    const val = Math.max(0, Math.min(MAX_LEVEL, Number(nextBrush) || 0));
-    this.#brush = val;
-    this.#syncRail();
-    const frame = this.$('#board-frame');
-    frame?.classList.toggle('is-brush-active', this.#brush > 0);
-    this.#syncStageFoot();
   }
 
   #toggleMute() {
@@ -976,753 +435,430 @@ export class YukilogGame1999 extends YukilogElement {
   }
 
   #syncAudioButton() {
-    const c = ARCADE_1999_COPY;
-    const muted = this.#audio.muted;
     const btn = this.$('#btn-audio');
-    if (btn) {
-      btn.classList.toggle('is-muted', muted);
-      btn.setAttribute('data-tip', muted ? c.audioOffTip : c.audioOnTip);
-      btn.setAttribute('aria-label', muted ? c.audioOffTip : c.audioOnTip);
-    }
+    if (!btn) return;
+    const muted = this.#audio.muted;
+    const tip = muted ? ARCADE_1999_COPY.audioOffTip : ARCADE_1999_COPY.audioOnTip;
+    btn.classList.toggle('is-muted', muted);
+    btn.setAttribute('data-tip', tip);
+    btn.setAttribute('aria-label', tip);
   }
 
   #onKeyDown = (event) => {
-    if (this.#paused || event.defaultPrevented) return;
-    // 严格不拦截 Escape（由 hub.js 处理退出全屏）
-    if (event.key === 'Escape') return;
+    if (this.#paused || event.defaultPrevented || event.key === 'Escape') return;
     const tag = event.target?.tagName?.toLowerCase();
     if (tag === 'input' || tag === 'textarea') return;
-
     if (event.key === 'm' || event.key === 'M') {
       event.preventDefault();
       this.#toggleMute();
       return;
     }
-
-    if (this.#phase !== 'playing') return;
-    if (this.#hoveredIdx < 0) return;
-
-    const cell = this.#cells[this.#hoveredIdx];
-    if (!cell || cell.revealed || cell.exposed) return;
-
-    if (event.key >= '1' && event.key <= '5') {
-      event.preventDefault();
-      const targetLv = Number(event.key);
-      this.#setCellMark(this.#hoveredIdx, cell.mark === targetLv ? 0 : targetLv);
+    if (this.#pileModalKind || this.#enemyTurnBusy || this.#engine.phase !== 'combat') return;
+    if (event.key >= '1' && event.key <= '9') {
+      const idx = Number(event.key) - 1;
+      if (idx < this.#engine.hand.length) {
+        event.preventDefault();
+        this.#handlePlayCard(idx);
+      }
       return;
     }
-
-    if (event.key === '0' || event.key === 'Backspace' || event.key === 'Delete') {
+    if (event.key === 'e' || event.key === 'E' || event.key === ' ') {
       event.preventDefault();
-      this.#setCellMark(this.#hoveredIdx, 0);
+      this.#handleEndTurn();
     }
   };
 
-  /* ===== 特效与微动效辅助 ===== */
+  /* ===== 局部视图渲染 ===== */
 
-  #pulseCellWiggle(idx) {
-    const el = this.#cellEls[idx];
-    if (!el) return;
-    el.classList.remove('is-mark-wiggle');
-    void el.offsetWidth;
-    el.classList.add('is-mark-wiggle');
+  #renderAll() {
+    this.#renderTopbar();
+    this.#renderArenaHeader();
+    this.#renderCombatArena();
+    this.#renderInterlude();
+    this.#renderHandDock();
+    this.#renderPileModal();
+    this.#renderResultOverlay();
   }
 
-  #clearPeek() {
-    for (const idx of this.#peekIndices) {
-      this.#cellEls[idx]?.classList.remove('is-peek');
-    }
-    this.#peekIndices = [];
-  }
-
-  #flashPeekNeighbors(idx) {
-    clearTimeout(this.#peekTimer);
-    this.#clearPeek();
-    const cell = this.#cells[idx];
-    if (!cell) return;
-    for (const n of this.#neighborsOf(cell.r, cell.c)) {
-      if (!n.revealed && !n.exposed) {
-        this.#cellEls[n.idx]?.classList.add('is-peek');
-        this.#peekIndices.push(n.idx);
-      }
-    }
-    this.#peekTimer = setTimeout(() => this.#clearPeek(), 260);
-  }
-
-  #spawnCenterRing() {
-    const fx = this.$('#fx-layer');
-    if (!fx) return;
-    const ring = document.createElement('span');
-    ring.className = 'fx-ring';
-    ring.addEventListener('animationend', () => ring.remove(), { once: true });
-    fx.appendChild(ring);
-  }
-
-  #spawnCaptureFx(idx, spiritLv, scoreGain) {
-    const fx = this.$('#fx-layer');
-    const board = this.$('#star-board');
-    const cellEl = this.#cellEls[idx];
-    if (!fx || !board || !cellEl) return;
-
-    const boardRect = board.getBoundingClientRect();
-    const cellRect = cellEl.getBoundingClientRect();
-    const cx = cellRect.left - boardRect.left + cellRect.width / 2;
-    const cy = cellRect.top - boardRect.top + cellRect.height / 2;
-
-    const floatEl = document.createElement('span');
-    floatEl.className = 'fx-float-score';
-    floatEl.textContent = `+${scoreGain}`;
-    floatEl.style.setProperty('--fx-x', `${cx}px`);
-    floatEl.style.setProperty('--fx-y', `${cy}px`);
-    floatEl.addEventListener('animationend', () => floatEl.remove(), { once: true });
-    fx.appendChild(floatEl);
-
-    const sparkCount = 5 + spiritLv;
-    for (let i = 0; i < sparkCount; i += 1) {
-      const angle = (Math.PI * 2 * i) / sparkCount + Math.random() * 0.45;
-      const dist = 20 + Math.random() * (16 + spiritLv * 4);
-      const spark = document.createElement('span');
-      spark.className = `fx-spark tone-${spiritLv}`;
-      spark.style.setProperty('--fx-x', `${cx}px`);
-      spark.style.setProperty('--fx-y', `${cy}px`);
-      spark.style.setProperty('--dx', `${Math.round(Math.cos(angle) * dist)}px`);
-      spark.style.setProperty('--dy', `${Math.round(Math.sin(angle) * dist)}px`);
-      spark.addEventListener('animationend', () => spark.remove(), { once: true });
-      fx.appendChild(spark);
-    }
-  }
-
-  #triggerLevelUpFx(newLevel, spiritName) {
+  #renderTopbar() {
     const c = ARCADE_1999_COPY;
-    const frame = this.$('#board-frame');
-    if (frame) {
-      clearTimeout(this.#shakeTimer);
-      frame.classList.remove('is-hurt-flash', 'is-shake');
-      frame.classList.add('is-levelup-flash');
-      this.#shakeTimer = setTimeout(() => frame.classList.remove('is-levelup-flash'), 680);
+    const e = this.#engine;
+    const track = this.$('#spire-track');
+    if (track) {
+      const icons = { boss: '👑', elite: '★', campfire: '🔥', vanguard: '⚔', normal: '' };
+      renderInto(track, html`${FLOORS_1999.map((f, idx) => {
+        const cleared = f.floor < e.floor || (e.cleared && f.floor === MAX_FLOOR_1999);
+        const current = !e.cleared && f.floor === e.floor;
+        const tip = `${c.floorUnit(f.floor, MAX_FLOOR_1999)} · ${c.floors[idx].name}（${c.floorKindTip[f.kind]}）`;
+        return html`
+          ${idx > 0 ? html`<span class="spire-sep ${cleared ? 'is-cleared' : ''}" aria-hidden="true"></span>` : ''}
+          <span class="spire-node is-${f.kind} ${cleared ? 'is-cleared' : ''} ${current ? 'is-current' : ''}" data-tip="${tip}" data-tip-pos="bottom">${icons[f.kind]}${f.floor}</span>
+        `;
+      })}`);
     }
-    this.#spawnCenterRing();
-    this.#showBanner('levelup', c.levelUpTitle(newLevel), c.levelUpDesc(newLevel, spiritName), newLevel);
-  }
 
-  #triggerHurtFx(spiritLv, spiritName, dmg) {
-    const c = ARCADE_1999_COPY;
-    const frame = this.$('#board-frame');
-    if (frame) {
-      clearTimeout(this.#shakeTimer);
-      frame.classList.remove('is-shake', 'is-hurt-flash', 'is-levelup-flash');
-      void frame.offsetWidth;
-      frame.classList.add('is-shake', 'is-hurt-flash');
-      this.#shakeTimer = setTimeout(() => {
-        frame.classList.remove('is-shake', 'is-hurt-flash');
-      }, 420);
-    }
-    this.#showBanner('hurt', c.hurtTitle(spiritLv, spiritName, dmg), c.hurtDesc, spiritLv);
-  }
-
-  #showBanner(kind, title, desc, spiritLv = 0) {
-    const host = this.$('#stage-banner');
-    if (!host) return;
-    clearTimeout(this.#bannerTimer);
-    host.className = `stage-banner is-${kind}`;
-    host.hidden = false;
-    renderInto(
-      host,
-      html`
-        ${spiritLv > 0 ? html`<span class="banner-icon">${renderSpiritSvg(spiritLv, { size: 26 })}</span>` : ''}
-        <span class="banner-text">
-          <strong class="banner-title">${title}</strong>
-          ${desc ? html`<span class="banner-desc">${desc}</span>` : ''}
-        </span>
-      `,
-    );
-    const duration = kind === 'levelup' ? 2200 : 1800;
-    this.#bannerTimer = setTimeout(() => this.#hideBanner(), duration);
-  }
-
-  #hideBanner() {
-    clearTimeout(this.#bannerTimer);
-    const host = this.$('#stage-banner');
-    if (host) {
-      host.hidden = true;
-      host.replaceChildren();
-    }
-  }
-
-  /* ===== 棋盘尺寸自适应与局部精准渲染 ===== */
-
-  #syncBoardGeometry() {
-    const viewport = this.$('#board-viewport');
-    const board = this.$('#star-board');
-    if (!viewport || !board) return;
-
-    const rect = viewport.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return;
-
-    const { cols, rows } = this.#cfg;
-    const compact = rect.width <= 520;
-    const gap = compact ? 1.5 : cols >= 20 ? 2.5 : 3;
-    const frameChrome = compact ? 14 : 24;
-    const availW = Math.max(120, rect.width - frameChrome);
-    const availH = Math.max(120, rect.height - frameChrome);
-
-    const rawW = (availW - gap * (cols - 1)) / cols;
-    const rawH = (availH - gap * (rows - 1)) / rows;
-    const cellSize = Math.max(18, Math.min(44, Math.floor(Math.min(rawW, rawH))));
-
-    board.style.setProperty('--cols', String(cols));
-    board.style.setProperty('--cell-gap', `${gap}px`);
-    board.style.setProperty('--cell-size', `${cellSize}px`);
-  }
-
-  #mountBoardCells() {
-    const board = this.$('#star-board');
-    if (!board) return;
-    const sig = `${this.#cfg.cols}x${this.#cfg.rows}`;
-    if (sig === this.#renderedGridSig && this.#cellEls.length === this.#cells.length) {
-      this.#cellSigs.fill('');
-      return;
-    }
-    this.#renderedGridSig = sig;
-    this.#cellEls = [];
-    this.#cellSigs = new Array(this.#cells.length).fill('');
-
-    const frag = document.createDocumentFragment();
-    for (let i = 0; i < this.#cells.length; i += 1) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'cell is-covered';
-      btn.dataset.idx = String(i);
-      frag.appendChild(btn);
-      this.#cellEls.push(btn);
-    }
-    board.replaceChildren(frag);
-  }
-
-  #syncAllCells(shiftedSet = null) {
-    for (let i = 0; i < this.#cells.length; i += 1) {
-      this.#syncCell(i, Boolean(shiftedSet && shiftedSet.has(i)));
-    }
-  }
-
-  #syncCell(idx, animateShift = false) {
-    const cell = this.#cells[idx];
-    const el = this.#cellEls[idx];
-    if (!cell || !el) return;
-
-    const c = ARCADE_1999_COPY;
-    const row1 = cell.r + 1;
-    const col1 = cell.c + 1;
-
-    if (cell.exposed && !cell.captured) {
-      const canCapture = !cell.finalReveal && cell.spiritLv <= this.#level;
-      const sig = `E:${cell.spiritLv}:${canCapture ? 1 : 0}:${cell.finalReveal ? 1 : 0}`;
-      if (this.#cellSigs[idx] === sig) return;
-      this.#cellSigs[idx] = sig;
-
-      const sp = c.spirits[cell.spiritLv];
-      el.className = `cell is-exposed${canCapture ? ' is-capturable' : ''}${cell.finalReveal ? ' is-final-reveal' : ''}`;
-      el.setAttribute('aria-label', c.cellAriaExposed(row1, col1, cell.spiritLv, sp?.name || '', canCapture));
-      renderInto(
-        el,
-        html`
-          <span class="cell-exposed-wrap">
-            ${renderSpiritSvg(cell.spiritLv, { className: 'cell-exposed-sprite' })}
-            <span class="cell-lv-tag">${cell.spiritLv}</span>
+    const relicTray = this.$('#relic-tray');
+    if (relicTray) {
+      renderInto(relicTray, html`${e.relics.map((id) => {
+        const relic = findRelic1999(id);
+        if (!relic) return '';
+        const spent = id === 'phoenix_ember' && e.phoenixUsed;
+        const counter = id === 'hakimi_bell' ? `${e.attacksPlayedCombat % 3}/3` : '';
+        return html`
+          <span class="relic-chip ${spent ? 'is-spent' : ''}" data-relic-id="${id}" data-tip="${relic.name}：${relic.desc}" data-tip-pos="bottom">
+            ${renderRelicSvg(relic.icon, { size: 18 })}
+            ${counter ? html`<span class="relic-counter">${counter}</span>` : ''}
           </span>
-        `,
-      );
-      return;
+        `;
+      })}`);
     }
 
-    if (cell.revealed) {
-      const safeInsight = cell.remSum > 0 && cell.remSum <= this.#level;
-      const chord = this.#analyzeChord(cell);
-      const chordable = chord.mode !== 'none';
-      const deducedChordable = chord.mode === 'deduced';
-      const showZeroDot = cell.remSum === 0 && chord.mode === 'zero';
-      const sig = `R:${cell.remSum}:${cell.wasCaptured ? 1 : 0}:${safeInsight ? 1 : 0}:${chordable ? 1 : 0}:${deducedChordable ? 1 : 0}:${showZeroDot ? 1 : 0}`;
-      if (this.#cellSigs[idx] === sig && !animateShift) return;
-      this.#cellSigs[idx] = sig;
-
-      el.className =
-        `cell is-revealed` +
-        `${cell.wasCaptured ? ' is-captured-floor' : ''}` +
-        `${safeInsight ? ' is-safe-insight' : ''}` +
-        `${deducedChordable ? ' is-deduced-chordable' : ''}` +
-        `${chordable ? ' is-chordable' : ''}`;
-      el.setAttribute('aria-label', c.cellAriaRevealed(row1, col1, cell.remSum));
-
-      if (cell.remSum > 0) {
-        renderInto(
-          el,
-          html`<span class="cell-num ${numTierClass(cell.remSum)} ${animateShift ? 'is-num-shift' : ''}">${cell.remSum}</span>`,
-        );
-      } else if (showZeroDot) {
-        renderInto(el, html`<span class="cell-zero-dot" aria-hidden="true">✦</span>`);
-      } else {
-        el.replaceChildren();
-      }
-      return;
-    }
-
-    // 未翻开星格（含星印标记态；升级达标后自动点亮）
-    const markReady = cell.mark > 0 && cell.mark <= this.#level;
-    const sig = cell.mark > 0 ? `M:${cell.mark}:${markReady ? 1 : 0}` : 'H';
-    if (this.#cellSigs[idx] === sig) return;
-    this.#cellSigs[idx] = sig;
-
-    el.className =
-      cell.mark > 0
-        ? `cell is-covered is-marked mark-${cell.mark}${markReady ? ' is-mark-ready' : ''}`
-        : 'cell is-covered';
-    el.setAttribute('aria-label', c.cellAriaHidden(row1, col1, cell.mark));
-    if (cell.mark > 0) {
-      renderInto(
-        el,
-        html`
-          <span class="cell-mark-wrap">
-            ${renderSpiritSvg(cell.mark, { className: 'cell-mark-sprite' })}
-            <span class="cell-mark-pip">${cell.mark}</span>
-          </span>
-        `,
-      );
-    } else {
-      el.replaceChildren();
-    }
+    const deckLbl = this.$('#btn-deck-label');
+    if (deckLbl) deckLbl.textContent = c.deckBtnLabel(e.deck.length);
   }
 
-  /* ===== 右栏同步：英雄状态、星印画笔与五阶图鉴 ===== */
-
-  #syncRail() {
+  #renderArenaHeader() {
     const c = ARCADE_1999_COPY;
+    const e = this.#engine;
+    const floorSpec = FLOORS_1999[e.floor - 1] || FLOORS_1999[0];
+    const copyFloor = c.floors[e.floor - 1] || c.floors[0];
+    this.$('#arena-stage')?.classList.toggle('is-boss-stage', floorSpec.kind === 'boss');
 
-    // 1. 英雄星阶 & 连收徽章
-    const lvBadge = this.$('#hero-lv-badge');
-    if (lvBadge) {
-      lvBadge.textContent = c.levelUnit(this.#level);
-      lvBadge.setAttribute('tone', this.#level >= MAX_LEVEL ? 'warn' : 'primary');
+    const titleEl = this.$('#floor-title');
+    if (titleEl) titleEl.textContent = `${c.floorUnit(e.floor, MAX_FLOOR_1999)} · ${copyFloor.name}`;
+
+    const badge = this.$('#floor-kind-badge');
+    if (badge) {
+      const tones = { boss: 'danger', elite: 'warn', campfire: 'success', vanguard: 'secondary', normal: 'primary' };
+      badge.setAttribute('tone', tones[floorSpec.kind] || 'primary');
+      badge.textContent = floorSpec.kind === 'boss' ? c.bossBadge : floorSpec.kind === 'elite' ? c.eliteBadge : c.floorShort(e.floor);
     }
 
-    const streakBadge = this.$('#hero-streak-badge');
-    if (streakBadge) {
-      const showStreak = this.#streak >= 2 && this.#phase === 'playing';
-      streakBadge.hidden = !showStreak;
-      if (showStreak) streakBadge.textContent = c.streakBadge(this.#streak);
-    }
-
-    // 2. EXP 进度条
-    const thresholds = this.#cfg.thresholds;
-    const isMax = this.#level >= MAX_LEVEL;
-    const curFloor = thresholds[this.#level - 1] || 0;
-    const nextGoal = isMax ? curFloor : thresholds[this.#level];
-    const expPct = isMax
-      ? 100
-      : Math.max(0, Math.min(100, ((this.#exp - curFloor) / Math.max(1, nextGoal - curFloor)) * 100));
-
-    const expVal = this.$('#hero-exp-val');
-    const expFill = this.$('#hero-exp-fill');
-    if (expVal) {
-      expVal.textContent = isMax ? c.heroExpMax(this.#exp) : c.heroExpProgress(this.#exp, nextGoal);
-    }
-    if (expFill) {
-      expFill.style.width = `${expPct.toFixed(1)}%`;
-      expFill.classList.toggle('is-max', isMax);
-    }
-
-    // 3. 5 颗发光星盾心（缓存 #renderedHp，仅血量变化时重绘）
-    const hpRow = this.$('#hero-hp-row');
-    const hpHost = this.$('#hero-hp-hearts');
-    if (hpRow) {
-      hpRow.setAttribute('data-tip', c.heroHpTip(this.#hp, MAX_HP));
-    }
-    if (hpHost && this.#hp !== this.#renderedHp) {
-      this.#renderedHp = this.#hp;
-      renderInto(
-        hpHost,
-        html`
-          ${[1, 2, 3, 4, 5].map((i) => {
-            const filled = i <= this.#hp;
-            return html`
-              <span class="hp-heart ${filled ? '' : 'is-lost'}">
-                ${renderShieldHeartSvg({ filled, size: 19 })}
-              </span>
-            `;
-          })}
-        `,
-      );
-    }
-
-    // 4. 星印画笔条高亮状态
-    for (const btn of this.$$('[data-brush]')) {
-      const lv = Number(btn.dataset.brush);
-      const active = lv === this.#brush;
-      btn.classList.toggle('is-active', active);
-      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
-    }
-
-    // 5. 五阶星灵实时图鉴（含每阶已标星印计数）
-    const markedByLv = [0, 0, 0, 0, 0, 0];
-    for (let i = 0; i < this.#cells.length; i += 1) {
-      const cell = this.#cells[i];
-      if (!cell.revealed && !cell.exposed && cell.mark > 0) {
-        markedByLv[cell.mark] += 1;
-      }
-    }
-
-    const remainTotal = Math.max(0, this.#totalSpirits - this.#defeated);
-    const remainBadge = this.$('#codex-remain-badge');
-    if (remainBadge) {
-      remainBadge.textContent = c.codexRemainSummary(remainTotal, this.#totalSpirits);
-    }
-
-    for (let lv = 1; lv <= MAX_LEVEL; lv += 1) {
-      const row = this.$(`#codex-row-${lv}`);
-      if (!row) continue;
-      const remain = this.#remainByLv[lv] || 0;
-      const marked = markedByLv[lv] || 0;
-      const canCap = remain > 0 && lv <= this.#level;
-      const sp = c.spirits[lv];
-
-      row.classList.toggle('is-capturable', canCap);
-      row.classList.toggle('is-empty', remain === 0);
-      row.classList.toggle('is-brush-selected', this.#brush === lv);
-      row.setAttribute('aria-pressed', this.#brush === lv ? 'true' : 'false');
-      row.setAttribute('aria-label', c.codexRowAria(lv, sp.name, remain));
-
-      const cntEl = row.querySelector('.codex-count');
-      if (cntEl) cntEl.textContent = `×${remain}`;
-
-      const markedEl = row.querySelector('.codex-marked');
-      if (markedEl) {
-        markedEl.hidden = marked === 0;
-        markedEl.textContent = marked > 0 ? c.codexMarkedTag(marked) : '';
-        markedEl.classList.toggle('is-over', marked > remain);
-      }
-
-      const statusBadge = row.querySelector('.codex-status-badge');
-      if (statusBadge) {
-        if (remain === 0) {
-          statusBadge.textContent = c.codexCleared;
-          statusBadge.setAttribute('tone', 'default');
-        } else if (lv <= this.#level) {
-          statusBadge.textContent = c.codexCanCapture;
-          statusBadge.setAttribute('tone', 'primary');
-        } else {
-          statusBadge.textContent = c.codexNeedLevel(lv);
-          statusBadge.setAttribute('tone', 'danger');
-        }
-      }
+    const turnChip = this.$('#turn-chip');
+    if (turnChip) {
+      turnChip.hidden = e.phase !== 'combat';
+      turnChip.textContent = e.cardsPlayedThisTurn > 0 ? `${c.turnsUnit(e.combatTurn)} · ${c.comboCountBadge(e.cardsPlayedThisTurn)}` : c.turnsUnit(e.combatTurn);
     }
   }
 
-  #syncStageFoot() {
-    const c = ARCADE_1999_COPY;
-    const hint = this.$('#stage-foot-hint');
-    const finished = this.#phase === 'victory' || this.#phase === 'gameover';
-    if (hint) {
-      hint.hidden = finished && this.#inspectingBoard;
-      if (this.#brush > 0) {
-        const sp = c.spirits[this.#brush];
-        hint.textContent = c.brushActiveBanner(this.#brush, sp?.name || '');
-      } else if (this.#phase === 'ready') {
-        hint.textContent = c.firstClickHint;
-      } else {
-        hint.textContent = c.playingHint;
-      }
-    }
-
-    const reopen = this.$('#inspect-reopen');
-    if (reopen) {
-      reopen.hidden = !(finished && this.#inspectingBoard);
-    }
-  }
-
-  /* ===== 通关 / 战败玻璃结算卡 ===== */
-
-  #renderResultOverlay(show) {
-    const host = this.$('#result-overlay');
+  #renderCombatArena() {
+    const host = this.$('#battle-field');
     if (!host) return;
-    if (!show) {
+    const e = this.#engine;
+    const c = ARCADE_1999_COPY;
+    if (e.phase !== 'combat' && e.phase !== 'victory' && e.phase !== 'gameover') {
       host.hidden = true;
-      host.replaceChildren();
       return;
     }
-
-    const c = ARCADE_1999_COPY;
-    const isWin = this.#phase === 'victory';
-    const modeMeta = getModeMeta(this.#variant);
-    const otherMode = getModeMeta(this.#variant === 'classic' ? 'expert' : 'classic');
-    const sec = Math.floor(this.#getDurationMs() / 1000);
-    const scoreText = formatNum(this.#score);
 
     host.hidden = false;
-    renderInto(
-      host,
-      html`
-        <div class="result-card ${isWin ? 'is-victory' : ''}">
-          <div class="result-emblem">
-            ${isWin ? renderSpiritSvg(5, { size: 52 }) : renderAstrolabeBadgeSvg({ size: 42 })}
+    const heroPct = e.maxHp > 0 ? Math.max(0, Math.min(100, Math.round((e.hp / e.maxHp) * 100))) : 0;
+    const selected = e.getSelectedEnemy();
+    renderInto(host, html`
+      <div class="hero-side">
+        <div class="hero-actors">
+          <button type="button" class="hero-sprite-btn" id="btn-pet-lya" data-tip="${c.heroPetHint}" aria-label="${c.heroName}">
+            <span class="lya-sprite ${this.#poses.lya !== 'idle' ? `is-${this.#poses.lya}` : ''}" id="lya-sprite"></span>
+          </button>
+          <button type="button" class="hero-sprite-btn" id="btn-pet-cat" data-tip="${c.heroPetHint}" aria-label="哈基米">
+            <span class="cat-sprite ${this.#poses.cat !== 'idle' ? `is-${this.#poses.cat}` : ''}" id="cat-sprite"></span>
+          </button>
+        </div>
+        <div class="unit-plate">
+          <div class="unit-plate-head">
+            <span class="unit-name">${c.heroName}</span>
+            ${e.block > 0 ? html`<span class="block-pill" data-tip="${c.statuses.block.tip(e.block)}">🛡 ${e.block}</span>` : ''}
           </div>
-          <yukilog-badge size="sm" tone="${isWin ? 'warn' : 'danger'}">
-            ${isWin ? c.victoryBadge : c.gameOverBadge}
-          </yukilog-badge>
-          <h3 class="result-title">${isWin ? c.victoryTitle : c.gameOverTitle}</h3>
-          <p class="result-desc">
-            ${isWin
-              ? c.victoryDesc(modeMeta.variantLabel, scoreText)
-              : c.gameOverDesc(this.#defeated, this.#totalSpirits, scoreText)}
-          </p>
-
-          <div class="recap-grid">
-            <div class="recap-pill is-highlight">
-              <span class="recap-k">${c.recapScore}</span>
-              <strong class="recap-v">${scoreText}</strong>
-            </div>
-            <div class="recap-pill">
-              <span class="recap-k">${c.recapLevel}</span>
-              <strong class="recap-v">${c.levelUnit(this.#level)}</strong>
-            </div>
-            <div class="recap-pill">
-              <span class="recap-k">${c.recapDefeated}</span>
-              <strong class="recap-v">${c.defeatedUnit(this.#defeated, this.#totalSpirits)}</strong>
-            </div>
-            <div class="recap-pill">
-              <span class="recap-k">${c.recapHp}</span>
-              <strong class="recap-v">${c.hpUnit(this.#hp, MAX_HP)}</strong>
-            </div>
-            <div class="recap-pill">
-              <span class="recap-k">${c.recapTime}</span>
-              <strong class="recap-v">${c.durationUnit(sec)}</strong>
-            </div>
-            <div class="recap-pill ${isWin ? 'is-bonus' : ''}">
-              <span class="recap-k">${c.recapClearBonus}</span>
-              <strong class="recap-v">${isWin ? `+${formatNum(this.#clearBonusAwarded)}` : '—'}</strong>
-            </div>
+          <div class="hp-bar-wrap">
+            <div class="hp-bar-fill ${heroPct <= 30 ? 'is-low' : ''}" data-hp-pct="${heroPct}"></div>
+            <span class="hp-bar-text">♥ ${c.hpUnit(e.hp, e.maxHp)}</span>
           </div>
+          ${renderStatuses(e, true)}
+        </div>
+      </div>
 
-          <div class="result-actions">
-            ${this.#score > 0
-              ? html`
-                  <yukilog-button id="btn-res-submit" tone="primary" size="md" pill>
-                    <yukilog-icon name="trophy" size="14"></yukilog-icon>
-                    <span>${c.overlaySubmitBtn}</span>
-                  </yukilog-button>
-                `
-              : ''}
-            <yukilog-button id="btn-res-retry" tone="ink" size="md" pill>
-              <yukilog-icon name="refresh" size="14"></yukilog-icon>
-              <span>${c.overlayRetryBtn}</span>
-            </yukilog-button>
-            <yukilog-button id="btn-res-switch" tone="secondary" size="md" pill>
-              <yukilog-icon name="grid-3" size="14"></yukilog-icon>
-              <span>${c.overlaySwitchModeBtn(otherMode.shortLabel)}</span>
-            </yukilog-button>
-            <yukilog-button id="btn-res-inspect" tone="ghost" size="sm" pill>
-              <yukilog-icon name="eye" size="14"></yukilog-icon>
-              <span>${c.overlayInspectBtn}</span>
-            </yukilog-button>
+      <div class="enemy-side">
+        ${e.enemies.map((enemy) => {
+          const pct = enemy.maxHp > 0 ? Math.max(0, Math.min(100, Math.round((enemy.hp / enemy.maxHp) * 100))) : 0;
+          const isTarget = !enemy.dead && selected?.uid === enemy.uid;
+          const intent = e.getEnemyIntentInfo(enemy);
+          const isBoss = enemy.tier === 'boss';
+          return html`
+            <button type="button" class="enemy-unit ${isTarget ? 'is-targeted' : ''} ${enemy.dead ? 'is-dead' : ''} ${isBoss ? 'is-boss' : ''}" data-enemy-uid="${enemy.uid}" data-tip="${enemy.dead ? enemy.name : c.targetTip}">
+              ${isTarget && e.getLivingEnemies().length > 1 ? html`<span class="target-reticle">${c.targetActiveBadge}</span>` : ''}
+              ${!enemy.dead ? html`<span class="intent-pill is-${intent.kind}" data-tip="${intent.tip}"><span>${intent.icon}</span><span>${intent.label}</span></span>` : ''}
+              <div class="enemy-sprite-box">${renderEnemySvg(enemy.sprite, { size: isBoss ? 112 : 84 })}</div>
+              <div class="unit-plate">
+                <div class="unit-plate-head">
+                  <span class="unit-name">${enemy.name}</span>
+                  ${enemy.block > 0 ? html`<span class="block-pill" data-tip="${c.statuses.block.tip(enemy.block)}">🛡 ${enemy.block}</span>` : ''}
+                </div>
+                <div class="hp-bar-wrap">
+                  <div class="hp-bar-fill is-enemy" data-hp-pct="${pct}"></div>
+                  <span class="hp-bar-text">${c.hpUnit(enemy.hp, enemy.maxHp)}</span>
+                </div>
+                ${renderStatuses(enemy, false)}
+              </div>
+            </button>
+          `;
+        })}
+      </div>
+    `);
+    for (const fill of host.querySelectorAll('[data-hp-pct]')) fill.style.width = `${fill.dataset.hpPct}%`;
+  }
+
+  #renderInterlude() {
+    const host = this.$('#interlude-panel');
+    if (!host) return;
+    const e = this.#engine;
+    const c = ARCADE_1999_COPY;
+
+    if (e.phase === 'reward') {
+      host.hidden = false;
+      const recap = e.lastBattleRecap;
+      renderInto(host, html`
+        <div class="interlude-head">
+          <yukilog-badge size="sm" tone="secondary">${c.rewardBadge(e.floor)}</yukilog-badge>
+          <h3 class="interlude-title">${c.rewardTitle}</h3>
+          <div class="interlude-pills">
+            ${recap.scoreGain > 0 ? html`<yukilog-badge size="xs" tone="primary">+${formatNum(recap.scoreGain)} 分</yukilog-badge>` : ''}
+            ${recap.flawless ? html`<yukilog-badge size="xs" tone="warn">${c.rewardFlawlessBadge}</yukilog-badge>` : ''}
+            ${recap.bloodPetalHeal > 0 ? html`<yukilog-badge size="xs" tone="success">${c.rewardBloodPetalNote(recap.bloodPetalHeal)}</yukilog-badge>` : ''}
           </div>
         </div>
-      `,
-    );
+        ${!e.relicClaimed && e.relicDraft.length > 0 ? html`
+          <section class="reward-section">
+            <h4 class="reward-sec-title">${c.rewardRelicHeading}</h4>
+            <div class="relic-draft-row">
+              ${e.relicDraft.map((rid) => {
+                const r = findRelic1999(rid);
+                return r ? html`
+                  <button type="button" class="relic-choice-btn" data-pick-relic="${rid}">
+                    <span class="relic-choice-icon">${renderRelicSvg(r.icon, { size: 24 })}</span>
+                    <span class="relic-choice-body"><span class="relic-choice-name">${r.name}</span><span class="relic-choice-desc">${r.desc}</span></span>
+                  </button>
+                ` : '';
+              })}
+            </div>
+          </section>
+        ` : ''}
+        ${!e.cardClaimed && e.rewardDraft.length > 0 ? html`
+          <section class="reward-section">
+            <h4 class="reward-sec-title">${c.rewardCardHeading}</h4>
+            <div class="card-draft-grid">${e.rewardDraft.map((cid) => renderCardButton({ id: cid, upgraded: false }, { playable: true, dataAttr: `pick-card:${cid}` }))}</div>
+          </section>
+        ` : ''}
+        <div class="reward-actions">
+          ${!e.cardClaimed ? html`<yukilog-button id="btn-skip-card" tone="ghost" size="sm" pill><span>${c.rewardSkipBtn}</span></yukilog-button>` : ''}
+        </div>
+      `);
+      return;
+    }
 
-    const opts = { signal: this.signal };
-    host.querySelector('#btn-res-submit')?.addEventListener(
-      'click',
-      () => this.emit('arcade-open-leaderboard', { focusInput: true }),
-      opts,
-    );
-    host.querySelector('#btn-res-retry')?.addEventListener('click', () => this.restart(), opts);
-    host.querySelector('#btn-res-switch')?.addEventListener(
-      'click',
-      () => this.#switchMode(otherMode.value),
-      opts,
-    );
-    host.querySelector('#btn-res-inspect')?.addEventListener(
-      'click',
-      () => {
-        this.#inspectingBoard = true;
-        this.#renderResultOverlay(false);
-        this.#syncStageFoot();
-      },
-      opts,
-    );
+    if (e.phase === 'campfire') {
+      host.hidden = false;
+      const healAmt = Math.round(e.maxHp * 0.35);
+      const upgradable = e.getUpgradableDeckCards();
+      if (this.#campfireSmithMode) {
+        renderInto(host, html`
+          <div class="interlude-head">
+            <yukilog-badge size="sm" tone="warn">${c.campfireBadge(e.floor)}</yukilog-badge>
+            <h3 class="interlude-title">${c.campfireSmithModalTitle}</h3>
+            <p class="interlude-sub">${c.campfireSmithConfirmHint}</p>
+          </div>
+          <div class="smith-grid">${upgradable.map((card) => renderCardButton({ id: card.id, upgraded: true }, { playable: true, dataAttr: `smith:${card.uid}` }))}</div>
+          <div class="reward-actions"><yukilog-button id="btn-smith-back" tone="ghost" size="sm" pill><span>${c.campfireSmithCancel}</span></yukilog-button></div>
+        `);
+        return;
+      }
+      renderInto(host, html`
+        <div class="interlude-head">
+          <yukilog-badge size="sm" tone="warn">${c.campfireBadge(e.floor)}</yukilog-badge>
+          <h3 class="interlude-title">${c.campfireTitle}</h3>
+          <p class="interlude-sub">${c.campfireDesc}</p>
+        </div>
+        <div class="campfire-scene">
+          <span class="lya-sprite is-rest" aria-hidden="true"></span>
+          ${renderCampfireSvg({ size: 78 })}
+          <span class="cat-sprite is-rest" aria-hidden="true"></span>
+        </div>
+        <div class="campfire-choices">
+          <div class="camp-card is-rest">
+            <h4>${c.campfireRestTitle}</h4>
+            <p>${c.campfireRestDesc(healAmt, e.hp, e.maxHp)}</p>
+            <yukilog-button id="btn-camp-rest" tone="primary" size="md" pill><yukilog-icon name="heart" size="14"></yukilog-icon><span>${c.campfireRestBtn(healAmt)}</span></yukilog-button>
+          </div>
+          <div class="camp-card is-smith">
+            <h4>${c.campfireSmithTitle}</h4>
+            <p>${c.campfireSmithDesc(upgradable.length)}</p>
+            <yukilog-button id="btn-camp-smith" tone="secondary" size="md" pill ${upgradable.length === 0 ? 'disabled' : ''}><yukilog-icon name="bolt" size="14"></yukilog-icon><span>${c.campfireSmithBtn}</span></yukilog-button>
+          </div>
+        </div>
+      `);
+      return;
+    }
+
+    host.hidden = true;
+    host.replaceChildren();
   }
 
-  /* ===== 持久化外壳模板 ===== */
+  #renderHandDock() {
+    const dock = this.$('#hand-dock');
+    if (!dock) return;
+    const e = this.#engine;
+    const c = ARCADE_1999_COPY;
+    if (e.phase !== 'combat') {
+      dock.hidden = true;
+      return;
+    }
+
+    dock.hidden = false;
+    const orb = this.$('#energy-orb');
+    if (orb) {
+      orb.classList.toggle('is-empty', e.energy <= 0);
+      orb.setAttribute('data-tip', c.energyTip(e.energy, e.maxEnergy));
+    }
+    const setText = (sel, val) => { const el = this.$(sel); if (el) el.textContent = String(val); };
+    setText('#energy-val', `${e.energy}/${e.maxEnergy}`);
+    setText('#draw-pile-count', e.drawPile.length);
+    setText('#discard-pile-count', e.discardPile.length);
+    this.#syncEndTurnButton();
+
+    const tray = this.$('#hand-tray');
+    if (tray) {
+      const target = e.getSelectedEnemy();
+      renderInto(tray, html`${e.hand.map((card, idx) => renderCardButton(card, {
+        playable: !this.#enemyTurnBusy && e.canPlayHandIndex(idx),
+        kbd: idx < 9 ? String(idx + 1) : '',
+        dataAttr: `play:${idx}`,
+        preview: e.previewCardDamage(card, target),
+      }))}`);
+    }
+  }
+
+  #syncEndTurnButton() {
+    const btn = this.$('#btn-end-turn');
+    if (!btn) return;
+    const e = this.#engine;
+    const hasPlayable = e.hand.some((_, idx) => e.canPlayHandIndex(idx));
+    btn.disabled = this.#enemyTurnBusy || e.phase !== 'combat';
+    btn.classList.toggle('is-ready-highlight', !hasPlayable && !this.#enemyTurnBusy);
+    const lbl = btn.querySelector('.end-turn-text');
+    if (lbl) lbl.textContent = this.#enemyTurnBusy ? ARCADE_1999_COPY.enemyTurnLabel : ARCADE_1999_COPY.endTurnBtn;
+  }
+
+  #renderPileModal() {
+    const host = this.$('#pile-modal');
+    if (!host) return;
+    if (!this.#pileModalKind) {
+      host.hidden = true;
+      host.replaceChildren();
+      return;
+    }
+
+    const c = ARCADE_1999_COPY;
+    const e = this.#engine;
+    const list = this.#pileModalKind === 'deck' ? e.deck.slice()
+      : this.#pileModalKind === 'draw' ? e.drawPile.slice().sort((a, b) => a.id.localeCompare(b.id))
+      : e.discardPile.slice();
+    const title = this.#pileModalKind === 'deck' ? c.pileTitleDeck(list.length)
+      : this.#pileModalKind === 'draw' ? c.pileTitleDraw(list.length)
+      : c.pileTitleDiscard(list.length);
+
+    host.hidden = false;
+    renderInto(host, html`
+      <div class="pile-card-sheet">
+        <div class="pile-head">
+          <h3 class="pile-title">${title}</h3>
+          <yukilog-button id="btn-close-pile" tone="ghost" size="sm" pill><yukilog-icon name="close" size="14"></yukilog-icon><span>${c.pileCloseBtn}</span></yukilog-button>
+        </div>
+        ${list.length > 0
+          ? html`<div class="pile-grid">${list.map((card) => renderCardButton(card, { playable: true, staticView: true }))}</div>`
+          : html`<p class="pile-empty">${c.pileEmptyText}</p>`}
+      </div>
+    `);
+  }
+
+  #renderResultOverlay() {
+    const host = this.$('#result-overlay');
+    if (!host) return;
+    const e = this.#engine;
+    if (e.phase !== 'victory' && e.phase !== 'gameover') {
+      host.hidden = true;
+      host.replaceChildren();
+      return;
+    }
+
+    const c = ARCADE_1999_COPY;
+    const isWin = e.phase === 'victory';
+    const otherMode = getModeMeta(e.variant === 'classic' ? 'expert' : 'classic');
+    const scoreText = formatNum(e.score);
+    const durText = c.durationUnit(Math.floor(this.#getDurationMs() / 1000));
+
+    host.hidden = false;
+    renderInto(host, html`
+      <div class="result-card ${isWin ? 'is-victory' : ''}">
+        ${isWin ? renderEnemySvg('eternal_star_dragon', { size: 68 }) : renderCampfireSvg({ size: 58 })}
+        <yukilog-badge size="sm" tone="${isWin ? 'warn' : 'danger'}">${isWin ? c.victoryBadge : c.gameOverBadge}</yukilog-badge>
+        <h3 class="result-title">${isWin ? c.victoryTitle : c.gameOverTitle}</h3>
+        <p class="result-desc">${isWin ? c.victoryDesc(getModeMeta(e.variant).variantLabel, scoreText) : c.gameOverDesc(e.floor, e.kills, scoreText)}</p>
+        <div class="recap-grid">
+          <div class="recap-pill is-highlight"><span class="recap-k">${c.recapScore}</span><strong class="recap-v">${scoreText}</strong></div>
+          <div class="recap-pill"><span class="recap-k">${c.recapFloor}</span><strong class="recap-v">${c.floorUnit(e.floor, MAX_FLOOR_1999)}</strong></div>
+          <div class="recap-pill"><span class="recap-k">${c.recapKills}</span><strong class="recap-v">${c.killsUnit(e.kills)}</strong></div>
+          <div class="recap-pill"><span class="recap-k">${c.recapHp}</span><strong class="recap-v">${c.hpUnit(e.hp, e.maxHp)}</strong></div>
+          <div class="recap-pill"><span class="recap-k">${c.recapBuild}</span><strong class="recap-v">${c.recapBuildVal(e.deck.length, e.relics.length)}</strong></div>
+          <div class="recap-pill"><span class="recap-k">${c.recapTime}</span><strong class="recap-v">${c.recapTimeVal(durText, e.turns)}</strong></div>
+        </div>
+        <div class="result-actions">
+          ${e.score > 0 ? html`<yukilog-button id="btn-res-submit" tone="primary" size="md" pill><yukilog-icon name="trophy" size="14"></yukilog-icon><span>${c.overlaySubmitBtn}</span></yukilog-button>` : ''}
+          <yukilog-button id="btn-res-retry" tone="ink" size="md" pill><yukilog-icon name="refresh" size="14"></yukilog-icon><span>${c.overlayRetryBtn}</span></yukilog-button>
+          <yukilog-button id="btn-res-switch" tone="secondary" size="md" pill><yukilog-icon name="shuffle" size="14"></yukilog-icon><span>${c.overlaySwitchModeBtn(otherMode.label)}</span></yukilog-button>
+        </div>
+      </div>
+    `);
+  }
 
   template() {
     if (this.#shellMounted) return null;
     this.#shellMounted = true;
     const c = ARCADE_1999_COPY;
-
     return html`
-      <div class="stage-split arcade-dark-scope">
-        <section class="board-pane" aria-label="${c.boardAria}">
-          <div class="board-stage">
-            <div class="stage-astrolabe-bg" aria-hidden="true">
-              <span class="astrolabe-ring is-outer"></span>
-              <span class="astrolabe-ring is-inner"></span>
-              <span class="stage-sparkle s1">✦</span>
-              <span class="stage-sparkle s2">✧</span>
-              <span class="stage-sparkle s3">✦</span>
-              <span class="stage-sparkle s4">✧</span>
-            </div>
-
-            <div class="stage-banner" id="stage-banner" hidden aria-live="polite"></div>
-
-            <div class="board-viewport" id="board-viewport">
-              <div class="board-frame" id="board-frame">
-                <div class="star-board" id="star-board" role="grid"></div>
-                <div class="fx-layer" id="fx-layer" aria-hidden="true"></div>
-              </div>
-            </div>
-
-            <p class="stage-foot-hint" id="stage-foot-hint">${c.firstClickHint}</p>
-            <p class="mobile-viewport-hint">${c.mobileViewportHint}</p>
-
-            <div class="inspect-reopen" id="inspect-reopen" hidden>
-              <yukilog-button id="btn-inspect-reopen" tone="primary" size="sm" pill>
-                <yukilog-icon name="trophy" size="13"></yukilog-icon>
-                <span>${c.inspectReopenBtn}</span>
-              </yukilog-button>
-            </div>
-
-            <div class="result-overlay" id="result-overlay" hidden></div>
+      <div class="spire-shell arcade-dark-scope" aria-label="${c.stageAria}">
+        <header class="spire-topbar">
+          <div class="topbar-left"><yukilog-segmented id="seg-mode" tone="ink" value="classic" data-tip="${c.modeTip}" data-tip-pos="bottom"></yukilog-segmented></div>
+          <nav class="spire-track" id="spire-track" aria-label="${c.spireTrackAria}"></nav>
+          <div class="topbar-right">
+            <div class="relic-tray" id="relic-tray"></div>
+            <yukilog-button id="btn-open-deck" size="sm" tone="ghost" pill data-tip="${c.deckBtnTip}" data-tip-pos="bottom"><yukilog-icon name="book" size="14"></yukilog-icon><span id="btn-deck-label">${c.deckBtnLabel(10)}</span></yukilog-button>
+            <yukilog-button id="btn-audio" size="sm" tone="ghost" icon pill data-tip="${c.audioOnTip}" data-tip-pos="bottom" aria-label="${c.audioOnTip}"><yukilog-icon name="music" size="15"></yukilog-icon></yukilog-button>
           </div>
+        </header>
+        <section class="arena-stage" id="arena-stage">
+          <div class="arena-backdrop" aria-hidden="true"><span class="arena-ring"></span><span class="arena-horizon"></span></div>
+          <div class="arena-floor-banner">
+            <div class="floor-title-group"><yukilog-badge id="floor-kind-badge" size="xs" tone="primary">F1</yukilog-badge><h3 class="floor-title" id="floor-title"></h3></div>
+            <span class="turn-chip" id="turn-chip"></span>
+          </div>
+          <div class="combat-banner" id="combat-banner" hidden aria-live="polite"></div>
+          <div class="fx-layer" id="fx-layer" aria-hidden="true"></div>
+          <div class="battle-field" id="battle-field"></div>
+          <div class="interlude-panel" id="interlude-panel" hidden></div>
         </section>
-
-        <aside class="codex-rail" aria-label="${c.railAria}">
-          <div class="rail-controls">
-            <yukilog-segmented
-              id="seg-mode"
-              tone="ink"
-              value="classic"
-              data-tip="${c.modeTip}"
-              data-tip-pos="bottom"
-            ></yukilog-segmented>
-            <yukilog-button
-              id="btn-audio"
-              size="sm"
-              tone="ghost"
-              icon
-              pill
-              data-tip="${c.audioOnTip}"
-              data-tip-pos="bottom"
-              aria-label="${c.audioOnTip}"
-            >
-              <yukilog-icon name="music" size="15"></yukilog-icon>
-            </yukilog-button>
+        <footer class="hand-dock" id="hand-dock">
+          <div class="dock-left">
+            <div class="energy-orb" id="energy-orb" data-tip="${c.energyTip(3, 3)}"><span class="energy-val" id="energy-val">3/3</span><span class="energy-sub">${c.energyLabel}</span></div>
+            <button type="button" class="pile-btn" id="btn-draw-pile" data-tip="${c.drawPileTip}"><span>${c.drawPileLabel}</span><strong id="draw-pile-count">0</strong></button>
           </div>
-
-          <section class="hero-card">
-            <div class="hero-head">
-              <span class="hero-crest">${renderAstrolabeBadgeSvg({ size: 28 })}</span>
-              <div class="hero-id">
-                <span class="hero-name">${c.heroTitle}</span>
-                <yukilog-badge id="hero-lv-badge" size="xs" tone="primary">
-                  ${c.levelUnit(1)}
-                </yukilog-badge>
-                <yukilog-badge id="hero-streak-badge" size="xs" tone="secondary" hidden></yukilog-badge>
-              </div>
-            </div>
-
-            <div class="exp-block">
-              <div class="exp-head">
-                <span class="exp-label">${c.heroExpLabel}</span>
-                <span class="exp-val" id="hero-exp-val">${c.heroExpProgress(0, 7)}</span>
-              </div>
-              <div class="exp-track">
-                <div class="exp-fill" id="hero-exp-fill"></div>
-              </div>
-            </div>
-
-            <div class="hp-row" id="hero-hp-row" data-tip="${c.heroHpTip(MAX_HP, MAX_HP)}">
-              <span class="hp-label">${c.heroHpLabel}</span>
-              <span class="hp-hearts" id="hero-hp-hearts"></span>
-            </div>
-          </section>
-
-          <section class="brush-section">
-            <div class="brush-head">
-              <span class="rail-sec-title">${c.brushHeading}</span>
-            </div>
-            <div class="brush-strip" role="group" aria-label="${c.brushHeading}">
-              <button
-                type="button"
-                class="brush-btn is-active"
-                data-brush="0"
-                aria-pressed="true"
-                data-tip="${c.brushExploreTip}"
-              >
-                ${c.brushExplore}
-              </button>
-              ${[1, 2, 3, 4, 5].map((lv) => {
-                const sp = c.spirits[lv];
-                return html`
-                  <button
-                    type="button"
-                    class="brush-btn is-lv${lv}"
-                    data-brush="${lv}"
-                    aria-pressed="false"
-                    data-tip="${c.brushMarkTip(lv, sp.name)}"
-                  >
-                    ${c.brushMarkLabel(lv)}
-                  </button>
-                `;
-              })}
-            </div>
-          </section>
-
-          <section class="codex-section">
-            <div class="brush-head">
-              <span class="rail-sec-title">${c.codexHeading}</span>
-              <yukilog-badge id="codex-remain-badge" size="xs" tone="default">
-                ${c.codexRemainSummary(35, 35)}
-              </yukilog-badge>
-            </div>
-
-            <div class="codex-list">
-              ${[1, 2, 3, 4, 5].map((lv) => {
-                const sp = c.spirits[lv];
-                return html`
-                  <button
-                    type="button"
-                    class="codex-row is-lv${lv}"
-                    id="codex-row-${lv}"
-                    data-codex-lv="${lv}"
-                    aria-pressed="false"
-                    data-tip="${c.codexRowTip(lv, sp.name, sp.exp)}"
-                  >
-                    <span class="codex-portrait">${renderSpiritSvg(lv, { size: 32 })}</span>
-                    <span class="codex-info">
-                      <span class="codex-name-line">
-                        <span class="codex-lv">${c.levelUnit(lv)}</span>
-                        <span class="codex-name">${sp.name}</span>
-                      </span>
-                      <span class="codex-meta-line">
-                        <span class="codex-exp">${c.codexExpTag(sp.exp)}</span>
-                        <span class="codex-marked" hidden></span>
-                      </span>
-                    </span>
-                    <span class="codex-right">
-                      <span class="codex-count">×${MODE_CONFIGS.classic.counts[lv]}</span>
-                      <yukilog-badge class="codex-status-badge" size="xs" tone="${lv === 1 ? 'primary' : 'danger'}">
-                        ${lv === 1 ? c.codexCanCapture : c.codexNeedLevel(lv)}
-                      </yukilog-badge>
-                    </span>
-                  </button>
-                `;
-              })}
-            </div>
-          </section>
-
-          <footer class="rail-guide">
-            <p>${c.guideLine1}</p>
-            <p>${c.guideLine2}</p>
-          </footer>
-        </aside>
+          <div class="hand-tray" id="hand-tray" role="group" aria-label="${c.handAria}"></div>
+          <div class="dock-right">
+            <button type="button" class="end-turn-btn" id="btn-end-turn" data-tip="${c.endTurnTip}"><span class="end-turn-text">${c.endTurnBtn}</span><span class="end-turn-kbd">E / Space</span></button>
+            <button type="button" class="pile-btn" id="btn-discard-pile" data-tip="${c.discardPileTip}"><span>${c.discardPileLabel}</span><strong id="discard-pile-count">0</strong></button>
+          </div>
+        </footer>
+        <p class="dock-foot-hint">${c.footHintDesktop}</p>
+        <div class="modal-overlay" id="pile-modal" hidden></div>
+        <div class="modal-overlay" id="result-overlay" hidden></div>
       </div>
     `;
   }
@@ -1730,113 +866,71 @@ export class YukilogGame1999 extends YukilogElement {
   onRendered() {
     if (this.#listenersBound) return;
     this.#listenersBound = true;
-
-    const c = ARCADE_1999_COPY;
     const opts = { signal: this.signal };
-
     window.addEventListener('keydown', this.#onKeyDown, opts);
 
     const seg = this.$('#seg-mode');
     if (seg) {
-      seg.options = c.modes.map((m) => ({ value: m.value, label: m.label }));
-      seg.value = this.#variant;
-      seg.addEventListener(
-        'change',
-        (event) => {
-          const next = event.detail?.value;
-          if (next) this.#switchMode(next);
-        },
-        opts,
-      );
+      seg.options = ARCADE_1999_COPY.modes.map((m) => ({ value: m.value, label: m.label }));
+      seg.value = this.#engine.variant;
+      seg.addEventListener('change', (ev) => { if (ev.detail?.value) this.#switchMode(ev.detail.value); }, opts);
     }
 
-    this.$('#btn-audio')?.addEventListener('click', () => this.#toggleMute(), opts);
+    const bind = (sel, fn) => this.$(sel)?.addEventListener('click', fn, opts);
+    bind('#btn-audio', () => this.#toggleMute());
+    bind('#btn-end-turn', () => this.#handleEndTurn());
+    bind('#btn-open-deck', () => { this.#pileModalKind = 'deck'; this.#renderPileModal(); });
+    bind('#btn-draw-pile', () => { this.#pileModalKind = 'draw'; this.#renderPileModal(); });
+    bind('#btn-discard-pile', () => { this.#pileModalKind = 'discard'; this.#renderPileModal(); });
 
-    this.$('#btn-inspect-reopen')?.addEventListener(
-      'click',
-      () => {
-        this.#inspectingBoard = false;
-        this.#renderResultOverlay(true);
-        this.#syncStageFoot();
-      },
-      opts,
-    );
+    bind('#battle-field', (ev) => {
+      const enemyEl = ev.target?.closest?.('[data-enemy-uid]');
+      if (enemyEl && !this.#paused && !this.#enemyTurnBusy && this.#engine.phase === 'combat') {
+        if (this.#engine.selectTarget(enemyEl.dataset.enemyUid)) { this.#renderCombatArena(); this.#renderHandDock(); }
+        return;
+      }
+      if (ev.target?.closest?.('#btn-pet-lya')) {
+        this.#audio.unlock(); this.#audio.playPet(); this.#setActorPose('lya', 'happy', 620); this.#spawnFloat(26, 44, '♡', 'hakimi');
+      } else if (ev.target?.closest?.('#btn-pet-cat')) {
+        this.#audio.unlock(); this.#audio.playPet(); this.#setActorPose('cat', 'pounce', 540); this.#spawnFloat(26, 44, '喵~', 'hakimi');
+      }
+    });
 
-    for (const btn of this.$$('[data-brush]')) {
-      btn.addEventListener('click', () => this.#setBrush(Number(btn.dataset.brush)), opts);
-    }
+    bind('#hand-tray', (ev) => {
+      const action = ev.target?.closest?.('[data-card-action]')?.dataset.cardAction || '';
+      if (action.startsWith('play:')) this.#handlePlayCard(Number(action.slice(5)));
+    });
 
-    for (const row of this.$$('[data-codex-lv]')) {
-      row.addEventListener(
-        'click',
-        () => {
-          const lv = Number(row.dataset.codexLv);
-          this.#setBrush(this.#brush === lv ? 0 : lv);
-        },
-        opts,
-      );
-    }
+    bind('#interlude-panel', (ev) => {
+      if (this.#paused) return;
+      this.#audio.unlock();
+      const relicBtn = ev.target?.closest?.('[data-pick-relic]');
+      if (relicBtn) { this.#runInterludeAction(this.#engine.pickRewardRelic(relicBtn.dataset.pickRelic), () => this.#audio.playRelic()); return; }
+      const action = ev.target?.closest?.('[data-card-action]')?.dataset.cardAction || '';
+      if (action.startsWith('pick-card:')) { this.#runInterludeAction(this.#engine.pickRewardCard(action.slice(10)), () => this.#audio.playCard('skill')); return; }
+      if (action.startsWith('smith:')) { this.#runInterludeAction(this.#engine.campfireUpgrade(action.slice(6)), () => this.#audio.playSmith()); return; }
+      if (ev.target?.closest?.('#btn-skip-card')) { this.#runInterludeAction(this.#engine.skipRewardCard(), () => this.#audio.playEndTurn()); return; }
+      if (ev.target?.closest?.('#btn-camp-rest')) { this.#runInterludeAction(this.#engine.campfireRest(), () => this.#audio.playHeal()); return; }
+      if (ev.target?.closest?.('#btn-camp-smith')) { this.#campfireSmithMode = true; this.#renderInterlude(); return; }
+      if (ev.target?.closest?.('#btn-smith-back')) { this.#campfireSmithMode = false; this.#renderInterlude(); }
+    });
 
-    const board = this.$('#star-board');
-    if (board) {
-      board.addEventListener(
-        'click',
-        (event) => {
-          const cellEl = event.target?.closest?.('.cell');
-          if (!cellEl) return;
-          this.#handleCellClick(Number(cellEl.dataset.idx));
-        },
-        opts,
-      );
+    bind('#pile-modal', (ev) => {
+      if (ev.target === ev.currentTarget || ev.target?.closest?.('#btn-close-pile')) { this.#pileModalKind = ''; this.#renderPileModal(); }
+    });
 
-      board.addEventListener(
-        'contextmenu',
-        (event) => {
-          event.preventDefault();
-          const cellEl = event.target?.closest?.('.cell');
-          if (!cellEl) return;
-          this.#handleCellRightClick(Number(cellEl.dataset.idx), event.shiftKey);
-        },
-        opts,
-      );
-
-      board.addEventListener(
-        'pointerover',
-        (event) => {
-          const cellEl = event.target?.closest?.('.cell');
-          if (cellEl) {
-            this.#hoveredIdx = Number(cellEl.dataset.idx);
-          }
-        },
-        opts,
-      );
-
-      board.addEventListener(
-        'pointerleave',
-        () => {
-          this.#hoveredIdx = -1;
-        },
-        opts,
-      );
-    }
-
-    const viewport = this.$('#board-viewport');
-    if (viewport && typeof ResizeObserver === 'function') {
-      this.#resizeObserver = new ResizeObserver(() => this.#syncBoardGeometry());
-      this.#resizeObserver.observe(viewport);
-    }
+    bind('#result-overlay', (ev) => {
+      if (ev.target?.closest?.('#btn-res-submit')) this.emit('arcade-open-leaderboard', { focusInput: true });
+      else if (ev.target?.closest?.('#btn-res-retry')) this.restart();
+      else if (ev.target?.closest?.('#btn-res-switch')) this.#switchMode(this.#engine.variant === 'classic' ? 'expert' : 'classic');
+    });
 
     this.#audio.setMuted(getGameMuted('1999'));
     this.#syncAudioButton();
-    const initialVariant = getLastVariant('1999', 'classic');
-    this.#variant = initialVariant === 'expert' ? 'expert' : 'classic';
-    const saved = getGameSaveSlot('1999', this.#variant);
-    if (saved) {
-      this.importSave(saved);
-    } else {
-      this.#initNewRun(this.#variant);
-    }
-    requestAnimationFrame(() => this.#syncBoardGeometry());
+    const initialVariant = getLastVariant('1999', 'classic') === 'expert' ? 'expert' : 'classic';
+    const saved = getGameSaveSlot('1999', initialVariant);
+    if (saved && this.importSave(saved)) return;
+    this.#initNewRun(initialVariant);
   }
 }
 

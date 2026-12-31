@@ -1053,11 +1053,13 @@ mod tests {
         assert_eq!(plugin_1999.name(), "夜樱 1999");
         assert_eq!(
             plugin_1999.subtitle(),
-            "结合数字推理与打怪升级，从低到高清空整盘怪物"
+            "回合制星夜爬塔卡牌，构筑牌组与遗物登顶十层尖塔"
         );
-        assert_eq!(plugin_1999.tag(), "扫雷");
+        assert_eq!(plugin_1999.tag(), "卡牌");
         assert_eq!(plugin_1999.default_variant(), "classic");
         assert_eq!(plugin_1999.variants(), &["classic", "expert"]);
+        assert_eq!(plugin_1999.variant_label("classic"), "标准十层");
+        assert_eq!(plugin_1999.variant_label("expert"), "深渊进阶");
         assert_eq!(plugin_1999.score_label(), "得分");
 
         let plugin_2002 = find_plugin(sakura_2002::GAME_2002).expect("2002 plugin must be registered");
@@ -1065,11 +1067,16 @@ mod tests {
         assert_eq!(plugin_2002.name(), "夜樱 2002");
         assert_eq!(
             plugin_2002.subtitle(),
-            "敲出屏幕上的英文单词发射激光，在目标撞线前守住防线"
+            "中英双模星空打字防线，敲击拼音或汉字发射激光守住防线"
         );
         assert_eq!(plugin_2002.tag(), "打字");
         assert_eq!(plugin_2002.default_variant(), "geek");
-        assert_eq!(plugin_2002.variants(), &["geek", "starlight"]);
+        assert_eq!(
+            plugin_2002.variants(),
+            &["geek", "starlight", "poetry", "cyber"]
+        );
+        assert_eq!(plugin_2002.variant_label("poetry"), "古风");
+        assert_eq!(plugin_2002.variant_label("cyber"), "赛博");
         assert_eq!(plugin_2002.score_label(), "得分");
         assert_eq!(plugin_2002.score_unit(), "分");
 
@@ -1110,6 +1117,9 @@ mod tests {
         assert_eq!(resolve_query_variant("2048", Some("8x8"), Some(8)).unwrap(), "8x8");
         assert_eq!(resolve_query_variant("2048", None, Some(4)).unwrap(), "4x4");
         assert_eq!(resolve_query_variant("2048", Some("   "), Some(4)).unwrap(), "4x4");
+        assert_eq!(resolve_query_variant("2002", None, None).unwrap(), "geek");
+        assert_eq!(resolve_query_variant("2002", Some("poetry"), None).unwrap(), "poetry");
+        assert_eq!(resolve_query_variant("2002", Some("cyber"), None).unwrap(), "cyber");
         assert_eq!(resolve_query_variant("2077", None, None).unwrap(), "standard");
         assert_eq!(resolve_query_variant("2077", Some("standard"), None).unwrap(), "standard");
         assert_eq!(resolve_query_variant("2077", Some("endless"), None).unwrap(), "endless");

@@ -8,7 +8,7 @@
  */
 
 import { ARCADE_2002_COPY } from '../../copy/arcade-2002.js';
-import { normalizeVariant2002, pickWord2002 } from './words.js';
+import { isChineseVariant2002, normalizeVariant2002, pickEntry2002 } from './words.js';
 import { mixChannels as mixCh, readArcadePalette, withAlpha } from '../../theme-tokens.js';
 
 const TAU = Math.PI * 2;
@@ -39,6 +39,26 @@ export function computeTypingGrade(wpm, accuracy, wave) {
   if (wpm >= 48 && accuracy >= 86) return 'A';
   if (wpm >= 30 && accuracy >= 78) return 'B';
   return 'C';
+}
+
+export function createIdleHubState2002(variant) {
+  const c = ARCADE_2002_COPY;
+  const v = normalizeVariant2002(variant);
+  const variantSpec = c.variants[v] || c.variants.geek;
+  return {
+    score: 0,
+    canSubmit: false,
+    canUndo: false,
+    variant: v,
+    variantLabel: variantSpec.label,
+    durationMs: 0,
+    meta: { wave: 1, words: 0, wpm: 0, accuracy: 100, maxCombo: 0, empUsed: 0 },
+    metrics: [
+      { key: 'score', label: c.scoreLabel, value: '0', tone: 'primary' },
+      { key: 'wpm', label: c.wpmLabel, value: c.wpmUnit(0), tone: 'secondary' },
+      { key: 'wave', label: c.waveLabel, value: c.waveUnit(1), tone: 'default' },
+    ],
+  };
 }
 
 export class Sakura2002Engine {
@@ -352,9 +372,9 @@ export class Sakura2002Engine {
   }
 
   /** 从已校验的波次检查点正式开火继续当前波次。 */
-  resumeFromCheckpoint(slot, openingLetter = '') {
+  resumeFromCheckpoint(slot, openingLetter = '', openingChinese = '') {
     if (!slot) {
-      this.startRun(this.#variant, openingLetter);
+      this.startRun(this.#variant, openingLetter, openingChinese);
       return;
     }
     this.#variant = normalizeVariant2002(slot.variant);
@@ -381,10 +401,12 @@ export class Sakura2002Engine {
     this.#hitstopLeft = 0;
 
     this.#waveCheckpoint = this.#buildCheckpointSnapshot();
-    this.#prepareWave(this.#wave, openingLetter, { spawnOpening: true });
+    this.#prepareWave(this.#wave, openingLetter, { spawnOpening: true, openingChinese });
     this.#syncLoop();
 
-    if (openingLetter && /^[a-z]$/.test(openingLetter)) {
+    if (openingChinese) {
+      this.handleChineseText(openingChinese);
+    } else if (openingLetter && /^[a-z]$/.test(openingLetter)) {
       this.handleLetter(openingLetter);
     }
     this.#emitAll(true);
@@ -414,7 +436,7 @@ export class Sakura2002Engine {
     };
   }
 
-  startRun(variant = this.#variant, openingLetter = '') {
+  startRun(variant = this.#variant, openingLetter = '', openingChinese = '') {
     this.#variant = normalizeVariant2002(variant);
     this.#palette = readArcadePalette(this.#canvas);
     this.#rebuildCaches();
@@ -439,11 +461,13 @@ export class Sakura2002Engine {
     this.#lastWordFinishTs = 0;
     this.#hitstopLeft = 0;
 
-    this.#prepareWave(1, openingLetter);
+    this.#prepareWave(1, openingLetter, { openingChinese });
     this.#syncLoop();
 
-    // 若玩家在准备页直接按字母开火，立即锁定并射出首束键光！
-    if (openingLetter && /^[a-z]$/.test(openingLetter)) {
+    // 若玩家在准备页直接敲字母或提交汉字开火，立即锁定并射出首束键光！
+    if (openingChinese) {
+      this.handleChineseText(openingChinese);
+    } else if (openingLetter && /^[a-z]$/.test(openingLetter)) {
       this.handleLetter(openingLetter);
     }
     this.#emitAll(true);
@@ -618,19 +642,47 @@ export class Sakura2002Engine {
     return set;
   }
 
-  #pickUniqueWord(tier, requiredFirst = '') {
-    const word = pickWord2002(
+  #pickUniqueEntry(tier, requiredFirst = '', requiredFirstChar = '') {
+    const entry = pickEntry2002(
       this.#variant,
       tier,
       this.#usedFirstLetters(),
       new Set(this.#recentWords),
       requiredFirst,
+      requiredFirstChar,
     );
-    this.#rememberWord(word);
-    return word;
+    this.#rememberWord(entry.displayText);
+    return entry;
   }
 
-  #prepareWave(wave, openingLetter = '', { spawnOpening = false } = {}) {
+  #assignWordEntry(enemy, entry) {
+    enemy.word = entry.word;
+    enemy.displayText = entry.displayText;
+    enemy.isChinese = Boolean(entry.isChinese);
+    enemy.syllables = entry.syllables;
+    enemy.charEnds = entry.charEnds;
+    enemy.typed = 0;
+  }
+
+  #activeCharIndex(enemy) {
+    if (!enemy?.charEnds?.length) return 0;
+    for (let i = 0; i < enemy.charEnds.length; i += 1) {
+      if (enemy.typed < enemy.charEnds[i]) return i;
+    }
+    return enemy.charEnds.length;
+  }
+
+  #completedCharCount(enemy) {
+    if (!enemy?.charEnds?.length) return 0;
+    let done = 0;
+    for (const end of enemy.charEnds) {
+      if (enemy.typed >= end) done += 1;
+      else break;
+    }
+    return done;
+  }
+
+  #prepareWave(wave, openingLetter = '', { spawnOpening = false, openingChinese = '' } = {}) {
     this.#wave = wave;
     const c = ARCADE_2002_COPY;
     const isBossWave = wave % 4 === 0;
@@ -680,11 +732,13 @@ export class Sakura2002Engine {
     this.#spawnTimer = 0.05;
     this.#waveClearBuffer = 0;
 
-    // 第一波或存档续战开场立刻实体化首艘星舰，若玩家通过敲字母开局则必匹配其首字母！
+    // 第一波或存档续战开场立刻实体化首艘星舰，若玩家通过敲字母/汉字开局则必匹配！
     if ((wave === 1 || spawnOpening) && this.#spawnQueue.length > 0 && this.#spawnQueue[0].kind !== 'boss') {
       const firstSpec = this.#spawnQueue.shift();
+      const firstHanzi = String(openingChinese || '').match(/[\u4e00-\u9fff]/)?.[0] || '';
       this.#spawnEnemy(firstSpec.kind, {
         requiredFirst: openingLetter,
+        requiredFirstChar: firstHanzi,
         yOverride: clamp(this.#defenseY * 0.2, 84, 112),
         xOverride: this.#w * 0.5,
       });
@@ -698,24 +752,29 @@ export class Sakura2002Engine {
 
   #spawnEnemy(kind, opts = {}) {
     const scale = this.#speedScale();
+    const isZh = isChineseVariant2002(this.#variant);
     const marginX = clamp(this.#w * 0.11, 62, 108);
     const spawnX = opts.xOverride ?? rand(marginX, Math.max(marginX + 10, this.#w - marginX));
     const spawnY = opts.yOverride ?? -26;
 
     if (kind === 'boss') {
-      const firstWord = this.#pickUniqueWord(this.#wave >= 8 ? 'long' : 'medium');
+      const firstEntry = this.#pickUniqueEntry(this.#wave >= 8 ? 'long' : 'medium');
       const boss = {
         id: this.#nextId++,
         kind: 'boss',
         bossName: opts.bossName || ARCADE_2002_COPY.bossNames[0],
         shieldStage: 0,
         maxShields: 3,
-        word: firstWord,
+        word: '',
+        displayText: '',
+        isChinese: false,
+        syllables: null,
+        charEnds: null,
         typed: 0,
         x: this.#w * 0.5,
         y: 98,
         vx: 0,
-        vy: 21 * Math.min(1.42, 0.96 + this.#wave * 0.045),
+        vy: 21 * Math.min(1.42, 0.96 + this.#wave * 0.045) * (isZh ? 0.85 : 1),
         radius: 38,
         angle: 0,
         spin: 0.45,
@@ -725,6 +784,7 @@ export class Sakura2002Engine {
         driftPhase: rand(0, TAU),
         trail: [],
       };
+      this.#assignWordEntry(boss, firstEntry);
       this.#enemies.push(boss);
 
       // Boss 旗舰跃迁同步召唤左右 2 艘侧翼侦察护航舰，拉满决战仪式感
@@ -737,12 +797,16 @@ export class Sakura2002Engine {
 
     if (kind === 'comet') {
       const fromLeft = Math.random() < 0.5;
-      const word = this.#pickUniqueWord(Math.random() < 0.55 ? 'short' : 'medium');
-      const speedX = rand(76, 104) * Math.min(1.35, scale);
+      const entry = this.#pickUniqueEntry(Math.random() < 0.55 ? 'short' : 'medium');
+      const speedX = rand(76, 104) * Math.min(1.35, scale) * (isZh ? 0.84 : 1);
       const comet = {
         id: this.#nextId++,
         kind: 'comet',
-        word,
+        word: '',
+        displayText: '',
+        isChinese: false,
+        syllables: null,
+        charEnds: null,
         typed: 0,
         x: fromLeft ? -28 : this.#w + 28,
         y: rand(clamp(this.#defenseY * 0.14, 58, 92), clamp(this.#defenseY * 0.38, 120, 210)),
@@ -757,6 +821,7 @@ export class Sakura2002Engine {
         driftPhase: rand(0, TAU),
         trail: [],
       };
+      this.#assignWordEntry(comet, entry);
       this.#enemies.push(comet);
       return comet;
     }
@@ -766,30 +831,34 @@ export class Sakura2002Engine {
     let radius = 15;
     if (kind === 'scout') {
       tier = 'short';
-      vy = rand(38, 52) * scale;
+      vy = rand(38, 52) * scale * (isZh ? 0.9 : 1);
       radius = 15;
     } else if (kind === 'cruiser') {
       tier = this.#wave >= 7 && Math.random() < 0.28 ? 'long' : 'medium';
-      vy = rand(26, 36) * scale;
+      vy = rand(26, 36) * scale * (isZh ? 0.84 : 1);
       radius = 20;
     } else if (kind === 'carrier') {
       tier = this.#wave >= 6 && Math.random() < 0.45 ? 'long' : 'medium';
-      vy = rand(20, 28) * scale;
+      vy = rand(20, 28) * scale * (isZh ? 0.8 : 1);
       radius = 25;
     }
 
     if (opts.mini) {
       tier = 'short';
-      vy = rand(40, 52) * Math.min(1.3, scale);
+      vy = rand(40, 52) * Math.min(1.3, scale) * (isZh ? 0.9 : 1);
       radius = 13;
     }
 
-    const word = this.#pickUniqueWord(tier, opts.requiredFirst || '');
+    const entry = this.#pickUniqueEntry(tier, opts.requiredFirst || '', opts.requiredFirstChar || '');
     const enemy = {
       id: this.#nextId++,
       kind,
       mini: Boolean(opts.mini),
-      word,
+      word: '',
+      displayText: '',
+      isChinese: false,
+      syllables: null,
+      charEnds: null,
       typed: 0,
       x: spawnX,
       y: spawnY,
@@ -804,6 +873,7 @@ export class Sakura2002Engine {
       driftPhase: rand(0, TAU),
       trail: [],
     };
+    this.#assignWordEntry(enemy, entry);
     this.#enemies.push(enemy);
     return enemy;
   }
@@ -880,6 +950,111 @@ export class Sakura2002Engine {
     return false;
   }
 
+  /** 对外输入接口：处理中文输入法提交的汉字串（支持全拼/双拼/五笔单字或整词齐射） */
+  handleChineseText(raw) {
+    if (this.#phase !== 'playing' || this.#pausedExternal) return false;
+    const hanzi = [...String(raw || '').replace(/[^\u4e00-\u9fff]/g, '')];
+    if (!hanzi.length) return false;
+
+    this.#audio?.unlock();
+
+    let hitAny = false;
+    let pos = 0;
+
+    while (pos < hanzi.length) {
+      const locked = this.#findLockedEnemy();
+      if (locked) {
+        if (!locked.isChinese || !locked.charEnds?.length) {
+          this.#applyChineseMistype(locked);
+          break;
+        }
+        if (!this.#typingStarted) this.#typingStarted = true;
+        const charIdx = this.#activeCharIndex(locked);
+        const chars = [...locked.displayText];
+        let matched = 0;
+        let skipPrefix = 0;
+        while (
+          pos + matched < hanzi.length &&
+          charIdx + matched < chars.length &&
+          hanzi[pos + matched] === chars[charIdx + matched]
+        ) {
+          matched += 1;
+        }
+        // 若玩家先用拼音敲了前半段字，再切输入法提交整词，自动对齐跳过已完成前缀
+        if (matched === 0 && charIdx > 0 && pos + charIdx < hanzi.length) {
+          const donePrefix = chars.slice(0, charIdx);
+          if (donePrefix.every((c, idx) => hanzi[pos + idx] === c)) {
+            let afterMatch = 0;
+            while (
+              pos + charIdx + afterMatch < hanzi.length &&
+              charIdx + afterMatch < chars.length &&
+              hanzi[pos + charIdx + afterMatch] === chars[charIdx + afterMatch]
+            ) {
+              afterMatch += 1;
+            }
+            if (afterMatch > 0) {
+              skipPrefix = charIdx;
+              matched = afterMatch;
+            }
+          }
+        }
+        if (matched > 0) {
+          this.#applyChineseHit(locked, charIdx, matched);
+          hitAny = true;
+          pos += skipPrefix + matched;
+          continue;
+        }
+        this.#applyChineseMistype(locked);
+        break;
+      }
+
+      const visible = this.#enemies.filter((e) => e.isChinese && this.#isEnemyVisible(e));
+      if (!visible.length) break;
+      if (!this.#typingStarted) this.#typingStarted = true;
+
+      let best = null;
+      let bestMatchLen = 0;
+      let bestCharIdx = 0;
+      let bestThreat = -Infinity;
+
+      for (const enemy of visible) {
+        const charIdx = this.#activeCharIndex(enemy);
+        const chars = [...enemy.displayText];
+        let matched = 0;
+        while (
+          pos + matched < hanzi.length &&
+          charIdx + matched < chars.length &&
+          hanzi[pos + matched] === chars[charIdx + matched]
+        ) {
+          matched += 1;
+        }
+        if (matched <= 0) continue;
+        const threat =
+          enemy.kind === 'comet'
+            ? enemy.y + 110
+            : enemy.y + (enemy.typed > 0 ? 180 : 0) + (enemy.kind === 'boss' ? 40 : 0);
+        if (matched > bestMatchLen || (matched === bestMatchLen && threat > bestThreat)) {
+          best = enemy;
+          bestMatchLen = matched;
+          bestCharIdx = charIdx;
+          bestThreat = threat;
+        }
+      }
+
+      if (best) {
+        this.#lockedId = best.id;
+        this.#applyChineseHit(best, bestCharIdx, bestMatchLen);
+        hitAny = true;
+        pos += bestMatchLen;
+      } else {
+        this.#applyChineseMistype(null);
+        break;
+      }
+    }
+
+    return hitAny;
+  }
+
   /** 对外输入接口：Tab 取消当前锁敌 */
   cancelLock() {
     if (this.#phase !== 'playing' || this.#pausedExternal) return false;
@@ -931,23 +1106,32 @@ export class Sakura2002Engine {
         this.#spawnShatter(enemy.x, enemy.y, 'secondary', 26);
 
         if (enemy.shieldStage < enemy.maxShields - 1) {
-          const brokenWord = enemy.word;
+          const brokenWord = enemy.displayText || enemy.word;
           enemy.shieldStage += 1;
           const nextTier =
             this.#wave >= 8 || enemy.shieldStage >= enemy.maxShields - 1 ? 'long' : 'medium';
-          enemy.word = this.#pickUniqueWord(nextTier);
-          enemy.typed = 0;
+          this.#assignWordEntry(enemy, this.#pickUniqueEntry(nextTier));
           if (this.#lockedId === enemy.id) this.#lockedId = null;
           this.#words += 1;
           this.#addScore(180);
           this.#pushKillFeed(brokenWord, 'boss', 180);
           this.#spawnFloater(enemy.x, enemy.y - 34, c.empBossHitFloater, 'secondary');
         } else {
-          // 最后一层护盾：直接削去一半剩余未敲字符（至少保留 2 个字母由玩家亲手终结）
-          const rem = enemy.word.length - enemy.typed;
-          if (rem > 2) {
-            const cut = Math.floor((rem - 2) * 0.55);
-            enemy.typed = Math.min(enemy.word.length - 2, enemy.typed + Math.max(1, cut));
+          // 最后一层护盾：中文按字边界削去一半剩余汉字（保留末字），英文保留至少 2 字母
+          if (enemy.isChinese && enemy.charEnds?.length) {
+            const doneChars = this.#completedCharCount(enemy);
+            const totalChars = enemy.charEnds.length;
+            if (totalChars - doneChars > 1) {
+              const cutChars = Math.max(1, Math.floor((totalChars - doneChars - 1) * 0.55));
+              const nextDone = Math.min(totalChars - 1, doneChars + cutChars);
+              enemy.typed = enemy.charEnds[nextDone - 1];
+            }
+          } else {
+            const rem = enemy.word.length - enemy.typed;
+            if (rem > 2) {
+              const cut = Math.floor((rem - 2) * 0.55);
+              enemy.typed = Math.min(enemy.word.length - 2, enemy.typed + Math.max(1, cut));
+            }
           }
           this.#spawnFloater(enemy.x, enemy.y - 34, c.empBossHitFloater, 'highlight');
         }
@@ -957,7 +1141,7 @@ export class Sakura2002Engine {
         this.#words += 1;
         const pts = enemy.kind === 'comet' ? 160 : 65;
         this.#addScore(pts);
-        this.#pushKillFeed(enemy.word, enemy.kind, pts);
+        this.#pushKillFeed(enemy.displayText || enemy.word, enemy.kind, pts);
         this.#spawnShatter(enemy.x, enemy.y, enemy.kind === 'comet' ? 'highlight' : 'primary', 18);
       }
     }
@@ -1040,6 +1224,103 @@ export class Sakura2002Engine {
     this.#emitUiOnly();
   }
 
+  #applyChineseHit(enemy, startCharIdx, matchedChars) {
+    const prevTyped = enemy.typed;
+    const endCharIdx = Math.min(enemy.charEnds.length - 1, startCharIdx + matchedChars - 1);
+    const nextTyped = enemy.charEnds[endCharIdx];
+    const deltaKeys = Math.max(1, nextTyped - prevTyped);
+
+    enemy.typed = nextTyped;
+    enemy.hitFlash = 1;
+    enemy.mistypeTimer = 0;
+
+    const pushBack =
+      enemy.kind === 'boss'
+        ? 2.2 * Math.min(3, matchedChars)
+        : enemy.kind === 'comet'
+          ? 0
+          : Math.min(18, 7.5 * matchedChars);
+    if (pushBack > 0) {
+      const minY = enemy.kind === 'boss' ? 92 : 36;
+      enemy.y = Math.max(minY, enemy.y - pushBack);
+    }
+
+    this.#correctKeys += deltaKeys;
+    this.#totalKeys += deltaKeys;
+
+    let ptsSum = 0;
+    let empSum = 0;
+    for (let i = 0; i < deltaKeys; i += 1) {
+      this.#combo += 1;
+      if (this.#combo > this.#maxCombo) this.#maxCombo = this.#combo;
+      if (this.#combo >= 20 && this.#combo % 20 === 0) {
+        this.#spawnFloater(
+          this.#w * 0.5,
+          this.#defenseY - 32,
+          ARCADE_2002_COPY.comboMilestoneFloater(this.#combo),
+          'highlight',
+        );
+      }
+      ptsSum += 10 + Math.min(20, Math.floor(this.#combo / 5));
+      empSum += 1.45 + Math.min(0.95, this.#combo * 0.02);
+    }
+    this.#addScore(ptsSum);
+    this.#gainEmp(empSum);
+
+    // 从命中的每个汉字首字母水晶键帽同步齐射多束炫彩激光！
+    const beamTone = this.#beamToneFor(enemy);
+    const volleyCount = Math.min(matchedChars, 5);
+    for (let i = 0; i < volleyCount; i += 1) {
+      const syl = enemy.syllables?.[startCharIdx + i] || enemy.word[prevTyped] || 'a';
+      const keyObj = this.#keyMap.get(syl[0]);
+      const fromX = keyObj ? keyObj.x : this.#w * 0.5;
+      const fromY = keyObj ? keyObj.y : this.#defenseY + 24;
+      if (keyObj) {
+        keyObj.pressGlow = 1;
+        keyObj.pressOffset = 1;
+        keyObj.missGlow = 0;
+        keyObj.beamTone = beamTone;
+      }
+      this.#beams.push({
+        x1: fromX,
+        y1: fromY,
+        x2: enemy.x,
+        y2: enemy.y,
+        tone: beamTone,
+        life: 0,
+        maxLife: 0.21,
+      });
+      this.#spawnSparks(fromX, fromY - 6, beamTone, 4, 85);
+    }
+
+    for (let i = prevTyped; i < nextTyped; i += 1) {
+      const keyObj = this.#keyMap.get(enemy.word[i]);
+      if (keyObj) {
+        keyObj.pressGlow = Math.max(keyObj.pressGlow, 0.72);
+        keyObj.beamTone = beamTone;
+      }
+    }
+
+    this.#spawnSparks(enemy.x, enemy.y, beamTone, Math.min(18, 8 + matchedChars * 3), 165);
+    this.#audio?.playKeyHit(this.#combo, enemy.kind === 'comet');
+
+    if (enemy.typed >= enemy.word.length) {
+      this.#completeEnemyWord(enemy);
+    }
+    this.#emitUiOnly();
+  }
+
+  #applyChineseMistype(lockedEnemy) {
+    this.#totalKeys += 1;
+    this.#combo = 0;
+    if (lockedEnemy) {
+      lockedEnemy.mistypeTimer = 0.3;
+    }
+    this.#shake = Math.max(this.#shake, 3.2);
+    this.#audio?.playKeyMiss();
+    this.#emitUiOnly();
+  }
+
   #applyMistype(letter, lockedEnemy) {
     this.#totalKeys += 1;
     this.#combo = 0;
@@ -1066,7 +1347,7 @@ export class Sakura2002Engine {
 
   #completeEnemyWord(enemy) {
     const c = ARCADE_2002_COPY;
-    const finishedWord = enemy.word;
+    const finishedWord = enemy.displayText || enemy.word;
     this.#words += 1;
     this.#lastWordFinishTs = performance.now();
 
@@ -1080,8 +1361,7 @@ export class Sakura2002Engine {
       enemy.shieldStage += 1;
       const nextTier =
         this.#wave >= 8 || enemy.shieldStage >= enemy.maxShields - 1 ? 'long' : 'medium';
-      enemy.word = this.#pickUniqueWord(nextTier);
-      enemy.typed = 0;
+      this.#assignWordEntry(enemy, this.#pickUniqueEntry(nextTier));
       enemy.y = Math.max(92, enemy.y - 42);
       enemy.hitFlash = 1;
       this.#hitstopLeft = Math.max(this.#hitstopLeft, 0.036);
@@ -1180,7 +1460,7 @@ export class Sakura2002Engine {
         this.#words += 1;
         const chainPts = escort.kind === 'comet' ? 140 : 50;
         this.#addScore(chainPts);
-        this.#pushKillFeed(escort.word, escort.kind, chainPts);
+        this.#pushKillFeed(escort.displayText || escort.word, escort.kind, chainPts);
         this.#spawnShatter(escort.x, escort.y, 'secondary', 16);
         this.#rings.push({
           x: escort.x,
@@ -2467,32 +2747,64 @@ export class Sakura2002Engine {
     const ch = this.#palette.ch;
     const hasLocked = this.#lockedId !== null && this.#enemies.some((e) => e.id === this.#lockedId);
 
-    // 1. 先计算每个词牌的基础尺寸与理想位置（误键晃动先加再 clamp，杜绝抖出屏幕）
+    // 1. 先计算每个词牌的基础尺寸与理想位置（英文单层 / 中文双层汉字+拼音，误键晃动先加再 clamp）
     const layouts = this.#enemies.map((e) => {
       const isLocked = e.id === this.#lockedId;
-      const fontSize = isLocked ? 15.5 : e.kind === 'boss' ? 15 : 13.5;
-      ctx.font = `700 ${fontSize}px ${this.#palette.fontMono}`;
-
-      const textW = ctx.measureText(e.word).width;
       const padX = isLocked ? 13 : 10;
-      const boxW = Math.max(44, textW + padX * 2);
-      const boxH = isLocked ? 28 : 24;
+      let fontSize = isLocked ? 15.5 : e.kind === 'boss' ? 15 : 13.5;
+      let hanziSize = 0;
+      let pinyinSize = 0;
+      let hanziFont = '';
+      let pinyinFont = '';
+      let hanziW = 0;
+      let pinyinW = 0;
+      let boxW = 44;
+      let boxH = isLocked ? 28 : 24;
+
+      if (e.isChinese && e.syllables?.length) {
+        hanziSize = isLocked ? 17 : e.kind === 'boss' ? 16 : 14.5;
+        pinyinSize = isLocked ? 11.5 : 10.5;
+        const hanziFamily = this.#variant === 'poetry' ? this.#palette.fontSerif : this.#palette.fontSans;
+        hanziFont = `700 ${hanziSize}px ${hanziFamily}`;
+        pinyinFont = `700 ${pinyinSize}px ${this.#palette.fontMono}`;
+
+        ctx.font = hanziFont;
+        const chars = [...e.displayText];
+        hanziW = ctx.measureText(e.displayText).width + Math.max(0, chars.length - 1) * 1.2;
+
+        ctx.font = pinyinFont;
+        pinyinW = ctx.measureText(e.syllables.join(' ')).width;
+
+        boxW = Math.max(60, Math.max(hanziW, pinyinW) + padX * 2);
+        boxH = isLocked ? 45 : 39;
+      } else {
+        ctx.font = `700 ${fontSize}px ${this.#palette.fontMono}`;
+        const textW = ctx.measureText(e.word).width;
+        boxW = Math.max(44, textW + padX * 2);
+      }
+
       const shakeX =
         e.mistypeTimer > 0
           ? Math.sin(e.mistypeTimer * 68) * 6 * (e.mistypeTimer / 0.3)
           : 0;
 
       const px = clamp(e.x + shakeX, boxW * 0.5 + 10, this.#w - boxW * 0.5 - 10);
-      let idealY = e.y + e.radius + (e.kind === 'boss' ? 22 : 16);
+      let idealY = e.y + e.radius + (e.kind === 'boss' ? 22 : 16) + (e.isChinese ? 7 : 0);
       if (idealY + boxH * 0.5 > this.#defenseY - 6) {
-        idealY = e.y - e.radius - 18;
+        idealY = e.y - e.radius - boxH * 0.5 - 8;
       }
-      idealY = clamp(idealY, 26, this.#defenseY - boxH * 0.5 - 6);
+      idealY = clamp(idealY, boxH * 0.5 + 6, this.#defenseY - boxH * 0.5 - 6);
 
       return {
         enemy: e,
         isLocked,
         fontSize,
+        hanziSize,
+        pinyinSize,
+        hanziFont,
+        pinyinFont,
+        hanziW,
+        pinyinW,
         padX,
         boxW,
         boxH,
@@ -2513,7 +2825,7 @@ export class Sakura2002Engine {
     const placedBoxes = [];
     for (const item of layoutOrder) {
       if (!item.isLocked) {
-        const minY = 26;
+        const minY = item.boxH * 0.5 + 6;
         const maxY = this.#defenseY - item.boxH * 0.5 - 6;
         for (let pass = 0; pass < 4; pass += 1) {
           let moved = false;
@@ -2607,51 +2919,148 @@ export class Sakura2002Engine {
       ctx.lineWidth = isLocked || dangerProx ? 2 : 1.25;
       ctx.stroke();
 
-      // 逐段绘制字符：已敲前缀（退后冰蓝） / 下一字符（锁敌流金高光聚焦；未锁冰白蓝扫读） / 剩余字符（纯白）
-      const typedStr = word.slice(0, e.typed);
-      const nextChar = word[e.typed] || '';
-      const restStr = word.slice(e.typed + 1);
+      if (e.isChinese && e.syllables?.length && e.charEnds?.length) {
+        this.#drawChinesePlateText(ctx, item, top);
+      } else {
+        // 英文单层逐段绘制：已敲前缀（退后冰蓝） / 下一字符（锁敌流金高光聚焦；未锁冰白蓝扫读） / 剩余字符（纯白）
+        const typedStr = word.slice(0, e.typed);
+        const nextChar = word[e.typed] || '';
+        const restStr = word.slice(e.typed + 1);
 
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      let cursorX = left + padX;
-      const textY = py + 0.5;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        let cursorX = left + padX;
+        const textY = py + 0.5;
 
-      if (typedStr) {
-        ctx.fillStyle = withAlpha(ch.primary, 0.46);
-        ctx.fillText(typedStr, cursorX, textY);
-        cursorX += ctx.measureText(typedStr).width;
-      }
-
-      if (nextChar) {
-        const nextW = ctx.measureText(nextChar).width;
-        if (isLocked) {
-          const isMiss = e.mistypeTimer > 0;
-          // 锁敌下一待敲字符：全场最高视觉焦点（流金高光胶囊 + 樱粉底划线；误键瞬闪珊瑚红）
-          ctx.fillStyle = isMiss ? withAlpha(ch.danger, 0.52) : withAlpha(ch.highlight, 0.24);
-          ctx.beginPath();
-          ctx.roundRect(cursorX - 2, top + 4, nextW + 4, boxH - 8, 4);
-          ctx.fill();
-
-          ctx.fillStyle = isMiss ? withAlpha(ch.white, 1) : withAlpha(ch.highlight, 1);
-          ctx.fillText(nextChar, cursorX, textY);
-
-          ctx.fillStyle = isMiss ? withAlpha(ch.danger, 0.98) : withAlpha(ch.glow, 0.98);
-          ctx.fillRect(cursorX - 1, top + boxH - 5, nextW + 2, 2.2);
-        } else {
-          // 未锁定时清澈冰白蓝高亮首字母，毫秒级扫读入口而不抢锁敌金标风头
-          ctx.fillStyle = withAlpha(mixCh(ch.primary, ch.white, 0.45), 0.98);
-          ctx.fillText(nextChar, cursorX, textY);
+        if (typedStr) {
+          ctx.fillStyle = withAlpha(ch.primary, 0.46);
+          ctx.fillText(typedStr, cursorX, textY);
+          cursorX += ctx.measureText(typedStr).width;
         }
-        cursorX += nextW;
-      }
 
-      if (restStr) {
-        ctx.fillStyle = withAlpha(ch.inkInverse, isLocked ? 0.96 : 0.88);
-        ctx.fillText(restStr, cursorX, textY);
+        if (nextChar) {
+          const nextW = ctx.measureText(nextChar).width;
+          if (isLocked) {
+            const isMiss = e.mistypeTimer > 0;
+            // 锁敌下一待敲字符：全场最高视觉焦点（流金高光胶囊 + 樱粉底划线；误键瞬闪珊瑚红）
+            ctx.fillStyle = isMiss ? withAlpha(ch.danger, 0.52) : withAlpha(ch.highlight, 0.24);
+            ctx.beginPath();
+            ctx.roundRect(cursorX - 2, top + 4, nextW + 4, boxH - 8, 4);
+            ctx.fill();
+
+            ctx.fillStyle = isMiss ? withAlpha(ch.white, 1) : withAlpha(ch.highlight, 1);
+            ctx.fillText(nextChar, cursorX, textY);
+
+            ctx.fillStyle = isMiss ? withAlpha(ch.danger, 0.98) : withAlpha(ch.glow, 0.98);
+            ctx.fillRect(cursorX - 1, top + boxH - 5, nextW + 2, 2.2);
+          } else {
+            // 未锁定时清澈冰白蓝高亮首字母，毫秒级扫读入口而不抢锁敌金标风头
+            ctx.fillStyle = withAlpha(mixCh(ch.primary, ch.white, 0.45), 0.98);
+            ctx.fillText(nextChar, cursorX, textY);
+          }
+          cursorX += nextW;
+        }
+
+        if (restStr) {
+          ctx.fillStyle = withAlpha(ch.inkInverse, isLocked ? 0.96 : 0.88);
+          ctx.fillText(restStr, cursorX, textY);
+        }
       }
 
       ctx.restore();
+    }
+  }
+
+  /** 中文双层浮空词牌文字绘制：上层醒目汉字（已完成青金辉光 / 当前字高亮 / 未敲纯白），下层等宽拼音导引。 */
+  #drawChinesePlateText(ctx, item, top) {
+    const ch = this.#palette.ch;
+    const { enemy: e, isLocked, hanziFont, pinyinFont, hanziW, pinyinW, px, boxH } = item;
+    const isMiss = e.mistypeTimer > 0;
+    const chars = [...e.displayText];
+
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+
+    // 1. 上层：大号汉字（居中排布，每完成一个音节即刻点亮对应汉字）
+    ctx.font = hanziFont;
+    const hanziY = top + (isLocked ? 15.5 : 13.5);
+    const charGap = 1.2;
+    let hx = px - hanziW * 0.5;
+
+    for (let i = 0; i < chars.length; i += 1) {
+      const charStr = chars[i];
+      const cw = ctx.measureText(charStr).width;
+      const charStart = i === 0 ? 0 : e.charEnds[i - 1];
+      const charEnd = e.charEnds[i];
+      const isDone = e.typed >= charEnd;
+      const isActive = e.typed >= charStart && e.typed < charEnd;
+
+      if (isDone) {
+        // 已击中完成汉字：通透青金霓虹点亮
+        ctx.fillStyle = withAlpha(ch.primary, 0.18);
+        ctx.beginPath();
+        ctx.roundRect(hx - 1.5, top + 3.5, cw + 3, isLocked ? 22 : 19, 4);
+        ctx.fill();
+        ctx.fillStyle = withAlpha(mixCh(ch.primary, ch.highlight, 0.42), 0.98);
+        ctx.fillText(charStr, hx, hanziY);
+      } else if (isActive) {
+        if (isLocked) {
+          ctx.fillStyle = isMiss ? withAlpha(ch.danger, 0.46) : withAlpha(ch.highlight, 0.22);
+          ctx.beginPath();
+          ctx.roundRect(hx - 1.5, top + 3.5, cw + 3, 22, 4);
+          ctx.fill();
+          ctx.fillStyle = isMiss ? withAlpha(ch.white, 1) : withAlpha(ch.highlight, 1);
+          ctx.fillText(charStr, hx, hanziY);
+          ctx.fillStyle = isMiss ? withAlpha(ch.danger, 0.98) : withAlpha(ch.glow, 0.98);
+          ctx.fillRect(hx - 1, top + 24.5, cw + 2, 2);
+        } else {
+          ctx.fillStyle = withAlpha(mixCh(ch.primary, ch.white, 0.52), 0.98);
+          ctx.fillText(charStr, hx, hanziY);
+        }
+      } else {
+        ctx.fillStyle = withAlpha(ch.inkInverse, isLocked ? 0.98 : 0.9);
+        ctx.fillText(charStr, hx, hanziY);
+      }
+
+      hx += cw + charGap;
+    }
+
+    // 2. 下层：紧凑等宽分节拼音导引（ye ying fei xue）
+    ctx.font = pinyinFont;
+    const pinyinY = top + boxH - (isLocked ? 9.5 : 8.5);
+    const spaceW = ctx.measureText(' ').width;
+    let pxCursor = px - pinyinW * 0.5;
+    let rawOffset = 0;
+
+    for (let sIdx = 0; sIdx < e.syllables.length; sIdx += 1) {
+      if (sIdx > 0) pxCursor += spaceW;
+      const syl = e.syllables[sIdx];
+      for (let j = 0; j < syl.length; j += 1) {
+        const letter = syl[j];
+        const lw = ctx.measureText(letter).width;
+        const gIdx = rawOffset + j;
+        if (gIdx < e.typed) {
+          ctx.fillStyle = withAlpha(ch.primary, 0.5);
+          ctx.fillText(letter, pxCursor, pinyinY);
+        } else if (gIdx === e.typed) {
+          if (isLocked) {
+            ctx.fillStyle = isMiss ? withAlpha(ch.danger, 0.54) : withAlpha(ch.highlight, 0.28);
+            ctx.beginPath();
+            ctx.roundRect(pxCursor - 1.2, pinyinY - 7, lw + 2.4, 14, 3);
+            ctx.fill();
+            ctx.fillStyle = isMiss ? withAlpha(ch.white, 1) : withAlpha(ch.highlight, 1);
+            ctx.fillText(letter, pxCursor, pinyinY);
+          } else {
+            ctx.fillStyle = withAlpha(mixCh(ch.primary, ch.white, 0.45), 0.92);
+            ctx.fillText(letter, pxCursor, pinyinY);
+          }
+        } else {
+          ctx.fillStyle = withAlpha(ch.inkInverse, isLocked ? 0.76 : 0.62);
+          ctx.fillText(letter, pxCursor, pinyinY);
+        }
+        pxCursor += lw;
+      }
+      rawOffset += syl.length;
     }
   }
 

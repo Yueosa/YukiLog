@@ -45,7 +45,7 @@
   touch-action: manipulation;
 }
 
-/* 画布底部提示条 & 移动端软键盘入口 */
+/* 画布底部提示条、中文输入法胶囊与移动端软键盘入口 */
 .arena-bottom-hud {
   position: absolute;
   left: var(--yk-space-3);
@@ -57,6 +57,63 @@
   gap: var(--yk-space-2);
   pointer-events: none;
   z-index: calc(var(--yk-z-base) + 2);
+}
+
+.ime-pill {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--yk-space-1-5);
+  max-width: 60%;
+  padding: var(--yk-space-1) var(--yk-space-3);
+  border-radius: var(--yk-radius-pill);
+  border: 1px solid color-mix(in srgb, var(--yk-color-primary) 44%, var(--yk-color-border));
+  background: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 86%, transparent);
+  color: var(--yk-color-ink-inverse);
+  font-family: var(--yk-font-sans);
+  font-size: var(--yk-text-xs);
+  line-height: 1.2;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  transition:
+    border-color var(--yk-dur-fast) var(--yk-ease-out),
+    box-shadow var(--yk-dur-fast) var(--yk-ease-out),
+    background-color var(--yk-dur-fast) var(--yk-ease-out);
+}
+
+.ime-pill[hidden] {
+  display: none;
+}
+
+.ime-pill:hover {
+  border-color: var(--yk-color-primary);
+}
+
+.ime-pill.is-composing {
+  border-color: var(--yk-color-secondary);
+  background: color-mix(in srgb, var(--yk-color-secondary) 20%, var(--yk-color-hero-bg-bottom));
+  box-shadow: var(--yk-game-glow-secondary);
+}
+
+.ime-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--yk-radius-pill);
+  background: var(--yk-color-primary);
+  box-shadow: var(--yk-game-glow-dot-primary);
+}
+
+.ime-pill.is-composing .ime-dot {
+  background: var(--yk-color-secondary);
+  box-shadow: var(--yk-game-glow-dot-secondary);
+}
+
+.ime-status {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .arena-hint {
@@ -77,18 +134,28 @@
   margin-left: auto;
 }
 
-/* 移动端隐藏透明输入代理（不干扰画面与滚动） */
+/* 桌面中文 IME 与移动端隐藏输入代理（底部居中定位，避免系统选词框遮挡空中词舰） */
+.ime-key-input,
 .mobile-key-input {
   position: absolute;
-  left: 0;
-  bottom: 0;
+  bottom: var(--yk-space-2);
   width: 1px;
   height: 1px;
   padding: 0;
   border: 0;
   opacity: 0;
   pointer-events: none;
+  caret-color: transparent;
   font-size: var(--yk-text-base);
+}
+
+.ime-key-input {
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.mobile-key-input {
+  left: 0;
 }
 
 /* ===== 覆盖层（flex + margin: auto 防止矮屏顶部裁切，零实时模糊零卡顿） ===== */
@@ -114,12 +181,12 @@
 /* 开局准备卡片 */
 .ready-panel {
   margin: auto;
-  width: min(680px, 100%);
+  width: min(700px, 100%);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--yk-space-4);
-  padding: var(--yk-space-5);
+  gap: var(--yk-space-3);
+  padding: var(--yk-space-4) var(--yk-space-5);
   border-radius: var(--yk-radius-lg);
   border: 1px solid var(--yk-color-border);
   background: var(--yk-color-surface-glass);
@@ -171,14 +238,14 @@
 .dict-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--yk-space-3);
+  gap: var(--yk-space-2-5);
 }
 
 .dict-card {
   display: flex;
   flex-direction: column;
-  gap: var(--yk-space-1-5);
-  padding: var(--yk-space-3-5);
+  gap: var(--yk-space-1);
+  padding: var(--yk-space-2-5) var(--yk-space-3);
   border: 1px solid var(--yk-color-border);
   border-radius: var(--yk-radius-card);
   background: var(--yk-color-surface);
@@ -218,6 +285,26 @@
   box-shadow: var(--yk-shadow-secondary);
 }
 
+.dict-card.is-selected.is-poetry {
+  border-color: var(--yk-color-warn);
+  background: linear-gradient(
+    155deg,
+    color-mix(in srgb, var(--yk-color-warn) 26%, var(--yk-color-hero-bg-top)),
+    var(--yk-color-surface)
+  );
+  box-shadow: var(--yk-game-card-warn);
+}
+
+.dict-card.is-selected.is-cyber {
+  border-color: var(--yk-color-accent);
+  background: linear-gradient(
+    155deg,
+    color-mix(in srgb, var(--yk-color-accent) 26%, var(--yk-color-hero-bg-top)),
+    var(--yk-color-surface)
+  );
+  box-shadow: var(--yk-game-card-accent);
+}
+
 .dict-card-top {
   display: flex;
   align-items: center;
@@ -225,18 +312,48 @@
   gap: var(--yk-space-2);
 }
 
+.dict-title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--yk-space-1-5);
+  min-width: 0;
+}
+
 .dict-name {
   font-family: var(--yk-font-serif);
-  font-size: var(--yk-text-lg);
+  font-size: var(--yk-text-md);
   font-weight: 700;
   color: var(--yk-color-ink);
 }
 
+.dict-tag {
+  flex: none;
+  padding: 1px var(--yk-space-1-5);
+  border-radius: var(--yk-radius-pill);
+  border: 1px solid var(--yk-color-border);
+  background: var(--yk-color-surface-subtle);
+  font-family: var(--yk-font-mono);
+  font-size: var(--yk-text-2xs);
+  font-weight: 700;
+  color: var(--yk-color-ink-muted);
+}
+
+.dict-card.is-poetry .dict-tag {
+  border-color: color-mix(in srgb, var(--yk-color-warn) 44%, var(--yk-color-border));
+  color: var(--yk-color-highlight);
+}
+
+.dict-card.is-cyber .dict-tag {
+  border-color: color-mix(in srgb, var(--yk-color-accent) 44%, var(--yk-color-border));
+  color: color-mix(in srgb, var(--yk-color-accent) 55%, var(--yk-color-white));
+}
+
 .dict-check {
+  flex: none;
   display: inline-grid;
   place-items: center;
-  width: 20px;
-  height: 20px;
+  width: 19px;
+  height: 19px;
   border-radius: var(--yk-radius-pill);
   border: 1px solid var(--yk-color-border-strong);
   color: transparent;
@@ -259,24 +376,49 @@
   color: var(--yk-color-white);
 }
 
+.dict-card.is-selected.is-poetry .dict-check {
+  border-color: var(--yk-color-warn);
+  background: var(--yk-color-warn);
+  color: var(--yk-color-white);
+}
+
+.dict-card.is-selected.is-cyber .dict-check {
+  border-color: var(--yk-color-accent);
+  background: var(--yk-color-accent);
+  color: var(--yk-color-white);
+}
+
 .dict-desc {
   margin: 0;
-  font-size: var(--yk-text-sm);
+  font-size: var(--yk-text-xs);
   color: var(--yk-color-ink-muted);
   line-height: var(--yk-leading-normal);
 }
 
 .dict-sample {
   margin-top: auto;
-  padding-top: var(--yk-space-1-5);
+  padding-top: var(--yk-space-1);
   border-top: 1px dashed var(--yk-color-border);
   font-family: var(--yk-font-mono);
   font-size: var(--yk-text-xs);
   color: var(--yk-color-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .dict-card.is-starlight .dict-sample {
   color: var(--yk-color-secondary);
+}
+
+.dict-card.is-poetry .dict-sample {
+  font-family: var(--yk-font-serif);
+  color: var(--yk-color-highlight);
+}
+
+.dict-card.is-cyber .dict-sample {
+  font-family: var(--yk-font-sans);
+  color: color-mix(in srgb, var(--yk-color-accent) 45%, var(--yk-color-white));
 }
 
 .ready-features {
@@ -499,6 +641,11 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--yk-space-2);
+}
+
+#seg-variant {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 #btn-audio.is-muted {
@@ -869,7 +1016,8 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .arena-hint {
+  .arena-hint,
+  .ime-pill {
     display: none;
   }
 }

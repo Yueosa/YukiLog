@@ -155,7 +155,7 @@ export const ARCADE_GAMES = Object.freeze([
     title: copy1999.title,
     subtitle: copy1999.subtitle,
     tag: copy1999.tag,
-    icon: 'grid-3',
+    icon: 'series',
     theme: 'sakura',
     coverUrl: '/static/public/arcade/art/1999.webp',
     coverKind: 'sakura-1999',
@@ -165,27 +165,30 @@ export const ARCADE_GAMES = Object.freeze([
         Object.freeze({
           value: m.value,
           label: m.label,
-          shortLabel: m.value === 'expert' ? '深渊' : '标准',
+          shortLabel: m.shortLabel || (m.value === 'expert' ? '深渊' : '标准'),
         }),
       ),
     ),
-    variantLabel: copy1999.modes.map((m) => (m.value === 'expert' ? '深渊' : '标准')).join(' / '),
+    variantLabel: copy1999.modes
+      .map((m) => m.shortLabel || (m.value === 'expert' ? '深渊' : '标准'))
+      .join(' / '),
     elementTag: 'yukilog-game-1999',
     supportsUndo: false,
-    mobileSupported: false,
+    mobileSupported: true,
     variantDisplayName(variant) {
       const m = copy1999.modes.find((item) => item.value === variant);
       return m ? m.label : copy1999.modes[0].label;
     },
     variantShortName(variant) {
-      return variant === 'expert' ? '深渊' : '标准';
+      const m = copy1999.modes.find((item) => item.value === variant);
+      return m?.shortLabel || (variant === 'expert' ? '深渊' : '标准');
     },
     formatSaveSlot(slot) {
       if (!slot) return '';
       return copy1999.runSummary(
         formatArcadeNumber(slot.score),
-        slot.level || 1,
-        slot.defeated || 0,
+        slot.floor || 1,
+        slot.kills || 0,
         false,
       );
     },
@@ -193,20 +196,28 @@ export const ARCADE_GAMES = Object.freeze([
       if (!state || Number(state.score) <= 0) {
         return copy1999.runSummaryIdle;
       }
-      const level = Number(state.meta?.level || 1);
-      const defeated = Number(state.meta?.defeated || 0);
+      const floor = Number(state.meta?.floor || 1);
+      const kills = Number(state.meta?.kills || 0);
       const cleared = Boolean(state.meta?.cleared);
-      return copy1999.runSummary(formatArcadeNumber(state.score), level, defeated, cleared);
+      return copy1999.runSummary(formatArcadeNumber(state.score), floor, kills, cleared);
     },
     formatMetrics(entry) {
-      const level = Number(entry?.meta?.level || 1);
-      const defeated = Number(entry?.meta?.defeated || 0);
-      const cleared = Boolean(entry?.meta?.cleared);
-      const detailParts = [copy1999.levelUnit(level)];
-      if (defeated > 0) detailParts.push(copy1999.capturedCountUnit(defeated));
+      const m = entry?.meta && typeof entry.meta === 'object' ? entry.meta : {};
+      const cleared = Boolean(m.cleared);
+      const isSpire = 'floor' in m || 'kills' in m;
+      const floor = Number(m.floor || m.level || 1);
+      const kills = Number(m.kills ?? m.defeated ?? m.killed ?? 0);
+      const relics = Number(m.relics || 0);
+      const detailParts = [isSpire ? copy1999.floorUnit(floor) : `Lv.${floor}`];
+      if (kills > 0) detailParts.push(copy1999.killsUnit(kills));
+      if (relics > 0) detailParts.push(copy1999.relicsUnit(relics));
       return {
         scoreText: copy1999.scoreUnit(formatArcadeNumber(entry?.score)),
-        badgeText: cleared ? copy1999.victoryBadge : copy1999.levelUnit(level),
+        badgeText: cleared
+          ? copy1999.victoryBadge
+          : isSpire
+            ? copy1999.floorShort(floor)
+            : `Lv.${floor}`,
         badgeTone: cleared ? 'warn' : 'primary',
         detailText: detailParts.join(' · '),
       };
@@ -217,16 +228,20 @@ export const ARCADE_GAMES = Object.freeze([
     title: copy2002.title,
     subtitle: copy2002.subtitle,
     tag: copy2002.tag,
-    icon: 'sliders',
+    icon: 'keyboard',
     theme: 'accent',
     coverUrl: '/static/public/arcade/art/2002.webp',
     coverKind: 'sakura-2002',
     defaultVariant: 'geek',
     variants: Object.freeze([
-      Object.freeze({ value: 'geek', label: copy2002.variants.geek.label, shortLabel: '极客' }),
-      Object.freeze({ value: 'starlight', label: copy2002.variants.starlight.label, shortLabel: '星夜' }),
+      Object.freeze({ value: 'geek', label: copy2002.variants.geek.label, shortLabel: copy2002.variants.geek.shortLabel }),
+      Object.freeze({ value: 'starlight', label: copy2002.variants.starlight.label, shortLabel: copy2002.variants.starlight.shortLabel }),
+      Object.freeze({ value: 'poetry', label: copy2002.variants.poetry.label, shortLabel: copy2002.variants.poetry.shortLabel }),
+      Object.freeze({ value: 'cyber', label: copy2002.variants.cyber.label, shortLabel: copy2002.variants.cyber.shortLabel }),
     ]),
-    variantLabel: '极客 / 星夜',
+    variantLabel: ['geek', 'starlight', 'poetry', 'cyber']
+      .map((v) => copy2002.variants[v].shortLabel)
+      .join(' / '),
     elementTag: 'yukilog-game-2002',
     supportsUndo: false,
     mobileSupported: false,
@@ -234,7 +249,7 @@ export const ARCADE_GAMES = Object.freeze([
       return copy2002.variants[variant]?.label || copy2002.variants.geek.label;
     },
     variantShortName(variant) {
-      return variant === 'starlight' ? '星夜' : '极客';
+      return copy2002.variants[variant]?.shortLabel || copy2002.variants.geek.shortLabel;
     },
     formatSaveSlot(slot) {
       if (!slot) return '';
