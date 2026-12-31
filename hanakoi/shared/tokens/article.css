@@ -1,0 +1,41 @@
+/* YukiLog 正文阅读、旁注与 LianMarkup 排版域 Token
+ * 公开站沉浸文章页、书简版 SSR (?ssr=1) 与 <yuki-editor> 实时预览舞台共享此单点真相源。
+ * 绝不直接修改上游只读镜像 shared/lianmarkup/{prose,editor}.css，所有覆盖均通过 --lm-* 映射完成。 */
+
+:root {
+  /* ===== Tufte 旁注与行内微排版字号 Token ===== */
+  --yk-sidenote-font-size: 0.85em;
+  --yk-sidenote-heading-size: 1.02em;
+  --yk-sidenote-code-size: 0.9em;
+
+  /* ===== 正文阅读尺度、锚点偏置与三栏留白 Token ===== */
+  --yk-prose-scale: 1;
+  --yk-prose-leading: var(--yk-leading-prose);
+  --yk-prose-scroll-margin: calc(var(--yk-nav-height) + var(--yk-space-2));
+  --yk-prose-scroll-margin-compact: calc(var(--yk-nav-height) + var(--yk-space-1));
+  --yk-prose-toc-gap-sm: calc(var(--yk-space-8) + var(--yk-space-1));
+  --yk-prose-toc-gap-md: var(--yk-space-10);
+  --yk-prose-toc-gap-lg: clamp(var(--yk-space-6), 2.6vw, calc(var(--yk-space-10) + var(--yk-space-1)));
+}
+
+/* 对齐上游 LianMarkup prose.css 的 --lm-* 语义映射（保持只读镜像零改动） */
+:where(.lm-prose, .prose) {
+  --lm-surface: var(--yk-color-surface);
+  --lm-surface-soft: var(--yk-color-surface-muted);
+  --lm-ink: var(--yk-color-ink);
+  --lm-muted: var(--yk-color-ink-muted);
+  --lm-faint: var(--yk-color-ink-faint);
+  --lm-line: var(--yk-color-border);
+  --lm-primary: var(--yk-color-primary);
+  --lm-primary-strong: var(--yk-color-primary-strong);
+  --lm-secondary: var(--yk-color-secondary);
+  --lm-secondary-strong: var(--yk-color-secondary-strong);
+  --lm-code-bg: var(--yk-color-code-bg);
+  --lm-code-ink: var(--yk-color-code-ink);
+  --lm-code-muted: var(--yk-color-code-muted);
+  --lm-radius: var(--yk-radius-card);
+  --lm-radius-sm: var(--yk-radius-sm);
+  --lm-font-sans: var(--yk-font-sans);
+  --lm-font-serif: var(--yk-font-serif);
+  --lm-font-mono: var(--yk-font-mono);
+}

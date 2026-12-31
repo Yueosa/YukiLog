@@ -19,6 +19,19 @@ const LYA_FOOT_Y = 244;
 const CAT_CELL = 192;
 const CAT_FOOT_Y = 178;
 
+/* @palette-exception: character pixel art */
+const SPRITE_ART_PALETTE = Object.freeze({
+  dashPink: 'rgba(255, 194, 224, 0.92)',
+  dashIce: 'rgba(176, 224, 255, 0.92)',
+  dashFade: 'rgba(255, 255, 255, 0)',
+  lyaShadow: 'rgba(10, 15, 36, 0.34)',
+  catShadow: 'rgba(10, 15, 36, 0.3)',
+  emoteSleepy: '#C0DCFF',
+  emoteShy: '#FFA4C4',
+  emoteHeart: '#FFB4D2',
+  catEmote: '#FFB2D0',
+});
+
 function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
 }
@@ -384,8 +397,8 @@ export class LyaSpriteActor2067 {
         const len = drawSize * (0.55 + ((i * 37) % 5) * 0.14);
         const lx = x - dash.dir * (drawSize * 0.12 + (i % 3) * 16);
         const grad = ctx.createLinearGradient(lx, ly, lx - dash.dir * len, ly);
-        grad.addColorStop(0, i % 2 === 0 ? 'rgba(255, 194, 224, 0.92)' : 'rgba(176, 224, 255, 0.92)');
-        grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        grad.addColorStop(0, i % 2 === 0 ? SPRITE_ART_PALETTE.dashPink : SPRITE_ART_PALETTE.dashIce);
+        grad.addColorStop(1, SPRITE_ART_PALETTE.dashFade);
         ctx.strokeStyle = grad;
         ctx.lineWidth = i % 2 === 0 ? 2.4 : 1.6;
         ctx.beginPath();
@@ -442,7 +455,7 @@ export class LyaSpriteActor2067 {
     ctx.globalAlpha *= bodyAlpha;
 
     if (!isReflection) {
-      ctx.fillStyle = 'rgba(10, 15, 36, 0.34)';
+      ctx.fillStyle = SPRITE_ART_PALETTE.lyaShadow;
       ctx.beginPath();
       ctx.ellipse(x, y + 2, drawSize * 0.22 * scaleX, drawSize * 0.045, 0, 0, TAU);
       ctx.fill();
@@ -484,15 +497,15 @@ export class LyaSpriteActor2067 {
     if (this.#mood === 'sleepy') {
       const drift = (this.#time * 11) % 18;
       ctx.globalAlpha = clamp(1 - drift / 20, 0.15, 0.9);
-      ctx.fillStyle = '#C0DCFF';
+      ctx.fillStyle = SPRITE_ART_PALETTE.emoteSleepy;
       ctx.fillText('z', x + 28, y - drift);
       ctx.font = '700 10px "JetBrains Mono", sans-serif';
       ctx.fillText('Z', x + 37, y - drift * 0.7 - 8);
     } else if (this.#emoteKind === 'shy') {
-      ctx.fillStyle = '#FFA4C4';
+      ctx.fillStyle = SPRITE_ART_PALETTE.emoteShy;
       ctx.fillText('//', x - 34, y + 10 + Math.sin(this.#time * 5) * 2);
     } else if (this.#emoteKind === 'heart') {
-      ctx.fillStyle = '#FFB4D2';
+      ctx.fillStyle = SPRITE_ART_PALETTE.emoteHeart;
       ctx.fillText('♡', x + 30, y + 6 + Math.sin(this.#time * 4.5) * 3);
     }
     ctx.restore();
@@ -514,7 +527,7 @@ export class LyaSpriteActor2067 {
     ctx.globalAlpha *= alpha;
 
     if (!isReflection) {
-      ctx.fillStyle = 'rgba(10, 15, 36, 0.3)';
+      ctx.fillStyle = SPRITE_ART_PALETTE.catShadow;
       ctx.beginPath();
       ctx.ellipse(x, y + 2, drawSize * 0.28, drawSize * 0.06, 0, 0, TAU);
       ctx.fill();
@@ -551,7 +564,7 @@ export class LyaSpriteActor2067 {
       const prog = 1 - this.#catEmoteTimer / 1.7;
       ctx.save();
       ctx.globalAlpha = clamp(1 - prog, 0, 1);
-      ctx.fillStyle = '#FFB2D0';
+      ctx.fillStyle = SPRITE_ART_PALETTE.catEmote;
       ctx.font = '700 12px "Inter", "Noto Sans SC", sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText(this.#catEmoteText, x, anchorY - drawSize * 0.8 - prog * 14);

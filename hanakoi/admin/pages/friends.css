@@ -118,7 +118,7 @@
 
 .friend-card.is-pending {
   border-color: color-mix(in srgb, var(--yk-color-secondary) 60%, var(--yk-color-border));
-  box-shadow: inset 3px 0 0 var(--yk-color-secondary-strong), var(--yk-shadow-xs);
+  box-shadow: var(--yk-shadow-bar-secondary-card);
 }
 
 .friend-card.is-hidden-item {
@@ -178,7 +178,7 @@
 .f-badge {
   display: inline-flex;
   align-items: center;
-  padding: 2px var(--yk-space-2);
+  padding: var(--yk-space-0-5) var(--yk-space-2);
   border-radius: var(--yk-radius-pill);
   font-size: var(--yk-text-2xs);
   font-weight: 700;
@@ -298,7 +298,7 @@
   flex: none;
   padding: var(--yk-space-2) var(--yk-space-4) var(--yk-space-2-5);
   border-top: 1px dashed var(--yk-color-border);
-  border-radius: 0 0 calc(var(--yk-radius-card) - 1px) calc(var(--yk-radius-card) - 1px);
+  border-radius: 0 0 calc(var(--yk-radius-card) - var(--yk-space-px)) calc(var(--yk-radius-card) - var(--yk-space-px));
   background: color-mix(in srgb, var(--yk-color-surface-subtle) 45%, var(--yk-color-white));
 }
 

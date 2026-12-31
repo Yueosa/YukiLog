@@ -5,7 +5,7 @@
 
 .inner-page {
   --article-col-w: min(740px, 100%);
-  --toc-gap: 36px;
+  --toc-gap: var(--yk-prose-toc-gap-sm);
   --toc-width: 212px;
   width: min(1240px, calc(100% - var(--yk-space-16)));
   min-height: 100dvh;
@@ -24,7 +24,7 @@
 @media (min-width: 1500px) {
   .inner-page[data-layout='wide'] {
     --article-col-w: min(880px, 100%);
-    --toc-gap: 40px;
+    --toc-gap: var(--yk-prose-toc-gap-md);
     --toc-width: 224px;
   }
 }
@@ -32,7 +32,7 @@
 @media (min-width: 1340px) {
   .inner-page.is-full-compact {
     --article-col-w: min(calc((100vw - 72px) * 0.6), 1080px);
-    --toc-gap: clamp(24px, 2.6vw, 44px);
+    --toc-gap: var(--yk-prose-toc-gap-lg);
     --toc-width: clamp(190px, 15.5vw, 256px);
     width: calc(100% - 72px);
     max-width: none;
@@ -77,7 +77,7 @@
 .masthead-ambient {
   position: absolute;
   inset: 0;
-  z-index: 0;
+  z-index: var(--yk-z-zero);
   pointer-events: none;
   overflow: hidden;
 }
@@ -500,7 +500,7 @@
 }
 
 .license-badge {
-  padding: 2px var(--yk-space-2-5);
+  padding: var(--yk-space-0-5) var(--yk-space-2-5);
   border-radius: var(--yk-radius-pill);
   background: var(--yk-color-ink);
   color: var(--yk-color-white);
@@ -609,7 +609,7 @@
   content: '';
   position: absolute;
   inset: 0;
-  z-index: -1;
+  z-index: var(--yk-z-below);
   background: linear-gradient(
     105deg,
     color-mix(in srgb, var(--yk-color-ink) 78%, transparent) 0%,
@@ -661,7 +661,7 @@
 }
 
 .series-box-kicker {
-  padding: 2px var(--yk-space-2);
+  padding: var(--yk-space-0-5) var(--yk-space-2);
   border-radius: var(--yk-radius-pill);
   background: linear-gradient(90deg, var(--yk-color-primary), var(--yk-color-secondary));
   color: var(--yk-color-white);
@@ -804,7 +804,7 @@
   content: '';
   position: absolute;
   inset: 0;
-  z-index: -1;
+  z-index: var(--yk-z-below);
   background: linear-gradient(
     180deg,
     color-mix(in srgb, var(--yk-color-ink) 24%, transparent) 0%,

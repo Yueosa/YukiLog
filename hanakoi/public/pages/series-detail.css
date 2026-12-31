@@ -109,7 +109,7 @@
   margin: var(--yk-space-3) 0 var(--yk-space-3-5);
   overflow-x: auto;
   scrollbar-width: none;
-  padding: 2px 0;
+  padding: var(--yk-space-0-5) 0;
 }
 
 .chapter-jump-bar::-webkit-scrollbar {
@@ -149,7 +149,7 @@
 }
 
 .chapter-jump-cnt {
-  padding: 1px var(--yk-space-1-5);
+  padding: var(--yk-space-px) var(--yk-space-1-5);
   border-radius: var(--yk-radius-pill);
   background: var(--yk-color-surface-muted);
   color: var(--yk-color-ink-faint);
@@ -167,7 +167,7 @@
   min-height: 0;
   overflow-x: auto;
   overflow-y: hidden;
-  padding: 2px 2px var(--yk-space-2-5);
+  padding: var(--yk-space-0-5) var(--yk-space-0-5) var(--yk-space-2-5);
   scrollbar-width: thin;
   scrollbar-color: var(--yk-color-border-strong) transparent;
 }
@@ -197,7 +197,7 @@
 
 .chapter-book.is-jump-flash {
   border-color: var(--yk-color-primary);
-  box-shadow: 0 0 0 calc(var(--yk-space-1) * 0.75) color-mix(in srgb, var(--yk-color-primary) 28%, transparent);
+  box-shadow: var(--yk-shadow-ring-primary-md);
 }
 
 .chapter-book-head {
@@ -325,7 +325,7 @@
 
 .section-no {
   flex: none;
-  padding: 2px var(--yk-space-2);
+  padding: var(--yk-space-0-5) var(--yk-space-2);
   border-radius: var(--yk-radius-sm);
   background: var(--yk-color-primary-soft);
   color: var(--yk-color-primary-strong);

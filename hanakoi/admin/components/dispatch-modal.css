@@ -124,7 +124,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--yk-space-1);
-  padding: 2px var(--yk-space-2-5);
+  padding: var(--yk-space-0-5) var(--yk-space-2-5);
   border-radius: var(--yk-radius-pill);
   background: var(--yk-color-surface);
   color: var(--yk-color-primary-strong);

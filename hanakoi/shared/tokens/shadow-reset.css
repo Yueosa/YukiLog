@@ -58,7 +58,7 @@ img {
   position: absolute;
   top: 0;
   left: 0;
-  z-index: 0;
+  z-index: var(--yk-z-zero);
   border-radius: var(--yk-radius-pill);
   background: var(--yk-color-ink);
   pointer-events: none;
@@ -68,7 +68,7 @@ img {
 
 /* 搜索跳转精准正文命中高亮（全站 Shadow DOM 共享） */
 .yk-search-hit {
-  padding: 1px var(--yk-space-1);
+  padding: var(--yk-space-px) var(--yk-space-1);
   border-radius: var(--yk-radius-xs);
   background: color-mix(in srgb, var(--yk-color-secondary) 28%, var(--yk-color-highlight));
   color: inherit;

@@ -515,7 +515,7 @@ input[type='file'] {
 
 .media-card {
   position: relative;
-  z-index: 0;
+  z-index: var(--yk-z-zero);
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -540,12 +540,12 @@ input[type='file'] {
 
 .media-card.is-fresh {
   border-color: var(--yk-color-primary-strong);
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--yk-color-primary) 28%, transparent);
+  box-shadow: var(--yk-shadow-ring-primary-lg);
 }
 
 .media-card.is-selected {
   border-color: var(--yk-color-primary-strong);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--yk-color-primary) 24%, transparent);
+  box-shadow: var(--yk-shadow-ring-primary);
 }
 
 .media-card.is-confirmed-group {
@@ -558,7 +558,7 @@ input[type='file'] {
   aspect-ratio: 4 / 3;
   flex: none;
   overflow: hidden;
-  border-radius: calc(var(--yk-radius-card) - 1px) calc(var(--yk-radius-card) - 1px) 0 0;
+  border-radius: calc(var(--yk-radius-card) - var(--yk-space-px)) calc(var(--yk-radius-card) - var(--yk-space-px)) 0 0;
   background:
     repeating-conic-gradient(
       color-mix(in srgb, var(--yk-color-surface-muted) 72%, var(--yk-color-surface)) 0% 25%,
@@ -660,7 +660,7 @@ input[type='file'] {
   position: absolute;
   top: var(--yk-space-2);
   left: var(--yk-space-2);
-  padding: 2px var(--yk-space-2);
+  padding: var(--yk-space-0-5) var(--yk-space-2);
   border: 1px solid color-mix(in srgb, var(--yk-color-white) 48%, transparent);
   border-radius: var(--yk-radius-pill);
   background: var(--yk-color-surface-glass);
@@ -689,7 +689,7 @@ input[type='file'] {
 }
 
 .gif-pill {
-  padding: 2px var(--yk-space-1-5);
+  padding: var(--yk-space-0-5) var(--yk-space-1-5);
   border-radius: var(--yk-radius-pill);
   background: color-mix(in srgb, var(--yk-color-primary-strong) 92%, transparent);
   color: var(--yk-color-white);
@@ -700,7 +700,7 @@ input[type='file'] {
 }
 
 .audio-pill {
-  padding: 2px var(--yk-space-2);
+  padding: var(--yk-space-0-5) var(--yk-space-2);
   border-radius: var(--yk-radius-pill);
   background: color-mix(in srgb, var(--yk-color-secondary-strong) 92%, transparent);
   backdrop-filter: blur(8px);
@@ -711,7 +711,7 @@ input[type='file'] {
 }
 
 .video-pill {
-  padding: 2px var(--yk-space-2);
+  padding: var(--yk-space-0-5) var(--yk-space-2);
   border-radius: var(--yk-radius-pill);
   background: color-mix(in srgb, var(--yk-color-ink) 84%, transparent);
   backdrop-filter: blur(8px);
@@ -741,7 +741,7 @@ input[type='file'] {
   backdrop-filter: blur(8px);
   color: var(--yk-color-white);
   font-size: var(--yk-text-md);
-  padding-left: 2px;
+  padding-left: var(--yk-space-0-5);
   box-shadow: var(--yk-shadow-sm);
   pointer-events: none;
   transition: transform var(--yk-dur-fast) var(--yk-ease-out), background var(--yk-dur-fast) var(--yk-ease-out);
@@ -821,7 +821,7 @@ input[type='file'] {
 }
 
 .origin-pill {
-  padding: 2px var(--yk-space-2);
+  padding: var(--yk-space-0-5) var(--yk-space-2);
   border-radius: var(--yk-radius-pill);
   background: var(--yk-color-backdrop);
   backdrop-filter: blur(8px);
@@ -916,7 +916,7 @@ input[type='file'] {
 
 .ratio-chip {
   flex: none;
-  padding: 1px var(--yk-space-1-5);
+  padding: var(--yk-space-px) var(--yk-space-1-5);
   border-radius: var(--yk-radius-pill);
   font-size: var(--yk-text-2xs);
   font-weight: 600;
@@ -1009,7 +1009,7 @@ input[type='file'] {
   position: absolute;
   top: var(--yk-space-1);
   left: var(--yk-space-1);
-  padding: 1px var(--yk-space-1-5);
+  padding: var(--yk-space-px) var(--yk-space-1-5);
   border-radius: var(--yk-radius-pill);
   background: color-mix(in srgb, var(--yk-color-primary-strong) 92%, transparent);
   color: var(--yk-color-white);
@@ -1110,7 +1110,7 @@ input[type='file'] {
   display: inline-flex;
   align-items: center;
   max-width: 100%;
-  padding: 2px var(--yk-space-2-5);
+  padding: var(--yk-space-0-5) var(--yk-space-2-5);
   border-radius: var(--yk-radius-pill);
   font-size: var(--yk-text-xs);
   font-weight: 600;

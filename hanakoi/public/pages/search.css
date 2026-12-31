@@ -32,13 +32,13 @@
   border: 1px solid var(--yk-color-border);
   border-radius: var(--yk-radius-pill);
   background: var(--yk-color-surface);
-  box-shadow: 0 8px 28px -18px color-mix(in srgb, var(--yk-color-ink) 16%, transparent);
+  box-shadow: var(--yk-shadow-search);
   transition: border-color var(--yk-dur-normal) ease, box-shadow var(--yk-dur-normal) ease;
 }
 
 .search-box:focus-within {
   border-color: var(--yk-color-primary);
-  box-shadow: 0 14px 36px -16px color-mix(in srgb, var(--yk-color-primary) 42%, transparent);
+  box-shadow: var(--yk-shadow-search-focus);
 }
 
 .search-icon {
@@ -243,7 +243,7 @@
   border-radius: 50%;
   border: 2px solid var(--yk-color-primary-strong);
   background: var(--yk-color-surface);
-  box-shadow: 0 2px 6px color-mix(in srgb, var(--yk-color-ink) 18%, transparent);
+  box-shadow: var(--yk-shadow-chip);
   cursor: pointer;
   pointer-events: auto;
   transition: transform var(--yk-dur-fast) ease, background var(--yk-dur-fast) ease;
@@ -260,7 +260,7 @@
   border-radius: 50%;
   border: 2px solid var(--yk-color-primary-strong);
   background: var(--yk-color-surface);
-  box-shadow: 0 2px 6px color-mix(in srgb, var(--yk-color-ink) 18%, transparent);
+  box-shadow: var(--yk-shadow-chip);
   cursor: pointer;
   pointer-events: auto;
 }
@@ -374,7 +374,7 @@
 .series-hit:hover {
   border-color: var(--yk-color-primary);
   transform: translateY(-2px);
-  box-shadow: 0 12px 26px -18px color-mix(in srgb, var(--yk-color-ink) 24%, transparent);
+  box-shadow: var(--yk-shadow-card-lift);
 }
 
 .series-thumb {
@@ -441,7 +441,7 @@
 .hit-card:hover {
   border-color: var(--yk-color-primary);
   transform: translateY(-2px);
-  box-shadow: 0 12px 28px -18px color-mix(in srgb, var(--yk-color-ink) 22%, transparent);
+  box-shadow: var(--yk-shadow-card-lift);
 }
 
 .hit-meta {
@@ -455,7 +455,7 @@
 }
 
 .match-badge {
-  padding: 2px var(--yk-space-2);
+  padding: var(--yk-space-0-5) var(--yk-space-2);
   border-radius: var(--yk-radius-pill);
   background: var(--yk-color-primary-soft);
   color: var(--yk-color-primary-strong);
@@ -474,7 +474,7 @@
 }
 
 .meta-series {
-  padding: 1px var(--yk-space-2);
+  padding: var(--yk-space-px) var(--yk-space-2);
   border-radius: var(--yk-radius-pill);
   border: 1px solid var(--yk-color-border);
   background: var(--yk-color-surface-subtle);
@@ -483,7 +483,7 @@
 }
 
 .meta-mood {
-  padding: 1px var(--yk-space-2);
+  padding: var(--yk-space-px) var(--yk-space-2);
   border-radius: var(--yk-radius-pill);
   background: var(--yk-color-secondary-soft);
   color: var(--yk-color-secondary-strong);
@@ -599,16 +599,15 @@ mark.hit {
 @keyframes yk-search-halo {
   0% {
     border-color: var(--yk-color-border);
-    box-shadow: 0 8px 28px -18px color-mix(in srgb, var(--yk-color-ink) 16%, transparent);
+    box-shadow: var(--yk-shadow-search);
   }
   42% {
     border-color: var(--yk-color-primary);
     box-shadow:
-      0 0 0 4px color-mix(in srgb, var(--yk-color-primary) 20%, transparent),
-      0 14px 36px -14px color-mix(in srgb, var(--yk-color-secondary) 36%, transparent);
+      var(--yk-shadow-search-active);
   }
   100% {
     border-color: var(--yk-color-primary);
-    box-shadow: 0 14px 36px -16px color-mix(in srgb, var(--yk-color-primary) 42%, transparent);
+    box-shadow: var(--yk-shadow-search-focus);
   }
 }

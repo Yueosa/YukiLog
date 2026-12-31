@@ -121,7 +121,7 @@
   gap: var(--yk-space-2-5);
   padding: var(--yk-space-3-5) var(--yk-space-5);
   border-bottom: 1px solid var(--yk-color-border);
-  border-radius: calc(var(--yk-radius-card) - 1px) calc(var(--yk-radius-card) - 1px) 0 0;
+  border-radius: calc(var(--yk-radius-card) - var(--yk-space-px)) calc(var(--yk-radius-card) - var(--yk-space-px)) 0 0;
   background: color-mix(in srgb, var(--yk-color-surface-subtle) 52%, var(--yk-color-white));
 }
 
@@ -140,7 +140,7 @@
 }
 
 .count-pill {
-  padding: 2px var(--yk-space-2);
+  padding: var(--yk-space-0-5) var(--yk-space-2);
   border-radius: var(--yk-radius-pill);
   background: var(--yk-color-surface-muted);
   font-family: var(--yk-font-mono);
@@ -259,7 +259,7 @@
   border-radius: var(--yk-radius-md);
   overflow: hidden;
   border: 1px solid var(--yk-color-border);
-  background: linear-gradient(145deg, var(--yk-color-hero-bg-top), var(--yk-color-sidebar-bg));
+  background: linear-gradient(145deg, var(--yk-color-night-top), var(--yk-color-sidebar-bg));
   background-repeat: no-repeat;
   display: grid;
   place-items: center;
@@ -270,14 +270,14 @@
 .live-scrim {
   position: absolute;
   inset: 0;
-  background: linear-gradient(180deg, color-mix(in srgb, var(--yk-color-hero-bg-bottom) 34%, transparent) 0%, color-mix(in srgb, var(--yk-color-hero-bg-bottom) 58%, transparent) 100%);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--yk-color-night-bottom) 34%, transparent) 0%, color-mix(in srgb, var(--yk-color-night-bottom) 58%, transparent) 100%);
 }
 
 .live-tag {
   position: absolute;
   top: var(--yk-space-2-5);
   left: var(--yk-space-3);
-  padding: 2px var(--yk-space-2);
+  padding: var(--yk-space-0-5) var(--yk-space-2);
   border: 1px solid color-mix(in srgb, var(--yk-color-white) 22%, transparent);
   border-radius: var(--yk-radius-pill);
   background: color-mix(in srgb, var(--yk-color-ink) 45%, transparent);
@@ -356,7 +356,7 @@
   aspect-ratio: 16 / 10;
   padding: 0;
   border: 0;
-  border-radius: calc(var(--yk-radius-md) - 1px) calc(var(--yk-radius-md) - 1px) 0 0;
+  border-radius: calc(var(--yk-radius-md) - var(--yk-space-px)) calc(var(--yk-radius-md) - var(--yk-space-px)) 0 0;
   overflow: hidden;
   background: var(--yk-color-surface-muted);
   cursor: zoom-in;
@@ -377,7 +377,7 @@
   position: absolute;
   top: var(--yk-space-2);
   left: var(--yk-space-2);
-  padding: 2px var(--yk-space-2);
+  padding: var(--yk-space-0-5) var(--yk-space-2);
   border-radius: var(--yk-radius-pill);
   background: color-mix(in srgb, var(--yk-color-ink) 64%, transparent);
   backdrop-filter: blur(8px);
@@ -392,7 +392,7 @@
   position: absolute;
   left: var(--yk-space-2);
   bottom: var(--yk-space-2);
-  padding: 2px var(--yk-space-2);
+  padding: var(--yk-space-0-5) var(--yk-space-2);
   border-radius: var(--yk-radius-pill);
   background: color-mix(in srgb, var(--yk-color-primary-strong) 90%, transparent);
   color: var(--yk-color-white);
@@ -409,7 +409,7 @@
   gap: var(--yk-space-1-5);
   padding: var(--yk-space-2) var(--yk-space-2);
   border-top: 1px dashed var(--yk-color-border);
-  border-radius: 0 0 calc(var(--yk-radius-md) - 1px) calc(var(--yk-radius-md) - 1px);
+  border-radius: 0 0 calc(var(--yk-radius-md) - var(--yk-space-px)) calc(var(--yk-radius-md) - var(--yk-space-px));
   background: color-mix(in srgb, var(--yk-color-surface-subtle) 55%, var(--yk-color-white));
 }
 
@@ -516,7 +516,7 @@
   position: absolute;
   top: var(--yk-space-2);
   left: var(--yk-space-2);
-  padding: 1px var(--yk-space-1-5);
+  padding: var(--yk-space-px) var(--yk-space-1-5);
   border-radius: var(--yk-radius-pill);
   background: color-mix(in srgb, var(--yk-color-primary-strong) 92%, transparent);
   color: var(--yk-color-white);

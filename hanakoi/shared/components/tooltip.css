@@ -1,4 +1,4 @@
-/* <yukilog-tooltip>：全站统一夜航浮层气泡提示（脱离局部层叠上下文与 overflow 裁切，100% 消费 tokens.css）。 */
+/* <yukilog-tooltip>：全站统一夜航浮层气泡提示（脱离局部层叠上下文与 overflow 裁切，100% 消费共享设计 Token）。 */
 
 :host {
   position: fixed;
@@ -17,9 +17,9 @@
   inset: auto;
   margin: 0;
   padding: var(--yk-space-1) var(--yk-space-3);
-  border: 1px solid var(--yk-color-hero-glass-border);
+  border: 1px solid var(--yk-color-night-border);
   border-radius: var(--yk-radius-md);
-  background: color-mix(in srgb, var(--yk-color-sidebar-bg) 94%, transparent);
+  background: color-mix(in srgb, var(--yk-color-night) 94%, transparent);
   backdrop-filter: blur(10px);
   color: var(--yk-color-ink-inverse);
   font-family: var(--yk-font-sans);
@@ -59,9 +59,9 @@
   left: var(--tip-arrow-x, 50%);
   width: 8px;
   height: 8px;
-  background: color-mix(in srgb, var(--yk-color-sidebar-bg) 94%, transparent);
-  border-right: 1px solid var(--yk-color-hero-glass-border);
-  border-bottom: 1px solid var(--yk-color-hero-glass-border);
+  background: color-mix(in srgb, var(--yk-color-night) 94%, transparent);
+  border-right: 1px solid var(--yk-color-night-border);
+  border-bottom: 1px solid var(--yk-color-night-border);
   pointer-events: none;
 }
 

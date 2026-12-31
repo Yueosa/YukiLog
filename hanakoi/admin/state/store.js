@@ -7,7 +7,6 @@
 
 import { adminApi } from '../api/client.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
-import { toast } from '../../shared/components/toast.js';
 
 const LOCAL_ECHO_WINDOW_MS = 1800;
 const VISIBILITY_MIN_INTERVAL_MS = 10_000;
@@ -44,6 +43,12 @@ class AdminStore extends EventTarget {
 
   notify(detail = { kind: 'full' }) {
     this.dispatchEvent(new CustomEvent('change', { detail }));
+  }
+
+  #emitNotice(level, message) {
+    if (message) {
+      this.notify({ kind: 'notice', level, message });
+    }
   }
 
   get unreadNotifications() {
@@ -89,10 +94,10 @@ class AdminStore extends EventTarget {
     this.notify({ kind: 'busy' });
     try {
       const result = await task();
-      if (successMessage) toast.success(successMessage);
+      if (successMessage) this.#emitNotice('success', successMessage);
       return result;
     } catch (error) {
-      toast.error(error?.message || COMMON_COPY.status.unknownError);
+      this.#emitNotice('error', error?.message || COMMON_COPY.status.unknownError);
       throw error;
     } finally {
       this.busy = false;
@@ -107,10 +112,10 @@ class AdminStore extends EventTarget {
   async runQuiet(task, successMessage = '') {
     try {
       const result = await task();
-      if (successMessage) toast.success(successMessage);
+      if (successMessage) this.#emitNotice('success', successMessage);
       return result;
     } catch (error) {
-      toast.error(error?.message || COMMON_COPY.status.unknownError);
+      this.#emitNotice('error', error?.message || COMMON_COPY.status.unknownError);
       throw error;
     }
   }
@@ -425,12 +430,12 @@ class AdminStore extends EventTarget {
     const scope = payload?.scope || '';
 
     if (topic === 'comment_created') {
-      if (payload.summary) toast.info(payload.summary);
+      if (payload.summary) this.#emitNotice('info', payload.summary);
       this.#queueScopes(['comments', 'notifications', 'overview', 'system']);
       return;
     }
     if (topic === 'friend_applied') {
-      if (payload.summary) toast.info(payload.summary);
+      if (payload.summary) this.#emitNotice('info', payload.summary);
       this.#queueScopes(['friends', 'notifications', 'overview']);
       return;
     }
@@ -439,7 +444,7 @@ class AdminStore extends EventTarget {
       return;
     }
     if (topic === 'system_alert') {
-      if (payload.summary) toast.info(payload.summary);
+      if (payload.summary) this.#emitNotice('info', payload.summary);
       this.#queueScopes(['notifications', 'overview', 'system']);
       return;
     }

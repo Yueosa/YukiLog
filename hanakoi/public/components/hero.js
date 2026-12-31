@@ -19,15 +19,31 @@ import { PUBLIC_COPY } from '../../shared/copy/public.js';
 import { resolveSocialIcon } from '../../shared/components/icon.js';
 import { cssUrl } from '../../shared/core/format.js';
 
-const SOCIAL_COLORS = Object.freeze([
-  '#8698a8',
-  '#e3a0ae',
-  '#7eb6d9',
-  '#9ab5c7',
-  '#e8a4b4',
-  '#d6a1ae',
-  '#f0a65a',
+const HERO_ACCENT_VARS = Object.freeze([
+  '--yk-hero-accent-1',
+  '--yk-hero-accent-2',
+  '--yk-hero-accent-3',
+  '--yk-hero-accent-4',
+  '--yk-hero-accent-5',
+  '--yk-hero-accent-6',
 ]);
+
+let resolvedHeroAccents = null;
+
+function readHeroAccents() {
+  if (resolvedHeroAccents) return resolvedHeroAccents;
+  const fallback = HERO_ACCENT_VARS.map((name) => `var(${name})`);
+  if (typeof document === 'undefined' || typeof getComputedStyle !== 'function') {
+    return fallback;
+  }
+  const cs = getComputedStyle(document.documentElement);
+  const first = cs.getPropertyValue(HERO_ACCENT_VARS[0]).trim();
+  if (!first) return fallback;
+  resolvedHeroAccents = Object.freeze(
+    HERO_ACCENT_VARS.map((name) => cs.getPropertyValue(name).trim() || `var(${name})`),
+  );
+  return resolvedHeroAccents;
+}
 
 const SLIDE_INTERVAL_MS = 8000;
 const QUOTE_HOLD_MS = 8000;
@@ -681,7 +697,8 @@ export class YukilogHero extends YukilogElement {
                       rel="me noopener noreferrer"
                       data-tip="${link.label}"
                       aria-label="${link.label}"
-                      style="--social-color:${SOCIAL_COLORS[idx % SOCIAL_COLORS.length]};--social-index:${idx}"
+                      data-accent="${(idx % HERO_ACCENT_VARS.length) + 1}"
+                      style="--social-color:${readHeroAccents()[idx % HERO_ACCENT_VARS.length]};--social-index:${idx}"
                     >
                       <yukilog-icon name="${resolveSocialIcon(link.label)}" size="20"></yukilog-icon>
                     </a>

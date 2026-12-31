@@ -7,8 +7,9 @@
  * - 实时 WPM / 准确率 / 连击 / 护盾 / EMP 遥测，严格恪守后端反作弊得分上界。
  */
 
-import { ARCADE_2002_COPY } from '../../../../shared/copy/arcade-2002.js';
+import { ARCADE_2002_COPY } from '../../copy/arcade-2002.js';
 import { normalizeVariant2002, pickWord2002 } from './words.js';
+import { mixChannels as mixCh, readArcadePalette, withAlpha } from '../../theme-tokens.js';
 
 const TAU = Math.PI * 2;
 const MAX_DT = 0.05;
@@ -30,106 +31,6 @@ function clamp(v, lo, hi) {
 
 function rand(lo, hi) {
   return lo + Math.random() * (hi - lo);
-}
-
-/** 解析 #rgb / #rrggbb / rgb() 颜色为带透明度的 rgba()（仅用于 Canvas 渐变合成）。 */
-function parseHexChannels(colorStr, fallback = [126, 182, 217]) {
-  const s = String(colorStr || '').trim();
-  const hex = s.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
-  if (hex) {
-    const raw = hex[1];
-    if (raw.length === 3) {
-      return [
-        parseInt(raw[0] + raw[0], 16),
-        parseInt(raw[1] + raw[1], 16),
-        parseInt(raw[2] + raw[2], 16),
-      ];
-    }
-    return [
-      parseInt(raw.slice(0, 2), 16),
-      parseInt(raw.slice(2, 4), 16),
-      parseInt(raw.slice(4, 6), 16),
-    ];
-  }
-  const nums = s.match(/\d+/g);
-  if (nums && nums.length >= 3) {
-    return [Number(nums[0]), Number(nums[1]), Number(nums[2])];
-  }
-  return fallback;
-}
-
-function withAlpha(channels, alpha) {
-  const a = clamp(alpha, 0, 1);
-  return `rgba(${channels[0]}, ${channels[1]}, ${channels[2]}, ${a.toFixed(3)})`;
-}
-
-function mixCh(a, b, weightB = 0.5) {
-  const t = clamp(weightB, 0, 1);
-  return [
-    Math.round(a[0] * (1 - t) + b[0] * t),
-    Math.round(a[1] * (1 - t) + b[1] * t),
-    Math.round(a[2] * (1 - t) + b[2] * t),
-  ];
-}
-
-/** 预先解析真实 --yk-* Token 与字体栈（解决 Canvas ctx.font 不解析 var() 问题）。 */
-function readThemePalette() {
-  const cs = getComputedStyle(document.documentElement);
-  const pick = (name, fallback) => cs.getPropertyValue(name).trim() || fallback;
-
-  const bgTop = pick('--yk-color-hero-bg-top', '#122539');
-  const bgBottom = pick('--yk-color-hero-bg-bottom', '#0e1d30');
-  const primary = pick('--yk-color-primary', '#7eb6d9');
-  const primaryStrong = pick('--yk-color-primary-strong', '#4a93c2');
-  const secondary = pick('--yk-color-secondary', '#e8a4b4');
-  const secondaryStrong = pick('--yk-color-secondary-strong', '#d57f95');
-  const accent = pick('--yk-color-accent', '#5c7cfa');
-  const warn = pick('--yk-color-warn', '#cc7a32');
-  const highlight = pick('--yk-color-highlight', '#fff3c4');
-  const danger = pick('--yk-color-danger', '#c94a4a');
-  const success = pick('--yk-color-success', '#469661');
-  const white = pick('--yk-color-white', '#ffffff');
-  const ink = pick('--yk-color-ink', '#1c2733');
-  const inkInverse = pick('--yk-color-ink-inverse', '#f4f7fa');
-  const glow = pick('--yk-color-hero-accent-glow', '#f4b7c6');
-
-  return {
-    bgTop,
-    bgBottom,
-    primary,
-    primaryStrong,
-    secondary,
-    secondaryStrong,
-    accent,
-    warn,
-    highlight,
-    danger,
-    success,
-    white,
-    ink,
-    inkInverse,
-    glow,
-    ch: {
-      bgTop: parseHexChannels(bgTop, [18, 37, 57]),
-      bgBottom: parseHexChannels(bgBottom, [14, 29, 48]),
-      primary: parseHexChannels(primary, [126, 182, 217]),
-      primaryStrong: parseHexChannels(primaryStrong, [74, 147, 194]),
-      secondary: parseHexChannels(secondary, [232, 164, 180]),
-      secondaryStrong: parseHexChannels(secondaryStrong, [213, 127, 149]),
-      accent: parseHexChannels(accent, [92, 124, 250]),
-      warn: parseHexChannels(warn, [204, 122, 50]),
-      highlight: parseHexChannels(highlight, [255, 243, 196]),
-      danger: parseHexChannels(danger, [201, 74, 74]),
-      success: parseHexChannels(success, [70, 150, 97]),
-      white: parseHexChannels(white, [255, 255, 255]),
-      ink: parseHexChannels(ink, [28, 39, 51]),
-      inkInverse: parseHexChannels(inkInverse, [244, 247, 250]),
-      glow: parseHexChannels(glow, [244, 183, 198]),
-    },
-    fontMono: pick('--yk-font-mono', 'ui-monospace, monospace'),
-    fontSerif: pick('--yk-font-serif', 'system-ui, sans-serif'),
-    fontSans: pick('--yk-font-sans', 'system-ui, sans-serif'),
-  };
 }
 
 export function computeTypingGrade(wpm, accuracy, wave) {
@@ -233,7 +134,7 @@ export class Sakura2002Engine {
     this.#ctx = canvas.getContext('2d');
     this.#audio = audio;
     this.#callbacks = callbacks;
-    this.#palette = readThemePalette();
+    this.#palette = readArcadePalette(this.#canvas);
     document.addEventListener('visibilitychange', this.#onVisibility);
     window.addEventListener('yukilog:transition-state', this.#onTransition);
     this.#initAmbience();
@@ -457,7 +358,7 @@ export class Sakura2002Engine {
       return;
     }
     this.#variant = normalizeVariant2002(slot.variant);
-    this.#palette = readThemePalette();
+    this.#palette = readArcadePalette(this.#canvas);
     this.#rebuildCaches();
     this.#phase = 'playing';
     this.#clearRunEntities();
@@ -515,7 +416,7 @@ export class Sakura2002Engine {
 
   startRun(variant = this.#variant, openingLetter = '') {
     this.#variant = normalizeVariant2002(variant);
-    this.#palette = readThemePalette();
+    this.#palette = readArcadePalette(this.#canvas);
     this.#rebuildCaches();
     this.#phase = 'playing';
     this.#waveCheckpoint = null;

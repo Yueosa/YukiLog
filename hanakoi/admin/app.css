@@ -84,7 +84,7 @@
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 1px;
+  gap: var(--yk-space-px);
   min-width: 0;
   line-height: 1.15;
 }
@@ -108,7 +108,7 @@
   display: grid;
   place-items: center;
   color: var(--yk-color-ink-faint);
-  margin-left: 2px;
+  margin-left: var(--yk-space-0-5);
   transition: color var(--yk-dur-normal) var(--yk-ease-out), transform var(--yk-dur-normal) var(--yk-ease-out);
 }
 
@@ -122,7 +122,7 @@
   position: relative;
   justify-self: center;
   padding: var(--yk-space-1-5);
-  gap: 2px;
+  gap: var(--yk-space-0-5);
 }
 
 .admin-pill-center .nav-links {
@@ -250,7 +250,7 @@
   border-color: color-mix(in srgb, var(--yk-color-danger) 42%, var(--yk-color-border));
   background: color-mix(in srgb, var(--yk-color-danger-soft) 65%, color-mix(in srgb, var(--yk-color-white) 95%, transparent));
   color: var(--yk-color-danger);
-  box-shadow: 0 10px 26px -8px color-mix(in srgb, var(--yk-color-danger) 24%, transparent);
+  box-shadow: var(--yk-shadow-danger);
   transform: translateY(-1px);
 }
 
@@ -316,7 +316,7 @@
   border-radius: calc(var(--yk-radius-lg) + var(--yk-radius-sm)) calc(var(--yk-radius-lg) + var(--yk-radius-sm)) 0 0;
   background: var(--yk-color-surface);
   color: var(--yk-color-ink);
-  box-shadow: 0 -8px 32px color-mix(in srgb, var(--yk-color-ink) 16%, transparent);
+  box-shadow: var(--yk-shadow-sheet);
   animation: mobile-menu-up var(--yk-dur-normal) var(--yk-ease-out) backwards;
 }
 
@@ -416,7 +416,7 @@
 .login-backdrop {
   position: absolute;
   inset: calc(var(--yk-space-3) * -1);
-  z-index: -2;
+  z-index: var(--yk-z-deep);
   background-size: cover;
   background-position: center;
   opacity: 0;
@@ -432,11 +432,11 @@
 .login-scrim {
   position: absolute;
   inset: 0;
-  z-index: -1;
+  z-index: var(--yk-z-below);
   background:
     radial-gradient(60% 55% at 15% 15%, color-mix(in srgb, var(--yk-color-primary) 24%, transparent) 0%, transparent 72%),
     radial-gradient(55% 55% at 88% 82%, color-mix(in srgb, var(--yk-color-secondary) 22%, transparent) 0%, transparent 72%),
-    linear-gradient(155deg, color-mix(in srgb, var(--yk-color-hero-bg-bottom) 52%, transparent) 0%, color-mix(in srgb, var(--yk-color-hero-bg-bottom) 68%, transparent) 100%);
+    linear-gradient(155deg, color-mix(in srgb, var(--yk-color-night-bottom) 52%, transparent) 0%, color-mix(in srgb, var(--yk-color-night-bottom) 68%, transparent) 100%);
   backdrop-filter: blur(4px);
 }
 
@@ -461,7 +461,7 @@
   padding: var(--yk-space-2) var(--yk-space-4);
   border: 1px solid color-mix(in srgb, var(--yk-color-white) 22%, transparent);
   border-radius: var(--yk-radius-pill);
-  background: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 42%, transparent);
+  background: color-mix(in srgb, var(--yk-color-night-bottom) 42%, transparent);
   backdrop-filter: blur(14px);
   color: color-mix(in srgb, var(--yk-color-white) 92%, transparent);
   font-size: var(--yk-text-xs);
@@ -473,7 +473,7 @@
 
 a.login-pill:hover {
   border-color: color-mix(in srgb, var(--yk-color-white) 48%, transparent);
-  background: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 68%, transparent);
+  background: color-mix(in srgb, var(--yk-color-night-bottom) 68%, transparent);
   transform: translateX(-2px);
 }
 
@@ -492,9 +492,7 @@ a.login-pill:hover {
   border-radius: var(--yk-radius-lg);
   background: color-mix(in srgb, var(--yk-color-white) 86%, transparent);
   backdrop-filter: blur(22px) saturate(1.35);
-  box-shadow:
-    0 28px 68px -20px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 46%, transparent),
-    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 80%, transparent);
+  box-shadow: var(--yk-shadow-login-card);
   display: flex;
   flex-direction: column;
   gap: var(--yk-space-6);
@@ -524,7 +522,7 @@ a.login-pill:hover {
   padding: var(--yk-space-1);
   border-radius: 50%;
   background: linear-gradient(135deg, var(--yk-color-primary), var(--yk-color-secondary));
-  box-shadow: 0 10px 26px -10px color-mix(in srgb, var(--yk-color-primary-strong) 55%, transparent);
+  box-shadow: var(--yk-shadow-login-btn);
 }
 
 .login-avatar {

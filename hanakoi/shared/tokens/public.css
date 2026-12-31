@@ -1,0 +1,91 @@
+/* YukiLog 公开站专属设计 Token（首屏夜航氛围、开屏启幕、友链羁绊、转场舞台与搜索框光晕）
+ * 仅在公开站沉浸版（?ssr=0）HTML 壳中加载，管理后台与书简版 SSR 零冗余依赖。 */
+
+:root {
+  /* ===== 首屏沉浸氛围色彩 Token ===== */
+  --yk-color-hero-bg-top: var(--yk-color-night-top);
+  --yk-color-hero-bg-bottom: var(--yk-color-night-bottom);
+  --yk-color-hero-glass: var(--yk-color-night-glass);
+  --yk-color-hero-glass-border: var(--yk-color-night-border);
+  --yk-color-hero-accent-glow: #f4b7c6;
+
+  /* ===== 首屏社交磁吸六色强调色板（供 <yukilog-hero> JS 动态读取） ===== */
+  --yk-hero-accent-1: #7eb6d9;
+  --yk-hero-accent-2: #e8a4b4;
+  --yk-hero-accent-3: #9ab5c7;
+  --yk-hero-accent-4: #d6a1ae;
+  --yk-hero-accent-5: #8698a8;
+  --yk-hero-accent-6: #f0a65a;
+
+  /* ===== 公开站专属动效时长 Token ===== */
+  --yk-dur-hero-slide: 1400ms;
+  --yk-dur-hero-ken: 11.5s;
+  --yk-dur-hero-hop: 460ms;
+  --yk-dur-hero-bob: 2.4s;
+  --yk-dur-reveal: 1450ms;
+  --yk-dur-orb: 6s;
+  --yk-dur-spin: 14s;
+  --yk-dur-bond-aura: 7.5s;
+  --yk-dur-bond-float-l: 5.6s;
+  --yk-dur-bond-float-r: 6.2s;
+  --yk-dur-bond-ecg: 2.1s;
+  --yk-dur-digit-float: 5.2s;
+  --yk-dur-halo-spin: 24s;
+
+  /* ===== 公开站专属光晕与场景阴影 Token ===== */
+  --yk-shadow-hero-text: 0 6px 40px rgb(0 0 0 / 50%);
+  --yk-shadow-hero-card: 0 14px 40px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 30%, transparent);
+  --yk-shadow-hero-dot: 0 0 10px color-mix(in srgb, var(--yk-color-primary) 75%, transparent);
+  --yk-shadow-hero-accent-1: 0 0 18px -2px color-mix(in srgb, var(--yk-hero-accent-1) 55%, transparent);
+  --yk-shadow-hero-accent-2: 0 0 18px -2px color-mix(in srgb, var(--yk-hero-accent-2) 55%, transparent);
+  --yk-shadow-hero-accent-3: 0 0 18px -2px color-mix(in srgb, var(--yk-hero-accent-3) 55%, transparent);
+  --yk-shadow-hero-accent-4: 0 0 18px -2px color-mix(in srgb, var(--yk-hero-accent-4) 55%, transparent);
+  --yk-shadow-hero-accent-5: 0 0 18px -2px color-mix(in srgb, var(--yk-hero-accent-5) 55%, transparent);
+  --yk-shadow-hero-accent-6: 0 0 18px -2px color-mix(in srgb, var(--yk-hero-accent-6) 55%, transparent);
+
+  --yk-shadow-bond-card:
+    0 12px 34px -22px color-mix(in srgb, var(--yk-color-primary-strong) 42%, transparent),
+    0 14px 36px -22px color-mix(in srgb, var(--yk-color-secondary-strong) 44%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 88%, transparent);
+  --yk-shadow-bond-card-hover:
+    0 18px 42px -22px color-mix(in srgb, var(--yk-color-primary-strong) 46%, transparent),
+    0 20px 44px -22px color-mix(in srgb, var(--yk-color-secondary-strong) 52%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 92%, transparent);
+  --yk-shadow-bond-node: 0 10px 26px -18px color-mix(in srgb, var(--yk-color-ink) 22%, transparent);
+  --yk-shadow-bond-node-primary: 0 14px 30px -20px color-mix(in srgb, var(--yk-color-primary-strong) 42%, transparent);
+  --yk-shadow-bond-node-secondary: 0 14px 30px -20px color-mix(in srgb, var(--yk-color-secondary-strong) 46%, transparent);
+  --yk-shadow-bond-node-primary-hover: 0 20px 36px -18px color-mix(in srgb, var(--yk-color-primary-strong) 52%, transparent);
+  --yk-shadow-bond-node-secondary-hover: 0 20px 36px -18px color-mix(in srgb, var(--yk-color-secondary-strong) 56%, transparent);
+  --yk-shadow-bond-avatar-primary:
+    0 0 0 3px var(--yk-color-white),
+    0 0 0 5px color-mix(in srgb, var(--yk-color-primary) 54%, transparent);
+  --yk-shadow-bond-avatar-secondary:
+    0 0 0 3px var(--yk-color-white),
+    0 0 0 5px color-mix(in srgb, var(--yk-color-secondary) 60%, transparent);
+  --yk-shadow-bond-heart:
+    0 8px 22px -10px color-mix(in srgb, var(--yk-color-secondary-strong) 62%, transparent),
+    0 0 0 4px color-mix(in srgb, var(--yk-color-secondary-soft) 72%, transparent);
+  --yk-shadow-bond-heart-hover:
+    0 10px 26px -8px color-mix(in srgb, var(--yk-color-secondary-strong) 72%, transparent),
+    0 0 0 6px color-mix(in srgb, var(--yk-color-secondary-soft) 88%, transparent);
+
+  --yk-shadow-spot: 0 12px 30px -18px color-mix(in srgb, var(--yk-color-hero-bg-bottom) 38%, transparent);
+  --yk-shadow-spot-hover: 0 24px 48px -20px color-mix(in srgb, var(--yk-color-hero-bg-top) 46%, transparent);
+  --yk-shadow-spot-badge: 0 8px 20px color-mix(in srgb, var(--yk-color-ink) 22%, transparent);
+
+  --yk-shadow-stage-primary:
+    0 0 28px color-mix(in srgb, var(--yk-color-primary) 65%, transparent),
+    inset 0 0 22px color-mix(in srgb, var(--yk-color-primary) 38%, transparent);
+  --yk-shadow-stage-secondary:
+    0 0 24px color-mix(in srgb, var(--yk-color-secondary) 55%, transparent),
+    inset 0 0 18px color-mix(in srgb, var(--yk-color-secondary) 28%, transparent);
+  --yk-shadow-stage-light: 0 0 16px color-mix(in srgb, var(--yk-color-white) 42%, transparent);
+  --yk-shadow-stage-card: 0 22px 50px -16px color-mix(in srgb, var(--yk-color-ink) 32%, transparent);
+  --yk-shadow-stage-cover: 0 22px 48px -12px color-mix(in srgb, var(--yk-color-ink) 60%, transparent);
+
+  --yk-shadow-search: 0 8px 28px -18px color-mix(in srgb, var(--yk-color-ink) 16%, transparent);
+  --yk-shadow-search-focus: 0 14px 36px -16px color-mix(in srgb, var(--yk-color-primary) 42%, transparent);
+  --yk-shadow-search-active:
+    0 0 0 4px color-mix(in srgb, var(--yk-color-primary) 20%, transparent),
+    0 14px 36px -14px color-mix(in srgb, var(--yk-color-secondary) 36%, transparent);
+}

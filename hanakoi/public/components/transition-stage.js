@@ -3,7 +3,7 @@
  * - 樱雪斜切：GPU 预缓存的视口固定首屏壁纸 + 实时变换矩阵同步 + 冰蓝樱粉流光斜刃纯 clip-path 裁切；
  * - 共享封面 FLIP：横图封面无畸变放大平飞变白纸顶封 / 竖图立绘不裁切直飞右框 + 柔焦底幕绽放 / 返回缩回原卡片闭环；
  * - 首屏入场：中心三圈发光水波纹从容荡开，并派发 yukilog:hero-reveal 驱动全屏元素协同展开；
- * - 全部动画关键帧与色板均在 transition-stage.css 中消费 tokens.css 定义，JS 仅调度阶段类名与纯数据变量。
+ * - 全部动画关键帧与色板均在 transition-stage.css 中消费设计 Token 定义，JS 仅调度阶段类名与纯数据变量。
  */
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';

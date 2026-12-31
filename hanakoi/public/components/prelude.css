@@ -44,7 +44,7 @@
     color-mix(in srgb, var(--yk-color-primary) 16%, transparent) 42%,
     transparent 70%
   );
-  animation: orb-drift-a 6s ease-in-out infinite alternate;
+  animation: orb-drift-a var(--yk-dur-orb) ease-in-out infinite alternate;
 }
 
 .orb-pink {
@@ -58,7 +58,7 @@
     color-mix(in srgb, var(--yk-color-secondary) 16%, transparent) 42%,
     transparent 70%
   );
-  animation: orb-drift-b 6s ease-in-out infinite alternate;
+  animation: orb-drift-b var(--yk-dur-orb) ease-in-out infinite alternate;
 }
 
 @keyframes orb-drift-a {
@@ -73,7 +73,7 @@
 
 .stage {
   position: relative;
-  z-index: 2;
+  z-index: var(--yk-z-raised);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -113,7 +113,7 @@
   stroke-width: 1.6;
   stroke-linecap: round;
   transform-origin: 34px 34px;
-  animation: star-spin 14s linear infinite;
+  animation: star-spin var(--yk-dur-spin) linear infinite;
 }
 
 @keyframes emblem-pop {

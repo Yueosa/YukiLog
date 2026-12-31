@@ -1,5 +1,5 @@
 /**
- * <yukilog-progress>：全站共享进度条组件（纯 tokens.css 驱动，支持精确百分比与服务端处理态光泽动画）。
+ * <yukilog-progress>：全站共享进度条组件（纯共享设计 Token 驱动，支持精确百分比与服务端处理态光泽动画）。
  * - 属性：value (0–100)、tone (primary|secondary|success|warn|danger)、size (sm|md)、processing、indeterminate
  */
 

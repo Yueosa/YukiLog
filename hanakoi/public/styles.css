@@ -1,6 +1,6 @@
 /* 公开站全局入口样式：全站柔和「雪霁微光」阅读纸底 + 0ms 首帧开屏加载幕 */
 
-@import url('/static/shared/tokens/base.css');
+@import url('/static/shared/tokens/reset.css');
 
 html {
   scroll-behavior: smooth;
@@ -15,7 +15,7 @@ body::before {
   content: '';
   position: fixed;
   inset: 0;
-  z-index: -1;
+  z-index: var(--yk-z-below);
   pointer-events: none;
   background-image:
     radial-gradient(62% 48% at 10% 0%, color-mix(in srgb, var(--yk-color-primary) 13%, transparent) 0%, transparent 72%),
@@ -67,7 +67,7 @@ body::before {
     color-mix(in srgb, var(--yk-color-primary) 16%, transparent) 42%,
     transparent 70%
   );
-  animation: yk-bp-orb-a 6s ease-in-out infinite alternate;
+  animation: yk-bp-orb-a var(--yk-dur-orb) ease-in-out infinite alternate;
 }
 
 .yk-bp-orb-pink {
@@ -81,7 +81,7 @@ body::before {
     color-mix(in srgb, var(--yk-color-secondary) 16%, transparent) 42%,
     transparent 70%
   );
-  animation: yk-bp-orb-b 6s ease-in-out infinite alternate;
+  animation: yk-bp-orb-b var(--yk-dur-orb) ease-in-out infinite alternate;
 }
 
 @keyframes yk-bp-orb-a {
@@ -96,7 +96,7 @@ body::before {
 
 .yk-bp-stage {
   position: relative;
-  z-index: 2;
+  z-index: var(--yk-z-raised);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -135,7 +135,7 @@ body::before {
   stroke-width: 1.6;
   stroke-linecap: round;
   transform-origin: 34px 34px;
-  animation: yk-bp-spin 14s linear infinite;
+  animation: yk-bp-spin var(--yk-dur-spin) linear infinite;
 }
 
 @keyframes yk-bp-pop {

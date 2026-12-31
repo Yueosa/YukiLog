@@ -189,7 +189,7 @@
   box-shadow: var(--yk-shadow-md), 0 0 0 1px color-mix(in srgb, var(--yk-color-white) 60%, transparent) inset;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--yk-space-0-5);
   transform-origin: top right;
   animation: yk-action-menu-down var(--yk-dur-fast) var(--yk-ease-wave) backwards;
 }

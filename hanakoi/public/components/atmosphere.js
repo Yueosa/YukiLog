@@ -1,6 +1,6 @@
 /**
  * <yukilog-atmosphere>：独立可复用「樱雪流萤」氛围粒子 Web Component。
- * - 严格从全局 tokens.css（--yk-color-primary / --yk-color-secondary / --yk-color-ink-inverse）读取实时色板，零硬编码色值；
+ * - 严格从全局设计 Token（--yk-color-primary / --yk-color-secondary / --yk-color-ink-inverse）读取实时色板，零硬编码色值；
  * - 零第三方依赖 Canvas 2D：透光樱粉/冰蓝花瓣轻旋飘落 + 柔光流萤微升 + 光标微风拨动与极淡星尘尾迹；
  * - 内置 ResizeObserver、IntersectionObserver 与 visibilitychange 自动启停，滚出视口或切后台零功耗；自动尊重 prefers-reduced-motion。
  */

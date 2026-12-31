@@ -217,7 +217,7 @@
   color: var(--yk-color-ink-muted);
   font-size: var(--yk-text-xs);
   font-weight: 600;
-  padding: 2px var(--yk-space-1-5);
+  padding: var(--yk-space-0-5) var(--yk-space-1-5);
   border-radius: var(--yk-radius-xs);
   transition: color var(--yk-dur-fast) ease, background var(--yk-dur-fast) ease;
 }

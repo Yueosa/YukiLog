@@ -6,12 +6,25 @@
  */
 
 import { COMMON_COPY } from '../copy/common.js';
-import { PUBLIC_COPY } from '../copy/public.js';
-import { ADMIN_COPY } from '../copy/admin.js';
 
 const scrollMemory = new Map();
 let navSeq = 0;
 let activeRestoreCleanup = null;
+let routeOriginResolver = null;
+let hashOriginResolver = null;
+let defaultBackLabel = COMMON_COPY.nav.backPrev;
+
+export function registerRouteOriginResolver(fn) {
+  routeOriginResolver = typeof fn === 'function' ? fn : null;
+}
+
+export function registerHashOriginResolver(fn) {
+  hashOriginResolver = typeof fn === 'function' ? fn : null;
+}
+
+export function setDefaultBackLabel(label) {
+  defaultBackLabel = label || COMMON_COPY.nav.backPrev;
+}
 
 function nextNavId() {
   return `yk-${Date.now().toString(36)}-${++navSeq}`;
@@ -19,61 +32,12 @@ function nextNavId() {
 
 export function describeRouteOrigin(pathname = window.location.pathname) {
   const path = pathname.replace(/\/+$/, '') || '/';
-  const o = PUBLIC_COPY.navOrigins;
-  if (path === '/') return o.home;
-  if (path === '/articles') return o.articles;
-  if (path.startsWith('/articles/')) return o.article;
-  if (path === '/series') return o.series;
-  if (path.startsWith('/series/')) return o.seriesDetail;
-  if (path === '/dynamics') return o.dynamics;
-  if (path === '/friends') return o.friends;
-  if (path === '/search') return o.search;
-  return COMMON_COPY.nav.backPrev;
+  return routeOriginResolver?.(path) || COMMON_COPY.nav.backPrev;
 }
 
 export function describeHashOrigin(rawHash = window.location.hash) {
   const cleaned = String(rawHash || '').replace(/^#/, '').replace(/^\/?admin#?/, '/');
-  const [pathPart = '', queryPart = ''] = cleaned.split('?');
-  const [head, second] = pathPart.split('/').filter(Boolean);
-  const params = new URLSearchParams(queryPart);
-  const o = ADMIN_COPY.navOrigins;
-
-  switch (head) {
-    case undefined:
-      return o.dashboard;
-    case 'articles':
-      return second ? o.articleEdit : o.articles;
-    case 'series':
-      return second ? o.seriesEdit : o.series;
-    case 'dynamics':
-      return second ? o.dynamicEdit : o.dynamics;
-    case 'categories':
-    case 'taxonomy':
-      return o.categories;
-    case 'tags':
-      return o.tags;
-    case 'comments':
-      return o.comments;
-    case 'media':
-      return params.get('tab') === 'external' ? o.mediaExternal : o.media;
-    case 'friends':
-      return o.friends;
-    case 'arcade':
-      return o.arcade;
-    case 'notifications':
-      return o.notifications;
-    case 'subscriptions':
-      return o.subscriptions;
-    case 'mail':
-      return o.mail;
-    case 'status':
-      return o.status;
-    case 'settings':
-    case 'appearance':
-      return o.settings;
-    default:
-      return COMMON_COPY.nav.backPrev;
-  }
+  return hashOriginResolver?.(cleaned) || COMMON_COPY.nav.backPrev;
 }
 
 /** 确保当前 history entry 拥有受管状态对象。 */
@@ -148,7 +112,7 @@ export function hasInSiteBackTarget() {
 }
 
 /** 获取当前返回按钮应当显示的来源文案。 */
-export function getBackLabel(fallbackLabel = PUBLIC_COPY.navOrigins.articles) {
+export function getBackLabel(fallbackLabel = defaultBackLabel) {
   return history.state?.fromLabel || fallbackLabel;
 }
 

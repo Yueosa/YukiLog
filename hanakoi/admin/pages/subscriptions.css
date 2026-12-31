@@ -156,7 +156,7 @@
 .chan-pill {
   display: inline-flex;
   align-items: center;
-  padding: 2px var(--yk-space-2);
+  padding: var(--yk-space-0-5) var(--yk-space-2);
   border: 1px solid transparent;
   border-radius: var(--yk-radius-pill);
   font-size: var(--yk-text-2xs);
@@ -212,7 +212,7 @@
 .s-badge {
   display: inline-flex;
   align-items: center;
-  padding: 2px var(--yk-space-2);
+  padding: var(--yk-space-0-5) var(--yk-space-2);
   border-radius: var(--yk-radius-pill);
   font-size: var(--yk-text-2xs);
   font-weight: 700;
@@ -252,7 +252,7 @@
   gap: var(--yk-space-2);
   padding: var(--yk-space-2) var(--yk-space-3-5) var(--yk-space-2-5);
   border-top: 1px dashed var(--yk-color-border);
-  border-radius: 0 0 calc(var(--yk-radius-card) - 1px) calc(var(--yk-radius-card) - 1px);
+  border-radius: 0 0 calc(var(--yk-radius-card) - var(--yk-space-px)) calc(var(--yk-radius-card) - var(--yk-space-px));
   background: color-mix(in srgb, var(--yk-color-surface-subtle) 45%, var(--yk-color-white));
 }
 
@@ -265,8 +265,8 @@
 .sub-del-link {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  padding: 2px var(--yk-space-2);
+  gap: var(--yk-space-0-5);
+  padding: var(--yk-space-0-5) var(--yk-space-2);
   border: 0;
   border-radius: var(--yk-radius-pill);
   background: var(--yk-color-primary-soft);
@@ -345,7 +345,7 @@
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 2px;
+  gap: var(--yk-space-0-5);
   padding: var(--yk-space-1-5) var(--yk-space-2-5);
   border: 1px solid var(--yk-color-border);
   border-radius: var(--yk-radius-md);
@@ -633,7 +633,7 @@
 .act-pill {
   display: inline-flex;
   align-items: center;
-  padding: 1px var(--yk-space-2);
+  padding: var(--yk-space-px) var(--yk-space-2);
   border: 1px solid var(--yk-color-border);
   border-radius: var(--yk-radius-pill);
   font-size: var(--yk-text-2xs);
@@ -681,7 +681,7 @@ a.batch-title.is-link:hover {
   display: inline-flex;
   align-items: center;
   gap: var(--yk-space-1);
-  padding: 1px var(--yk-space-2);
+  padding: var(--yk-space-px) var(--yk-space-2);
   border-radius: var(--yk-radius-pill);
   background: var(--yk-color-accent-soft);
   color: var(--yk-color-accent-strong);
@@ -695,13 +695,13 @@ a.batch-title.is-link:hover {
   font-family: var(--yk-font-mono);
   font-size: var(--yk-text-xs);
   color: var(--yk-color-ink);
-  padding: 1px var(--yk-space-2);
+  padding: var(--yk-space-px) var(--yk-space-2);
   border-radius: var(--yk-radius-xs);
   background: var(--yk-color-surface-subtle);
 }
 
 .batch-note {
-  margin: 2px 0 0;
+  margin: var(--yk-space-0-5) 0 0;
   padding: var(--yk-space-1) var(--yk-space-2-5);
   border-left: 2.5px solid var(--yk-color-primary);
   border-radius: 0 var(--yk-radius-xs) var(--yk-radius-xs) 0;
@@ -731,7 +731,7 @@ a.batch-title.is-link:hover {
   display: inline-flex;
   align-items: center;
   gap: var(--yk-space-1);
-  padding: 1px var(--yk-space-2);
+  padding: var(--yk-space-px) var(--yk-space-2);
   border-radius: var(--yk-radius-pill);
   font-family: var(--yk-font-mono);
   font-size: var(--yk-text-2xs);
@@ -891,7 +891,7 @@ a.batch-title.is-link:hover {
 .batch-drawer {
   padding: var(--yk-space-2-5) var(--yk-space-3-5) var(--yk-space-3);
   border-top: 1px dashed var(--yk-color-border);
-  border-radius: 0 0 calc(var(--yk-radius-card) - 1px) calc(var(--yk-radius-card) - 1px);
+  border-radius: 0 0 calc(var(--yk-radius-card) - var(--yk-space-px)) calc(var(--yk-radius-card) - var(--yk-space-px));
   background: color-mix(in srgb, var(--yk-color-surface-subtle) 72%, var(--yk-color-surface));
 }
 
@@ -941,7 +941,7 @@ a.batch-title.is-link:hover {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--yk-space-0-5);
 }
 
 .recip-top {

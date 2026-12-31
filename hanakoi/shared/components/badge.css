@@ -8,7 +8,7 @@
   justify-content: center;
   gap: var(--yk-space-1);
   margin: 0;
-  padding: 2px var(--yk-space-2-5);
+  padding: var(--yk-space-0-5) var(--yk-space-2-5);
   border: 0;
   border-radius: var(--yk-radius-pill);
   font: inherit;
@@ -20,12 +20,12 @@
 
 /* 尺寸阶梯 */
 .size-sm {
-  padding: 2px var(--yk-space-2);
+  padding: var(--yk-space-0-5) var(--yk-space-2);
   line-height: 1.4;
 }
 .size-xs {
   gap: var(--yk-space-1);
-  padding: 2px var(--yk-space-1-5);
+  padding: var(--yk-space-0-5) var(--yk-space-1-5);
   font-size: var(--yk-text-2xs);
   line-height: 1.4;
 }
@@ -54,8 +54,8 @@
 .variant-glass {
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
-  border: 1px solid var(--yk-color-hero-glass-border);
-  background: var(--yk-color-hero-glass);
+  border: 1px solid var(--yk-color-night-border);
+  background: var(--yk-color-night-glass);
   color: var(--yk-color-white);
 }
 .variant-glass.tone-light {
@@ -65,27 +65,27 @@
 }
 .variant-glass.tone-primary {
   border-color: color-mix(in srgb, var(--yk-color-primary) 45%, transparent);
-  background: color-mix(in srgb, var(--yk-color-primary-strong) 76%, var(--yk-color-hero-bg-bottom));
+  background: color-mix(in srgb, var(--yk-color-primary-strong) 76%, var(--yk-color-night-bottom));
   color: var(--yk-color-white);
 }
 .variant-glass.tone-secondary {
   border-color: color-mix(in srgb, var(--yk-color-secondary) 45%, transparent);
-  background: color-mix(in srgb, var(--yk-color-secondary-strong) 76%, var(--yk-color-hero-bg-bottom));
+  background: color-mix(in srgb, var(--yk-color-secondary-strong) 76%, var(--yk-color-night-bottom));
   color: var(--yk-color-white);
 }
 .variant-glass.tone-success {
   border-color: color-mix(in srgb, var(--yk-color-success) 45%, transparent);
-  background: color-mix(in srgb, var(--yk-color-success) 76%, var(--yk-color-hero-bg-bottom));
+  background: color-mix(in srgb, var(--yk-color-success) 76%, var(--yk-color-night-bottom));
   color: var(--yk-color-white);
 }
 .variant-glass.tone-warn {
   border-color: color-mix(in srgb, var(--yk-color-warn) 45%, transparent);
-  background: color-mix(in srgb, var(--yk-color-warn) 78%, var(--yk-color-hero-bg-bottom));
+  background: color-mix(in srgb, var(--yk-color-warn) 78%, var(--yk-color-night-bottom));
   color: var(--yk-color-white);
 }
 .variant-glass.tone-danger {
   border-color: color-mix(in srgb, var(--yk-color-danger) 45%, transparent);
-  background: color-mix(in srgb, var(--yk-color-danger) 78%, var(--yk-color-hero-bg-bottom));
+  background: color-mix(in srgb, var(--yk-color-danger) 78%, var(--yk-color-night-bottom));
   color: var(--yk-color-white);
 }
 

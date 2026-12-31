@@ -115,7 +115,7 @@
   border-style: solid;
   border-color: var(--yk-color-primary-strong);
   background: color-mix(in srgb, var(--yk-color-primary-soft) 56%, var(--yk-color-white));
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--yk-color-primary) 24%, transparent);
+  box-shadow: var(--yk-shadow-ring-primary-sm);
 }
 
 .tag-card-top {
@@ -136,7 +136,7 @@
 }
 
 .tag-count {
-  padding: 2px var(--yk-space-2);
+  padding: var(--yk-space-0-5) var(--yk-space-2);
   border-radius: var(--yk-radius-pill);
   background: var(--yk-color-primary-soft);
   color: var(--yk-color-primary-strong);

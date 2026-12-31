@@ -38,7 +38,7 @@
 }
 .trigger[aria-expanded='true'] {
   border-color: var(--yk-color-primary-strong);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--yk-color-primary) 24%, transparent);
+  box-shadow: var(--yk-shadow-ring-primary);
 }
 .trigger:disabled {
   background: var(--yk-color-surface-muted);

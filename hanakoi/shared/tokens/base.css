@@ -1,61 +1,220 @@
-/* 全站基础重置与可读性基线（零具体页面样式） */
+/* YukiLog 跨端核心设计 Token（单套「夜航」配色语言 + 寒蝉全圆 & FiraCode 字体体系）
+ * 所有端（公开站 SPA、公开站书简版 SSR、管理后台、共享组件）共用此核心底座。
+ * 域专属 Token 分别拆分至 public.css / article.css / game.css / admin.css。 */
 
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
-}
+@import url('./fonts.css');
 
-html,
-body {
-  margin: 0;
-  padding: 0;
-  min-height: 100%;
-  background: var(--yk-color-page);
-  color: var(--yk-color-ink);
-  font-family: var(--yk-font-sans);
-  font-size: var(--yk-text-base);
-  line-height: var(--yk-leading-normal);
-  -webkit-font-smoothing: antialiased;
-  scrollbar-width: thin;
-  scrollbar-color: var(--yk-color-border-strong) transparent;
-}
+:root {
+  /* ===== 核心色彩语义 Token ===== */
+  --yk-color-white: #ffffff;
+  --yk-color-page: #f7f8f7;
+  --yk-color-surface: #ffffff;
+  --yk-color-surface-muted: #eef2f5;
+  --yk-color-surface-subtle: #f4f7f9;
+  --yk-color-surface-glass: rgb(255 255 255 / 88%);
+  --yk-color-backdrop: rgb(16 22 29 / 68%);
+  --yk-color-backdrop-strong: rgb(16 22 29 / 88%);
 
-a {
-  color: inherit;
-  text-decoration: none;
-  -webkit-tap-highlight-color: transparent;
-}
+  --yk-color-ink: #1c2733;
+  --yk-color-ink-muted: #6d7f90;
+  --yk-color-ink-faint: #a7b5c2;
+  --yk-color-ink-inverse: #f4f7fa;
 
-button {
-  -webkit-tap-highlight-color: transparent;
-}
+  --yk-color-border: #dde5ec;
+  --yk-color-border-strong: #c5d3df;
 
-img,
-video,
-svg {
-  max-width: 100%;
-}
+  --yk-color-primary: #7eb6d9;
+  --yk-color-primary-strong: #4a93c2;
+  --yk-color-primary-soft: #eaf4fb;
+  --yk-color-on-primary: #0f2130;
 
-img {
-  user-select: none;
-  -webkit-user-select: none;
-  -webkit-user-drag: none;
-}
+  --yk-color-secondary: #e8a4b4;
+  --yk-color-secondary-strong: #d57f95;
+  --yk-color-secondary-soft: #fdf1f4;
 
-::selection {
-  background: color-mix(in srgb, var(--yk-color-primary) 26%, transparent);
-  color: inherit;
-}
+  --yk-color-accent: #5c7cfa;
+  --yk-color-accent-strong: #4263eb;
+  --yk-color-accent-soft: #eef2ff;
+  --yk-color-highlight: #fff3c4;
 
-button,
-input,
-textarea,
-select {
-  font: inherit;
-}
+  /* 跨端夜航暗色底与暗透玻璃原语（供 Tooltip / 灯箱 / 暗色徽标 / 登录幕 / 封面遮罩共用） */
+  --yk-color-night: #182330;
+  --yk-color-night-top: #122539;
+  --yk-color-night-bottom: #0e1d30;
+  --yk-color-night-glass: rgb(6 12 22 / 56%);
+  --yk-color-night-border: rgb(255 255 255 / 11%);
+  --yk-color-night-surface: rgb(255 255 255 / 9%);
+  --yk-color-night-muted: #9eb0c2;
 
-:focus-visible {
-  outline: 2px solid var(--yk-color-primary-strong);
-  outline-offset: 2px;
+  --yk-color-success: #469661;
+  --yk-color-success-soft: #eaf7ef;
+  --yk-color-warn: #cc7a32;
+  --yk-color-warn-soft: #fdf4ea;
+  --yk-color-danger: #c94a4a;
+  --yk-color-danger-soft: #fceeee;
+
+  --yk-color-code-bg: #2b303b;
+  --yk-color-code-ink: #dde5ec;
+  --yk-color-code-muted: #93a7b8;
+
+  /* ===== 夜航六色默认封面渐变对（供 <yukilog-cover> 实时读取） ===== */
+  --yk-cover-g1-a: #3d5a80;
+  --yk-cover-g1-m: #7eb6d9;
+  --yk-cover-g1-b: #c9a0b4;
+  --yk-cover-g2-a: #1d2b4a;
+  --yk-cover-g2-m: #45618f;
+  --yk-cover-g2-b: #7eb6d9;
+  --yk-cover-g3-a: #5c4a72;
+  --yk-cover-g3-m: #a17fa8;
+  --yk-cover-g3-b: #e8a4b4;
+  --yk-cover-g4-a: #274c57;
+  --yk-cover-g4-m: #3f7d8c;
+  --yk-cover-g4-b: #8fc7c9;
+  --yk-cover-g5-a: #6b4a68;
+  --yk-cover-g5-m: #b07fa0;
+  --yk-cover-g5-b: #e8c9b4;
+  --yk-cover-g6-a: #2c3e50;
+  --yk-cover-g6-m: #5f7d9c;
+  --yk-cover-g6-b: #a9c6de;
+
+  /* ===== 字体与字号 Token（英文/代码 Fira Code + 中文寒蝉全圆 + 系统彩色 Emoji） ===== */
+  --yk-font-emoji: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji';
+  --yk-font-sans: 'Fira Code Latin', 'ChillRoundF', system-ui, -apple-system, sans-serif, var(--yk-font-emoji);
+  --yk-font-serif: 'Fira Code Latin', 'ChillRoundF', Georgia, serif, var(--yk-font-emoji);
+  --yk-font-mono: 'Fira Code', 'ChillRoundF', ui-monospace, 'SFMono-Regular', Consolas, monospace, var(--yk-font-emoji);
+
+  --yk-text-2xs: 10.5px;
+  --yk-text-xs: 11.5px;
+  --yk-text-sm: 13px;
+  --yk-text-md: 14.5px;
+  --yk-text-base: 16px;
+  --yk-text-lg: 18px;
+  --yk-text-xl: 22px;
+  --yk-text-2xl: 28px;
+  --yk-text-hero: clamp(32px, 5.4vw, 60px);
+
+  --yk-leading-tight: 1.3;
+  --yk-leading-normal: 1.65;
+  --yk-leading-prose: 2;
+
+  /* ===== 间距阶梯 Token（含微间距 1px / 2px / 3px） ===== */
+  --yk-space-px: 1px;
+  --yk-space-0-5: 2px;
+  --yk-space-0-75: 3px;
+  --yk-space-1: 4px;
+  --yk-space-1-5: 6px;
+  --yk-space-2: 8px;
+  --yk-space-2-5: 10px;
+  --yk-space-3: 12px;
+  --yk-space-3-5: 14px;
+  --yk-space-4: 16px;
+  --yk-space-5: 20px;
+  --yk-space-6: 24px;
+  --yk-space-8: 32px;
+  --yk-space-10: 40px;
+  --yk-space-12: 48px;
+  --yk-space-16: 64px;
+
+  /* ===== 圆角 Token ===== */
+  --yk-radius-2xs: 2px;
+  --yk-radius-xs: 6px;
+  --yk-radius-sm: 8px;
+  --yk-radius-md: 12px;
+  --yk-radius-card: 16px;
+  --yk-radius-lg: 18px;
+  --yk-radius-pill: 999px;
+
+  /* ===== 阴影、聚焦环与内描边 Token ===== */
+  --yk-shadow-xs: 0 2px 8px rgb(28 39 51 / 5%);
+  --yk-shadow-sm: 0 6px 18px rgb(28 39 51 / 7%);
+  --yk-shadow-md: 0 12px 32px rgb(28 39 51 / 11%);
+  --yk-shadow-lg: 0 24px 64px rgb(16 22 29 / 24%);
+  --yk-shadow-card: 0 2px 10px color-mix(in srgb, var(--yk-color-ink) 4%, transparent);
+  --yk-shadow-card-soft: 0 4px 18px -12px color-mix(in srgb, var(--yk-color-ink) 12%, transparent);
+  --yk-shadow-card-lift: 0 12px 28px -18px color-mix(in srgb, var(--yk-color-ink) 22%, transparent);
+  --yk-shadow-float: 0 8px 24px -10px color-mix(in srgb, var(--yk-color-ink) 14%, transparent);
+  --yk-shadow-float-md: 0 8px 28px color-mix(in srgb, var(--yk-color-ink) 9%, transparent);
+  --yk-shadow-float-strong: 0 8px 24px color-mix(in srgb, var(--yk-color-ink) 16%, transparent);
+  --yk-shadow-sheet: 0 -8px 32px color-mix(in srgb, var(--yk-color-ink) 16%, transparent);
+  --yk-shadow-sheet-lg: 0 -14px 40px color-mix(in srgb, var(--yk-color-ink) 24%, transparent);
+  --yk-shadow-popover: 0 28px 64px -16px color-mix(in srgb, var(--yk-color-ink) 36%, transparent);
+  --yk-shadow-chip: 0 2px 6px color-mix(in srgb, var(--yk-color-ink) 18%, transparent);
+  --yk-shadow-thumb: 0 4px 12px -4px color-mix(in srgb, var(--yk-color-ink) 28%, transparent);
+  --yk-shadow-thumb-soft: 0 3px 10px -4px color-mix(in srgb, var(--yk-color-ink) 12%, transparent);
+  --yk-shadow-poster: 0 12px 32px -18px color-mix(in srgb, var(--yk-color-ink) 16%, transparent);
+  --yk-shadow-poster-media: 0 8px 22px -12px color-mix(in srgb, var(--yk-color-ink) 28%, transparent);
+  --yk-shadow-poster-qr: 0 4px 12px -6px color-mix(in srgb, var(--yk-color-ink) 12%, transparent);
+
+  --yk-shadow-primary: 0 10px 26px -6px rgb(74 147 194 / 26%);
+  --yk-shadow-primary-sm: 0 6px 18px -6px color-mix(in srgb, var(--yk-color-primary-strong) 32%, transparent);
+  --yk-shadow-primary-lift: 0 18px 36px -18px color-mix(in srgb, var(--yk-color-primary-strong) 36%, transparent);
+  --yk-shadow-secondary: 0 10px 26px -6px rgb(213 127 149 / 28%);
+  --yk-shadow-secondary-lift: 0 18px 36px -18px color-mix(in srgb, var(--yk-color-secondary-strong) 36%, transparent);
+  --yk-shadow-danger: 0 10px 26px -8px color-mix(in srgb, var(--yk-color-danger) 24%, transparent);
+
+  --yk-shadow-ring-primary: 0 0 0 3px color-mix(in srgb, var(--yk-color-primary) 24%, transparent);
+  --yk-shadow-ring-primary-sm: 0 0 0 2px color-mix(in srgb, var(--yk-color-primary) 24%, transparent);
+  --yk-shadow-ring-primary-strong: 0 0 0 2px color-mix(in srgb, var(--yk-color-primary) 34%, transparent);
+  --yk-shadow-ring-primary-md: 0 0 0 3px color-mix(in srgb, var(--yk-color-primary) 30%, transparent);
+  --yk-shadow-ring-primary-lg: 0 0 0 4px color-mix(in srgb, var(--yk-color-primary) 28%, transparent);
+  --yk-shadow-ring-primary-soft: 0 0 0 3px var(--yk-color-primary-soft);
+  --yk-shadow-ring-secondary: 0 0 0 1px color-mix(in srgb, var(--yk-color-secondary) 22%, transparent);
+  --yk-shadow-ring-secondary-lg: 0 0 0 4px color-mix(in srgb, var(--yk-color-secondary) 22%, transparent), var(--yk-shadow-secondary);
+  --yk-shadow-ring-warn: 0 0 0 3px var(--yk-color-warn-soft);
+  --yk-shadow-ring-warn-pulse: 0 0 0 5px color-mix(in srgb, var(--yk-color-warn) 18%, transparent);
+  --yk-shadow-ring-success: 0 0 0 3px var(--yk-color-success-soft);
+  --yk-shadow-ring-ink: 0 0 0 2px color-mix(in srgb, var(--yk-color-ink) 38%, transparent);
+  --yk-shadow-ring-avatar: 0 0 0 2.5px var(--yk-color-surface), 0 0 0 4px color-mix(in srgb, var(--yk-color-primary) 28%, transparent);
+  --yk-shadow-ring-avatar-sm: 0 0 0 2px var(--yk-color-surface), 0 0 0 3.5px color-mix(in srgb, var(--yk-color-primary) 28%, transparent);
+  --yk-shadow-ring-pulse-start: 0 0 0 0 color-mix(in srgb, var(--yk-color-primary) 55%, transparent);
+  --yk-shadow-ring-pulse-end: 0 0 0 0 transparent;
+
+  --yk-shadow-inset-top: inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 10%, transparent);
+  --yk-shadow-inset-top-strong: inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 14%, transparent);
+  --yk-shadow-inset-subtle: inset 0 1px 2px color-mix(in srgb, var(--yk-color-ink) 8%, transparent);
+  --yk-shadow-inset-primary: inset 0 0 0 1px color-mix(in srgb, var(--yk-color-primary) 14%, transparent);
+  --yk-shadow-bar-warn: inset 3px 0 0 var(--yk-color-warn), var(--yk-shadow-xs);
+  --yk-shadow-bar-secondary: inset 3px 0 0 var(--yk-color-secondary-strong);
+  --yk-shadow-bar-secondary-card: inset 3px 0 0 var(--yk-color-secondary-strong), var(--yk-shadow-xs);
+
+  /* ===== 流式布局与全局/局部层级 Token ===== */
+  --yk-container-narrow: 780px;
+  --yk-container-main: clamp(980px, 84vw, 1520px);
+  --yk-container-wide: 1520px;
+  --yk-nav-height: 68px;
+
+  --yk-z-deep: -2;
+  --yk-z-below: -1;
+  --yk-z-zero: 0;
+  --yk-z-base: 1;
+  --yk-z-raised: 2;
+  --yk-z-elevated: 3;
+  --yk-z-float: 4;
+  --yk-z-overlay: 10;
+  --yk-z-sticky: 30;
+  --yk-z-nav: 60;
+  --yk-z-dropdown: 120;
+  --yk-z-drawer: 220;
+  --yk-z-modal: 300;
+  --yk-z-transition: 360;
+  --yk-z-lightbox: 400;
+  --yk-z-prelude: 420;
+  --yk-z-toast: 500;
+  --yk-z-cursor: 900;
+
+  /* ===== 标准动效 Token ===== */
+  --yk-dur-instant: 0s;
+  --yk-dur-fast: 150ms;
+  --yk-dur-normal: 240ms;
+  --yk-dur-slow: 420ms;
+  --yk-enter-scale: 1.25;
+  --yk-dur-enter: calc(540ms * var(--yk-enter-scale));
+  --yk-dur-transition-in: 380ms;
+  --yk-dur-transition-out: 480ms;
+  --yk-dur-pulse: 2.2s;
+  --yk-ease-out: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --yk-ease-spring: cubic-bezier(0.2, 0.75, 0.3, 1);
+  --yk-ease-wave: cubic-bezier(0.22, 1, 0.36, 1);
+  --yk-ease-dramatic: cubic-bezier(0.76, 0, 0.24, 1);
+  --yk-ease-ripple: cubic-bezier(0.22, 0.88, 0.32, 1);
 }

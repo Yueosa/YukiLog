@@ -9,21 +9,50 @@ import { YukilogElement, defineElement, loadStyleSheet } from '../core/element.j
 import { html } from '../core/html.js';
 import { cssUrl } from '../core/format.js';
 
-export const COVER_PALETTES = Object.freeze([
-  'linear-gradient(150deg, #3d5a80, #7eb6d9 55%, #c9a0b4)',
-  'linear-gradient(150deg, #1d2b4a, #45618f 60%, #7eb6d9)',
-  'linear-gradient(150deg, #5c4a72, #a17fa8 55%, #e8a4b4)',
-  'linear-gradient(150deg, #274c57, #3f7d8c 55%, #8fc7c9)',
-  'linear-gradient(150deg, #6b4a68, #b07fa0 55%, #e8c9b4)',
-  'linear-gradient(150deg, #2c3e50, #5f7d9c 55%, #a9c6de)',
+const COVER_TOKEN_GROUPS = Object.freeze([
+  Object.freeze(['--yk-cover-g1-a', '--yk-cover-g1-m', '--yk-cover-g1-b', '55%']),
+  Object.freeze(['--yk-cover-g2-a', '--yk-cover-g2-m', '--yk-cover-g2-b', '60%']),
+  Object.freeze(['--yk-cover-g3-a', '--yk-cover-g3-m', '--yk-cover-g3-b', '55%']),
+  Object.freeze(['--yk-cover-g4-a', '--yk-cover-g4-m', '--yk-cover-g4-b', '55%']),
+  Object.freeze(['--yk-cover-g5-a', '--yk-cover-g5-m', '--yk-cover-g5-b', '55%']),
+  Object.freeze(['--yk-cover-g6-a', '--yk-cover-g6-m', '--yk-cover-g6-b', '55%']),
 ]);
+
+export const COVER_PALETTES = Object.freeze(
+  COVER_TOKEN_GROUPS.map(([a, m, b, stop]) => `linear-gradient(150deg, var(${a}), var(${m}) ${stop}, var(${b}))`),
+);
+
+let resolvedCoverPalettes = null;
+
+function readCoverPalettes() {
+  if (resolvedCoverPalettes) return resolvedCoverPalettes;
+  if (typeof document === 'undefined' || typeof getComputedStyle !== 'function') {
+    return COVER_PALETTES;
+  }
+  const cs = getComputedStyle(document.documentElement);
+  const firstA = cs.getPropertyValue('--yk-cover-g1-a').trim();
+  if (!firstA) return COVER_PALETTES;
+  resolvedCoverPalettes = Object.freeze(
+    COVER_TOKEN_GROUPS.map(([a, m, b, stop], idx) => {
+      const va = cs.getPropertyValue(a).trim();
+      const vm = cs.getPropertyValue(m).trim();
+      const vb = cs.getPropertyValue(b).trim();
+      if (!va || !vb) return COVER_PALETTES[idx];
+      return vm
+        ? `linear-gradient(150deg, ${va}, ${vm} ${stop}, ${vb})`
+        : `linear-gradient(150deg, ${va}, ${vb})`;
+    }),
+  );
+  return resolvedCoverPalettes;
+}
 
 export function paletteFor(seed) {
   let hash = 0;
   for (const ch of String(seed || 'yukilog')) {
     hash = (hash * 31 + (ch.codePointAt(0) ?? 0)) % 997;
   }
-  return COVER_PALETTES[hash % COVER_PALETTES.length];
+  const list = readCoverPalettes();
+  return list[hash % list.length];
 }
 
 const sheet = await loadStyleSheet(new URL('./cover.css', import.meta.url));

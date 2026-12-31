@@ -10,7 +10,7 @@ import '../../../../shared/components/segmented.js';
 import { toast } from '../../../../shared/components/toast.js';
 import { YukilogElement, defineElement, loadStyleSheet } from '../../../../shared/core/element.js';
 import { html, renderInto } from '../../../../shared/core/html.js';
-import { ARCADE_2067_COPY } from '../../../../shared/copy/arcade-2067.js';
+import { ARCADE_2067_COPY } from '../../copy/arcade-2067.js';
 import {
   ALLOWED_SYMBOLS,
   HALT_STATE,
@@ -25,7 +25,7 @@ import {
   validateTuringProgram,
 } from './turing-engine.js';
 
-const arcadeDarkSheet = await loadStyleSheet(new URL('../../arcade-dark.css', import.meta.url));
+const arcadeDarkSheet = await loadStyleSheet(new URL('../../../../shared/tokens/game.css', import.meta.url));
 const sheet = await loadStyleSheet(new URL('./workshop-modal.css', import.meta.url));
 
 function downloadJson(filename, text) {

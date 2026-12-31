@@ -1,0 +1,22 @@
+/* YukiLog 管理后台专属设计 Token（侧栏/登录幕与文章检查状态栏）
+ * 仅在管理台 HTML 壳中加载，公开站零依赖。 */
+
+:root {
+  /* ===== 管理端侧栏与暗色面板 Token ===== */
+  --yk-color-sidebar-bg: var(--yk-color-night);
+  --yk-color-sidebar-surface: var(--yk-color-night-surface);
+  --yk-color-sidebar-border: var(--yk-color-night-border);
+  --yk-color-sidebar-ink: #e9eff5;
+  --yk-color-sidebar-muted: var(--yk-color-night-muted);
+  --yk-sidebar-width: 228px;
+
+  /* ===== 管理端登录护照卡与写作检查栏 Token ===== */
+  --yk-shadow-login-card:
+    0 28px 68px -20px color-mix(in srgb, var(--yk-color-night-bottom) 46%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--yk-color-white) 80%, transparent);
+  --yk-shadow-login-btn: 0 10px 26px -10px color-mix(in srgb, var(--yk-color-primary-strong) 55%, transparent);
+
+  --yk-admin-checkbar-bg: color-mix(in srgb, var(--yk-color-success-soft) 72%, var(--yk-color-surface));
+  --yk-admin-checkbar-border: color-mix(in srgb, var(--yk-color-success) 28%, var(--yk-color-border));
+  --yk-admin-checkbar-ink: var(--yk-color-success);
+}

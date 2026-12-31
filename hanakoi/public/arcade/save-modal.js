@@ -11,7 +11,7 @@ import { toast } from '../../shared/components/toast.js';
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html, renderInto } from '../../shared/core/html.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
-import { findArcadeGame } from './registry.js';
+import { findArcadeGame } from './catalog.js';
 import {
   applyImportedPayload,
   buildExportPayload,

@@ -33,7 +33,7 @@
   border: 1px solid var(--yk-color-border);
   border-radius: var(--yk-radius-lg);
   background: var(--yk-color-surface);
-  box-shadow: 0 12px 32px -18px color-mix(in srgb, var(--yk-color-ink) 16%, transparent);
+  box-shadow: var(--yk-shadow-poster);
 }
 
 /* 顶部极细冰蓝→樱粉折光色带 */
@@ -66,7 +66,7 @@
   overflow: hidden;
   flex: none;
   background: linear-gradient(145deg, var(--yk-color-secondary), var(--yk-color-primary));
-  box-shadow: 0 0 0 2.5px var(--yk-color-surface), 0 0 0 4px color-mix(in srgb, var(--yk-color-primary) 28%, transparent);
+  box-shadow: var(--yk-shadow-ring-avatar);
   display: grid;
   place-items: center;
   color: var(--yk-color-surface);
@@ -198,7 +198,7 @@
   overflow: hidden;
   border-radius: var(--yk-radius-md);
   background: var(--yk-color-code-bg);
-  box-shadow: 0 8px 22px -12px color-mix(in srgb, var(--yk-color-ink) 28%, transparent);
+  box-shadow: var(--yk-shadow-poster-media);
 }
 
 .poster-body .lm-prose .codebox-head {
@@ -353,7 +353,7 @@
   border: 1px solid var(--yk-color-border);
   border-radius: var(--yk-radius-md);
   background: var(--yk-color-surface);
-  box-shadow: 0 4px 12px -6px color-mix(in srgb, var(--yk-color-ink) 12%, transparent);
+  box-shadow: var(--yk-shadow-poster-qr);
   display: grid;
   place-items: center;
 }
@@ -437,7 +437,7 @@
   inset: var(--yk-space-3-5);
   border: 1px solid color-mix(in srgb, var(--yk-color-white) 72%, transparent);
   border-radius: var(--yk-radius-card);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--yk-color-primary) 14%, transparent);
+  box-shadow: var(--yk-shadow-inset-primary);
   pointer-events: none;
 }
 
@@ -545,7 +545,7 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  box-shadow: 0 4px 12px -4px color-mix(in srgb, var(--yk-color-ink) 28%, transparent);
+  box-shadow: var(--yk-shadow-thumb);
 }
 
 .ap-badge.is-series {
@@ -561,7 +561,7 @@
 }
 
 .ap-cover.is-fallback .ap-badge {
-  box-shadow: 0 3px 10px -4px color-mix(in srgb, var(--yk-color-ink) 12%, transparent);
+  box-shadow: var(--yk-shadow-thumb-soft);
 }
 
 .ap-cover.is-fallback .ap-badge.is-series {
@@ -643,14 +643,14 @@
   width: 34px;
   height: 34px;
   font-size: var(--yk-text-sm);
-  box-shadow: 0 0 0 2px var(--yk-color-surface), 0 0 0 3.5px color-mix(in srgb, var(--yk-color-primary) 28%, transparent);
+  box-shadow: var(--yk-shadow-ring-avatar-sm);
 }
 
 .ap-author-text {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--yk-space-0-5);
 }
 
 .ap-author-name {

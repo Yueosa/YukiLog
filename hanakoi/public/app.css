@@ -197,7 +197,7 @@
   border: 1px solid var(--yk-color-border);
   border-radius: var(--yk-radius-pill);
   background: color-mix(in srgb, var(--yk-color-white) 92%, transparent);
-  box-shadow: 0 8px 28px color-mix(in srgb, var(--yk-color-ink) 9%, transparent);
+  box-shadow: var(--yk-shadow-float-md);
   backdrop-filter: blur(14px);
   color: var(--yk-color-ink);
 }
@@ -384,7 +384,7 @@
 .nav-pill-center {
   position: relative;
   justify-self: center;
-  gap: 2px;
+  gap: var(--yk-space-0-5);
   padding: var(--yk-space-1-5);
 }
 
@@ -395,7 +395,7 @@
 .nav-pill-center .nav-item,
 .nav-pill-center .nav-search-text {
   position: relative;
-  z-index: 1;
+  z-index: var(--yk-z-base);
   display: inline-flex;
   align-items: center;
   padding: var(--yk-space-2) var(--yk-space-5);
@@ -454,7 +454,7 @@
   border-radius: var(--yk-radius-lg) var(--yk-radius-lg) 0 0;
   background: var(--yk-color-surface);
   color: var(--yk-color-ink);
-  box-shadow: 0 -8px 32px color-mix(in srgb, var(--yk-color-ink) 16%, transparent);
+  box-shadow: var(--yk-shadow-sheet);
   animation: mobile-menu-up var(--yk-dur-normal) var(--yk-ease-out) both;
 }
 
@@ -534,7 +534,7 @@
   border: 0;
   border-radius: 50%;
   background: var(--yk-color-surface);
-  box-shadow: 0 8px 24px color-mix(in srgb, var(--yk-color-ink) 16%, transparent);
+  box-shadow: var(--yk-shadow-float-strong);
   color: var(--yk-color-ink);
   opacity: 0;
   visibility: hidden;
@@ -645,7 +645,7 @@
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 2px var(--yk-space-1-5);
+  gap: var(--yk-space-0-5) var(--yk-space-1-5);
   color: var(--yk-color-ink-muted);
 }
 

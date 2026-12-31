@@ -3,7 +3,7 @@
  * 统一管理文章阅读宽度档位（compact / wide / full-compact）、正文字号档位（sm / md / lg）、代码显示与媒体预载档位。
  */
 
-import { PUBLIC_COPY } from '../copy/public.js';
+import { COMMON_COPY } from '../copy/common.js';
 
 const LAYOUT_KEY = 'yukilog-article-layout';
 const FONT_KEY = 'yukilog-article-font';
@@ -11,7 +11,7 @@ const CODE_NUMBERS_KEY = 'yukilog-article-code-numbers';
 const CODE_WRAP_KEY = 'yukilog-article-code-wrap';
 const MEDIA_PRELOAD_KEY = 'yukilog-article-media-preload';
 
-const PREF_COPY = PUBLIC_COPY.readingPrefs;
+const PREF_COPY = COMMON_COPY.readingPrefs;
 
 export const LAYOUT_PRESETS = Object.freeze([
   { id: 'compact', label: PREF_COPY.layouts.compact.label, hint: PREF_COPY.layouts.compact.hint },

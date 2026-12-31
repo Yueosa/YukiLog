@@ -9,7 +9,7 @@
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../../../../shared/core/element.js';
 import { html, renderInto } from '../../../../shared/core/html.js';
-import { ARCADE_1999_COPY } from '../../../../shared/copy/arcade-1999.js';
+import { ARCADE_1999_COPY } from '../../copy/arcade-1999.js';
 import {
   clearGameSaveSlot,
   getGameMuted,
@@ -23,7 +23,7 @@ import {
 import { SynthAudio1999 } from './audio.js';
 import { renderAstrolabeBadgeSvg, renderShieldHeartSvg, renderSpiritSvg } from './sprites.js';
 
-const arcadeDarkSheet = await loadStyleSheet(new URL('../../arcade-dark.css', import.meta.url));
+const arcadeDarkSheet = await loadStyleSheet(new URL('../../../../shared/tokens/game.css', import.meta.url));
 const sheet = await loadStyleSheet(new URL('./sakura-1999.css', import.meta.url));
 
 const MAX_HP = 5;

@@ -63,7 +63,7 @@
   min-width: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 2px var(--yk-space-2) var(--yk-space-4) 2px;
+  padding: var(--yk-space-0-5) var(--yk-space-2) var(--yk-space-4) var(--yk-space-0-5);
   scrollbar-width: thin;
   scrollbar-color: var(--yk-color-border) transparent;
 }
@@ -165,7 +165,7 @@
 .moment-who {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--yk-space-0-5);
 }
 
 .moment-author {
@@ -404,7 +404,7 @@
 }
 
 .pane-count {
-  padding: 2px var(--yk-space-2-5);
+  padding: var(--yk-space-0-5) var(--yk-space-2-5);
   border-radius: var(--yk-radius-pill);
   background: var(--yk-color-surface-subtle);
   color: var(--yk-color-ink-muted);

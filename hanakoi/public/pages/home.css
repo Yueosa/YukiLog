@@ -25,7 +25,7 @@
   align-items: center;
   gap: var(--yk-space-3) var(--yk-space-4);
   margin-bottom: var(--yk-space-6);
-  padding: var(--yk-space-1) 2px 0;
+  padding: var(--yk-space-1) var(--yk-space-0-5) 0;
 }
 
 .sec-no {
@@ -58,7 +58,7 @@
 
 .sort-tabs button {
   position: relative;
-  z-index: 1;
+  z-index: var(--yk-z-base);
   padding: var(--yk-space-1-5) var(--yk-space-4);
   border: 0;
   border-radius: var(--yk-radius-pill);
@@ -138,7 +138,7 @@
   border: 1px solid var(--yk-color-border);
   border-radius: var(--yk-radius-lg);
   background: var(--yk-color-surface);
-  box-shadow: 0 4px 18px -12px color-mix(in srgb, var(--yk-color-ink) 12%, transparent);
+  box-shadow: var(--yk-shadow-card-soft);
 }
 
 .rail-panel-head {
@@ -231,7 +231,7 @@
 }
 
 .dyn-mood {
-  padding: 1px var(--yk-space-2);
+  padding: var(--yk-space-px) var(--yk-space-2);
   border-radius: var(--yk-radius-pill);
   background: var(--yk-color-secondary-soft);
   color: var(--yk-color-secondary-strong);
@@ -311,7 +311,7 @@
 
 .pulse-avatar {
   flex: none;
-  margin-top: 2px;
+  margin-top: var(--yk-space-0-5);
 }
 
 .pulse-avatar.is-arcade {
@@ -334,11 +334,11 @@
   display: flex;
   align-items: center;
   gap: var(--yk-space-1-5);
-  margin-bottom: 2px;
+  margin-bottom: var(--yk-space-0-5);
 }
 
 .pulse-tag {
-  padding: 1px var(--yk-space-2);
+  padding: var(--yk-space-px) var(--yk-space-2);
   border-radius: var(--yk-radius-pill);
   font-size: var(--yk-text-2xs);
   font-weight: 600;
