@@ -64,12 +64,7 @@ function renderCardButton(
         <span class="card-name">${def.name}${cardInst.upgraded ? '+' : ''}</span>
       </div>
       <div class="card-art">${renderCardIconSvg(def.icon, { size: 38 })}</div>
-      <div class="card-ribbon">
-        <span>${c.cardTypes[def.type]}</span>
-        <span>·</span>
-        <span>${c.archetypes[def.archetype]}</span>
-        ${def.exhaust ? html`<span>· ${c.exhaustTag}</span>` : ''}
-      </div>
+      <div class="card-ribbon">${c.cardTypes[def.type]} · ${c.archetypes[def.archetype]}${def.exhaust ? ` · ${c.exhaustTag}` : ''}</div>
       <div class="card-body">
         <p class="card-desc ${descMod}">${desc}</p>
       </div>

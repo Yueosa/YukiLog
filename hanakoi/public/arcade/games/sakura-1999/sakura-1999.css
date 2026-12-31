@@ -1283,18 +1283,20 @@
   );
 }
 
-/* 牌种小缎带（使用不受暗色作用域反转的深夜墨色，确保高反差清晰可读） */
+/* 牌种小缎带（严格单行不折行，深墨色确保高反差清晰可读） */
 .card-ribbon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--yk-space-0-75);
-  margin: var(--yk-space-1) var(--yk-space-2) 0;
-  padding: var(--yk-space-px) var(--yk-space-1-5);
+  display: block;
+  text-align: center;
+  margin: var(--yk-space-1) var(--yk-space-1-5) 0;
+  padding: var(--yk-space-0-5) var(--yk-space-1-5);
   border-radius: var(--yk-radius-pill);
   background: color-mix(in srgb, var(--yk-color-night-bottom) 12%, transparent);
   font-size: var(--yk-text-2xs);
   font-weight: 800;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--yk-color-night-top);
 }
 
