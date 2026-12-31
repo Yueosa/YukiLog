@@ -91,6 +91,7 @@ impl From<NotificationSettingsWriteRequest> for NotificationSettingsWrite {
 
 #[derive(Debug, Serialize)]
 pub struct NotificationSettingsResponse {
+    pub mail_enabled: bool,
     pub notification_email: Option<String>,
     pub email_notifications_enabled: bool,
     pub notify_on_comments: bool,
@@ -103,6 +104,7 @@ pub struct NotificationSettingsResponse {
 impl From<NotificationSettingsDto> for NotificationSettingsResponse {
     fn from(dto: NotificationSettingsDto) -> Self {
         Self {
+            mail_enabled: dto.mail_enabled,
             notification_email: dto.notification_email,
             email_notifications_enabled: dto.email_notifications_enabled,
             notify_on_comments: dto.notify_on_comments,

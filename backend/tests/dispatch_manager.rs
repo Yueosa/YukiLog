@@ -308,9 +308,10 @@ async fn list_dispatches_golden_master_namespaces_stats_filters_sort_and_paginat
     assert_eq!(by_status.items[0].batch_key, format!("dispatch:{dispatch_problem}"));
     assert_eq!(by_status.stats.total_batches, 6);
 
-    // Keyword `q` searches title, series_name, update_note, recipient_email, member_errors.
+    // Keyword `q` searches title, series_name, update_note, recipient_email, member_emails, member_errors.
     for (needle, expected_key) in [
         ("greylisted", format!("dispatch:{dispatch_problem}")),
+        ("ser-sub@example.com", format!("dispatch:{dispatch_problem}")),
         ("reply-reader@example.com", format!("delivery:{d_reply}")),
         ("修订第三段公式", format!("dispatch:{dispatch_reservoir}")),
         ("星海连载", format!("dispatch:{dispatch_reservoir}")),
@@ -329,7 +330,37 @@ async fn list_dispatches_golden_master_namespaces_stats_filters_sort_and_paginat
         assert_eq!(matched.stats.total_batches, 6);
     }
 
-    // 3. Pagination slicing.
+    // Wildcard `%` must NOT act as match-all when no batch contains a literal `%`.
+    let pct_miss = list_dispatches(
+        repo_db,
+        DispatchListQuery {
+            q: Some("%".to_owned()),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(pct_miss.total, 0);
+    assert!(pct_miss.items.is_empty());
+    assert_eq!(pct_miss.stats.total_batches, 6);
+
+    // 3. Multi-page slicing across all 3 pages + out-of-range page preserving total.
+    let page1 = list_dispatches(
+        repo_db,
+        DispatchListQuery {
+            page: Some(1),
+            page_size: Some(2),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(page1.total, 6);
+    assert_eq!(page1.total_pages, 3);
+    assert_eq!(page1.items.len(), 2);
+    assert_eq!(page1.items[0].batch_key, format!("dispatch:{dispatch_reservoir}"));
+    assert_eq!(page1.items[1].batch_key, format!("dispatch:{dispatch_problem}"));
+
     let page2 = list_dispatches(
         repo_db,
         DispatchListQuery {
@@ -346,6 +377,22 @@ async fn list_dispatches_golden_master_namespaces_stats_filters_sort_and_paginat
     assert_eq!(page2.items[0].batch_key, format!("legacy:article:{}", art_legacy.id));
     assert_eq!(page2.items[1].batch_key, format!("legacy:dynamic:{}", dyn_legacy.id));
 
+    let page3 = list_dispatches(
+        repo_db,
+        DispatchListQuery {
+            page: Some(3),
+            page_size: Some(2),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(page3.total, 6);
+    assert_eq!(page3.total_pages, 3);
+    assert_eq!(page3.items.len(), 2);
+    assert_eq!(page3.items[0].batch_key, format!("delivery:{d_confirm}"));
+    assert_eq!(page3.items[1].batch_key, format!("delivery:{d_reply}"));
+
     let page_empty = list_dispatches(
         repo_db,
         DispatchListQuery {
@@ -356,6 +403,8 @@ async fn list_dispatches_golden_master_namespaces_stats_filters_sort_and_paginat
     )
     .await
     .unwrap();
+    assert_eq!(page_empty.total, 6);
+    assert_eq!(page_empty.total_pages, 3);
     assert!(page_empty.items.is_empty());
 
     // 4. Drill-down `list_batch_deliveries` across all 4 namespaces.
@@ -487,6 +536,159 @@ async fn reservoir_lifecycle_preview_send_now_cancel_and_retry_failed() {
     assert_eq!(cancelled.dispatch_status.as_deref(), Some("cancelled"));
     assert_eq!(cancelled.status, "cancelled");
     assert_eq!(cancelled.counts.total, 0);
+
+    test_db.cleanup().await;
+}
+
+#[tokio::test]
+#[ignore = "requires YUKILOG_TEST_DATABASE_URL"]
+async fn list_dispatches_escapes_ilike_wildcards_and_formats_special_targets() {
+    let test_db = TestDb::new().await;
+    let db = test_db.conn();
+    let repo_db = test_db.db();
+    clear_seed_content(db).await;
+
+    let now = Utc::now().fixed_offset();
+    let category = seed_category(db, "转义测试分类", "escape-cat").await;
+    let art_literal = seed_article(
+        db,
+        ArticleSeed::published(category.id, "性能优化 100% 实测_v2", "perf-100-v2"),
+    )
+    .await;
+    let art_plain = seed_article(
+        db,
+        ArticleSeed::published(category.id, "普通归档文章", "plain-archive"),
+    )
+    .await;
+    let dyn_multiline = seed_dynamic(
+        db,
+        DynamicSeed::published("  第一行动态\n\n\t第二行片段  "),
+    )
+    .await;
+    let dyn_comment = seed_comment(
+        db,
+        CommentSeed::on_dynamic(dyn_multiline.id, "访客", "动态下的评论", "visible"),
+    )
+    .await;
+
+    let mut sub_pref_seed = SubscriberSeed::active("pref@example.com", true, false, false);
+    sub_pref_seed.pending_prefs = Some((true, true, false));
+    let sub_pref = seed_subscriber(db, sub_pref_seed).await;
+
+    let d_literal_event = common::random_uuid();
+    db.execute(Statement::from_sql_and_values(
+        DatabaseBackend::Postgres,
+        "INSERT INTO dispatch_events \
+         (id, channel, action, article_id, target_title, update_note, status, scheduled_at, max_scheduled_at, dispatched_at, created_at) \
+         VALUES ($1, 'article', 'updated', $2, '性能优化 100% 实测_v2', '提速 50% 路径 a\\b_c', 'dispatched', $3, $3, $3, $3)",
+        [
+            d_literal_event.into(),
+            art_literal.id.into(),
+            (now - Duration::minutes(10)).into(),
+        ],
+    ))
+    .await
+    .unwrap();
+
+    let d_plain_event = common::random_uuid();
+    db.execute(Statement::from_sql_and_values(
+        DatabaseBackend::Postgres,
+        "INSERT INTO dispatch_events \
+         (id, channel, action, article_id, target_title, update_note, status, scheduled_at, max_scheduled_at, dispatched_at, created_at) \
+         VALUES ($1, 'article', 'created', $2, '普通归档文章', '常规发布', 'dispatched', $3, $3, $3, $3)",
+        [
+            d_plain_event.into(),
+            art_plain.id.into(),
+            (now - Duration::minutes(20)).into(),
+        ],
+    ))
+    .await
+    .unwrap();
+
+    let d_pref_confirm = common::random_uuid();
+    db.execute(Statement::from_sql_and_values(
+        DatabaseBackend::Postgres,
+        "INSERT INTO email_deliveries \
+         (id, subscriber_id, kind, status, created_at) \
+         VALUES ($1, $2, 'confirm_subscription', 'pending', $3)",
+        [
+            d_pref_confirm.into(),
+            sub_pref.id.into(),
+            (now - Duration::minutes(30)).into(),
+        ],
+    ))
+    .await
+    .unwrap();
+
+    let d_dyn_reply = common::random_uuid();
+    db.execute(Statement::from_sql_and_values(
+        DatabaseBackend::Postgres,
+        "INSERT INTO email_deliveries \
+         (id, kind, dynamic_id, comment_id, recipient_email, status, sent_at, created_at) \
+         VALUES ($1, 'comment_reply', $2, $3, 'dyn-reply@example.com', 'sent', $4, $4)",
+        [
+            d_dyn_reply.into(),
+            dyn_multiline.id.into(),
+            dyn_comment.id.into(),
+            (now - Duration::minutes(40)).into(),
+        ],
+    ))
+    .await
+    .unwrap();
+
+    // Literal `%`, `_`, and `\` must match ONLY the batch containing those literal characters.
+    for needle in ["%", "100%", "_v2", r"a\b_c"] {
+        let res = list_dispatches(
+            repo_db,
+            DispatchListQuery {
+                q: Some(needle.to_owned()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(res.total, 1, "wildcard q={needle}");
+        assert_eq!(
+            res.items[0].batch_key,
+            format!("dispatch:{d_literal_event}"),
+            "wildcard q={needle}"
+        );
+        assert_eq!(res.stats.total_batches, 4);
+    }
+
+    // Confirm preference-change title & dynamic comment_reply collapsed snippet.
+    let pref_res = list_dispatches(
+        repo_db,
+        DispatchListQuery {
+            q: Some("偏好变更".to_owned()),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(pref_res.total, 1);
+    assert_eq!(pref_res.items[0].batch_key, format!("delivery:{d_pref_confirm}"));
+    assert_eq!(pref_res.items[0].target_title, "订阅偏好变更确认");
+
+    let reply_res = list_dispatches(
+        repo_db,
+        DispatchListQuery {
+            q: Some("第一行动态 第二行片段".to_owned()),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(reply_res.total, 1);
+    assert_eq!(reply_res.items[0].batch_key, format!("delivery:{d_dyn_reply}"));
+    assert_eq!(reply_res.items[0].target_title, "评论回复 · 第一行动态 第二行片段");
+    assert_eq!(
+        reply_res.items[0].target_href,
+        format!(
+            "/dynamics/{}",
+            yukilog_server::service::dynamics::short_id(dyn_multiline.id)
+        )
+    );
 
     test_db.cleanup().await;
 }

@@ -194,6 +194,65 @@ async fn milestone3_dispatch_routes_are_registered_and_require_auth() {
 }
 
 #[tokio::test]
+async fn admin_mail_center_routes_are_registered_and_require_auth() {
+    let app = TestApp::disconnected().await;
+    let id = "00000000-0000-0000-0000-000000000001";
+
+    for (method, uri, body) in [
+        ("GET", "/api/admin/mail/overview".to_owned(), None),
+        (
+            "PUT",
+            "/api/admin/mail/rules/friend_approved".to_owned(),
+            Some(serde_json::json!({"enabled": true})),
+        ),
+        ("GET", "/api/admin/mail/templates".to_owned(), None),
+        (
+            "PUT",
+            "/api/admin/mail/templates/friend_approved".to_owned(),
+            Some(serde_json::json!({
+                "subject_template": "hi",
+                "body_template": "body"
+            })),
+        ),
+        (
+            "POST",
+            "/api/admin/mail/templates/friend_approved/reset".to_owned(),
+            None,
+        ),
+        (
+            "POST",
+            "/api/admin/mail/templates/friend_approved/preview".to_owned(),
+            Some(serde_json::json!({})),
+        ),
+        (
+            "POST",
+            "/api/admin/mail/templates/friend_approved/test".to_owned(),
+            Some(serde_json::json!({"recipient_email": "test@example.com"})),
+        ),
+        ("GET", "/api/admin/mail/outbox".to_owned(), None),
+        (
+            "POST",
+            format!("/api/admin/mail/outbox/{id}/retry"),
+            Some(serde_json::json!({"confirm_uncertain": false})),
+        ),
+        (
+            "POST",
+            format!("/api/admin/mail/outbox/{id}/cancel"),
+            None,
+        ),
+    ] {
+        let response = app
+            .request_json(method, &uri, body.as_ref(), None, None, None)
+            .await;
+        assert_eq!(
+            response.status,
+            StatusCode::UNAUTHORIZED,
+            "expected 401 for {method} {uri}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn media_service_supports_byte_ranges() {
     let dir = TempDir::new("range").unwrap();
     tokio::fs::write(dir.join("sample.mp4"), b"0123456789")

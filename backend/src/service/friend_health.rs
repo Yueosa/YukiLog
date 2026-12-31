@@ -17,6 +17,7 @@ use crate::{
     repo::{self, Db, friend_links::HealthCheckOutcome},
     service::{
         friend_links::FriendLinkDto,
+        mail::outbox,
         notifications::{self, NewNotification, NotificationKind},
     },
 };
@@ -171,6 +172,13 @@ pub async fn record_probe_result(
                 },
             )
             .await;
+            if let Err(error) = outbox::enqueue_friend_auto_hidden(db, &updated, &reason).await {
+                tracing::warn!(
+                    friend_link_id = %link_id,
+                    %error,
+                    "friend auto-hidden email could not be queued"
+                );
+            }
         }
         PolicyEvent::AutoRestored => {
             let status_note = match (probe.status_code, probe.error.as_deref()) {
@@ -192,6 +200,15 @@ pub async fn record_probe_result(
                 },
             )
             .await;
+            if let Err(error) =
+                outbox::enqueue_friend_auto_restored(db, &updated, &status_note).await
+            {
+                tracing::warn!(
+                    friend_link_id = %link_id,
+                    %error,
+                    "friend auto-restored email could not be queued"
+                );
+            }
         }
         PolicyEvent::None => {}
     }

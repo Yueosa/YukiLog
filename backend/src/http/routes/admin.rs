@@ -9,7 +9,7 @@ use axum::{
 use crate::{
     AppState,
     http::admin::{
-        arcade, articles, auth, comments, dispatches, dynamics, events, friend_links, media,
+        arcade, articles, auth, comments, dispatches, dynamics, events, friend_links, mail, media,
         notifications, overview, series, settings, subscriptions, system, taxonomy,
     },
 };
@@ -216,6 +216,32 @@ pub(super) fn routes() -> Router<AppState> {
         .route(
             "/api/admin/dispatches/{id}/retry-failed",
             post(dispatches::retry_failed),
+        )
+        // 邮件中心（总览、规则、模板、预览、测试发信与发件箱）
+        .route("/api/admin/mail/overview", get(mail::get_overview))
+        .route("/api/admin/mail/rules/{event_key}", put(mail::put_rule))
+        .route("/api/admin/mail/templates", get(mail::list_templates))
+        .route("/api/admin/mail/templates/{key}", put(mail::put_template))
+        .route(
+            "/api/admin/mail/templates/{key}/reset",
+            post(mail::reset_template),
+        )
+        .route(
+            "/api/admin/mail/templates/{key}/preview",
+            post(mail::preview_template),
+        )
+        .route(
+            "/api/admin/mail/templates/{key}/test",
+            post(mail::send_test_email),
+        )
+        .route("/api/admin/mail/outbox", get(mail::list_outbox))
+        .route(
+            "/api/admin/mail/outbox/{id}/retry",
+            post(mail::retry_outbox),
+        )
+        .route(
+            "/api/admin/mail/outbox/{id}/cancel",
+            post(mail::cancel_outbox),
         )
         // 站内通知与邮件提醒设置
         .route("/api/admin/notifications", get(notifications::list))

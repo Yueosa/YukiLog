@@ -64,6 +64,8 @@ export function describeHashOrigin(rawHash = window.location.hash) {
       return o.notifications;
     case 'subscriptions':
       return o.subscriptions;
+    case 'mail':
+      return o.mail;
     case 'status':
       return o.status;
     case 'settings':

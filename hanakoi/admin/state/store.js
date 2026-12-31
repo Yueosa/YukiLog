@@ -405,7 +405,7 @@ class AdminStore extends EventTarget {
         this.connectEvents();
       }
       if (Date.now() - this.#lastSyncAt >= VISIBILITY_MIN_INTERVAL_MS) {
-        this.#queueScopes(['overview', 'notifications', 'deliveries']);
+        this.#queueScopes(['overview', 'notifications', 'deliveries', 'mail']);
       }
     });
   }
@@ -448,13 +448,13 @@ class AdminStore extends EventTarget {
       return;
     }
     if (topic === 'mail_delivery_updated') {
-      // 后台邮件 Worker 投递/展开状态变更：静默实时刷新订阅投递页、仪表盘与系统队列指标
-      this.#queueScopes(['subscriptions', 'deliveries', 'overview', 'system']);
+      // 后台邮件 Worker 投递/展开或邮件中心规则/模板变更：静默实时刷新邮件中心、订阅投递页、仪表盘与系统队列指标
+      this.#queueScopes(['mail', 'subscriptions', 'deliveries', 'overview', 'system']);
       return;
     }
     if (topic === 'mail_notification_updated') {
-      // 后台站内通知邮件发完/失败：静默实时刷新消息页邮件徽标与系统队列指标
-      this.#queueScopes(['notifications', 'overview', 'system']);
+      // 后台站内通知邮件发完/失败：静默实时刷新消息页、邮件中心与系统队列指标
+      this.#queueScopes(['mail', 'notifications', 'overview', 'system']);
       return;
     }
     if (topic === 'subscriber_changed') {
@@ -533,7 +533,7 @@ class AdminStore extends EventTarget {
       tasks.push(this.loadPublicIdentity());
     }
 
-    const hasSignalScope = need('deliveries') || need('system') || need('arcade');
+    const hasSignalScope = need('deliveries') || need('system') || need('arcade') || need('mail');
     if (!tasks.length && !hasSignalScope) return;
     if (tasks.length) await Promise.allSettled(tasks);
     this.notify({ kind: 'sse-sync', scopes: [...scopes] });

@@ -412,6 +412,37 @@
   gap: var(--yk-space-4);
 }
 
+.mail-global-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--yk-space-2-5);
+  padding: var(--yk-space-3) var(--yk-space-3-5);
+  border: 1px solid color-mix(in srgb, var(--yk-color-warn) 38%, var(--yk-color-border));
+  border-radius: var(--yk-radius-md);
+  background: var(--yk-color-warn-soft);
+  color: var(--yk-color-ink);
+}
+
+.mail-global-banner-icon {
+  display: grid;
+  place-items: center;
+  width: var(--yk-space-6);
+  height: var(--yk-space-6);
+  border-radius: var(--yk-radius-sm);
+  background: color-mix(in srgb, var(--yk-color-warn) 16%, transparent);
+  color: var(--yk-color-warn);
+  flex: none;
+}
+
+.mail-global-banner-text {
+  flex: 1 1 240px;
+  margin: 0;
+  font-size: var(--yk-text-xs);
+  line-height: var(--yk-leading-normal);
+  color: var(--yk-color-ink);
+}
+
 .mail-master-row {
   padding-bottom: var(--yk-space-3-5);
   border-bottom: 1px dashed var(--yk-color-border);

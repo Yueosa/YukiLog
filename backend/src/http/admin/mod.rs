@@ -8,6 +8,7 @@ pub mod dispatches;
 pub mod dynamics;
 pub mod events;
 pub mod friend_links;
+pub mod mail;
 pub mod media;
 pub mod notifications;
 pub mod overview;

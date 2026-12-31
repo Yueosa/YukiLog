@@ -1,7 +1,7 @@
 use chrono::{DateTime, Duration, FixedOffset, Utc};
 use sea_orm::{
-    ActiveModelTrait, ConnectionTrait, DatabaseBackend, EntityTrait, FromQueryResult,
-    IntoActiveModel, QuerySelect, Set, Statement, prelude::Uuid,
+    ActiveModelTrait, ColumnTrait, ConnectionTrait, DatabaseBackend, EntityTrait, FromQueryResult,
+    IntoActiveModel, QueryFilter, QuerySelect, Set, Statement, prelude::Uuid, sea_query::Expr,
 };
 
 use super::{Executor, RepoError, Tx};
@@ -49,6 +49,7 @@ DO UPDATE SET status = $5,
               attempt_count = 0,
               next_attempt_at = EXCLUDED.next_attempt_at,
               locked_at = NULL,
+              claim_token = NULL,
               last_error = NULL,
               sent_at = NULL
 WHERE email_deliveries.status IN ('cancelled', 'pending', 'failed')
@@ -113,6 +114,7 @@ DO UPDATE SET status = $5,
               attempt_count = 0,
               next_attempt_at = EXCLUDED.next_attempt_at,
               locked_at = NULL,
+              claim_token = NULL,
               last_error = NULL,
               sent_at = NULL
 WHERE email_deliveries.status IN ('cancelled', 'pending', 'failed')
@@ -156,7 +158,7 @@ pub async fn cancel_for_article(tx: &Tx, article_id: Uuid) -> Result<(), RepoErr
     tx.sea_tx()
         .execute(Statement::from_sql_and_values(
             DatabaseBackend::Postgres,
-            "UPDATE email_deliveries SET status = $1, locked_at = NULL \
+            "UPDATE email_deliveries SET status = $1, locked_at = NULL, claim_token = NULL \
              WHERE article_id = $2 AND status IN ('pending', 'failed', 'sending')",
             [DeliveryStatus::Cancelled.as_str().into(), article_id.into()],
         ))
@@ -168,10 +170,38 @@ pub async fn cancel_for_dynamic(tx: &Tx, dynamic_id: Uuid) -> Result<(), RepoErr
     tx.sea_tx()
         .execute(Statement::from_sql_and_values(
             DatabaseBackend::Postgres,
-            "UPDATE email_deliveries SET status = $1, locked_at = NULL \
+            "UPDATE email_deliveries SET status = $1, locked_at = NULL, claim_token = NULL \
              WHERE dynamic_id = $2 AND status IN ('pending', 'failed', 'sending')",
             [DeliveryStatus::Cancelled.as_str().into(), dynamic_id.into()],
         ))
+        .await?;
+    Ok(())
+}
+
+pub async fn cancel_for_comments(tx: &Tx, comment_ids: &[Uuid]) -> Result<(), RepoError> {
+    if comment_ids.is_empty() {
+        return Ok(());
+    }
+    email_deliveries::Entity::update_many()
+        .filter(email_deliveries::Column::CommentId.is_in(comment_ids.iter().copied()))
+        .filter(email_deliveries::Column::Status.is_in([
+            DeliveryStatus::Pending.as_str(),
+            DeliveryStatus::Failed.as_str(),
+            DeliveryStatus::Sending.as_str(),
+        ]))
+        .col_expr(
+            email_deliveries::Column::Status,
+            Expr::value(DeliveryStatus::Cancelled.as_str()),
+        )
+        .col_expr(
+            email_deliveries::Column::LockedAt,
+            Expr::value(Option::<DateTime<FixedOffset>>::None),
+        )
+        .col_expr(
+            email_deliveries::Column::ClaimToken,
+            Expr::value(Option::<Uuid>::None),
+        )
+        .exec(tx.sea_tx())
         .await?;
     Ok(())
 }
@@ -215,6 +245,7 @@ pub async fn quarantine_stale(
 UPDATE email_deliveries
    SET status = 'uncertain',
        locked_at = NULL,
+       claim_token = NULL,
        last_error = '投递结果未知：worker 在 SMTP 完成前后中断；为避免重复邮件，必须人工核对后重试'
  WHERE status = 'sending'
    AND locked_at < now() - interval '{stale_after_minutes} minutes'
@@ -225,40 +256,27 @@ UPDATE email_deliveries
     Ok(res.rows_affected())
 }
 
-pub async fn claim_next_batch(
-    db: &impl Executor,
+/// 在 Tx1 内锁定下一条到期投递记录（`FOR UPDATE SKIP LOCKED`），随后在同一短事务内完成校验、渲染与冻结。
+pub async fn lock_next_due(
+    tx: &Tx,
     max_attempts: i16,
-    batch_size: u32,
-) -> Result<Vec<email_deliveries::Model>, RepoError> {
+) -> Result<Option<email_deliveries::Model>, RepoError> {
     Ok(
-        email_deliveries::Model::find_by_statement(Statement::from_string(
+        email_deliveries::Model::find_by_statement(Statement::from_sql_and_values(
             DatabaseBackend::Postgres,
-            format!(
-                r#"
-WITH selected AS (
-    SELECT id
-      FROM email_deliveries
-     WHERE (
-               status IN ('pending', 'failed')
-               AND attempt_count < {max_attempts}
-               AND next_attempt_at <= now()
-           )
-     ORDER BY next_attempt_at, created_at
-     FOR UPDATE SKIP LOCKED
-     LIMIT {batch_size}
-)
-UPDATE email_deliveries AS delivery
-   SET status = 'sending',
-       attempt_count = LEAST(delivery.attempt_count + 1, 20),
-       locked_at = now(),
-       last_error = NULL
-  FROM selected
- WHERE delivery.id = selected.id
-RETURNING delivery.*
-"#
-            ),
+            r#"
+SELECT *
+  FROM email_deliveries
+ WHERE status IN ('pending', 'failed')
+   AND attempt_count < $1
+   AND next_attempt_at <= now()
+ ORDER BY next_attempt_at, created_at
+ FOR UPDATE SKIP LOCKED
+ LIMIT 1
+"#,
+            [max_attempts.into()],
         ))
-        .all(db.sea_conn())
+        .one(tx.sea_tx())
         .await?,
     )
 }
@@ -300,6 +318,194 @@ SELECT *
     )
 }
 
+pub struct FrozenMailPayload {
+    pub subject: String,
+    pub html: String,
+    pub text: String,
+}
+
+/// Tx1 阶段冻结邮件内容并将主投递与全部合并兄弟行标记为 `sending`（同时递增所有行的 `attempt_count` 并写入 `claim_token`）。
+pub async fn freeze_and_mark_sending(
+    tx: &Tx,
+    primary: email_deliveries::Model,
+    siblings: Vec<email_deliveries::Model>,
+    claim_token: Uuid,
+    now: DateTime<FixedOffset>,
+    frozen: FrozenMailPayload,
+) -> Result<i16, RepoError> {
+    let primary_next_attempt = primary.attempt_count.saturating_add(1).min(20);
+    let mut primary_active = primary.into_active_model();
+    primary_active.status = Set(DeliveryStatus::Sending.as_str().to_owned());
+    primary_active.attempt_count = Set(primary_next_attempt);
+    primary_active.locked_at = Set(Some(now));
+    primary_active.claim_token = Set(Some(claim_token));
+    primary_active.last_error = Set(None);
+    primary_active.frozen_subject = Set(Some(frozen.subject));
+    primary_active.frozen_html = Set(Some(frozen.html));
+    primary_active.frozen_text = Set(Some(frozen.text));
+    primary_active.update(tx.sea_tx()).await?;
+
+    for sibling in siblings {
+        let next_attempt = sibling.attempt_count.saturating_add(1).min(20);
+        let mut active = sibling.into_active_model();
+        active.status = Set(DeliveryStatus::Sending.as_str().to_owned());
+        active.attempt_count = Set(next_attempt);
+        active.locked_at = Set(Some(now));
+        active.claim_token = Set(Some(claim_token));
+        active.last_error = Set(None);
+        active.update(tx.sea_tx()).await?;
+    }
+
+    Ok(primary_next_attempt)
+}
+
+pub async fn finalize_sent_by_token(
+    tx: &Tx,
+    ids: &[Uuid],
+    claim_token: Uuid,
+    sent_at: DateTime<FixedOffset>,
+) -> Result<u64, RepoError> {
+    if ids.is_empty() {
+        return Ok(0);
+    }
+    let res = email_deliveries::Entity::update_many()
+        .filter(email_deliveries::Column::Id.is_in(ids.iter().copied()))
+        .filter(email_deliveries::Column::Status.eq(DeliveryStatus::Sending.as_str()))
+        .filter(email_deliveries::Column::ClaimToken.eq(claim_token))
+        .col_expr(
+            email_deliveries::Column::Status,
+            Expr::value(DeliveryStatus::Sent.as_str()),
+        )
+        .col_expr(email_deliveries::Column::SentAt, Expr::value(Some(sent_at)))
+        .col_expr(
+            email_deliveries::Column::LockedAt,
+            Expr::value(Option::<DateTime<FixedOffset>>::None),
+        )
+        .col_expr(
+            email_deliveries::Column::ClaimToken,
+            Expr::value(Option::<Uuid>::None),
+        )
+        .col_expr(
+            email_deliveries::Column::LastError,
+            Expr::value(Option::<String>::None),
+        )
+        .exec(tx.sea_tx())
+        .await?;
+    Ok(res.rows_affected)
+}
+
+pub async fn finalize_failed_retry_by_token(
+    tx: &Tx,
+    ids: &[Uuid],
+    claim_token: Uuid,
+    retry_at: DateTime<FixedOffset>,
+    last_error: &str,
+) -> Result<u64, RepoError> {
+    if ids.is_empty() {
+        return Ok(0);
+    }
+    let res = email_deliveries::Entity::update_many()
+        .filter(email_deliveries::Column::Id.is_in(ids.iter().copied()))
+        .filter(email_deliveries::Column::Status.eq(DeliveryStatus::Sending.as_str()))
+        .filter(email_deliveries::Column::ClaimToken.eq(claim_token))
+        .col_expr(
+            email_deliveries::Column::Status,
+            Expr::value(DeliveryStatus::Failed.as_str()),
+        )
+        .col_expr(
+            email_deliveries::Column::NextAttemptAt,
+            Expr::value(retry_at),
+        )
+        .col_expr(
+            email_deliveries::Column::LockedAt,
+            Expr::value(Option::<DateTime<FixedOffset>>::None),
+        )
+        .col_expr(
+            email_deliveries::Column::ClaimToken,
+            Expr::value(Option::<Uuid>::None),
+        )
+        .col_expr(
+            email_deliveries::Column::LastError,
+            Expr::value(Some(last_error.to_owned())),
+        )
+        .exec(tx.sea_tx())
+        .await?;
+    Ok(res.rows_affected)
+}
+
+pub async fn finalize_failed_permanent_by_token(
+    tx: &Tx,
+    ids: &[Uuid],
+    claim_token: Uuid,
+    max_attempts: i16,
+    last_error: &str,
+) -> Result<u64, RepoError> {
+    if ids.is_empty() {
+        return Ok(0);
+    }
+    let res = email_deliveries::Entity::update_many()
+        .filter(email_deliveries::Column::Id.is_in(ids.iter().copied()))
+        .filter(email_deliveries::Column::Status.eq(DeliveryStatus::Sending.as_str()))
+        .filter(email_deliveries::Column::ClaimToken.eq(claim_token))
+        .col_expr(
+            email_deliveries::Column::Status,
+            Expr::value(DeliveryStatus::Failed.as_str()),
+        )
+        .col_expr(
+            email_deliveries::Column::AttemptCount,
+            Expr::value(max_attempts),
+        )
+        .col_expr(
+            email_deliveries::Column::LockedAt,
+            Expr::value(Option::<DateTime<FixedOffset>>::None),
+        )
+        .col_expr(
+            email_deliveries::Column::ClaimToken,
+            Expr::value(Option::<Uuid>::None),
+        )
+        .col_expr(
+            email_deliveries::Column::LastError,
+            Expr::value(Some(last_error.to_owned())),
+        )
+        .exec(tx.sea_tx())
+        .await?;
+    Ok(res.rows_affected)
+}
+
+pub async fn finalize_uncertain_by_token(
+    tx: &Tx,
+    ids: &[Uuid],
+    claim_token: Uuid,
+    last_error: &str,
+) -> Result<u64, RepoError> {
+    if ids.is_empty() {
+        return Ok(0);
+    }
+    let res = email_deliveries::Entity::update_many()
+        .filter(email_deliveries::Column::Id.is_in(ids.iter().copied()))
+        .filter(email_deliveries::Column::Status.eq(DeliveryStatus::Sending.as_str()))
+        .filter(email_deliveries::Column::ClaimToken.eq(claim_token))
+        .col_expr(
+            email_deliveries::Column::Status,
+            Expr::value(DeliveryStatus::Uncertain.as_str()),
+        )
+        .col_expr(
+            email_deliveries::Column::LockedAt,
+            Expr::value(Option::<DateTime<FixedOffset>>::None),
+        )
+        .col_expr(
+            email_deliveries::Column::ClaimToken,
+            Expr::value(Option::<Uuid>::None),
+        )
+        .col_expr(
+            email_deliveries::Column::LastError,
+            Expr::value(Some(last_error.to_owned())),
+        )
+        .exec(tx.sea_tx())
+        .await?;
+    Ok(res.rows_affected)
+}
+
 pub async fn lock_by_id(tx: &Tx, id: Uuid) -> Result<Option<email_deliveries::Model>, RepoError> {
     Ok(email_deliveries::Entity::find_by_id(id)
         .lock_exclusive()
@@ -316,36 +522,8 @@ pub async fn mark_status(
     let mut active = model.into_active_model();
     active.status = Set(status.to_owned());
     active.locked_at = Set(None);
+    active.claim_token = Set(None);
     active.last_error = Set(last_error);
-    active.update(db.sea_conn()).await?;
-    Ok(())
-}
-
-pub async fn mark_sent(
-    db: &impl Executor,
-    model: email_deliveries::Model,
-    sent_at: DateTime<FixedOffset>,
-) -> Result<(), RepoError> {
-    let mut active = model.into_active_model();
-    active.status = Set("sent".to_owned());
-    active.sent_at = Set(Some(sent_at));
-    active.locked_at = Set(None);
-    active.last_error = Set(None);
-    active.update(db.sea_conn()).await?;
-    Ok(())
-}
-
-pub async fn mark_failed_retry(
-    db: &impl Executor,
-    model: email_deliveries::Model,
-    retry_at: DateTime<FixedOffset>,
-    last_error: String,
-) -> Result<(), RepoError> {
-    let mut active = model.into_active_model();
-    active.status = Set("failed".to_owned());
-    active.next_attempt_at = Set(retry_at);
-    active.locked_at = Set(None);
-    active.last_error = Set(Some(last_error));
     active.update(db.sea_conn()).await?;
     Ok(())
 }
@@ -357,22 +535,10 @@ pub async fn mark_failed_permanent(
     last_error: String,
 ) -> Result<(), RepoError> {
     let mut active = model.into_active_model();
-    active.status = Set("failed".to_owned());
+    active.status = Set(DeliveryStatus::Failed.as_str().to_owned());
     active.attempt_count = Set(max_attempts);
     active.locked_at = Set(None);
-    active.last_error = Set(Some(last_error));
-    active.update(db.sea_conn()).await?;
-    Ok(())
-}
-
-pub async fn mark_uncertain(
-    db: &impl Executor,
-    model: email_deliveries::Model,
-    last_error: String,
-) -> Result<(), RepoError> {
-    let mut active = model.into_active_model();
-    active.status = Set("uncertain".to_owned());
-    active.locked_at = Set(None);
+    active.claim_token = Set(None);
     active.last_error = Set(Some(last_error));
     active.update(db.sea_conn()).await?;
     Ok(())

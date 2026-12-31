@@ -98,6 +98,10 @@ impl AdminEvent {
             summary: None,
         }
     }
+
+    pub fn to_pg_payload(&self) -> Option<String> {
+        serde_json::to_string(self).ok()
+    }
 }
 
 #[derive(Debug, Deserialize)]

@@ -11,6 +11,7 @@ pub mod dispatches;
 pub mod dynamics;
 pub mod friend_links;
 pub mod interactions;
+pub mod mail;
 pub mod markup;
 pub mod media;
 pub mod notifications;

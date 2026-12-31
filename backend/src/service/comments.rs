@@ -303,20 +303,27 @@ pub async fn update_status(
     let model = repo::comments::find_by_id(db, id)
         .await?
         .ok_or(ServiceError::NotFound)?;
-    let was_visible = model.status == CommentStatus::Visible.as_str();
+    let previous_status = CommentStatus::try_from(model.status.as_str()).ok();
     let updated = repo::comments::update_status(db, model, next_status).await?;
 
-    // 审核通过一条回复：通知被回复者（邮件失败不影响审核本身）
-    if next_status == CommentStatus::Visible
-        && !was_visible
-        && reply_notification_target_id(&updated).is_some()
-    {
-        if let Err(error) = queue_comment_reply_notification(db, &updated).await {
-            tracing::warn!(
-                comment_id = %updated.id,
-                %error,
-                "comment reply notification could not be queued"
-            );
+    // 审核通过评论：Pending -> Visible 时按层级分别触发回复通知或一级评论审核通过通知（邮件失败不影响审核）
+    if next_status == CommentStatus::Visible && previous_status != Some(CommentStatus::Visible) {
+        if reply_notification_target_id(&updated).is_some() {
+            if let Err(error) = queue_comment_reply_notification(db, &updated).await {
+                tracing::warn!(
+                    comment_id = %updated.id,
+                    %error,
+                    "comment reply notification could not be queued"
+                );
+            }
+        } else if previous_status == Some(CommentStatus::Pending) && !updated.is_owner {
+            if let Err(error) = queue_comment_approved_notification(db, &updated).await {
+                tracing::warn!(
+                    comment_id = %updated.id,
+                    %error,
+                    "comment approved notification could not be queued"
+                );
+            }
         }
     }
     enrich_single_comment(db, updated).await
@@ -392,12 +399,14 @@ pub async fn reply_as_owner(
     )
     .await?;
 
-    if let Err(error) = queue_comment_reply_notification(db, &created).await {
-        tracing::warn!(
-            comment_id = %created.id,
-            %error,
-            "owner comment reply notification could not be queued"
-        );
+    if target.status == CommentStatus::Visible.as_str() {
+        if let Err(error) = queue_comment_reply_notification(db, &created).await {
+            tracing::warn!(
+                comment_id = %created.id,
+                %error,
+                "owner comment reply notification could not be queued"
+            );
+        }
     }
 
     enrich_single_comment(db, created).await
@@ -429,29 +438,38 @@ pub(crate) fn reply_notification_recipient<'a>(
     Some(email)
 }
 
-/// 审核通过或站长本人直接发布一条“回复别人的评论”时调用：被回复者留了邮箱且不是自答，
-/// 就入队一封 `comment_reply` 通知。唯一索引保证反复审核只发一封。
+/// 审核通过或站长本人直接发布一条“回复别人的评论”时调用：遵守 `YUKILOG_MAIL_ENABLED` 与
+/// `comment_reply` 规则，确认被回复评论可见且不是自答后入队通知。唯一索引保证反复审核只发一封。
 pub(crate) async fn queue_comment_reply_notification(
     db: &Db,
     reply: &comments::Model,
 ) -> Result<(), ServiceError> {
-    let Some(target_id) = reply_notification_target_id(reply) else {
+    crate::service::mail::outbox::enqueue_comment_reply(db, reply).await?;
+    Ok(())
+}
+
+async fn queue_comment_approved_notification(
+    db: &Db,
+    comment: &comments::Model,
+) -> Result<(), ServiceError> {
+    let (target_title, target_url) = if let Some(article_id) = comment.article_id {
+        let Some(article) = repo::articles::find_by_id(db, article_id).await? else {
+            return Ok(());
+        };
+        (article.title, format!("/articles/{}#comments", article.slug))
+    } else if let Some(dynamic_id) = comment.dynamic_id {
+        (
+            "一条动态".to_owned(),
+            format!(
+                "/dynamics/{}",
+                crate::service::dynamics::short_id(dynamic_id)
+            ),
+        )
+    } else {
         return Ok(());
     };
-    let Some(target) = repo::comments::find_by_id(db, target_id).await? else {
-        return Ok(());
-    };
-    let Some(email) = reply_notification_recipient(reply, &target) else {
-        return Ok(());
-    };
-    repo::deliveries::queue_comment_reply(
-        db,
-        reply.article_id,
-        reply.dynamic_id,
-        reply.id,
-        email,
-    )
-    .await?;
+    crate::service::mail::outbox::enqueue_comment_approved(db, comment, &target_title, &target_url)
+        .await?;
     Ok(())
 }
 
@@ -460,6 +478,7 @@ pub async fn delete(db: &Db, storage: &MediaStorage, id: Uuid) -> Result<(), Ser
     let all_ids = repo::comments::list_descendant_ids(&tx, &[id]).await?;
     let media_map = repo::comment_media::load_for_comments(&tx, &all_ids).await?;
     let all_media: Vec<comment_media::Model> = media_map.into_values().flatten().collect();
+    repo::deliveries::cancel_for_comments(&tx, &all_ids).await?;
     if repo::comments::delete_by_id(&tx, id).await? == 0 {
         return Err(ServiceError::NotFound);
     }
@@ -511,21 +530,30 @@ pub async fn batch_action(
             let mut newly_approved = Vec::new();
             for model in models {
                 if model.status != CommentStatus::Visible.as_str() {
+                    let was_pending = model.status == CommentStatus::Pending.as_str();
                     let updated =
                         repo::comments::update_status(&tx, model, CommentStatus::Visible).await?;
-                    newly_approved.push(updated);
+                    newly_approved.push((updated, was_pending));
                 }
             }
             tx.commit().await?;
 
             let affected = newly_approved.len();
-            for approved in &newly_approved {
+            for (approved, was_pending) in &newly_approved {
                 if reply_notification_target_id(approved).is_some() {
                     if let Err(error) = queue_comment_reply_notification(db, approved).await {
                         tracing::warn!(
                             comment_id = %approved.id,
                             %error,
                             "batch approve reply notification could not be queued"
+                        );
+                    }
+                } else if *was_pending && !approved.is_owner {
+                    if let Err(error) = queue_comment_approved_notification(db, approved).await {
+                        tracing::warn!(
+                            comment_id = %approved.id,
+                            %error,
+                            "batch approve comment notification could not be queued"
                         );
                     }
                 }
@@ -551,6 +579,7 @@ pub async fn batch_action(
             let media_map = repo::comment_media::load_for_comments(&tx, &all_ids).await?;
             let all_media: Vec<comment_media::Model> =
                 media_map.into_values().flatten().collect();
+            repo::deliveries::cancel_for_comments(&tx, &all_ids).await?;
             let deleted = repo::comments::delete_many_by_ids(&tx, &unique_ids).await?;
             tx.commit().await?;
             if !all_media.is_empty() {
