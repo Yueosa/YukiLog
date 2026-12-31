@@ -18,18 +18,34 @@
   margin: 0 auto;
 }
 
-/* ===== 左栏：暗夜星幕主战场 ===== */
+/* ===== 左栏：暗夜星幕主战场（严格 720:620 逻辑视口等比缩放，杜绝矮屏/宽屏拉伸变形） ===== */
 .arena-pane {
   min-width: 0;
   min-height: 0;
   display: flex;
 }
 
-.arena-canvas-wrap {
+.arena-stage {
   position: relative;
   flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
   min-width: 0;
   min-height: 0;
+  display: grid;
+  place-items: center;
+  container-type: size;
+  border-radius: var(--yk-radius-lg);
+  background: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 74%, transparent);
+  overflow: hidden;
+}
+
+.arena-canvas-wrap {
+  position: relative;
+  aspect-ratio: 720 / 620;
+  width: 100%;
+  max-width: 100%;
+  max-height: 100%;
   border-radius: var(--yk-radius-lg);
   border: 1px solid color-mix(in srgb, var(--yk-color-primary) 36%, var(--yk-color-hero-glass-border));
   background: var(--yk-color-hero-bg-bottom);
@@ -40,6 +56,13 @@
   transition:
     border-color var(--yk-dur-normal) var(--yk-ease-out),
     box-shadow var(--yk-dur-normal) var(--yk-ease-out);
+}
+
+@supports (width: 100cqw) {
+  .arena-canvas-wrap {
+    width: min(100cqw, calc(100cqh * 720 / 620));
+    height: min(100cqh, calc(100cqw * 620 / 720));
+  }
 }
 
 /* 过载态同心圆角内辉光（纯 CSS border-radius: inherit，绝不出现直角内边！） */
@@ -656,6 +679,44 @@
   gap: var(--yk-space-1);
 }
 
+.meter-od-btn {
+  width: 100%;
+  padding: var(--yk-space-1-5) var(--yk-space-2);
+  border: 1px solid transparent;
+  border-radius: var(--yk-radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: default;
+  transition:
+    border-color var(--yk-dur-fast) var(--yk-ease-out),
+    background var(--yk-dur-fast) var(--yk-ease-out),
+    box-shadow var(--yk-dur-fast) var(--yk-ease-out);
+}
+
+.meter-od-btn.is-ready {
+  cursor: pointer;
+  border-color: color-mix(in srgb, var(--yk-color-highlight) 70%, var(--yk-color-warn));
+  background: color-mix(in srgb, var(--yk-color-warn) 22%, transparent);
+  box-shadow: var(--yk-game-glow-highlight);
+  animation: yk2099-od-ready var(--yk-dur-game-pulse) var(--yk-ease-out) infinite alternate;
+}
+
+.meter-od-btn.is-ready:hover {
+  background: color-mix(in srgb, var(--yk-color-warn) 34%, transparent);
+}
+
+.meter-od-btn.is-ready .meter-label,
+.meter-od-btn.is-ready .meter-val {
+  color: var(--yk-color-highlight);
+}
+
+@keyframes yk2099-od-ready {
+  from { box-shadow: var(--yk-game-ring-highlight); }
+  to { box-shadow: var(--yk-game-glow-highlight); }
+}
+
 .meter-head {
   display: flex;
   align-items: center;
@@ -709,6 +770,7 @@
   box-shadow: var(--yk-game-glow-secondary);
 }
 
+.meter-fill.is-overdrive.is-ready,
 .meter-fill.is-overdrive.is-active {
   background: linear-gradient(
     90deg,

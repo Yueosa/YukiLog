@@ -431,6 +431,28 @@ async fn arcade_page_and_api_routes_work_for_spa_ssr_and_unknown_games() {
         assert_eq!(res.status, StatusCode::BAD_REQUEST);
     }
 
+    // 7b. GET/POST /api/public/arcade/2077/scores 路由注册与反作弊校验生效（400 JSON）
+    let res = app.get("/api/public/arcade/2077/scores?variant=bad").await;
+    assert_eq!(res.status, StatusCode::BAD_REQUEST);
+    assert_eq!(res.json()["code"], "bad_request");
+
+    let res = app
+        .send(
+            Request::builder()
+                .method("POST")
+                .uri("/api/public/arcade/2077/scores")
+                .header(header::ORIGIN, app.origin())
+                .header(header::CONTENT_TYPE, "application/json")
+                .extension(shared_peer)
+                .body(Body::from(
+                    r#"{"nickname":"夜樱","score":5000000,"variant":"standard","durationMs":60000,"meta":{"kills":1,"level":1}}"#,
+                ))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(res.status, StatusCode::BAD_REQUEST);
+    assert_eq!(res.json()["code"], "bad_request");
+
     // 8. /api/public/arcade/games 路由已挂载（仅允许 GET，POST 返回 405）
     let res = app
         .request_json("POST", "/api/public/arcade/games", None, None, None, None)

@@ -8,10 +8,18 @@ import { ARCADE_1999_COPY as copy1999 } from './copy/arcade-1999.js';
 import { ARCADE_2002_COPY as copy2002 } from './copy/arcade-2002.js';
 import { ARCADE_2048_COPY as copy2048 } from './copy/arcade-2048.js';
 import { ARCADE_2067_COPY as copy2067 } from './copy/arcade-2067.js';
+import { ARCADE_2077_COPY as copy2077 } from './copy/arcade-2077.js';
 import { ARCADE_2099_COPY as copy2099 } from './copy/arcade-2099.js';
 
 export function formatArcadeNumber(value) {
   return Number(value || 0).toLocaleString('en-US');
+}
+
+function formatClockSec(sec) {
+  const s = Math.max(0, Math.floor(Number(sec || 0)));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
 }
 
 function maxTileBadgeTone(tile) {
@@ -321,6 +329,79 @@ export const ARCADE_GAMES = Object.freeze([
         scoreText: copy2067.stepsUnit(formatArcadeNumber(entry?.score)),
         badgeText: maxDist > 0 ? copy2067.maxDistUnit(maxDist) : '',
         badgeTone: 'primary',
+        detailText: detailParts.join(' · '),
+      };
+    },
+  }),
+  Object.freeze({
+    id: '2077',
+    title: copy2077.title,
+    subtitle: copy2077.subtitle,
+    tag: copy2077.tag,
+    icon: 'bolt',
+    theme: 'sakura',
+    coverUrl: '/static/public/arcade/art/2077.webp',
+    coverKind: 'sakura-2077',
+    defaultVariant: 'standard',
+    variants: Object.freeze([
+      Object.freeze({
+        value: 'standard',
+        label: copy2077.variantStandardLabel,
+        shortLabel: copy2077.variantStandardShort,
+      }),
+      Object.freeze({
+        value: 'endless',
+        label: copy2077.variantEndlessLabel,
+        shortLabel: copy2077.variantEndlessShort,
+      }),
+    ]),
+    variantLabel: copy2077.variantLabel,
+    elementTag: 'yukilog-game-2077',
+    supportsUndo: false,
+    mobileSupported: true,
+    variantDisplayName(variant) {
+      return variant === 'endless' ? copy2077.variantEndlessLabel : copy2077.variantStandardLabel;
+    },
+    variantShortName(variant) {
+      return variant === 'endless' ? copy2077.variantEndlessShort : copy2077.variantStandardShort;
+    },
+    formatSaveSlot(slot) {
+      if (!slot) return '';
+      return copy2077.runSummary(
+        formatArcadeNumber(slot.score),
+        formatClockSec(slot.elapsedSec || 0),
+        slot.kills || 0,
+        slot.level || 1,
+        slot.evolutions || 0,
+      );
+    },
+    formatRunSummary(state) {
+      if (!state || Number(state.score) <= 0 || state.canSubmit === false) {
+        return copy2077.runSummaryIdle;
+      }
+      const sec = Math.floor(Number(state.durationMs || 0) / 1000);
+      return copy2077.runSummary(
+        formatArcadeNumber(state.score),
+        formatClockSec(sec),
+        Number(state.meta?.kills || 0),
+        Number(state.meta?.level || 1),
+        Number(state.meta?.evolutions || 0),
+      );
+    },
+    formatMetrics(entry) {
+      const kills = Number(entry?.meta?.kills || 0);
+      const level = Number(entry?.meta?.level || 1);
+      const evos = Number(entry?.meta?.evolutions || 0);
+      const cleared = Boolean(entry?.meta?.cleared);
+      const durSec = Math.floor(Number(entry?.durationMs ?? entry?.duration_ms ?? 0) / 1000);
+      const detailParts = [];
+      if (durSec > 0) detailParts.push(formatClockSec(durSec));
+      if (kills > 0) detailParts.push(copy2077.killsUnit(formatArcadeNumber(kills)));
+      if (evos > 0) detailParts.push(copy2077.evoUnit(evos));
+      return {
+        scoreText: copy2077.scoreUnit(formatArcadeNumber(entry?.score)),
+        badgeText: cleared ? copy2077.clearedBadge : copy2077.levelUnit(level),
+        badgeTone: cleared ? 'warn' : evos >= 3 ? 'secondary' : 'primary',
         detailText: detailParts.join(' · '),
       };
     },

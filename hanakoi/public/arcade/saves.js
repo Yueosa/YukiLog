@@ -14,15 +14,28 @@ import {
   UNIVERSAL_CARDS,
   computeBuildStats,
 } from './games/sakura-2099/cards.js';
+import {
+  EVOLVED_LEVEL as EVOLVED_LV_2077,
+  MAX_BASE_LEVEL as MAX_BASE_LV_2077,
+  MAX_PASSIVE_SLOTS as MAX_PASSIVES_2077,
+  MAX_WEAPON_SLOTS as MAX_WEAPONS_2077,
+  PASSIVES_2077,
+  STARTER_WEAPON_IDS as STARTERS_2077,
+  WEAPONS_2077,
+} from './games/sakura-2077/weapons.js';
 import { WEAPONS_2099 } from './games/sakura-2099/weapons.js';
 
 export const STORAGE_KEY = 'yukilog.arcade.save.v1';
 export const SAVE_FORMAT = 'yukilog-arcade-save';
 export const SAVE_VERSION = 1;
 
-const GAME_IDS = Object.freeze(['2048', '2099', '1999', '2002', '2067']);
+const GAME_IDS = Object.freeze(['2048', '2099', '1999', '2002', '2067', '2077']);
 const MILESTONES_2067 = new Set([67, 206, 670, 2067, 6700]);
 const MAX_DURATION_MS = 86_400_000;
+
+const WEAPON_MAP_2077 = new Map(WEAPONS_2077.map((w) => [w.id, w]));
+const PASSIVE_IDS_2077 = new Set(PASSIVES_2077.map((p) => p.id));
+const STARTER_IDS_2077 = new Set(STARTERS_2077);
 
 const WEAPON_IDS_2099 = new Set(WEAPONS_2099.map((w) => w.id));
 const CARD_MAP_2099 = new Map([...UNIVERSAL_CARDS, ...EXCLUSIVE_CARDS].map((c) => [c.id, c]));
@@ -561,6 +574,101 @@ function validate2067Slot(raw) {
   };
 }
 
+function validate2077Slot(raw) {
+  if (!isPlainObject(raw)) return null;
+  const variant = raw.variant === 'endless' ? 'endless' : raw.variant === 'standard' ? 'standard' : null;
+  if (!variant) return null;
+
+  const elapsedSec = toFinite(raw.elapsedSec, -1);
+  if (!Number.isFinite(elapsedSec) || elapsedSec < 0 || elapsedSec > 3600) return null;
+
+  const score = toInt(raw.score, -1);
+  const kills = toInt(raw.kills, -1);
+  const elitesKilled = toInt(raw.elitesKilled, 0);
+  const bossesKilled = toInt(raw.bossesKilled, 0);
+  const level = toInt(raw.level, 0);
+  const xp = toInt(raw.xp, 0);
+
+  if (score < 0 || score > 5_000_000) return null;
+  if (kills < 0 || kills > 200_000) return null;
+  if (elitesKilled < 0 || elitesKilled > 500) return null;
+  if (bossesKilled < 0 || bossesKilled > 50) return null;
+  if (level < 1 || level > 200) return null;
+  if (xp < 0 || xp > 100_000) return null;
+  if (elapsedSec < 3 && kills === 0 && level <= 1) return null;
+
+  const maxHp = clamp(toInt(raw.maxHp, 100) || 100, 100, 300);
+  const hp = toInt(raw.hp, 0);
+  if (hp < 1 || hp > maxHp) return null;
+
+  const starterWeapon =
+    typeof raw.starterWeapon === 'string' && STARTER_IDS_2077.has(raw.starterWeapon)
+      ? raw.starterWeapon
+      : 'sakura_blade';
+
+  // 先校验被动，再校验武器与超武进化配对合法性
+  const passives = {};
+  if (isPlainObject(raw.passives)) {
+    const entries = Object.entries(raw.passives);
+    if (entries.length > MAX_PASSIVES_2077) return null;
+    for (const [id, lvRaw] of entries) {
+      const lv = toInt(lvRaw, 0);
+      if (!PASSIVE_IDS_2077.has(id) || lv < 1 || lv > MAX_BASE_LV_2077) return null;
+      passives[id] = lv;
+    }
+  }
+
+  if (!isPlainObject(raw.weapons)) return null;
+  const weaponEntries = Object.entries(raw.weapons);
+  if (weaponEntries.length < 1 || weaponEntries.length > MAX_WEAPONS_2077) return null;
+
+  const weapons = {};
+  let evolutions = 0;
+  for (const [id, lvRaw] of weaponEntries) {
+    const spec = WEAPON_MAP_2077.get(id);
+    const lv = toInt(lvRaw, 0);
+    if (!spec || lv < 1 || lv > EVOLVED_LV_2077) return null;
+    if (lv === EVOLVED_LV_2077) {
+      if ((passives[spec.partnerPassive] || 0) < 1) return null;
+      evolutions += 1;
+    }
+    weapons[id] = lv;
+  }
+
+  const cleared = Boolean(raw.cleared);
+  const maxPlausibleScore =
+    kills * 600 +
+    bossesKilled * 25_000 +
+    level * 2_000 +
+    evolutions * 15_000 +
+    Math.ceil(elapsedSec) * 150 +
+    (cleared ? 50_000 : 0) +
+    3_000;
+  if (score > Math.min(5_000_000, maxPlausibleScore)) return null;
+
+  return {
+    variant,
+    savedAt: normalizeIso(raw.savedAt),
+    elapsedSec: Math.round(elapsedSec * 10) / 10,
+    score,
+    kills,
+    elitesKilled,
+    bossesKilled,
+    level,
+    xp,
+    hp,
+    maxHp,
+    cleared,
+    starterWeapon,
+    weapons,
+    passives,
+    evolutions,
+    nextBossTime: clamp(toInt(raw.nextBossTime, 300) || 300, 30, 10_000),
+    nextEliteTime: clamp(toInt(raw.nextEliteTime, 105) || 105, 15, 10_000),
+    durationMs: clamp(toInt(raw.durationMs, Math.round(elapsedSec * 1000)) || 0, 0, 3_600_000),
+  };
+}
+
 export function validateGameSlot(gameId, raw) {
   switch (gameId) {
     case '2048': return validate2048Slot(raw);
@@ -568,6 +676,7 @@ export function validateGameSlot(gameId, raw) {
     case '1999': return validate1999Slot(raw);
     case '2002': return validate2002Slot(raw);
     case '2067': return validate2067Slot(raw);
+    case '2077': return validate2077Slot(raw);
     default: return null;
   }
 }

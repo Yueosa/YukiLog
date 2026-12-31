@@ -139,6 +139,23 @@ export class SynthAudio2099 {
     this.#tone({ type: 'triangle', freqStart: 660, freqEnd: 990, duration: 0.28, gain: 0.055, delay: 0.09 });
   }
 
+  playOverdriveReady() {
+    if (!this.#canPlay('odReady', 600)) return;
+    this.#tone({ type: 'sine', freqStart: 587, freqEnd: 880, duration: 0.11, gain: 0.04, delay: 0 });
+    this.#tone({ type: 'sine', freqStart: 880, freqEnd: 1175, duration: 0.16, gain: 0.042, delay: 0.08 });
+  }
+
+  playWarning() {
+    if (!this.#canPlay('warn', 320)) return;
+    this.#tone({ type: 'triangle', freqStart: 920, freqEnd: 680, duration: 0.075, gain: 0.032, delay: 0 });
+    this.#tone({ type: 'triangle', freqStart: 920, freqEnd: 680, duration: 0.075, gain: 0.028, delay: 0.09 });
+  }
+
+  playUnstoppable() {
+    if (!this.#canPlay('unstop', 240)) return;
+    this.#tone({ type: 'square', freqStart: 320, freqEnd: 480, duration: 0.07, gain: 0.024 });
+  }
+
   playDraft() {
     if (!this.#canPlay('draft', 220)) return;
     this.#tone({ type: 'sine', freqStart: 587, freqEnd: 587, duration: 0.11, gain: 0.045, delay: 0 });
