@@ -164,3 +164,79 @@ async fn manually_hidden_friend_is_skipped_by_due_checks_and_never_auto_restored
 
     test_db.cleanup().await;
 }
+
+#[tokio::test]
+async fn reqwest_http_prober_handles_redirects_head_fallback_waf_and_caps() {
+    use axum::{
+        Router,
+        http::{HeaderValue, Method, StatusCode},
+        response::{IntoResponse, Redirect, Response},
+        routing::{any, get},
+    };
+    use yukilog_server::ops::http_probe::{HttpProber, ReqwestHttpProber};
+
+    let router = Router::new()
+        .route("/ok", get(|| async { StatusCode::OK }))
+        .route("/redirect", any(|| async { Redirect::temporary("/ok") }))
+        .route(
+            "/head-405",
+            any(|method: Method| async move {
+                if method == Method::HEAD {
+                    StatusCode::METHOD_NOT_ALLOWED
+                } else {
+                    StatusCode::OK
+                }
+            }),
+        )
+        .route(
+            "/cf-challenge",
+            any(|| async {
+                let mut res: Response = StatusCode::FORBIDDEN.into_response();
+                res.headers_mut()
+                    .insert("cf-mitigated", HeaderValue::from_static("challenge"));
+                res
+            }),
+        )
+        .route("/bare-403", any(|| async { StatusCode::FORBIDDEN }))
+        .route("/loop", any(|| async { Redirect::temporary("/loop") }));
+
+    let server = common::mock_http::MockHttpServer::start(router).await;
+    let prober = ReqwestHttpProber::allow_loopback();
+
+    let ok = prober.probe(&server.url("/ok")).await;
+    assert!(ok.reachable);
+    assert_eq!(ok.status_code, Some(200));
+
+    let redirected = prober.probe(&server.url("/redirect")).await;
+    assert!(redirected.reachable);
+    assert_eq!(redirected.status_code, Some(200));
+
+    let fallback = prober.probe(&server.url("/head-405")).await;
+    assert!(fallback.reachable);
+    assert_eq!(fallback.status_code, Some(200));
+
+    let waf = prober.probe(&server.url("/cf-challenge")).await;
+    assert!(waf.reachable);
+    assert_eq!(waf.status_code, Some(403));
+    assert_eq!(waf.error.as_deref(), Some("Cloudflare 质询"));
+
+    let bare = prober.probe(&server.url("/bare-403")).await;
+    assert!(!bare.reachable);
+    assert_eq!(bare.status_code, Some(403));
+
+    let looped = prober.probe(&server.url("/loop")).await;
+    assert!(!looped.reachable);
+    assert_eq!(looped.error.as_deref(), Some("重定向次数过多"));
+
+    // Production prober must reject loopback URLs via SSRF guard.
+    let strict = ReqwestHttpProber::new();
+    let blocked = strict.probe(&server.url("/ok")).await;
+    assert!(!blocked.reachable);
+    assert!(
+        blocked
+            .error
+            .as_deref()
+            .unwrap_or_default()
+            .contains("非公网 IP")
+    );
+}

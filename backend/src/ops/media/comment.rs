@@ -1,7 +1,7 @@
 //! 评论区图片附件处理：魔数探测、防解压炸弹、EXIF 清洗重编码、GIF 动图验帧直存与磁盘清理。
 //! 物理存储于 `YUKILOG_MEDIA_DIR/assets/comments/<yyyy-mm>/<uuid>.*`，与创作媒体库隔离。
 
-use std::{io::Cursor, path::PathBuf};
+use std::{io::Cursor, path::Path};
 
 use chrono::Utc;
 use image::{
@@ -12,7 +12,10 @@ use image::{
 use tokio::fs;
 
 use super::storage::{MediaStorage, random_suffix, remove_media_file};
-use crate::{entities::comment_media, error::AppError};
+use crate::{
+    domain::media::{CommentMediaFiles, CommentMediaRecord},
+    error::AppError,
+};
 
 pub const MAX_COMMENT_IMAGES: usize = 3;
 pub const MAX_COMMENT_IMAGE_BYTES: usize = 2 * 1024 * 1024;
@@ -27,17 +30,6 @@ const COMMENT_GIF_MAX_PIXELS: usize = 16_000_000;
 const COMMENT_JPEG_QUALITY: u8 = 84;
 const COMMENT_THUMB_JPEG_QUALITY: u8 = 80;
 
-#[derive(Clone, Debug)]
-pub struct ProcessedCommentImage {
-    pub storage_key: String,
-    pub thumb_key: Option<String>,
-    pub media_type: String,
-    /// 该附件在磁盘上的总占用（展示图 + 缩略图，供运行状态页精确统计）。
-    pub byte_size: i64,
-    pub width: i32,
-    pub height: i32,
-}
-
 struct EncodedCommentImage {
     display_bytes: Vec<u8>,
     display_ext: &'static str,
@@ -51,7 +43,7 @@ struct EncodedCommentImage {
 pub async fn process_comment_images(
     storage: &MediaStorage,
     raw_files: Vec<Vec<u8>>,
-) -> Result<Vec<ProcessedCommentImage>, AppError> {
+) -> Result<Vec<CommentMediaRecord>, AppError> {
     if raw_files.is_empty() {
         return Ok(Vec::new());
     }
@@ -77,7 +69,7 @@ pub async fn process_comment_images(
 }
 
 /// 清理已落盘但尚未入库（或事务回滚）的评论图片文件。
-pub async fn remove_processed_files(storage: &MediaStorage, items: &[ProcessedCommentImage]) {
+pub async fn remove_processed_files(storage: &MediaStorage, items: &[CommentMediaRecord]) {
     for item in items {
         remove_media_file(storage.public_dir(), &item.storage_key).await;
         if let Some(thumb) = item.thumb_key.as_deref() {
@@ -86,8 +78,8 @@ pub async fn remove_processed_files(storage: &MediaStorage, items: &[ProcessedCo
     }
 }
 
-/// 删除 `comment_media` 数据库行关联的磁盘原图与缩略图文件。
-pub async fn remove_comment_media_files(storage: &MediaStorage, items: &[comment_media::Model]) {
+/// 删除已入库评论附件对应的磁盘原图与缩略图文件。
+pub async fn remove_comment_media_files(storage: &MediaStorage, items: &[CommentMediaFiles]) {
     for item in items {
         remove_media_file(storage.public_dir(), &item.storage_key).await;
         if let Some(thumb) = item.thumb_key.as_deref() {
@@ -97,10 +89,10 @@ pub async fn remove_comment_media_files(storage: &MediaStorage, items: &[comment
 }
 
 async fn process_one_image(
-    public_dir: &PathBuf,
+    public_dir: &Path,
     month_bucket: &str,
     bytes: Vec<u8>,
-) -> Result<ProcessedCommentImage, AppError> {
+) -> Result<CommentMediaRecord, AppError> {
     if bytes.is_empty() {
         return Err(AppError::InvalidRequest("上传的图片为空"));
     }
@@ -146,7 +138,7 @@ async fn process_one_image(
         None
     };
 
-    Ok(ProcessedCommentImage {
+    Ok(CommentMediaRecord {
         storage_key,
         thumb_key,
         media_type: encoded.media_type.to_owned(),

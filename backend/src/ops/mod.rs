@@ -1,4 +1,5 @@
 pub mod events;
+pub mod http_probe;
 pub mod mail;
 pub mod media;
 pub mod storage_cleanup;

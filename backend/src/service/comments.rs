@@ -488,7 +488,14 @@ pub async fn delete(
     }
     tx.commit().await?;
     if !all_media.is_empty() {
-        remove_comment_media_files(storage, &all_media).await;
+        let files: Vec<crate::domain::media::CommentMediaFiles> = all_media
+            .into_iter()
+            .map(|item| crate::domain::media::CommentMediaFiles {
+                storage_key: item.storage_key,
+                thumb_key: item.thumb_key,
+            })
+            .collect();
+        remove_comment_media_files(storage, &files).await;
     }
     Ok(())
 }
@@ -568,7 +575,14 @@ pub async fn batch_action(
             let deleted = repo::comments::delete_many_by_ids(&tx, &unique_ids).await?;
             tx.commit().await?;
             if !all_media.is_empty() {
-                remove_comment_media_files(storage, &all_media).await;
+                let files: Vec<crate::domain::media::CommentMediaFiles> = all_media
+                    .into_iter()
+                    .map(|item| crate::domain::media::CommentMediaFiles {
+                        storage_key: item.storage_key,
+                        thumb_key: item.thumb_key,
+                    })
+                    .collect();
+                remove_comment_media_files(storage, &files).await;
             }
             Ok(CommentBatchResult {
                 affected: deleted as usize,

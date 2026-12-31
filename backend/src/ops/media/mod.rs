@@ -10,8 +10,7 @@ pub mod video;
 
 pub use comment::{
     MAX_COMMENT_IMAGE_BYTES, MAX_COMMENT_IMAGES, MAX_COMMENT_MULTIPART_BYTES,
-    ProcessedCommentImage, process_comment_images, remove_comment_media_files,
-    remove_processed_files,
+    process_comment_images, remove_comment_media_files, remove_processed_files,
 };
 pub use fetch::{MAX_FETCH_BYTES, download_remote, remote_file_name};
 pub(crate) use fetch::{assert_public_url, validate_fetch_url};

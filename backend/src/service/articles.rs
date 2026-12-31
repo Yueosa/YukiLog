@@ -173,7 +173,14 @@ pub async fn delete(
         return Err(AppError::NotFound);
     }
     if !comment_images.is_empty() {
-        remove_comment_media_files(storage, &comment_images).await;
+        let files: Vec<crate::domain::media::CommentMediaFiles> = comment_images
+            .into_iter()
+            .map(|item| crate::domain::media::CommentMediaFiles {
+                storage_key: item.storage_key,
+                thumb_key: item.thumb_key,
+            })
+            .collect();
+        remove_comment_media_files(storage, &files).await;
     }
     Ok(())
 }
