@@ -73,7 +73,7 @@ pub(super) async fn cover_media_url(db: &Db, id: Option<Uuid>) -> Result<String,
     };
     Ok(repo::media::find_by_id(db, id)
         .await?
-        .map(|media| crate::ops::media::card_or_original(&media))
+        .map(|media| crate::ops::media::card_or_original(media.card_key.as_deref(), &media.storage_key))
         .unwrap_or_default())
 }
 
