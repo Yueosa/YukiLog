@@ -45,9 +45,14 @@ function fmtScoreMeta(item) {
     return wave || kills ? c.meta2099(wave || 1, fmtArcadeNumber(kills), wName) : '';
   }
   if (item.game === '1999') {
+    if ('floor' in m || 'kills' in m) {
+      const floor = Number(m.floor || 1);
+      const kills = Number(m.kills || 0);
+      return c.meta1999(floor, fmtArcadeNumber(kills), Boolean(m.cleared));
+    }
     const lv = Number(m.level || 1);
-    const killed = Number(m.killed || 0);
-    return c.meta1999(lv, fmtArcadeNumber(killed), Boolean(m.cleared));
+    const killed = Number(m.killed ?? m.defeated ?? 0);
+    return c.meta1999Legacy(lv, fmtArcadeNumber(killed), Boolean(m.cleared));
   }
   if (item.game === '2002') {
     return c.meta2002(Number(m.wpm || 0), Number(m.accuracy || 0), Number(m.wave || 1));

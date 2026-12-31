@@ -6,7 +6,7 @@ use super::{ArcadeGamePlugin, SubmitArcadeScoreInput, ValidatedPluginPayload};
 
 pub const GAME_2002: &str = "2002";
 
-const VARIANTS: &[&str] = &["geek", "starlight"];
+const VARIANTS: &[&str] = &["geek", "starlight", "poetry", "cyber"];
 
 const MAX_SCORE: i32 = 2_000_000;
 const MIN_WAVE: i32 = 1;
@@ -67,7 +67,7 @@ impl ArcadeGamePlugin for Sakura2002Plugin {
     }
 
     fn subtitle(&self) -> &'static str {
-        "敲出屏幕上的英文单词发射激光，在目标撞线前守住防线"
+        "中英双模星空打字防线，敲击拼音或汉字发射激光守住防线"
     }
 
     fn tag(&self) -> &'static str {
@@ -86,6 +86,8 @@ impl ArcadeGamePlugin for Sakura2002Plugin {
         match variant {
             "geek" => "极客",
             "starlight" => "星夜",
+            "poetry" => "古风",
+            "cyber" => "赛博",
             _ => "",
         }
     }
@@ -263,6 +265,106 @@ mod tests {
                 "empUsed": 0,
             })
         );
+    }
+
+    #[test]
+    fn accepts_valid_poetry_and_cyber_runs_and_exposes_metadata() {
+        assert_eq!(
+            SAKURA_2002_PLUGIN.variants(),
+            &["geek", "starlight", "poetry", "cyber"]
+        );
+        assert_eq!(
+            SAKURA_2002_PLUGIN.subtitle(),
+            "中英双模星空打字防线，敲击拼音或汉字发射激光守住防线"
+        );
+        assert_eq!(SAKURA_2002_PLUGIN.variant_label("geek"), "极客");
+        assert_eq!(SAKURA_2002_PLUGIN.variant_label("starlight"), "星夜");
+        assert_eq!(SAKURA_2002_PLUGIN.variant_label("poetry"), "古风");
+        assert_eq!(SAKURA_2002_PLUGIN.variant_label("cyber"), "赛博");
+        assert_eq!(SAKURA_2002_PLUGIN.variant_label("unknown"), "");
+
+        let poetry = sample_input(
+            Some("poetry"),
+            36_400,
+            Some(serde_json::json!({
+                "wave": 6,
+                "words": 68,
+                "wpm": 78,
+                "accuracy": 96,
+                "maxCombo": 124,
+                "empUsed": 2
+            })),
+            Some(164_000),
+        );
+        let validated_poetry = validate_submission(GAME_2002, &poetry).expect("valid poetry run");
+        assert_eq!(validated_poetry.game, "2002");
+        assert_eq!(validated_poetry.variant, "poetry");
+        assert_eq!(validated_poetry.score, 36_400);
+        assert_eq!(
+            validated_poetry.meta,
+            serde_json::json!({
+                "wave": 6,
+                "words": 68,
+                "wpm": 78,
+                "accuracy": 96,
+                "maxCombo": 124,
+                "empUsed": 2,
+            })
+        );
+
+        let cyber = sample_input(
+            Some("cyber"),
+            19_800,
+            Some(serde_json::json!({
+                "wave": 4,
+                "words": 44,
+                "wpm": 72,
+                "accuracy": 94
+            })),
+            Some(112_000),
+        );
+        let validated_cyber = validate_submission(GAME_2002, &cyber).expect("valid cyber run");
+        assert_eq!(validated_cyber.variant, "cyber");
+        assert_eq!(validated_cyber.score, 19_800);
+        assert_eq!(
+            validated_cyber.meta,
+            serde_json::json!({
+                "wave": 4,
+                "words": 44,
+                "wpm": 72,
+                "accuracy": 94,
+                "maxCombo": 0,
+                "empUsed": 0,
+            })
+        );
+
+        // Anti-cheat ceiling still applies to poetry & cyber variants
+        let inflated_poetry = sample_input(
+            Some("poetry"),
+            20_201,
+            Some(serde_json::json!({
+                "wave": 1,
+                "words": 10,
+                "wpm": 65,
+                "accuracy": 95,
+                "maxCombo": 20
+            })),
+            None,
+        );
+        assert!(validate_submission(GAME_2002, &inflated_poetry).is_err());
+
+        let bad_wpm_cyber = sample_input(
+            Some("cyber"),
+            5_000,
+            Some(serde_json::json!({
+                "wave": 2,
+                "words": 15,
+                "wpm": 321,
+                "accuracy": 95
+            })),
+            None,
+        );
+        assert!(validate_submission(GAME_2002, &bad_wpm_cyber).is_err());
     }
 
     #[test]

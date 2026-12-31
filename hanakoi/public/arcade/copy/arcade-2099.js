@@ -199,15 +199,15 @@ export const ARCADE_2099_COPY = Object.freeze({
   }),
 
   cards: Object.freeze({
-    u_dmg: Object.freeze({ name: '伤害提升', desc: '主武器与副武装伤害 +24%。' }),
-    u_rate: Object.freeze({ name: '射速提升', desc: '主武器攻击频率 +20%。' }),
-    u_crit: Object.freeze({ name: '暴击强化', desc: '暴击率 +11%，暴击伤害 +35%。' }),
-    u_multi: Object.freeze({ name: '多重发射', desc: '主武器发射数量 +1（单发略调至 90%，不影响副武装）。' }),
+    u_dmg: Object.freeze({ name: '伤害提升', desc: '主武器与副武装伤害 +18%。' }),
+    u_rate: Object.freeze({ name: '射速提升', desc: '主武器攻击频率 +15%。' }),
+    u_crit: Object.freeze({ name: '暴击强化', desc: '暴击率 +9%，暴击伤害 +25%。' }),
+    u_multi: Object.freeze({ name: '多重发射', desc: '主武器发射数量 +1（单发略调至 84%，不影响副武装）。' }),
     u_shield: Object.freeze({ name: '护盾加固', desc: '护盾上限 +35，并立刻回复 45 点护盾。' }),
     u_frost: Object.freeze({ name: '冰霜减速', desc: '命中附带减速 -18%（与冰霜力场乘性叠加）。' }),
-    u_exec: Object.freeze({ name: '斩杀强化', desc: '对低于 45% 血量的敌人额外造成 +35% 伤害。' }),
+    u_exec: Object.freeze({ name: '斩杀强化', desc: '对低于 45% 血量的敌人额外造成 +24% 伤害。' }),
     u_overdrive: Object.freeze({ name: '过载加速', desc: '过载充能速度 +32%，持续时间 +1.2 秒。' }),
-    u_boss_slayer: Object.freeze({ name: '精英破甲', desc: '对重甲精英与 Boss 额外造成 +40% 伤害。' }),
+    u_boss_slayer: Object.freeze({ name: '精英破甲', desc: '对重甲精英与 Boss 额外造成 +26% 伤害。' }),
     u_crit_surge: Object.freeze({ name: '暴击充能', desc: '暴击率 +8%，暴击时额外增加过载充能。' }),
     u_vamp: Object.freeze({ name: '击杀回盾', desc: '每击杀 12 个敌人回复 5 点护盾。' }),
     u_nova: Object.freeze({ name: '过载震波', desc: '进入和结束过载时释放一圈清场击退波。' }),
@@ -230,7 +230,7 @@ export const ARCADE_2099_COPY = Object.freeze({
     fire_cluster: Object.freeze({ name: '分裂小火球', desc: '火球炸开后四散 +3 颗小火球再次引爆。' }),
     fire_scorch: Object.freeze({ name: '焦土强化', desc: '燃烧区半径 +32%、持续 +2 秒、秒伤 +45%。' }),
     fire_corpse: Object.freeze({ name: '燃烧尸爆', desc: '燃烧中的敌人死亡时原地再炸一次（最多连锁 4 层）。' }),
-    fire_meteor: Object.freeze({ name: '巨型火球', desc: '爆炸半径 +32%，火球直击与灼烧伤害 +32%。' }),
+    fire_meteor: Object.freeze({ name: '巨型火球', desc: '爆炸半径 +32%，火球直击与灼烧伤害 +20%。' }),
 
     arc_chain: Object.freeze({ name: '跳链加长', desc: '闪电跳跃次数 +2，并减少衰减。' }),
     arc_rebound: Object.freeze({ name: '折返电击', desc: '怪少或打 Boss 时允许闪电反复折返劈击（每级 +2 次）。' }),
@@ -240,7 +240,7 @@ export const ARCADE_2099_COPY = Object.freeze({
     blade_hover: Object.freeze({ name: '悬停延长', desc: '星刃在敌群原地切割时间 +0.7 秒（无怪时提前返航）。' }),
     blade_orbit: Object.freeze({ name: '防线巡逻刃', desc: '增加 +2 把沿防线巡逻并主动拦截近敌的星刃。' }),
     blade_split: Object.freeze({ name: '返程分身', desc: '星刃回收时分裂 +1 把幻影副刃同步切割（最多 3 把）。' }),
-    blade_giant: Object.freeze({ name: '巨型星刃', desc: '主刃与巡逻刃半径 +28%、伤害 +30%，返程必暴击。' }),
+    blade_giant: Object.freeze({ name: '巨型星刃', desc: '主刃与巡逻刃半径 +28%、伤害 +20%，返程必暴击。' }),
   }),
 
   relics: Object.freeze({
@@ -274,7 +274,7 @@ export const ARCADE_2099_COPY = Object.freeze({
     }),
     weapon_awakening: Object.freeze({
       name: '武器觉醒',
-      desc: '全面强化主武器：伤害 +35%、射速 +22% 并解锁终局加成。',
+      desc: '全面强化主武器：伤害 +22%、射速 +15%、暴击率 +5% 并解锁终局加成。',
     }),
   }),
 });

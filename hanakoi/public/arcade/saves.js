@@ -8,6 +8,13 @@
  */
 
 import {
+  CAMPFIRE_FLOORS_1999,
+  CARD_BY_ID_1999,
+  MAX_FLOOR_1999,
+  MODE_CONFIGS_1999,
+  RELIC_BY_ID_1999,
+} from './games/sakura-1999/cards.js';
+import {
   BOSS_RELICS,
   EXCLUSIVE_CARDS,
   SYNERGIES_2099,
@@ -42,21 +49,7 @@ const CARD_MAP_2099 = new Map([...UNIVERSAL_CARDS, ...EXCLUSIVE_CARDS].map((c) =
 const RELIC_MAP_2099 = new Map(BOSS_RELICS.map((r) => [r.id, r]));
 const SYNERGY_IDS_2099 = new Set(Object.keys(SYNERGIES_2099));
 
-const MODE_1999 = Object.freeze({
-  classic: Object.freeze({
-    cols: 16,
-    rows: 16,
-    counts: Object.freeze([0, 10, 9, 7, 5, 4]),
-    thresholds: Object.freeze([0, 7, 22, 46, 82]),
-  }),
-  expert: Object.freeze({
-    cols: 20,
-    rows: 16,
-    counts: Object.freeze([0, 14, 12, 10, 9, 7]),
-    thresholds: Object.freeze([0, 10, 30, 64, 120]),
-  }),
-});
-const EXP_BY_LV_1999 = Object.freeze([0, 1, 2, 4, 8, 16]);
+const VALID_VARIANTS_2002 = new Set(['geek', 'starlight', 'poetry', 'cyber']);
 
 function isPlainObject(v) {
   return Boolean(v && typeof v === 'object' && !Array.isArray(v));
@@ -367,7 +360,7 @@ function validate2099Slot(raw) {
     shield: safeShield,
     overdriveCharge: clamp(Math.round(toFinite(raw.overdriveCharge, 0) || 0), 0, 100),
     runElapsedMs: clamp(toInt(raw.runElapsedMs, 0) || 0, 0, MAX_DURATION_MS),
-    speedMult: raw.speedMult >= 2 ? 2 : 1,
+    speedMult: raw.speedMult >= 3 ? 3 : raw.speedMult >= 2 ? 2 : 1,
     targetMode: ['nearest', 'strongest', 'lowest'].includes(raw.targetMode) ? raw.targetMode : 'nearest',
     cards: cardsObj,
     relics: relicsObj,
@@ -380,95 +373,120 @@ function validate1999Slot(raw) {
   if (!isPlainObject(raw)) return null;
   const variant = raw.variant === 'expert' ? 'expert' : raw.variant === 'classic' ? 'classic' : null;
   if (!variant) return null;
-  const cfg = MODE_1999[variant];
-  const totalCells = cfg.cols * cfg.rows;
+  const cfg = MODE_CONFIGS_1999[variant];
 
-  if (
-    typeof raw.spirits !== 'string' ||
-    typeof raw.states !== 'string' ||
-    typeof raw.marks !== 'string' ||
-    raw.spirits.length !== totalCells ||
-    raw.states.length !== totalCells ||
-    raw.marks.length !== totalCells
-  ) {
-    return null;
-  }
+  const floor = toInt(raw.floor, 0);
+  if (floor < 1 || floor > MAX_FLOOR_1999) return null;
 
-  const counts = [0, 0, 0, 0, 0, 0];
-  let defeated = 0;
-  let revealedAny = 0;
-  let expFromCaptures = 0;
+  const phase =
+    raw.phase === 'combat' || raw.phase === 'reward' || raw.phase === 'campfire' ? raw.phase : null;
+  if (!phase) return null;
+  if (phase === 'campfire' && !CAMPFIRE_FLOORS_1999.includes(floor)) return null;
+  if (phase === 'reward' && floor >= MAX_FLOOR_1999) return null;
 
-  for (let i = 0; i < totalCells; i += 1) {
-    const sp = raw.spirits.charCodeAt(i) - 48;
-    const st = raw.states.charCodeAt(i) - 48;
-    const mk = raw.marks.charCodeAt(i) - 48;
-    if (sp < 0 || sp > 5 || st < 0 || st > 3 || mk < 0 || mk > 5) return null;
-    if (sp > 0) counts[sp] += 1;
-
-    if (st === 1) {
-      if (sp !== 0) return null; // 空格翻开不能藏星灵
-      revealedAny += 1;
-    } else if (st === 2) {
-      if (sp === 0) return null; // 已收服格必须有星灵
-      defeated += 1;
-      revealedAny += 1;
-      expFromCaptures += EXP_BY_LV_1999[sp];
-    } else if (st === 3) {
-      if (sp === 0) return null; // 现形高阶星灵必须有星灵
-      revealedAny += 1;
-    }
-  }
-
-  // 星灵总数与每阶分布必须与官方棋盘配置严格一致
-  let totalSpirits = 0;
-  for (let lv = 1; lv <= 5; lv += 1) {
-    if (counts[lv] !== cfg.counts[lv]) return null;
-    totalSpirits += cfg.counts[lv];
-  }
-  // 尚未首击或已通关的终盘不作为进行中存档
-  if (revealedAny === 0 || defeated >= totalSpirits) return null;
-
+  const maxHp = toInt(raw.maxHp, 0);
+  if (maxHp !== cfg.startHp) return null;
   const hp = toInt(raw.hp, 0);
-  if (hp < 1 || hp > 5) return null;
+  if (hp < 1 || hp > maxHp) return null;
 
-  // 根据已收服星灵严格反推真实等级与经验，杜绝手改等级
-  let computedLevel = 1;
-  for (let lv = 5; lv >= 2; lv -= 1) {
-    if (expFromCaptures >= cfg.thresholds[lv - 1]) {
-      computedLevel = lv;
-      break;
+  const kills = toInt(raw.kills, -1);
+  if (kills < 0 || kills > 30) return null;
+  const turns = toInt(raw.turns, 0);
+  if (turns < 1 || turns > 300) return null;
+
+  // 牌组校验：5..60 张，且每张牌 ID 均出自官方卡池
+  if (!Array.isArray(raw.deck) || raw.deck.length < 5 || raw.deck.length > 60) return null;
+  const deck = [];
+  for (const item of raw.deck) {
+    if (!isPlainObject(item) || typeof item.id !== 'string' || !CARD_BY_ID_1999.has(item.id)) {
+      return null;
+    }
+    deck.push({ id: item.id, upgraded: Boolean(item.upgraded) });
+  }
+
+  // 遗物校验：0..12 件且不重复，全部出自官方遗物池
+  const relics = [];
+  const relicSet = new Set();
+  if (raw.relics != null) {
+    if (!Array.isArray(raw.relics) || raw.relics.length > 12) return null;
+    for (const id of raw.relics) {
+      if (typeof id !== 'string' || !RELIC_BY_ID_1999.has(id) || relicSet.has(id)) return null;
+      relicSet.add(id);
+      relics.push(id);
     }
   }
 
   const score = toInt(raw.score, -1);
-  const maxPossibleScore = defeated * (5 * 280 + 15 * 35) + 500;
-  if (score < 0 || score > maxPossibleScore) return null;
+  const maxPlausible = Math.min(
+    500_000,
+    floor * 1_500 + kills * 900 + hp * 120 + relics.length * 1_200 + 3_000,
+  );
+  if (score < 0 || score > maxPlausible) return null;
+  // 尚未突破第 1 层且零分零击杀时不作为进行中存档
+  if (phase === 'combat' && floor <= 1 && score === 0 && kills === 0) return null;
 
-  const streak = clamp(toInt(raw.streak, 0) || 0, 0, defeated);
-  const mistakes = clamp(toInt(raw.mistakes, 0) || 0, 0, 50);
+  let rewardDraft = null;
+  let relicDraft = null;
+  let cardClaimed = false;
+  let relicClaimed = false;
+
+  if (phase === 'reward') {
+    rewardDraft = [];
+    if (Array.isArray(raw.rewardDraft)) {
+      const seenCards = new Set();
+      for (const id of raw.rewardDraft) {
+        if (typeof id !== 'string' || !CARD_BY_ID_1999.has(id) || seenCards.has(id)) return null;
+        seenCards.add(id);
+        rewardDraft.push(id);
+      }
+      if (rewardDraft.length > 3) return null;
+    }
+    relicDraft = [];
+    if (Array.isArray(raw.relicDraft)) {
+      const seenRelics = new Set();
+      for (const id of raw.relicDraft) {
+        if (
+          typeof id !== 'string' ||
+          !RELIC_BY_ID_1999.has(id) ||
+          relicSet.has(id) ||
+          seenRelics.has(id)
+        ) {
+          return null;
+        }
+        seenRelics.add(id);
+        relicDraft.push(id);
+      }
+      if (relicDraft.length > 2) return null;
+    }
+    cardClaimed = Boolean(raw.cardClaimed) || rewardDraft.length === 0;
+    relicClaimed = Boolean(raw.relicClaimed) || relicDraft.length === 0;
+  }
 
   return {
     variant,
     savedAt: normalizeIso(raw.savedAt),
-    level: computedLevel,
-    exp: expFromCaptures,
+    floor,
+    phase,
     hp,
+    maxHp,
     score,
-    streak,
-    defeated,
-    mistakes,
-    brush: clamp(toInt(raw.brush, 0) || 0, 0, 5),
+    kills,
+    turns,
+    phoenixUsed: Boolean(raw.phoenixUsed),
+    deck,
+    relics,
+    rewardDraft,
+    relicDraft,
+    cardClaimed,
+    relicClaimed,
     durationMs: clamp(toInt(raw.durationMs, 0) || 0, 0, MAX_DURATION_MS),
-    spirits: raw.spirits,
-    states: raw.states,
-    marks: raw.marks,
   };
 }
 
 function validate2002Slot(raw) {
   if (!isPlainObject(raw)) return null;
-  const variant = raw.variant === 'starlight' ? 'starlight' : raw.variant === 'geek' ? 'geek' : null;
+  const variant =
+    typeof raw.variant === 'string' && VALID_VARIANTS_2002.has(raw.variant) ? raw.variant : null;
   if (!variant) return null;
 
   const wave = toInt(raw.wave, 0);

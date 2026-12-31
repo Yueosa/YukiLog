@@ -880,7 +880,48 @@ export class Sakura2099Engine {
     }
   }
 
-  /* ==================== 成阵波次编排（钳形夹击 + 狙击/冲锋/护盾三威胁梯度引入） ==================== */
+  /* ==================== 成阵波次编排（前期平滑梯度 + 狙击/冲锋/护盾限额引入） ==================== */
+  #hpScaleForWave(w = this.#wave) {
+    if (w <= 5) {
+      return Math.pow(1.14, w - 1);
+    }
+    const w5 = Math.pow(1.14, 4);
+    if (w <= 10) {
+      return w5 * Math.pow(1.17, w - 5);
+    }
+    const w10 = w5 * Math.pow(1.17, 5);
+    if (w <= 15) {
+      return w10 * Math.pow(1.19, w - 10);
+    }
+    const w15 = w10 * Math.pow(1.19, 5);
+    return w15 * Math.pow(1.2, w - 15);
+  }
+
+  /** 极温和的波次底座保底：仅在非酋/纯防构筑显著落后波次基准时生效，绝不放大高配神装。 */
+  #wavePowerFloorMult() {
+    if (this.#wave <= 1 || !this.#stats) return 1;
+    const base = findWeapon2099(this.#weaponId).base;
+    const baseCrit = 1 + base.critChance * (base.critMult - 1);
+    const curCrit = 1 + this.#stats.critChance * (this.#stats.critMult - 1);
+    const relicBonus =
+      1 +
+      (this.#stats.subLaserLv +
+        this.#stats.subWaveLv +
+        this.#stats.subArcLv +
+        this.#stats.twinDronesLv +
+        (this.#stats.orbitBladeCount > 0 ? 1 : 0)) *
+        0.22;
+    const rawPower =
+      (this.#stats.damage / Math.max(1, base.damage)) *
+      (this.#stats.fireRate / Math.max(0.1, base.fireRate)) *
+      (this.#stats.projectiles / Math.max(1, base.projectiles)) *
+      (curCrit / Math.max(1, baseCrit)) *
+      relicBonus;
+    const targetFloor = Math.pow(1.09, this.#wave - 1);
+    if (rawPower >= targetFloor) return 1;
+    return Math.min(1.75, targetFloor / Math.max(0.5, rawPower));
+  }
+
   #beginWave(wave) {
     this.#isBossWave = wave % 5 === 0;
     this.#bossDefeatedThisWave = false;
@@ -913,116 +954,280 @@ export class Sakura2099Engine {
       this.#waveBannerText = ARCADE_2099_COPY.bossBanner(wave, this.#bossName);
       this.#waveBannerTimer = 3.2;
 
-      pushSquad(0.22, [
-        { kind: 'sniper', x: laneX(0.24), y: 40 },
-        { kind: 'dart', x: laneX(0.5), y: 30 },
-        { kind: 'sniper', x: laneX(0.76), y: 40 },
-      ]);
-      pushSquad(0.75, [{ kind: 'boss', x: laneX(0.5), y: 66 }]);
-
-      const escortSquads = 4 + Math.min(4, Math.floor(wave / 5));
-      for (let s = 0; s < escortSquads; s += 1) {
-        const side = s % 2 === 0 ? 0.2 : 0.8;
-        const opp = 1 - side;
-        const leadKind = wave >= 10 && s % 2 === 1 ? 'shielder' : 'armored';
-        pushSquad(2.05, [
-          { kind: leadKind, x: laneX(side), y: 44 },
-          { kind: 'charger', x: laneX(opp), y: 36, gap: 0.14 },
-          { kind: 'dart', x: laneX(side + (side < 0.5 ? 0.08 : -0.08)), y: 30, gap: 0.14 },
-          ...(s % 2 === 0 ? [{ kind: 'sniper', x: laneX(opp), y: 34, gap: 0.18 }] : []),
+      if (wave === 5) {
+        pushSquad(0.24, [
+          { kind: 'normal', x: laneX(0.32), y: 36 },
+          { kind: 'dart', x: laneX(0.5), y: 30, gap: 0.14 },
+          { kind: 'sniper', x: laneX(0.72), y: 40, gap: 0.14 },
         ]);
+        pushSquad(0.75, [{ kind: 'boss', x: laneX(0.5), y: 66 }]);
+
+        const escortConfigs = [
+          [
+            { kind: 'armored', x: laneX(0.24), y: 44 },
+            { kind: 'normal', x: laneX(0.74), y: 36, gap: 0.16 },
+            { kind: 'dart', x: laneX(0.32), y: 30, gap: 0.16 },
+          ],
+          [
+            { kind: 'charger', x: laneX(0.76), y: 38 },
+            { kind: 'normal', x: laneX(0.28), y: 34, gap: 0.16 },
+            { kind: 'dart', x: laneX(0.66), y: 30, gap: 0.16 },
+          ],
+          [
+            { kind: 'armored', x: laneX(0.74), y: 44 },
+            { kind: 'sniper', x: laneX(0.24), y: 38, gap: 0.18 },
+            { kind: 'normal', x: laneX(0.52), y: 32, gap: 0.16 },
+          ],
+          [
+            { kind: 'charger', x: laneX(0.24), y: 38 },
+            { kind: 'splitter', x: laneX(0.72), y: 36, gap: 0.16 },
+            { kind: 'dart', x: laneX(0.42), y: 30, gap: 0.16 },
+          ],
+        ];
+        for (const entries of escortConfigs) {
+          pushSquad(2.65, entries);
+        }
+      } else {
+        pushSquad(0.22, [
+          { kind: 'sniper', x: laneX(0.24), y: 40 },
+          { kind: 'dart', x: laneX(0.5), y: 30, gap: 0.12 },
+          { kind: 'sniper', x: laneX(0.76), y: 40, gap: 0.12 },
+        ]);
+        pushSquad(0.75, [{ kind: 'boss', x: laneX(0.5), y: 66 }]);
+
+        const escortSquads = 4 + Math.min(4, Math.floor(wave / 5));
+        const escortGap = Math.max(2.05, 2.55 - Math.floor(wave / 5) * 0.12);
+        for (let s = 0; s < escortSquads; s += 1) {
+          const side = s % 2 === 0 ? 0.2 : 0.8;
+          const opp = 1 - side;
+          const leadKind = s % 2 === 1 ? 'shielder' : 'armored';
+          pushSquad(escortGap, [
+            { kind: leadKind, x: laneX(side), y: 44 },
+            { kind: 'charger', x: laneX(opp), y: 36, gap: 0.15 },
+            { kind: 'dart', x: laneX(side + (side < 0.5 ? 0.08 : -0.08)), y: 30, gap: 0.15 },
+            ...(s % 2 === 0 ? [{ kind: 'sniper', x: laneX(opp), y: 34, gap: 0.2 }] : []),
+          ]);
+        }
       }
+    } else if (wave === 1) {
+      // Wave 1：3 支编队共 11 只基础怪，留出清晰起步节奏与零必吃伤体验
+      this.#waveBannerText = ARCADE_2099_COPY.waveBanner(wave);
+      this.#waveBannerTimer = 2.4;
+      pushSquad(0.2, [
+        { kind: 'normal', x: laneX(0.32), y: 36 },
+        { kind: 'normal', x: laneX(0.5), y: 32, gap: 0.18 },
+        { kind: 'normal', x: laneX(0.68), y: 36, gap: 0.18 },
+      ]);
+      pushSquad(1.15, [
+        { kind: 'normal', x: laneX(0.24), y: 38 },
+        { kind: 'normal', x: laneX(0.42), y: 32, gap: 0.16 },
+        { kind: 'normal', x: laneX(0.58), y: 32, gap: 0.16 },
+        { kind: 'normal', x: laneX(0.76), y: 38, gap: 0.16 },
+      ]);
+      pushSquad(1.15, [
+        { kind: 'normal', x: laneX(0.2), y: 36 },
+        { kind: 'normal', x: laneX(0.36), y: 30, gap: 0.16 },
+        { kind: 'normal', x: laneX(0.64), y: 30, gap: 0.16 },
+        { kind: 'normal', x: laneX(0.8), y: 36, gap: 0.16 },
+      ]);
+    } else if (wave === 2) {
+      // Wave 2：4 支编队，干净引入疾行怪（dart）与分裂怪（splitter）
+      this.#waveBannerText = ARCADE_2099_COPY.waveBanner(wave);
+      this.#waveBannerTimer = 2.4;
+      pushSquad(0.2, [
+        { kind: 'normal', x: laneX(0.28), y: 38 },
+        { kind: 'dart', x: laneX(0.5), y: 34, gap: 0.14 },
+        { kind: 'normal', x: laneX(0.72), y: 38, gap: 0.14 },
+      ]);
+      pushSquad(1.05, [
+        { kind: 'splitter', x: laneX(0.46), y: 42 },
+        { kind: 'normal', x: laneX(0.24), y: 34, gap: 0.14 },
+        { kind: 'normal', x: laneX(0.68), y: 34, gap: 0.14 },
+        { kind: 'dart', x: laneX(0.8), y: 30, gap: 0.16 },
+      ]);
+      pushSquad(1.05, [
+        { kind: 'dart', x: laneX(0.2), y: 36 },
+        { kind: 'dart', x: laneX(0.8), y: 36, gap: 0.12 },
+        { kind: 'normal', x: laneX(0.4), y: 32, gap: 0.15 },
+        { kind: 'normal', x: laneX(0.6), y: 32, gap: 0.15 },
+      ]);
+      pushSquad(1.05, [
+        { kind: 'splitter', x: laneX(0.54), y: 42 },
+        { kind: 'normal', x: laneX(0.3), y: 34, gap: 0.14 },
+        { kind: 'normal', x: laneX(0.74), y: 34, gap: 0.14 },
+        { kind: 'dart', x: laneX(0.22), y: 30, gap: 0.16 },
+      ]);
+    } else if (wave === 3) {
+      // Wave 3：5 支编队，首次引入星轨狙击艇（全波封顶 2 架）与首台重甲单位
+      this.#waveBannerText = ARCADE_2099_COPY.waveBannerSniper(wave);
+      this.#waveBannerTimer = 3.4;
+      pushSquad(0.2, [
+        { kind: 'normal', x: laneX(0.26), y: 38 },
+        { kind: 'normal', x: laneX(0.5), y: 36, gap: 0.14 },
+        { kind: 'dart', x: laneX(0.74), y: 32, gap: 0.14 },
+        { kind: 'normal', x: laneX(0.38), y: 30, gap: 0.14 },
+      ]);
+      pushSquad(0.96, [
+        { kind: 'sniper', x: laneX(0.24), y: 42 },
+        { kind: 'normal', x: laneX(0.56), y: 36, gap: 0.14 },
+        { kind: 'dart', x: laneX(0.78), y: 32, gap: 0.14 },
+        { kind: 'normal', x: laneX(0.42), y: 30, gap: 0.14 },
+      ]);
+      pushSquad(0.96, [
+        { kind: 'armored', x: laneX(0.5), y: 46 },
+        { kind: 'splitter', x: laneX(0.28), y: 36, gap: 0.14 },
+        { kind: 'normal', x: laneX(0.72), y: 36, gap: 0.14 },
+        { kind: 'dart', x: laneX(0.5), y: 28, gap: 0.16 },
+      ]);
+      pushSquad(0.96, [
+        { kind: 'sniper', x: laneX(0.76), y: 42 },
+        { kind: 'splitter', x: laneX(0.34), y: 36, gap: 0.14 },
+        { kind: 'dart', x: laneX(0.2), y: 32, gap: 0.14 },
+        { kind: 'normal', x: laneX(0.6), y: 30, gap: 0.14 },
+      ]);
+      pushSquad(0.96, [
+        { kind: 'armored', x: laneX(0.44), y: 46 },
+        { kind: 'normal', x: laneX(0.24), y: 36, gap: 0.14 },
+        { kind: 'dart', x: laneX(0.76), y: 34, gap: 0.14 },
+        { kind: 'normal', x: laneX(0.62), y: 30, gap: 0.14 },
+      ]);
+    } else if (wave === 4) {
+      // Wave 4：6 支编队，首次引入突袭冲锋机（全波封顶 2 架，狙击封顶 2 架，尚无护盾机）
+      this.#waveBannerText = ARCADE_2099_COPY.waveBannerCharger(wave);
+      this.#waveBannerTimer = 3.4;
+      pushSquad(0.2, [
+        { kind: 'normal', x: laneX(0.26), y: 38 },
+        { kind: 'splitter', x: laneX(0.5), y: 38, gap: 0.14 },
+        { kind: 'dart', x: laneX(0.74), y: 32, gap: 0.14 },
+        { kind: 'normal', x: laneX(0.62), y: 30, gap: 0.14 },
+      ]);
+      pushSquad(0.9, [
+        { kind: 'charger', x: laneX(0.3), y: 42 },
+        { kind: 'normal', x: laneX(0.62), y: 36, gap: 0.14 },
+        { kind: 'dart', x: laneX(0.78), y: 32, gap: 0.14 },
+        { kind: 'normal', x: laneX(0.44), y: 30, gap: 0.14 },
+      ]);
+      pushSquad(0.9, [
+        { kind: 'sniper', x: laneX(0.74), y: 42 },
+        { kind: 'armored', x: laneX(0.42), y: 46, gap: 0.14 },
+        { kind: 'normal', x: laneX(0.22), y: 34, gap: 0.14 },
+        { kind: 'dart', x: laneX(0.6), y: 30, gap: 0.14 },
+      ]);
+      pushSquad(0.9, [
+        { kind: 'splitter', x: laneX(0.32), y: 40 },
+        { kind: 'splitter', x: laneX(0.68), y: 40, gap: 0.14 },
+        { kind: 'normal', x: laneX(0.5), y: 32, gap: 0.14 },
+        { kind: 'dart', x: laneX(0.2), y: 30, gap: 0.14 },
+      ]);
+      pushSquad(0.9, [
+        { kind: 'charger', x: laneX(0.72), y: 42 },
+        { kind: 'sniper', x: laneX(0.24), y: 42, gap: 0.16 },
+        { kind: 'normal', x: laneX(0.48), y: 34, gap: 0.14 },
+        { kind: 'dart', x: laneX(0.82), y: 30, gap: 0.14 },
+      ]);
+      pushSquad(0.9, [
+        { kind: 'armored', x: laneX(0.54), y: 46 },
+        { kind: 'normal', x: laneX(0.28), y: 36, gap: 0.14 },
+        { kind: 'normal', x: laneX(0.76), y: 36, gap: 0.14 },
+        { kind: 'dart', x: laneX(0.42), y: 30, gap: 0.14 },
+      ]);
     } else {
-      if (wave >= 6 && Math.random() < 0.36) {
+      // Wave 6+：护盾支援机在第 6 波起正式入场；第 7 波起解锁特殊事件波
+      if (wave === 6) {
+        this.#waveBannerText = ARCADE_2099_COPY.waveBannerShielder(wave);
+        this.#waveBannerTimer = 3.4;
+      } else if (wave >= 7 && Math.random() < 0.36) {
         const events = ['rush', 'armored', 'bounty'];
         this.#waveEvent = events[(wave + Math.floor(Math.random() * 3)) % events.length];
         this.#waveBannerText = ARCADE_2099_COPY.eventBanners[this.#waveEvent];
-        this.#waveBannerTimer = 3.4;
-      } else if (wave === 2) {
-        this.#waveBannerText = ARCADE_2099_COPY.waveBannerSniper(wave);
-        this.#waveBannerTimer = 3.4;
-      } else if (wave === 3) {
-        this.#waveBannerText = ARCADE_2099_COPY.waveBannerCharger(wave);
-        this.#waveBannerTimer = 3.4;
-      } else if (wave === 4) {
-        this.#waveBannerText = ARCADE_2099_COPY.waveBannerShielder(wave);
         this.#waveBannerTimer = 3.4;
       } else {
         this.#waveBannerText = ARCADE_2099_COPY.waveBanner(wave);
         this.#waveBannerTimer = 2.4;
       }
 
-      const squadCount = Math.min(16, Math.round(4 + wave * 0.9));
-      const squadGap = Math.max(0.36, 0.86 - (wave - 1) * 0.035) * (this.#waveEvent === 'rush' ? 0.72 : 1);
+      const squadCount = Math.min(14, Math.round(4.5 + wave * 0.55));
+      const squadGap = Math.max(0.42, 0.94 - (wave - 1) * 0.028) * (this.#waveEvent === 'rush' ? 0.76 : 1);
+
+      const quota = {
+        sniper: Math.min(6, 1 + Math.floor(wave / 3)),
+        charger: Math.min(6, 1 + Math.floor(wave / 3)) + (this.#waveEvent === 'rush' ? 2 : 0),
+        shielder: Math.min(5, Math.floor(wave / 3)) + (this.#waveEvent === 'armored' ? 1 : 0),
+      };
+      const takeKind = (wanted, fallback = 'normal') => {
+        if (wanted in quota) {
+          if (quota[wanted] <= 0) return fallback;
+          quota[wanted] -= 1;
+        }
+        return wanted;
+      };
 
       for (let s = 0; s < squadCount; s += 1) {
         const centerFrac = randRange(0.22, 0.78);
         const formation = (wave + s) % 5;
-        const firstDelay = s === 0 ? 0.18 : squadGap;
+        const firstDelay = s === 0 ? 0.2 : squadGap;
 
         if (this.#waveEvent === 'rush') {
           const leftX = laneX(randRange(0.14, 0.36));
           const rightX = laneX(randRange(0.64, 0.86));
           pushSquad(firstDelay, [
-            { kind: 'charger', x: s % 2 === 0 ? leftX : rightX, y: 42 },
-            { kind: 'dart', x: leftX, y: 32, gap: 0.08 },
-            { kind: 'dart', x: rightX, y: 32, gap: 0.08 },
-            { kind: 'dart', x: clamp(leftX + 34, left, right), y: 26, gap: 0.09 },
-            { kind: 'dart', x: clamp(rightX - 34, left, right), y: 26, gap: 0.09 },
+            { kind: takeKind('charger', 'dart'), x: s % 2 === 0 ? leftX : rightX, y: 42 },
+            { kind: 'dart', x: leftX, y: 32, gap: 0.09 },
+            { kind: 'dart', x: rightX, y: 32, gap: 0.09 },
+            { kind: 'dart', x: clamp(leftX + 34, left, right), y: 26, gap: 0.1 },
+            { kind: 'dart', x: clamp(rightX - 34, left, right), y: 26, gap: 0.1 },
           ]);
         } else if (this.#waveEvent === 'armored') {
           const cx = laneX(centerFrac);
           pushSquad(firstDelay, [
             { kind: 'armored', x: cx, y: 48 },
-            { kind: 'shielder', x: clamp(cx - 46, left, right), y: 36, gap: 0.1 },
-            { kind: 'armored', x: clamp(cx + 46, left, right), y: 36, gap: 0.1 },
-            { kind: 'splitter', x: cx, y: 28, gap: 0.12 },
+            { kind: takeKind('shielder', 'armored'), x: clamp(cx - 46, left, right), y: 36, gap: 0.12 },
+            { kind: 'armored', x: clamp(cx + 46, left, right), y: 36, gap: 0.12 },
+            { kind: 'splitter', x: cx, y: 28, gap: 0.14 },
           ]);
         } else if (formation === 0) {
-          // 左右钳形夹击：一侧远程狙击/重甲压阵 + 对侧高速突击！
+          // 左右钳形夹击：一侧远程狙击/重甲压阵 + 对侧高速突击
           const leftX = laneX(randRange(0.14, 0.32));
           const rightX = laneX(randRange(0.68, 0.86));
           const sniperSide = s % 2 === 0 ? leftX : rightX;
           const rushSide = s % 2 === 0 ? rightX : leftX;
           pushSquad(firstDelay, [
-            { kind: wave >= 2 ? 'sniper' : 'normal', x: sniperSide, y: 40 },
-            { kind: wave >= 3 ? 'charger' : 'dart', x: rushSide, y: 42, gap: 0.08 },
-            { kind: 'normal', x: clamp(sniperSide + (sniperSide < laneX(0.5) ? 30 : -30), left, right), y: 30, gap: 0.1 },
-            { kind: 'dart', x: clamp(rushSide + (rushSide < laneX(0.5) ? 28 : -28), left, right), y: 30, gap: 0.1 },
+            { kind: takeKind('sniper', 'armored'), x: sniperSide, y: 40 },
+            { kind: takeKind('charger', 'dart'), x: rushSide, y: 42, gap: 0.1 },
+            { kind: 'normal', x: clamp(sniperSide + (sniperSide < laneX(0.5) ? 30 : -30), left, right), y: 30, gap: 0.12 },
+            { kind: 'dart', x: clamp(rushSide + (rushSide < laneX(0.5) ? 28 : -28), left, right), y: 30, gap: 0.12 },
           ]);
         } else if (formation === 1) {
           // 纵列突击：护盾/重甲领衔 + 中后排紧跟
           const colX = laneX(centerFrac);
-          const colLen = 4 + Math.min(2, Math.floor(wave / 4));
+          const colLen = 4 + Math.min(2, Math.floor(wave / 5));
           const items = [];
           for (let k = 0; k < colLen; k += 1) {
             let kind = 'normal';
-            if (k === 0 && wave >= 4) kind = 'shielder';
-            else if (k === 0 && wave >= 3) kind = 'armored';
-            else if (k === 1 && wave >= 3) kind = 'charger';
-            else if (k === colLen - 1 && wave >= 2) kind = 'dart';
+            if (k === 0) kind = takeKind('shielder', 'armored');
+            else if (k === 1) kind = takeKind('charger', 'splitter');
+            else if (k === colLen - 1) kind = 'dart';
             items.push({ kind, x: clamp(colX + randRange(-10, 10), left, right), y: 34, gap: 0.16 });
           }
           pushSquad(firstDelay, items);
         } else if (formation === 2) {
           // 护盾护航楔阵
           const cx = laneX(centerFrac);
-          const coreKind = wave >= 4 ? 'shielder' : wave >= 3 ? 'armored' : 'normal';
           pushSquad(firstDelay, [
-            { kind: coreKind, x: cx, y: 48 },
-            { kind: wave >= 3 ? 'armored' : 'normal', x: clamp(cx - 34, left, right), y: 38, gap: 0.06 },
-            { kind: wave >= 4 ? 'splitter' : 'normal', x: clamp(cx + 34, left, right), y: 38, gap: 0.06 },
-            { kind: wave >= 2 ? 'dart' : 'normal', x: clamp(cx - 64, left, right), y: 28, gap: 0.1 },
-            { kind: wave >= 3 ? 'charger' : 'dart', x: clamp(cx + 64, left, right), y: 28, gap: 0.1 },
+            { kind: takeKind('shielder', 'armored'), x: cx, y: 48 },
+            { kind: 'armored', x: clamp(cx - 34, left, right), y: 38, gap: 0.08 },
+            { kind: 'splitter', x: clamp(cx + 34, left, right), y: 38, gap: 0.08 },
+            { kind: 'dart', x: clamp(cx - 64, left, right), y: 28, gap: 0.12 },
+            { kind: takeKind('charger', 'dart'), x: clamp(cx + 64, left, right), y: 28, gap: 0.12 },
           ]);
         } else if (formation === 3) {
           // 狙击火力点 + 翼侧掩护
           const leftX = laneX(randRange(0.18, 0.36));
           const rightX = laneX(randRange(0.64, 0.82));
           pushSquad(firstDelay, [
-            { kind: wave >= 2 ? 'sniper' : 'dart', x: leftX, y: 42 },
-            { kind: wave >= 4 ? 'sniper' : 'normal', x: rightX, y: 42, gap: 0.08 },
-            { kind: wave >= 3 ? 'armored' : 'normal', x: laneX(0.5), y: 36, gap: 0.1 },
+            { kind: takeKind('sniper', 'dart'), x: leftX, y: 42 },
+            { kind: wave >= 9 ? takeKind('sniper', 'normal') : 'normal', x: rightX, y: 42, gap: 0.1 },
+            { kind: 'armored', x: laneX(0.5), y: 36, gap: 0.12 },
             { kind: 'normal', x: clamp(leftX + 26, left, right), y: 28, gap: 0.12 },
             { kind: 'normal', x: clamp(rightX - 26, left, right), y: 28, gap: 0.12 },
           ]);
@@ -1031,10 +1236,10 @@ export class Sakura2099Engine {
           const leftCol = laneX(randRange(0.16, 0.34));
           const rightCol = laneX(randRange(0.66, 0.84));
           pushSquad(firstDelay, [
-            { kind: wave >= 3 ? 'charger' : 'dart', x: leftCol, y: 42 },
-            { kind: wave >= 3 ? 'charger' : 'dart', x: rightCol, y: 42, gap: 0.06 },
-            { kind: wave >= 4 ? 'shielder' : 'normal', x: laneX(0.5), y: 36, gap: 0.12 },
-            { kind: wave >= 4 ? 'splitter' : 'normal', x: leftCol, y: 28, gap: 0.14 },
+            { kind: takeKind('charger', 'dart'), x: leftCol, y: 42 },
+            { kind: takeKind('charger', 'dart'), x: rightCol, y: 42, gap: 0.08 },
+            { kind: takeKind('shielder', 'normal'), x: laneX(0.5), y: 36, gap: 0.12 },
+            { kind: 'splitter', x: leftCol, y: 28, gap: 0.14 },
             { kind: 'normal', x: rightCol, y: 28, gap: 0.14 },
           ]);
         }
@@ -1045,37 +1250,28 @@ export class Sakura2099Engine {
       }
     }
 
-    this.#spawnTimer = this.#spawnQueue[0]?.delay ?? 0.18;
+    this.#spawnTimer = this.#spawnQueue[0]?.delay ?? 0.2;
   }
 
   #spawnEnemy(kind, customPos = null) {
     const w = this.#wave;
-    // 平滑非海绵血量曲线（1.19^w..1.24^w）：告别弹药海绵，用速度、编队密度与机制威胁拉满紧张感
-    let hpScale = 1;
-    if (w <= 5) {
-      hpScale = Math.pow(1.19, w - 1);
-    } else if (w <= 10) {
-      hpScale = Math.pow(1.19, 4) * Math.pow(1.21, w - 5);
-    } else if (w <= 15) {
-      hpScale = Math.pow(1.19, 4) * Math.pow(1.21, 5) * Math.pow(1.23, w - 10);
-    } else {
-      hpScale = Math.pow(1.19, 4) * Math.pow(1.21, 5) * Math.pow(1.23, 5) * Math.pow(1.24, w - 15);
-    }
-    const speedScale = 1 + Math.min(0.65, (w - 1) * 0.028);
+    // 匹配重平衡玩家成长曲线（7–28×）的平滑血量阶梯：1.14 / 1.17 / 1.19 / 1.20
+    const hpScale = this.#hpScaleForWave(w);
+    const speedScale = 1 + Math.min(0.48, (w - 1) * 0.022);
     const { left, right } = this.#laneBounds();
     const x = customPos ? clamp(customPos.x, left, right) : randRange(left, right);
     const y = customPos ? Math.max(22, customPos.y) : kind === 'boss' ? 58 : 30;
 
     const templates = {
-      normal: { hp: 44, speed: 76, radius: 13.5, dmg: 8, score: 35, isElite: false, kbResist: 0.0 },
-      dart: { hp: 28, speed: 126, radius: 11.5, dmg: 7, score: 42, isElite: false, kbResist: 0.25 },
-      armored: { hp: 118, speed: 52, radius: 17.5, dmg: 15, score: 78, isElite: true, kbResist: 0.75 },
-      splitter: { hp: 68, speed: 64, radius: 15.5, dmg: 10, score: 62, isElite: false, kbResist: 0.25 },
-      mini: { hp: 20, speed: 108, radius: 9, dmg: 5, score: 18, isElite: false, kbResist: 0.15 },
-      sniper: { hp: 56, speed: 68, radius: 14.5, dmg: 11, score: 82, isElite: false, kbResist: 0.6 },
-      charger: { hp: 64, speed: 78, radius: 14, dmg: 14, score: 85, isElite: false, kbResist: 0.35 },
-      shielder: { hp: 92, speed: 50, radius: 16, dmg: 9, score: 96, isElite: true, kbResist: 0.55 },
-      boss: { hp: 940, speed: 28, radius: 36, dmg: 28, score: 750, isElite: true, isBoss: true, kbResist: 0.92 },
+      normal: { hp: 40, speed: 64, radius: 13.5, dmg: 8, score: 35, isElite: false, kbResist: 0.0 },
+      dart: { hp: 26, speed: 108, radius: 11.5, dmg: 7, score: 42, isElite: false, kbResist: 0.25 },
+      armored: { hp: 105, speed: 46, radius: 17.5, dmg: 14, score: 78, isElite: true, kbResist: 0.75 },
+      splitter: { hp: 62, speed: 56, radius: 15.5, dmg: 9, score: 62, isElite: false, kbResist: 0.25 },
+      mini: { hp: 18, speed: 94, radius: 9, dmg: 5, score: 18, isElite: false, kbResist: 0.15 },
+      sniper: { hp: 50, speed: 60, radius: 14.5, dmg: 8, score: 82, isElite: false, kbResist: 0.6 },
+      charger: { hp: 58, speed: 70, radius: 14, dmg: 11, score: 85, isElite: false, kbResist: 0.35 },
+      shielder: { hp: 84, speed: 46, radius: 16, dmg: 9, score: 96, isElite: true, kbResist: 0.55 },
+      boss: { hp: 880, speed: 22, radius: 36, dmg: 26, score: 750, isElite: true, isBoss: true, kbResist: 0.92 },
     };
 
     const t = templates[kind] || templates.normal;
@@ -1109,6 +1305,9 @@ export class Sakura2099Engine {
       bossPhase: 1,
       bossInvuln: 0,
       bossOrbCd: 3.0,
+      secDmgAccum: 0,
+      secEffDmg: 0,
+      secDmgTimer: 1.0,
       warpLeft: customPos?.instant ? 0 : 0.36,
       swayPhase: Math.random() * TAU,
       swayAmp: kind === 'boss' ? 36 : kind === 'dart' ? 10 : kind === 'sniper' ? 12 : 5,
@@ -1137,7 +1336,7 @@ export class Sakura2099Engine {
       dashState: kind === 'charger' ? 'approach' : 'none',
       dashTriggerY: kind === 'charger' ? randRange(130, 215) : 0,
       dashTimer: 0,
-      dashSpeed: kind === 'charger' ? 240 * (1 + Math.min(0.25, Math.max(0, w - 3) * 0.02)) : 0,
+      dashSpeed: kind === 'charger' ? 205 * (1 + Math.min(0.22, Math.max(0, w - 4) * 0.018)) : 0,
       dashTrail: kind === 'charger' ? [] : null,
       // 护盾支援机光环态
       shielded: false,
@@ -1555,10 +1754,38 @@ export class Sakura2099Engine {
     return candidates.slice(0, count);
   }
 
+  #findUrgentOrb(maxRange = Infinity) {
+    if (!this.#bossOrbs.length) return null;
+    const t = this.#turretPos();
+    const hasEnemies = this.#targetableEnemies().length > 0;
+    const dangerY = this.#shieldLineY() - 185;
+    let best = null;
+    for (const orb of this.#bossOrbs) {
+      if (hasEnemies && orb.y < dangerY) continue;
+      if (Math.hypot(orb.x - t.x, orb.y - t.y) > maxRange) continue;
+      if (!best || orb.y > best.y) best = orb;
+    }
+    return best;
+  }
+
+  #damageOrb(orbIndex, dmg, burstColor = null) {
+    const orb = this.#bossOrbs[orbIndex];
+    if (!orb) return false;
+    orb.hp -= dmg;
+    this.#spawnBurst(orb.x, orb.y, burstColor || this.#palette.highlight, 6, 115);
+    if (orb.hp <= 0) {
+      this.#bossOrbs.splice(orbIndex, 1);
+      this.#score += orb.kind === 'sniper_bolt' ? 35 : 60;
+      this.#spawnRing(orb.x, orb.y, 28, this.#palette.highlight);
+      return true;
+    }
+    return false;
+  }
+
   #updateMainWeapon(dt) {
     const t = this.#turretPos();
     const overdrive = this.#overdriveLeft > 0;
-    const rateScale = overdrive ? 1.85 : 1;
+    const rateScale = overdrive ? 1.55 : 1;
 
     if (this.#weaponId === 'laser') {
       this.#updateLaserWeapon(dt, overdrive);
@@ -1569,17 +1796,21 @@ export class Sakura2099Engine {
     if (this.#fireCooldown > 0) return;
 
     const visibleTargets = this.#pickTargets(8);
-    // 严格不向空地盲射打空气！
-    if (!visibleTargets.length) return;
+    const maxOrbRange = this.#weaponId === 'wave' ? this.#stats.waveRange + 24 : Infinity;
+    const urgentOrb = !this.#focusActive ? this.#findUrgentOrb(maxOrbRange) : null;
+    // 严格不向空地盲射打空气（但保留对迫近防线或残余狙击弹/Boss 球的主动拦截）
+    if (!visibleTargets.length && !urgentOrb) return;
 
-    // 冲击波射程守卫：确保至少 1 个目标进入有效射程才释放
+    // 冲击波射程守卫：确保至少 1 个目标或迫近能量弹进入有效射程才释放
     if (this.#weaponId === 'wave') {
       const effRange = this.#stats.waveRange;
-      const inRange = visibleTargets.some((e) => Math.hypot(e.x - t.x, e.y - t.y) <= effRange + 28);
+      const inRange =
+        Boolean(urgentOrb) ||
+        visibleTargets.some((e) => Math.hypot(e.x - t.x, e.y - t.y) <= effRange + 28);
       if (!inRange) return;
     }
 
-    const primary = visibleTargets[0];
+    const primary = urgentOrb || visibleTargets[0];
     const baseAngle = computeLeadAngle(t.x, t.y - 12, primary, this.#stats.projSpeed);
     this.#turretAngle = baseAngle;
     this.#turretRecoil = 6.5;
@@ -1590,38 +1821,41 @@ export class Sakura2099Engine {
 
     switch (this.#weaponId) {
       case 'bow':
-        this.#fireBow(visibleTargets, baseAngle, overdrive);
+        this.#fireBow(visibleTargets, baseAngle, overdrive, urgentOrb);
         break;
       case 'wave':
-        this.#fireWave(visibleTargets, baseAngle, overdrive);
+        this.#fireWave(visibleTargets, baseAngle, overdrive, urgentOrb);
         break;
       case 'fireball':
-        this.#fireFireball(visibleTargets, baseAngle, overdrive);
+        this.#fireFireball(visibleTargets, baseAngle, overdrive, urgentOrb);
         break;
       case 'arc':
-        this.#fireArc(visibleTargets, overdrive);
+        this.#fireArc(visibleTargets, overdrive, urgentOrb);
         break;
       case 'blade':
-        this.#fireBlade(visibleTargets, baseAngle, overdrive);
+        this.#fireBlade(visibleTargets, baseAngle, overdrive, urgentOrb);
         break;
       default:
         break;
     }
   }
 
-  #fireBow(targets, fallbackAngle, overdrive) {
+  #fireBow(targets, fallbackAngle, overdrive, urgentOrb = null) {
     const t = this.#turretPos();
-    const count = this.#stats.projectiles + (overdrive ? 3 : 0);
+    const count = this.#stats.projectiles + (overdrive ? 1 : 0);
     const bounce = this.#stats.bounce + (overdrive ? 2 : 0);
     const speed = this.#stats.projSpeed * (overdrive ? 1.12 : 1);
 
     for (let i = 0; i < count; i += 1) {
-      const assigned = targets[i % targets.length] || null;
-      const dupIndex = Math.floor(i / Math.max(1, targets.length));
+      const aimOrb = i === 0 && urgentOrb;
+      const assigned = aimOrb ? null : targets.length ? targets[i % targets.length] : null;
+      const dupIndex = targets.length ? Math.floor(i / targets.length) : i;
       const microOffset = dupIndex === 0 ? 0 : (dupIndex % 2 === 1 ? 1 : -1) * Math.ceil(dupIndex / 2) * 0.032;
-      const angle = assigned
-        ? computeLeadAngle(t.x, t.y - 12, assigned, speed) + microOffset
-        : fallbackAngle;
+      const angle = aimOrb
+        ? computeLeadAngle(t.x, t.y - 12, urgentOrb, speed)
+        : assigned
+          ? computeLeadAngle(t.x, t.y - 12, assigned, speed) + microOffset
+          : fallbackAngle + microOffset;
 
       this.#projectiles.push({
         kind: 'arrow',
@@ -1665,15 +1899,44 @@ export class Sakura2099Engine {
 
     const lockedFocus = this.#focusedEnemy();
     const visible = this.#targetableEnemies();
+    const urgentOrb = !lockedFocus ? this.#findUrgentOrb() : null;
     const usedIds = new Set();
 
     for (let i = 0; i < this.#beams.length; i += 1) {
       const beam = this.#beams[i];
-      let target = lockedFocus || visible.find((e) => e.id === beam.targetId) || null;
-      if (!lockedFocus && (!target || usedIds.has(target.id))) {
+      const interceptOrb = i === 0 && urgentOrb;
+      let target = interceptOrb ? null : lockedFocus || visible.find((e) => e.id === beam.targetId) || null;
+      if (!interceptOrb && !lockedFocus && (!target || usedIds.has(target.id))) {
         target = this.#pickTargets(1, usedIds)[0] || null;
         // 仅在场上确实只剩 1 只怪（如单 Boss）时允许副光束合流（但副光束伤害系数 65% 防止瞬秒）
         if (!target && visible.length === 1) target = visible[0];
+      }
+
+      if (interceptOrb) {
+        beam.targetId = -1;
+        beam.grace = 0.55;
+        beam.forkOriginX = urgentOrb.x;
+        beam.forkOriginY = urgentOrb.y;
+        beam.endX = urgentOrb.x;
+        beam.endY = urgentOrb.y;
+        beam.forks = [];
+        this.#turretAngle = Math.atan2(urgentOrb.y - (t.y - 12), urgentOrb.x - t.x);
+        beam.heatTime = overdrive ? 4.5 : Math.min(4.5, beam.heatTime + dt);
+        const heatProgress = clamp(beam.heatTime / 3.6, 0, 1);
+        const heatMult = 1 + (this.#stats.maxHeat - 1) * heatProgress;
+        beam.tier = overdrive || beam.heatTime >= 2.8 ? 3 : beam.heatTime >= 1.2 ? 2 : 1;
+
+        const tickInterval = 1 / Math.max(2, this.#stats.fireRate * (overdrive ? 1.55 : 1));
+        beam.tickCd -= dt;
+        if (beam.tickCd <= 0) {
+          beam.tickCd = tickInterval;
+          this.#audio?.playShot?.('laser', beam.tier);
+          const orbIdx = this.#bossOrbs.indexOf(urgentOrb);
+          if (orbIdx >= 0) {
+            this.#damageOrb(orbIdx, this.#stats.damage * heatMult * 1.15, this.#palette.accent);
+          }
+        }
+        continue;
       }
 
       if (!target) {
@@ -1722,7 +1985,7 @@ export class Sakura2099Engine {
         beam.endY = startY + Math.sin(ang) * span;
       }
 
-      const tickInterval = 1 / Math.max(2, this.#stats.fireRate * (overdrive ? 1.75 : 1));
+      const tickInterval = 1 / Math.max(2, this.#stats.fireRate * (overdrive ? 1.55 : 1));
       beam.tickCd -= dt;
       if (beam.tickCd <= 0) {
         beam.tickCd = tickInterval;
@@ -1747,12 +2010,7 @@ export class Sakura2099Engine {
         for (let oi = this.#bossOrbs.length - 1; oi >= 0; oi -= 1) {
           const orb = this.#bossOrbs[oi];
           if (pointToSegDistSq(orb.x, orb.y, startX, startY, beam.endX, beam.endY) <= (orb.r + 12) ** 2) {
-            orb.hp -= hitDmg;
-            if (orb.hp <= 0) {
-              this.#bossOrbs.splice(oi, 1);
-              this.#score += orb.kind === 'sniper_bolt' ? 35 : 60;
-              this.#spawnRing(orb.x, orb.y, 26, this.#palette.highlight);
-            }
+            this.#damageOrb(oi, hitDmg, this.#palette.accent);
           }
         }
 
@@ -1765,12 +2023,17 @@ export class Sakura2099Engine {
     }
   }
 
-  #fireWave(targets, fallbackAngle, overdrive) {
+  #fireWave(targets, fallbackAngle, overdrive, urgentOrb = null) {
     const t = this.#turretPos();
     const count = this.#stats.projectiles;
     for (let i = 0; i < count; i += 1) {
-      const assigned = targets[i % targets.length] || null;
-      const ang = assigned ? Math.atan2(assigned.y - t.y, assigned.x - t.x) : fallbackAngle;
+      const aimOrb = i === 0 && urgentOrb;
+      const assigned = aimOrb ? null : targets.length ? targets[i % targets.length] : null;
+      const ang = aimOrb
+        ? Math.atan2(urgentOrb.y - t.y, urgentOrb.x - t.x)
+        : assigned
+          ? Math.atan2(assigned.y - t.y, assigned.x - t.x)
+          : fallbackAngle;
       this.#spawnShockwave(ang, overdrive, overdrive ? 1.18 : 1);
       if (this.#stats.waveAftershockLv > 0 || overdrive) {
         this.#aftershockQueue.push({
@@ -1804,18 +2067,21 @@ export class Sakura2099Engine {
     });
   }
 
-  #fireFireball(targets, fallbackAngle, overdrive) {
+  #fireFireball(targets, fallbackAngle, overdrive, urgentOrb = null) {
     const t = this.#turretPos();
-    const count = this.#stats.projectiles + (overdrive ? 2 : 0);
+    const count = this.#stats.projectiles + (overdrive ? 1 : 0);
     const speed = this.#stats.projSpeed * (overdrive ? 1.14 : 1);
 
     for (let i = 0; i < count; i += 1) {
-      const assigned = targets[i % targets.length] || null;
-      const dupIndex = Math.floor(i / Math.max(1, targets.length));
+      const aimOrb = i === 0 && urgentOrb;
+      const assigned = aimOrb ? null : targets.length ? targets[i % targets.length] : null;
+      const dupIndex = targets.length ? Math.floor(i / targets.length) : i;
       const microOffset = dupIndex === 0 ? 0 : (dupIndex % 2 === 1 ? 1 : -1) * Math.ceil(dupIndex / 2) * 0.048;
-      const ang = assigned
-        ? computeLeadAngle(t.x, t.y - 12, assigned, speed) + microOffset
-        : fallbackAngle;
+      const ang = aimOrb
+        ? computeLeadAngle(t.x, t.y - 12, urgentOrb, speed)
+        : assigned
+          ? computeLeadAngle(t.x, t.y - 12, assigned, speed) + microOffset
+          : fallbackAngle + microOffset;
 
       this.#projectiles.push({
         kind: 'fireball',
@@ -1828,7 +2094,7 @@ export class Sakura2099Engine {
         radius: this.#stats.awakened ? 13 : 10.5,
         damage: this.#stats.damage,
         blastRadius: this.#stats.blastRadius,
-        clusterCount: this.#stats.clusterCount + (overdrive ? 3 : 0),
+        clusterCount: this.#stats.clusterCount + (overdrive ? 2 : 0),
         isSub: false,
         trail: [],
         life: 2.2,
@@ -1836,9 +2102,37 @@ export class Sakura2099Engine {
     }
   }
 
-  #fireArc(targets, overdrive) {
-    if (!targets.length) return;
+  #fireArc(targets, overdrive, urgentOrb = null) {
     const t = this.#turretPos();
+    if (urgentOrb) {
+      const pts = [{ x: t.x, y: t.y - 12 }, { x: urgentOrb.x, y: urgentOrb.y }];
+      const ox = urgentOrb.x;
+      const oy = urgentOrb.y;
+      const orbIdx = this.#bossOrbs.indexOf(urgentOrb);
+      if (orbIdx >= 0) {
+        this.#damageOrb(orbIdx, this.#stats.damage * 1.15, this.#palette.accent);
+      }
+      // 顺带串联摧毁邻近 180px 内其他能量弹
+      let extraZaps = 0;
+      for (let oi = this.#bossOrbs.length - 1; oi >= 0 && extraZaps < 2; oi -= 1) {
+        const other = this.#bossOrbs[oi];
+        if (distSq(other.x, other.y, ox, oy) <= 180 * 180) {
+          pts.push({ x: other.x, y: other.y });
+          this.#damageOrb(oi, this.#stats.damage * 1.05, this.#palette.accent);
+          extraZaps += 1;
+        }
+      }
+      this.#arcEffects.push({
+        points: pts,
+        life: 0.2,
+        maxLife: 0.2,
+        color: overdrive ? this.#palette.glow : this.#palette.accent,
+        width: overdrive ? 3.0 : 2.2,
+      });
+      if (!targets.length) return;
+    }
+
+    if (!targets.length) return;
     const casts = this.#stats.projectiles;
     for (let c = 0; c < casts; c += 1) {
       const startTarget = targets[c % targets.length];
@@ -1875,6 +2169,25 @@ export class Sakura2099Engine {
         cat,
         chargeGain: j === 0 ? 1.5 : 0.35,
       });
+
+      // 电弧跳跃路径与落点顺带劈毁邻近狙击弹与 Boss 能量球
+      let zappedOrbs = 0;
+      for (let oi = this.#bossOrbs.length - 1; oi >= 0 && zappedOrbs < 2; oi -= 1) {
+        const orb = this.#bossOrbs[oi];
+        const nearNode = distSq(orb.x, orb.y, current.x, current.y) <= 130 * 130;
+        const nearSeg = pointToSegDistSq(orb.x, orb.y, prevX, prevY, current.x, current.y) <= (orb.r + 22) ** 2;
+        if (nearNode || nearSeg) {
+          this.#arcEffects.push({
+            points: [{ x: current.x, y: current.y }, { x: orb.x, y: orb.y }],
+            life: 0.14,
+            maxLife: 0.14,
+            color: this.#palette.accent,
+            width: 1.8,
+          });
+          this.#damageOrb(oi, curDmg * 1.15, this.#palette.accent);
+          zappedOrbs += 1;
+        }
+      }
 
       if (
         cat === 'main' &&
@@ -1933,15 +2246,16 @@ export class Sakura2099Engine {
     }
   }
 
-  #fireBlade(targets, fallbackAngle, overdrive) {
+  #fireBlade(targets, fallbackAngle, overdrive, urgentOrb = null) {
     const t = this.#turretPos();
-    const count = this.#stats.bladeCount + (overdrive ? 2 : 0);
+    const count = this.#stats.bladeCount + (overdrive ? 1 : 0);
     const speed = this.#stats.projSpeed * (overdrive ? 1.15 : 1);
 
     for (let i = 0; i < count; i += 1) {
-      const assigned = targets[i % targets.length] || null;
-      const aimX = assigned ? assigned.x : t.x + Math.cos(fallbackAngle) * 280;
-      const aimY = assigned ? assigned.y : t.y + Math.sin(fallbackAngle) * 280;
+      const aimOrb = i === 0 && urgentOrb;
+      const assigned = aimOrb ? null : targets.length ? targets[i % targets.length] : null;
+      const aimX = aimOrb ? urgentOrb.x : assigned ? assigned.x : t.x + Math.cos(fallbackAngle) * 280;
+      const aimY = aimOrb ? urgentOrb.y : assigned ? assigned.y : t.y + Math.sin(fallbackAngle) * 280;
 
       this.#blades.push({
         x: t.x,
@@ -2232,25 +2546,21 @@ export class Sakura2099Engine {
         continue;
       }
 
-      // 顺手拦截 Boss 二阶段发射的能量球！
+      // 顺手拦截 Boss 二阶段发射的能量球与狙击艇等离子弹！
       let hitOrb = false;
       for (let oi = this.#bossOrbs.length - 1; oi >= 0; oi -= 1) {
         const orb = this.#bossOrbs[oi];
         if (pointToSegDistSq(orb.x, orb.y, prevX, prevY, p.x, p.y) <= (p.radius + orb.r + 4) ** 2) {
-          orb.hp -= p.damage;
-          this.#spawnBurst(orb.x, orb.y, this.#palette.highlight, 6, 110);
-          if (orb.hp <= 0) {
-            this.#bossOrbs.splice(oi, 1);
-            this.#score += orb.kind === 'sniper_bolt' ? 35 : 60;
-            this.#spawnRing(orb.x, orb.y, 30, this.#palette.highlight);
-          }
           if (p.kind === 'fireball') {
             this.#detonateFireball(p);
             this.#projectiles.splice(i, 1);
             hitOrb = true;
-          } else if (p.pierceLeft <= 0) {
-            this.#projectiles.splice(i, 1);
-            hitOrb = true;
+          } else {
+            this.#damageOrb(oi, p.damage, this.#palette.highlight);
+            if (p.pierceLeft <= 0) {
+              this.#projectiles.splice(i, 1);
+              hitOrb = true;
+            }
           }
           break;
         }
@@ -2318,6 +2628,13 @@ export class Sakura2099Engine {
     }
 
     const rSq = p.blastRadius * p.blastRadius;
+    // 火球爆破冲击波同步清理半径内的狙击弹与 Boss 能量球
+    for (let oi = this.#bossOrbs.length - 1; oi >= 0; oi -= 1) {
+      const orb = this.#bossOrbs[oi];
+      if (distSq(p.x, p.y, orb.x, orb.y) <= (p.blastRadius + orb.r + 6) ** 2) {
+        this.#damageOrb(oi, p.damage, this.#palette.warn);
+      }
+    }
     for (const enemy of this.#targetableEnemies()) {
       if (distSq(p.x, p.y, enemy.x, enemy.y) <= (p.blastRadius + enemy.radius) ** 2) {
         const distFactor = distSq(p.x, p.y, enemy.x, enemy.y) <= rSq * 0.38 ? 1.0 : 0.82;
@@ -2376,15 +2693,20 @@ export class Sakura2099Engine {
       const wv = this.#waves[i];
       wv.radius += wv.speed * dt;
 
-      // 冲击波可震碎 Boss 二阶段能量球与狙击艇等离子弹！
+      // 冲击波可震碎扇面范围内的 Boss 二阶段能量球与狙击艇等离子弹
       for (let oi = this.#bossOrbs.length - 1; oi >= 0; oi -= 1) {
         const orb = this.#bossOrbs[oi];
-        const d = Math.hypot(orb.x - wv.x, orb.y - wv.y);
-        if (Math.abs(d - wv.radius) <= orb.r + 18) {
-          this.#bossOrbs.splice(oi, 1);
-          this.#score += orb.kind === 'sniper_bolt' ? 35 : 60;
-          this.#spawnBurst(orb.x, orb.y, this.#palette.primary, 10, 140);
-        }
+        const odx = orb.x - wv.x;
+        const ody = orb.y - wv.y;
+        const d = Math.hypot(odx, ody);
+        if (Math.abs(d - wv.radius) > orb.r + 18) continue;
+        let odiff = Math.atan2(ody, odx) - wv.angle;
+        while (odiff > Math.PI) odiff -= TAU;
+        while (odiff < -Math.PI) odiff += TAU;
+        if (Math.abs(odiff) > wv.halfArc + 0.18) continue;
+        this.#bossOrbs.splice(oi, 1);
+        this.#score += orb.kind === 'sniper_bolt' ? 35 : 60;
+        this.#spawnBurst(orb.x, orb.y, this.#palette.primary, 10, 140);
       }
 
       if (wv.radius >= wv.maxRadius) {
@@ -2680,7 +3002,7 @@ export class Sakura2099Engine {
     const { left, right } = this.#laneBounds();
     const tPos = this.#turretPos();
 
-    // 护盾支援机光环预计算：为 128px 内友军提供 35% 减伤与缓慢回血（支援机间不互保，防止死循环）
+    // 护盾支援机光环预计算：为 128px 内友军提供 25% 减伤与 1.0%/s 温和回血（支援机间不互保，防止死循环）
     this.#shieldLinks = [];
     for (const e of this.#enemies) e.shielded = false;
     for (const sh of this.#enemies) {
@@ -2694,7 +3016,7 @@ export class Sakura2099Engine {
           ally.shielded = true;
           this.#shieldLinks.push({ x1: sh.x, y1: sh.y, x2: ally.x, y2: ally.y });
           if (doHeal && ally.hp < ally.maxHp) {
-            const healAmt = Math.max(1, Math.round(ally.maxHp * (ally.isBoss ? 0.004 : 0.0125)));
+            const healAmt = Math.max(1, Math.round(ally.maxHp * (ally.isBoss ? 0.002 : 0.005)));
             ally.hp = Math.min(ally.maxHp, ally.hp + healAmt);
           }
         }
@@ -2718,6 +3040,14 @@ export class Sakura2099Engine {
       if (e.bossInvuln > 0) {
         e.bossInvuln = Math.max(0, e.bossInvuln - dt);
       }
+      if (e.isBoss) {
+        e.secDmgTimer -= dt;
+        if (e.secDmgTimer <= 0) {
+          e.secDmgTimer = 1.0;
+          e.secDmgAccum = 0;
+          e.secEffDmg = 0;
+        }
+      }
       if (e.kbImmuneLeft > 0) {
         e.kbImmuneLeft = Math.max(0, e.kbImmuneLeft - dt);
       }
@@ -2730,7 +3060,7 @@ export class Sakura2099Engine {
       if (e.isBoss && e.bossPhase === 1 && e.hp <= e.maxHp * 0.5) {
         e.bossPhase = 2;
         e.bossInvuln = 0.55;
-        e.speed *= 1.28;
+        e.speed *= 1.22;
         this.#shake = 8;
         this.#waveBannerText = ARCADE_2099_COPY.bossPhase2Banner(this.#bossName);
         this.#waveBannerTimer = 2.4;
@@ -2745,16 +3075,17 @@ export class Sakura2099Engine {
         e.bossOrbCd -= dt;
         if (e.bossOrbCd <= 0) {
           e.bossOrbCd = 2.5;
+          const orbHp = Math.round(36 * this.#hpScaleForWave());
           for (const spread of [-0.28, 0.28]) {
             const ang = Math.PI / 2 + spread;
             this.#bossOrbs.push({
               kind: 'boss_orb',
               x: e.x,
               y: e.y + e.radius * 0.6,
-              vx: Math.cos(ang) * 112,
-              vy: Math.sin(ang) * 112,
+              vx: Math.cos(ang) * 105,
+              vy: Math.sin(ang) * 105,
               r: 10,
-              hp: Math.max(20, Math.round(this.#stats.damage * 1.3)),
+              hp: orbHp,
               dmg: 9,
               rot: 0,
             });
@@ -2791,25 +3122,25 @@ export class Sakura2099Engine {
       let moveY = e.speed * (1 - clamp(effSlow, 0, 0.7));
       let swayVx = Math.sin(this.#time * (e.isBoss ? 1.1 : 2.0) + e.swayPhase) * e.swayAmp;
 
-      // 星轨狙击艇：中场悬停（y=135..230），1.7s 激光瞄准预警后发射可拦截等离子弹
+      // 星轨狙击艇：中场悬停（y=135..230），2.1s 激光瞄准预警后发射可拦截等离子弹（按波次血量缩放）
       if (e.kind === 'sniper') {
         if (e.sniperState === 'approach') {
           if (e.y >= e.sniperStopY) {
             e.sniperState = 'charging';
-            e.sniperTimer = 1.7;
+            e.sniperTimer = 2.1;
             e.sniperWarned = false;
           }
         } else if (e.sniperState === 'charging') {
           moveY = 0;
           swayVx *= 0.35;
           e.sniperTimer -= dt;
-          if (e.sniperTimer <= 0.45 && !e.sniperWarned) {
+          if (e.sniperTimer <= 0.5 && !e.sniperWarned) {
             e.sniperWarned = true;
             this.#audio?.playWarning?.();
           }
           if (e.sniperTimer <= 0) {
             const ang = Math.atan2(tPos.y - e.y, tPos.x - e.x);
-            const boltSpd = 280;
+            const boltSpd = 245;
             this.#bossOrbs.push({
               kind: 'sniper_bolt',
               x: e.x + Math.cos(ang) * (e.radius + 4),
@@ -2817,32 +3148,32 @@ export class Sakura2099Engine {
               vx: Math.cos(ang) * boltSpd,
               vy: Math.sin(ang) * boltSpd,
               r: 7.5,
-              hp: Math.max(18, Math.round(this.#stats.damage * 0.9)),
-              dmg: 11,
+              hp: Math.round(24 * this.#hpScaleForWave()),
+              dmg: 8,
               rot: ang,
             });
             this.#spawnBurst(e.x, e.y + e.radius * 0.6, this.#palette.warn, 9, 130);
             this.#spawnRing(e.x, e.y + e.radius * 0.6, 26, this.#palette.danger);
             e.sniperState = 'cooldown';
-            e.sniperTimer = 1.9;
+            e.sniperTimer = 2.1;
           }
         } else if (e.sniperState === 'cooldown') {
           moveY = 0;
           e.sniperTimer -= dt;
           if (e.sniperTimer <= 0) {
             e.sniperState = 'charging';
-            e.sniperTimer = 1.7;
+            e.sniperTimer = 2.1;
             e.sniperWarned = false;
           }
         }
       }
 
-      // 突袭冲锋机：0.7s 亮红金预警蓄力 → 240+ px/s 全程 100% 霸体直线突防！
+      // 突袭冲锋机：0.95s 亮红金预警蓄力 → 205 px/s 霸体直线突防
       if (e.kind === 'charger') {
         if (e.dashState === 'approach') {
           if (e.y >= e.dashTriggerY) {
             e.dashState = 'telegraph';
-            e.dashTimer = 0.7;
+            e.dashTimer = 0.95;
             e.kbVx = 0;
             e.kbVy = 0;
             this.#audio?.playWarning?.();
@@ -2940,11 +3271,11 @@ export class Sakura2099Engine {
     if (!enemy || enemy.hp <= 0 || enemy.warpLeft > 0 || enemy.bossInvuln > 0) return false;
     const overdrive = this.#overdriveLeft > 0;
 
-    let dmg = rawAmount;
+    let dmg = rawAmount * this.#wavePowerFloorMult();
     if (this.#focusActive && this.#focusTargetId === enemy.id && (opts.cat === 'main' || !opts.cat)) {
       dmg *= 1.25;
     }
-    if (enemy.shielded) dmg *= 0.65;
+    if (enemy.shielded) dmg *= 0.75;
     if (enemy.shockTimer > 0) dmg *= 1 + this.#stats.shockAmp;
     if (this.#stats.hasMeltVapor && enemy.burnTimer > 0 && (enemy.slowTimer > 0 || (this.#stats.cryoSlow > 0 && enemy.y >= this.#h * 0.62))) {
       dmg *= 1.25;
@@ -2952,9 +3283,35 @@ export class Sakura2099Engine {
     if (this.#stats.executeBonus > 0 && enemy.hp / enemy.maxHp <= 0.45) dmg *= 1 + this.#stats.executeBonus;
     if (this.#stats.bossBonus > 0 && (enemy.isElite || enemy.isBoss)) dmg *= 1 + this.#stats.bossBonus;
 
-    const critRate = this.#stats.critChance + (overdrive ? 0.2 : 0);
+    const critRate = this.#stats.critChance + (overdrive ? 0.15 : 0);
     const isCrit = Boolean(opts.forceCrit) || Math.random() < critRate;
     if (isCrit) dmg *= this.#stats.critMult;
+
+    // Boss 温和单发与每秒爆发软上限（12% maxHp/s 以内全额，超出部分衰减 45%，防极限构筑 2 秒融化 Boss）
+    if (enemy.isBoss) {
+      const singleCap = enemy.maxHp * 0.08;
+      if (dmg > singleCap) {
+        dmg = singleCap + (dmg - singleCap) * 0.55;
+      }
+      const secCap = enemy.maxHp * 0.12;
+      const tier2Cap = enemy.maxHp * 0.24;
+      const hardSecCap = enemy.maxHp * 0.22;
+      const prevAccum = enemy.secDmgAccum || 0;
+      const nextAccum = prevAccum + dmg;
+      // 区间 1：[0, 12% maxHp] 全额伤害
+      const seg1 = Math.max(0, Math.min(nextAccum, secCap) - prevAccum);
+      // 区间 2：(12%, 24% maxHp] 超出部分衰减 45%（保留 55%）
+      const seg2 = Math.max(0, Math.min(nextAccum, tier2Cap) - Math.max(prevAccum, secCap));
+      // 区间 3：(>24% maxHp] 极限爆发柔衰减，每秒总有效掉血平滑封顶于 ~22% maxHp
+      const seg3 = Math.max(0, nextAccum - Math.max(prevAccum, tier2Cap));
+      const prevEff = enemy.secEffDmg || 0;
+      const rawEff = seg1 + seg2 * 0.55 + seg3 * 0.08;
+      const effRoom = Math.max(0, hardSecCap - prevEff);
+      const effective = Math.min(rawEff, effRoom + rawEff * 0.04);
+      enemy.secDmgAccum = nextAccum;
+      enemy.secEffDmg = prevEff + effective;
+      dmg = effective;
+    }
 
     const finalDmg = Math.max(1, Math.round(dmg));
     enemy.hp -= finalDmg;
@@ -3354,7 +3711,7 @@ export class Sakura2099Engine {
         ctx.stroke();
         ctx.restore();
       } else if (e.kind === 'sniper' && e.sniperState === 'charging') {
-        const prog = clamp(1 - e.sniperTimer / 1.7, 0, 1);
+        const prog = clamp(1 - e.sniperTimer / 2.1, 0, 1);
         const flash = prog > 0.72 ? 0.65 + 0.35 * Math.sin(this.#time * 38) : 1;
         ctx.save();
         ctx.strokeStyle = withAlpha(p.ch.danger, (0.22 + prog * 0.5) * flash);
@@ -3381,7 +3738,7 @@ export class Sakura2099Engine {
         ctx.stroke();
         ctx.restore();
       } else if (e.kind === 'charger' && e.dashState === 'telegraph') {
-        const prog = clamp(1 - e.dashTimer / 0.7, 0, 1);
+        const prog = clamp(1 - e.dashTimer / 0.95, 0, 1);
         const laneEndY = this.#shieldYAt(e.x);
         const pulse = 0.6 + 0.4 * Math.sin(this.#time * 30);
         ctx.save();
