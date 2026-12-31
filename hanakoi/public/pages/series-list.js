@@ -5,8 +5,8 @@
  * - 底部进度条支持直接按住滑块/轨道实时拖拽，完整覆盖单圈 0% → 100% 并无缝循环。
  */
 
-import '../components/page-head.js';
-import '../components/series-spot.js';
+import '../widgets/page-head.js';
+import '../widgets/series-spot.js';
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html, renderInto } from '../../shared/core/html.js';
 import {
@@ -17,8 +17,8 @@ import {
 } from '../../shared/core/motion.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
-import { toast } from '../../shared/components/toast.js';
-import { openSubscribeModal } from '../components/subscribe-loader.js';
+import { toast } from '../../shared/ui/toast.js';
+import { openSubscribeModal } from '../widgets/subscribe-loader.js';
 import { publicApi } from '../api/client.js';
 
 const [baseSheet, sheet] = await Promise.all([

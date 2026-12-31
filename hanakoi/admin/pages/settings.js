@@ -10,9 +10,9 @@ import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core
 import { html, renderInto } from '../../shared/core/html.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
-import { resolveSocialIcon } from '../../shared/components/icon.js';
-import { toast } from '../../shared/components/toast.js';
-import { openImageViewer } from '../../shared/components/image-viewer.js';
+import { resolveSocialIcon } from '../../shared/ui/icon.js';
+import { toast } from '../../shared/ui/toast.js';
+import { openImageViewer } from '../../shared/ui/image-viewer.js';
 import { adminApi } from '../api/client.js';
 import { adminStore } from '../state/store.js';
 import { classifyMediaList } from '../state/media-usage.js';

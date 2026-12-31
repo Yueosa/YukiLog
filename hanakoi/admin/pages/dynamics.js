@@ -17,12 +17,12 @@ import { animateStagger } from '../../shared/core/motion.js';
 import { navigateHash } from '../../shared/core/router.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
-import { confirmModal } from '../../shared/components/confirm-modal.js';
-import { openImageViewer } from '../../shared/components/image-viewer.js';
-import { toast } from '../../shared/components/toast.js';
+import { confirmModal } from '../../shared/ui/confirm-modal.js';
+import { openImageViewer } from '../../shared/ui/image-viewer.js';
+import { toast } from '../../shared/ui/toast.js';
 import { adminApi } from '../api/client.js';
-import { openDispatchModal } from '../components/dispatch-modal.js';
-import { observePageFit } from '../components/page-fit.js';
+import { openDispatchModal } from '../widgets/dispatch-modal.js';
+import { observePageFit } from '../widgets/page-fit.js';
 import { readHashParams, writeHashParams } from '../state/hash-query.js';
 import { adminStore } from '../state/store.js';
 

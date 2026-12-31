@@ -5,9 +5,9 @@
  * - 拖拽/选择文件或粘贴存档码实时校验预览，支持「合并保留较新 / 完全覆盖」导入。
  */
 
-import '../../shared/components/modal.js';
-import { confirmModal } from '../../shared/components/confirm-modal.js';
-import { toast } from '../../shared/components/toast.js';
+import '../../shared/ui/modal.js';
+import { confirmModal } from '../../shared/ui/confirm-modal.js';
+import { toast } from '../../shared/ui/toast.js';
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html, renderInto } from '../../shared/core/html.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';

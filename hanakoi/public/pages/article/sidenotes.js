@@ -6,9 +6,9 @@
  * - 绝不写入或污染地址栏 URL hash。
  */
 
-import { adoptKatexStyleSheet } from '../../../shared/components/prose.js';
+import { adoptKatexStyleSheet } from '../../../shared/widgets/prose.js';
 import { enhanceProse } from '../../../shared/lianmarkup/prose-enhance.js';
-import { openImageViewer } from '../../../shared/components/image-viewer.js';
+import { openImageViewer } from '../../../shared/ui/image-viewer.js';
 import { loadStyleSheet } from '../../../shared/core/element.js';
 import { html, rawHtml, renderInto } from '../../../shared/core/html.js';
 import { PUBLIC_COPY } from '../../../shared/copy/public.js';

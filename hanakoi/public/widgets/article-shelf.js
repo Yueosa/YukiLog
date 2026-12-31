@@ -21,7 +21,7 @@ import {
   playFlip,
 } from '../../shared/core/motion.js';
 import { navigatePath } from '../../shared/core/router.js';
-import { paletteFor } from '../../shared/components/cover.js';
+import { paletteFor } from '../../shared/ui/cover.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
 import { publicApi } from '../api/client.js';
 

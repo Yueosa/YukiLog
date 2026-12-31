@@ -7,13 +7,13 @@
  * - 100% 复用 <yukilog-input>、<yukilog-textarea>、<yukilog-button>，并拦截全部内部 input/change 冒泡防撞名。
  */
 
-import '../../shared/components/textarea.js';
-import '../../shared/components/input.js';
-import '../../shared/components/button.js';
-import '../../shared/components/icon.js';
-import '../../shared/components/comment-preview.js';
-import '../../shared/components/comment-uploader.js';
-import { toast } from '../../shared/components/toast.js';
+import '../../shared/ui/textarea.js';
+import '../../shared/ui/input.js';
+import '../../shared/ui/button.js';
+import '../../shared/ui/icon.js';
+import '../../shared/widgets/comment-preview.js';
+import '../../shared/widgets/comment-uploader.js';
+import { toast } from '../../shared/ui/toast.js';
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html } from '../../shared/core/html.js';
 import {

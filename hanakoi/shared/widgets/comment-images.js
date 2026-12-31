@@ -8,7 +8,7 @@
 import { YukilogElement, defineElement, loadStyleSheet } from '../core/element.js';
 import { html } from '../core/html.js';
 import { COMMON_COPY } from '../copy/common.js';
-import { openImageViewer } from './image-viewer.js';
+import { openImageViewer } from '../ui/image-viewer.js';
 
 const sheet = await loadStyleSheet(new URL('./comment-images.css', import.meta.url));
 

@@ -20,12 +20,12 @@ import {
 import { navigateHash } from '../../shared/core/router.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
-import { confirmModal } from '../../shared/components/confirm-modal.js';
-import { toast } from '../../shared/components/toast.js';
-import { isImageViewerOpen, openImageViewer } from '../../shared/components/image-viewer.js';
+import { confirmModal } from '../../shared/ui/confirm-modal.js';
+import { toast } from '../../shared/ui/toast.js';
+import { isImageViewerOpen, openImageViewer } from '../../shared/ui/image-viewer.js';
 import { adminApi } from '../api/client.js';
-import { openDispatchModal } from '../components/dispatch-modal.js';
-import '../components/punctuation-modal.js';
+import { openDispatchModal } from '../widgets/dispatch-modal.js';
+import '../../shared/widgets/punctuation-modal.js';
 import { adminStore } from '../state/store.js';
 import { createMediaUploadQueue, normalizePastedMediaFile } from '../state/upload-batch.js';
 import { classifyMediaList, describeMediaRefs } from '../state/media-usage.js';

@@ -1,12 +1,12 @@
 /**
  * <yukilog-filter-bar compact>：
- * 管理端统一的毛玻璃筛选工具栏胶囊。
+ * 跨端（公开站与管理端共用）统一的毛玻璃筛选工具栏胶囊。
  * - 插槽：slot="start"（搜索框）、默认插槽（分段/下拉筛选）、slot="end"（右对齐主操作与重置按钮）；
  * - 空插槽自动隐藏，避免产生多余间距。
  */
 
-import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
-import { html } from '../../shared/core/html.js';
+import { YukilogElement, defineElement, loadStyleSheet } from '../core/element.js';
+import { html } from '../core/html.js';
 
 const sheet = await loadStyleSheet(new URL('./filter-bar.css', import.meta.url));
 

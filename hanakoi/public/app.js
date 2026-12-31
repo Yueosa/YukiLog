@@ -4,10 +4,10 @@
  * - 顶部三胶囊全站常驻：左(头像+名字单击→首页、长按→管理台 + 书简版小胶囊 + 订阅铃铛) · 中(主导航) · 右(重构 · 叙事 · 幻想)，移除底部页脚。
  */
 
-import '../shared/components/public.js';
-import './components/prelude.js';
-import './components/transition-stage.js';
-import { openSubscribeModal } from './components/subscribe-loader.js';
+import '../shared/ui/public.js';
+import './widgets/prelude.js';
+import './widgets/transition-stage.js';
+import { openSubscribeModal } from './widgets/subscribe-loader.js';
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../shared/core/element.js';
 import { html, renderInto } from '../shared/core/html.js';

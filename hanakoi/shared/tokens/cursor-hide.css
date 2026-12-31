@@ -45,7 +45,8 @@ yukilog-series-spot,
 yukilog-back-pill,
 yukilog-segmented,
 yukilog-select,
-yukilog-action-menu {
+yukilog-action-menu,
+yukilog-stat-card[interactive] {
   cursor: url('/static/shared/assets/cursors/blade-pointer.svg') 2 2, pointer;
 }
 

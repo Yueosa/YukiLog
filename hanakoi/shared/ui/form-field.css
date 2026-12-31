@@ -1,0 +1,99 @@
+/* <yukilog-form-field> 表单字段外壳原子样式（100% 消费 shared/tokens/base.css 变量） */
+
+:host {
+  display: block;
+  min-width: 0;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yk-space-1-5);
+  min-width: 0;
+}
+
+:host([inline]) .field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'head control'
+    'feedback control';
+  align-items: center;
+  column-gap: var(--yk-space-4);
+  row-gap: var(--yk-space-0-5);
+}
+
+.head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--yk-space-2);
+  min-width: 0;
+}
+
+:host([inline]) .head {
+  grid-area: head;
+}
+
+.label {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--yk-space-1);
+  min-width: 0;
+  font-size: var(--yk-text-sm);
+  font-weight: 600;
+  line-height: var(--yk-leading-tight);
+  color: var(--yk-color-ink);
+  cursor: pointer;
+}
+
+.req {
+  color: var(--yk-color-danger);
+  font-weight: 700;
+}
+
+.label-extra {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--yk-space-1-5);
+  flex: none;
+  font-size: var(--yk-text-xs);
+  color: var(--yk-color-ink-faint);
+}
+
+.control {
+  min-width: 0;
+}
+
+:host([inline]) .control {
+  grid-area: control;
+  justify-self: end;
+}
+
+.feedback {
+  min-width: 0;
+}
+
+:host([inline]) .feedback {
+  grid-area: feedback;
+}
+
+.hint,
+.error {
+  margin: 0;
+  font-size: var(--yk-text-xs);
+  line-height: var(--yk-leading-normal);
+}
+
+.hint {
+  color: var(--yk-color-ink-muted);
+}
+
+.error {
+  color: var(--yk-color-danger);
+  font-weight: 500;
+}
+
+.is-empty {
+  display: none;
+}

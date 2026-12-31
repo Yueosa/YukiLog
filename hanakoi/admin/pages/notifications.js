@@ -12,11 +12,11 @@ import { html, renderInto } from '../../shared/core/html.js';
 import { formatDate } from '../../shared/core/format.js';
 import { animateStagger } from '../../shared/core/motion.js';
 import { navigateHash } from '../../shared/core/router.js';
-import { confirmModal } from '../../shared/components/confirm-modal.js';
+import { confirmModal } from '../../shared/ui/confirm-modal.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
 import { adminApi } from '../api/client.js';
-import { observePageFit } from '../components/page-fit.js';
+import { observePageFit } from '../widgets/page-fit.js';
 import { readHashParams, writeHashParams } from '../state/hash-query.js';
 import { adminStore } from '../state/store.js';
 

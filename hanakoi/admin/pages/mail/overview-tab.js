@@ -9,7 +9,7 @@ import { html, renderInto } from '../../../shared/core/html.js';
 import { formatDate } from '../../../shared/core/format.js';
 import { navigateHash } from '../../../shared/core/router.js';
 import { ADMIN_COPY } from '../../../shared/copy/admin.js';
-import { toast } from '../../../shared/components/toast.js';
+import { toast } from '../../../shared/ui/toast.js';
 import { adminApi } from '../../api/client.js';
 import { adminStore } from '../../state/store.js';
 

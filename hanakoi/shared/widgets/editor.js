@@ -9,7 +9,7 @@
 import { YukilogElement, defineElement, loadStyleSheet } from '../core/element.js';
 import { formatPunctuationToken } from '../core/punctuation.js';
 import { ADMIN_COPY } from '../copy/admin.js';
-import { toast } from './toast.js';
+import { toast } from '../ui/toast.js';
 
 let editorModulePromise = null;
 

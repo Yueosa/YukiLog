@@ -4,8 +4,8 @@
  * - 有章目录模式采用顶部快捷章节胶囊 + 横向章卷舞台（章节封面缩略图统一使用 <yukilog-cover> 兜底）。
  */
 
-import '../components/page-head.js';
-import '../components/article-shelf.js';
+import '../widgets/page-head.js';
+import '../widgets/article-shelf.js';
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html } from '../../shared/core/html.js';
 import {
@@ -21,8 +21,8 @@ import { formatMonthDay } from '../../shared/core/format.js';
 import { navigatePath } from '../../shared/core/router.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
-import { toast } from '../../shared/components/toast.js';
-import { openSubscribeModal } from '../components/subscribe-loader.js';
+import { toast } from '../../shared/ui/toast.js';
+import { openSubscribeModal } from '../widgets/subscribe-loader.js';
 import { publicApi } from '../api/client.js';
 
 const [baseSheet, sheet] = await Promise.all([

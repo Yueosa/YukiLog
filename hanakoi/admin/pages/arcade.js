@@ -8,12 +8,12 @@
  * - 全链路接入 `arcade` SSE 实时作用域：访客提交新成绩时静默刷新统计与榜单，绝不打断编辑中的说明草稿。
  */
 
-import '../components/punctuation-modal.js';
+import '../../shared/widgets/punctuation-modal.js';
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html, renderInto } from '../../shared/core/html.js';
 import { formatDate } from '../../shared/core/format.js';
-import { confirmModal } from '../../shared/components/confirm-modal.js';
-import { toast } from '../../shared/components/toast.js';
+import { confirmModal } from '../../shared/ui/confirm-modal.js';
+import { toast } from '../../shared/ui/toast.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
 import { adminApi } from '../api/client.js';
 import { readHashParams, writeHashParams } from '../state/hash-query.js';

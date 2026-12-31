@@ -12,13 +12,13 @@ import { html, renderInto } from '../core/html.js';
 import { COMMON_COPY } from '../copy/common.js';
 import { ADMIN_COPY } from '../copy/admin.js';
 import { formatBytes } from '../core/format.js';
-import { openImageViewer } from './image-viewer.js';
-import { toast } from './toast.js';
-import './modal.js';
-import './button.js';
-import './input.js';
-import './empty.js';
-import './icon.js';
+import { openImageViewer } from '../ui/image-viewer.js';
+import { toast } from '../ui/toast.js';
+import '../ui/modal.js';
+import '../ui/button.js';
+import '../ui/input.js';
+import '../ui/empty.js';
+import '../ui/icon.js';
 
 const CATEGORY_ORDER = Object.freeze([
   'all',

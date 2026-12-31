@@ -6,9 +6,9 @@
  * - 完整保留 public/app.js 依赖的全部共享封面 FLIP 变形与同系列连读翻篇公开接口。
  */
 
-import '../../shared/components/prose.js';
-import '../components/comment-composer.js';
-import '../components/comment-thread.js';
+import '../../shared/widgets/prose.js';
+import '../widgets/comment-composer.js';
+import '../widgets/comment-thread.js';
 import { setCodeDisplay } from '../../shared/lianmarkup/prose-enhance.js';
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html } from '../../shared/core/html.js';
@@ -20,11 +20,11 @@ import {
 import { readingPrefs } from '../../shared/core/reading-prefs.js';
 import { cssUrl, formatDotDate } from '../../shared/core/format.js';
 import { navigatePath, parseQuery } from '../../shared/core/router.js';
-import { paletteFor } from '../../shared/components/cover.js';
-import { openImageViewer } from '../../shared/components/image-viewer.js';
+import { paletteFor } from '../../shared/ui/cover.js';
+import { openImageViewer } from '../../shared/ui/image-viewer.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
-import { toast } from '../../shared/components/toast.js';
+import { toast } from '../../shared/ui/toast.js';
 import { publicApi } from '../api/client.js';
 import {
   ArticleTocController, buildTocItems, renderDesktopToc, renderMobileInlineToc, renderTocDrawer, tocSheet,

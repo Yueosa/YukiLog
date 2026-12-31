@@ -8,7 +8,7 @@ import { YukilogElement, defineElement, loadStyleSheet } from '../core/element.j
 import { html } from '../core/html.js';
 import { getBackLabel } from '../core/nav-state.js';
 import { navigateBackOr } from '../core/router.js';
-import { PUBLIC_COPY } from '../copy/public.js';
+import { COMMON_COPY } from '../copy/common.js';
 
 const sheet = await loadStyleSheet(new URL('./back-pill.css', import.meta.url));
 
@@ -22,7 +22,7 @@ export class YukilogBackPill extends YukilogElement {
   }
 
   template() {
-    const fallbackLabel = this.getAttribute('fallback-label') || PUBLIC_COPY.articles.backToList;
+    const fallbackLabel = this.getAttribute('fallback-label') || COMMON_COPY.nav.backPrev;
     const label = getBackLabel(fallbackLabel);
     return html`
       <button type="button" class="back-btn" id="btn">

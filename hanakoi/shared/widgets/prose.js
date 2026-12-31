@@ -3,7 +3,7 @@
 import { YukilogElement, defineElement, loadStyleSheet } from '../core/element.js';
 import { COMMON_COPY } from '../copy/common.js';
 import { enhanceProse } from '../lianmarkup/prose-enhance.js';
-import { openImageViewer } from './image-viewer.js';
+import { openImageViewer } from '../ui/image-viewer.js';
 
 const [hostSheet, proseSheet] = await Promise.all([
   loadStyleSheet(new URL('./prose.css', import.meta.url)),

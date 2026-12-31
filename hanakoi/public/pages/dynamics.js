@@ -5,10 +5,10 @@
  * - 右栏与移动端抽屉复用共享 <yukilog-comment-thread variant="compact"> + <yukilog-comment-composer variant="compact">。
  */
 
-import '../../shared/components/prose.js';
-import '../components/page-head.js';
-import '../components/comment-composer.js';
-import '../components/comment-thread.js';
+import '../../shared/widgets/prose.js';
+import '../widgets/page-head.js';
+import '../widgets/comment-composer.js';
+import '../widgets/comment-thread.js';
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html, renderInto } from '../../shared/core/html.js';
 import { scrollAndHighlightInRoot } from '../../shared/core/highlight.js';
@@ -29,9 +29,9 @@ import {
 import { parseQuery } from '../../shared/core/router.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
-import { openImageViewer } from '../../shared/components/image-viewer.js';
-import { toast } from '../../shared/components/toast.js';
-import { openSubscribeModal } from '../components/subscribe-loader.js';
+import { openImageViewer } from '../../shared/ui/image-viewer.js';
+import { toast } from '../../shared/ui/toast.js';
+import { openSubscribeModal } from '../widgets/subscribe-loader.js';
 import { publicApi } from '../api/client.js';
 
 const sheet = await loadStyleSheet(new URL('./dynamics.css', import.meta.url));

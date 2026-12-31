@@ -9,7 +9,7 @@
 import { YukilogElement, defineElement, loadStyleSheet } from '../../../../shared/core/element.js';
 import { html, renderInto } from '../../../../shared/core/html.js';
 import { ARCADE_2099_COPY } from '../../copy/arcade-2099.js';
-import { toast } from '../../../../shared/components/toast.js';
+import { toast } from '../../../../shared/ui/toast.js';
 import {
   clearGameSaveSlot,
   getGameMuted,

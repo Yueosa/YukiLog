@@ -11,8 +11,8 @@ import { html, renderInto } from '../../shared/core/html.js';
 import { navigateHash } from '../../shared/core/router.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
-import { confirmModal } from '../../shared/components/confirm-modal.js';
-import { toast } from '../../shared/components/toast.js';
+import { confirmModal } from '../../shared/ui/confirm-modal.js';
+import { toast } from '../../shared/ui/toast.js';
 import { adminApi } from '../api/client.js';
 import { adminStore } from '../state/store.js';
 

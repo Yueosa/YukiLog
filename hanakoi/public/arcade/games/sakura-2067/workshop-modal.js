@@ -5,9 +5,9 @@
  * - 支持 YKTM1Z 短程序码与 .json 文件跨人分享。
  */
 
-import '../../../../shared/components/modal.js';
-import '../../../../shared/components/segmented.js';
-import { toast } from '../../../../shared/components/toast.js';
+import '../../../../shared/ui/modal.js';
+import '../../../../shared/ui/segmented.js';
+import { toast } from '../../../../shared/ui/toast.js';
 import { YukilogElement, defineElement, loadStyleSheet } from '../../../../shared/core/element.js';
 import { html, renderInto } from '../../../../shared/core/html.js';
 import { ARCADE_2067_COPY } from '../../copy/arcade-2067.js';

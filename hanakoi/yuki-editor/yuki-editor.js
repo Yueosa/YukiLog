@@ -9,14 +9,14 @@
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../shared/core/element.js';
 import { html, renderInto } from '../shared/core/html.js';
-import { isImageViewerOpen } from '../shared/components/image-viewer.js';
-import { toast } from '../shared/components/toast.js';
-import '../shared/components/icon.js';
-import '../shared/components/button.js';
-import '../shared/components/segmented.js';
-import '../shared/components/prose.js';
-import '../shared/components/editor.js';
-import '../shared/components/punctuation-modal.js';
+import { isImageViewerOpen } from '../shared/ui/image-viewer.js';
+import { toast } from '../shared/ui/toast.js';
+import '../shared/ui/icon.js';
+import '../shared/ui/button.js';
+import '../shared/ui/segmented.js';
+import '../shared/widgets/prose.js';
+import '../shared/widgets/editor.js';
+import '../shared/widgets/punctuation-modal.js';
 import { YUKI_EDITOR_COPY } from './copy.js';
 import {
   centeredPreviewTarget,

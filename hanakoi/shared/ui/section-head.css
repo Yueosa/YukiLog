@@ -1,0 +1,116 @@
+/* <yukilog-section-head> 分区标题头原子样式（100% 消费 shared/tokens/base.css 变量） */
+
+:host {
+  display: block;
+  min-width: 0;
+}
+
+.section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--yk-space-3);
+  min-width: 0;
+}
+
+:host([compact]) .section-head {
+  gap: var(--yk-space-2);
+}
+
+.main {
+  display: flex;
+  align-items: center;
+  gap: var(--yk-space-3);
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+:host([compact]) .main {
+  gap: var(--yk-space-2);
+}
+
+.emblem {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--yk-radius-md);
+  background: var(--yk-color-primary-soft);
+  color: var(--yk-color-primary-strong);
+  flex: none;
+}
+
+:host([compact]) .emblem {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--yk-radius-sm);
+}
+
+.copy {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yk-space-0-5);
+  min-width: 0;
+}
+
+.kicker {
+  margin: 0;
+  font-family: var(--yk-font-mono);
+  font-size: var(--yk-text-2xs);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  line-height: var(--yk-leading-tight);
+  color: var(--yk-color-primary-strong);
+}
+
+.title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--yk-space-2);
+  min-width: 0;
+}
+
+.title {
+  margin: 0;
+  font-family: var(--yk-font-serif);
+  font-size: var(--yk-text-lg);
+  font-weight: 700;
+  line-height: var(--yk-leading-tight);
+  color: var(--yk-color-ink);
+  min-width: 0;
+}
+
+:host([compact]) .title {
+  font-size: var(--yk-text-md);
+}
+
+.meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--yk-space-1-5);
+  min-width: 0;
+}
+
+.subtitle {
+  margin: 0;
+  font-size: var(--yk-text-xs);
+  line-height: var(--yk-leading-normal);
+  color: var(--yk-color-ink-muted);
+}
+
+.actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--yk-space-2);
+  flex: none;
+  margin-left: auto;
+}
+
+.is-empty {
+  display: none;
+}

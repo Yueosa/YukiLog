@@ -7,7 +7,7 @@
  * - 统一全站榜单抽屉：<yukilog-drawer placement="right"> 位于全屏舞台之上，通过 `gameSpec.formatMetrics(entry)` 适配任意游戏。
  */
 
-import '../components/page-head.js';
+import '../widgets/page-head.js';
 import './save-modal.js';
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html, renderInto } from '../../shared/core/html.js';
@@ -22,8 +22,8 @@ import {
 import { parseQuery } from '../../shared/core/router.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
-import { toast } from '../../shared/components/toast.js';
-import { confirmModal } from '../../shared/components/confirm-modal.js';
+import { toast } from '../../shared/ui/toast.js';
+import { confirmModal } from '../../shared/ui/confirm-modal.js';
 import { publicApi } from '../api/client.js';
 import { formatArcadeNumber } from './catalog.js';
 import { ARCADE_GAMES, findArcadeGame } from './registry.js';
@@ -255,7 +255,7 @@ export class YukilogArcadeHub extends YukilogElement {
 
     // 按需注册 <yukilog-prose>（公开站公共入口未预加载，确保直达 /arcade 也能正常渲染 LianMarkup）
     if (!customElements.get('yukilog-prose')) {
-      await import('../../shared/components/prose.js');
+      await import('../../shared/widgets/prose.js');
     }
     if (!this.isConnected || this.#guideGame?.id !== game.id) return;
     if (host) {

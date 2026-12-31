@@ -16,7 +16,7 @@ import {
   setHeroBackdrop,
 } from '../../shared/core/motion.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
-import { resolveSocialIcon } from '../../shared/components/icon.js';
+import { resolveSocialIcon } from '../../shared/ui/icon.js';
 import { cssUrl } from '../../shared/core/format.js';
 
 const HERO_ACCENT_VARS = Object.freeze([

@@ -5,8 +5,8 @@
  * - 支持 3×2 画报竖卡与 2×3 紧凑横卡一键 FLIP 变形切换与方向性翻页错落滑入。
  */
 
-import '../components/page-head.js';
-import '../components/article-shelf.js';
+import '../widgets/page-head.js';
+import '../widgets/article-shelf.js';
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html, renderInto } from '../../shared/core/html.js';
 import {
@@ -21,8 +21,8 @@ import {
 import { navigatePath, parseQuery } from '../../shared/core/router.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
-import { toast } from '../../shared/components/toast.js';
-import { openSubscribeModal } from '../components/subscribe-loader.js';
+import { toast } from '../../shared/ui/toast.js';
+import { openSubscribeModal } from '../widgets/subscribe-loader.js';
 import { publicApi } from '../api/client.js';
 
 const PAGE_SIZE = 6;

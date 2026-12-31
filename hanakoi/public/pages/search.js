@@ -5,7 +5,7 @@
  * - 持久化外壳 DOM，输入/切换/筛选零丢焦零重绘闪烁；命中卡片携带 ?hl=...#heading-id 直达命中句。
  */
 
-import '../components/page-head.js';
+import '../widgets/page-head.js';
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html, renderInto } from '../../shared/core/html.js';
 import { highlightTermsHtml } from '../../shared/core/highlight.js';
@@ -15,7 +15,7 @@ import { dynamicSharePath } from '../../shared/core/yukilog-share.js';
 import { navigatePath, parseQuery } from '../../shared/core/router.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
-import { toast } from '../../shared/components/toast.js';
+import { toast } from '../../shared/ui/toast.js';
 import { publicApi } from '../api/client.js';
 
 const sheet = await loadStyleSheet(new URL('./search.css', import.meta.url));

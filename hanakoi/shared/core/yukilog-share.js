@@ -14,7 +14,7 @@ const BASE_TOKENS_CSS_URL = new URL('../tokens/base.css', import.meta.url).href;
 const ARTICLE_TOKENS_CSS_URL = new URL('../tokens/article.css', import.meta.url).href;
 const FONTS_CSS_URL = new URL('../tokens/fonts.css', import.meta.url).href;
 const PROSE_CSS_URL = new URL('../lianmarkup/prose.css', import.meta.url).href;
-const POSTER_CSS_URL = new URL('../components/share-poster.css', import.meta.url).href;
+const POSTER_CSS_URL = new URL('../widgets/share-poster.css', import.meta.url).href;
 const KATEX_CSS_URL = '/static/vendor/katex/katex.min.css';
 const PUBLIC_AVATAR_URL = '/api/public/avatar';
 

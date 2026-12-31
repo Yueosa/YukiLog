@@ -7,11 +7,11 @@
  * - 接入游戏厅统一存档契约（`exportSave` / `importSave` / 双模式独立自动续玩），不拦截 Escape 键。
  */
 
-import '../../../shared/components/segmented.js';
+import '../../../shared/ui/segmented.js';
 import { YukilogElement, defineElement, loadStyleSheet } from '../../../shared/core/element.js';
 import { html } from '../../../shared/core/html.js';
 import { ARCADE_2048_COPY } from '../copy/arcade-2048.js';
-import { toast } from '../../../shared/components/toast.js';
+import { toast } from '../../../shared/ui/toast.js';
 import { formatArcadeNumber } from '../catalog.js';
 import {
   clearGameSaveSlot,

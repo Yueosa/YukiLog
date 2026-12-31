@@ -1,0 +1,268 @@
+/* <yukilog-stat-card> 指标统计晶卡原子样式（100% 消费 shared/tokens/base.css 变量） */
+
+:host {
+  display: block;
+  min-width: 0;
+}
+
+.stat-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--yk-space-2);
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  padding: var(--yk-space-4) var(--yk-space-5) var(--yk-space-3-5);
+  border: 1px solid var(--yk-color-border);
+  border-radius: var(--yk-radius-card);
+  background: var(--yk-color-surface-glass);
+  backdrop-filter: blur(12px);
+  box-shadow: var(--yk-shadow-xs);
+  color: var(--yk-color-ink);
+  text-align: left;
+  overflow: hidden;
+  transition:
+    border-color var(--yk-dur-normal) var(--yk-ease-out),
+    background var(--yk-dur-normal) var(--yk-ease-out),
+    box-shadow var(--yk-dur-normal) var(--yk-ease-out),
+    transform var(--yk-dur-normal) var(--yk-ease-out);
+}
+
+.stat-card::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: var(--yk-space-4);
+  right: var(--yk-space-4);
+  height: var(--yk-space-0-5);
+  border-radius: 0 0 var(--yk-radius-2xs) var(--yk-radius-2xs);
+  background: linear-gradient(90deg, var(--yk-color-primary), var(--yk-color-secondary));
+  opacity: 0;
+  transition: opacity var(--yk-dur-normal) var(--yk-ease-out);
+}
+
+.stat-card.is-interactive {
+  cursor: pointer;
+  user-select: none;
+}
+
+.stat-card.is-interactive:hover {
+  transform: translateY(-2px);
+  border-color: var(--yk-color-border-strong);
+  box-shadow: var(--yk-shadow-sm);
+}
+
+.stat-card.is-interactive:hover::after,
+.stat-card.is-active::after {
+  opacity: 1;
+}
+
+.stat-card.is-interactive:active {
+  transform: translateY(0);
+}
+
+.stat-card.is-interactive:focus-visible {
+  outline: none;
+  border-color: var(--yk-color-primary-strong);
+  box-shadow: var(--yk-shadow-ring-primary), var(--yk-shadow-sm);
+}
+
+.stat-card.is-active {
+  border-color: var(--yk-color-primary-strong);
+  background: var(--yk-color-surface);
+  box-shadow: var(--yk-shadow-ring-primary-sm), var(--yk-shadow-sm);
+}
+
+/* ===== Tone 语义色板 ===== */
+.stat-card.tone-primary::after {
+  background: linear-gradient(90deg, var(--yk-color-primary), var(--yk-color-primary-strong));
+}
+.stat-card.tone-primary.is-interactive:hover {
+  border-color: color-mix(in srgb, var(--yk-color-primary) 58%, var(--yk-color-border));
+}
+.stat-card.tone-primary.is-active {
+  border-color: var(--yk-color-primary-strong);
+  box-shadow: var(--yk-shadow-ring-primary-sm), var(--yk-shadow-sm);
+}
+
+.stat-card.tone-secondary::after {
+  background: linear-gradient(90deg, var(--yk-color-secondary), var(--yk-color-secondary-strong));
+}
+.stat-card.tone-secondary.is-interactive:hover {
+  border-color: color-mix(in srgb, var(--yk-color-secondary) 58%, var(--yk-color-border));
+}
+.stat-card.tone-secondary.is-active {
+  border-color: var(--yk-color-secondary-strong);
+  box-shadow: var(--yk-shadow-ring-secondary), var(--yk-shadow-sm);
+}
+
+.stat-card.tone-success::after {
+  background: var(--yk-color-success);
+}
+.stat-card.tone-success.is-interactive:hover {
+  border-color: color-mix(in srgb, var(--yk-color-success) 52%, var(--yk-color-border));
+}
+.stat-card.tone-success.is-active {
+  border-color: var(--yk-color-success);
+  box-shadow: var(--yk-shadow-ring-success), var(--yk-shadow-sm);
+}
+
+.stat-card.tone-warn::after {
+  background: var(--yk-color-warn);
+}
+.stat-card.tone-warn.is-interactive:hover {
+  border-color: color-mix(in srgb, var(--yk-color-warn) 52%, var(--yk-color-border));
+}
+.stat-card.tone-warn.is-active {
+  border-color: var(--yk-color-warn);
+  box-shadow: var(--yk-shadow-ring-warn), var(--yk-shadow-sm);
+}
+
+.stat-card.tone-danger::after {
+  background: var(--yk-color-danger);
+}
+.stat-card.tone-danger.is-interactive:hover {
+  border-color: color-mix(in srgb, var(--yk-color-danger) 52%, var(--yk-color-border));
+}
+.stat-card.tone-danger.is-active {
+  border-color: var(--yk-color-danger);
+  box-shadow: var(--yk-shadow-danger);
+}
+
+.stat-card.tone-muted {
+  background: var(--yk-color-surface-subtle);
+}
+.stat-card.tone-muted::after {
+  background: var(--yk-color-border-strong);
+}
+
+/* ===== 顶部标题与图标/附加槽 ===== */
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--yk-space-2);
+  min-width: 0;
+}
+
+.head-main {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--yk-space-2);
+  min-width: 0;
+}
+
+.icon-chip {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--yk-radius-sm);
+  background: var(--yk-color-surface-subtle);
+  color: var(--yk-color-ink-muted);
+  flex: none;
+}
+
+.tone-primary .icon-chip {
+  background: var(--yk-color-primary-soft);
+  color: var(--yk-color-primary-strong);
+}
+.tone-secondary .icon-chip {
+  background: var(--yk-color-secondary-soft);
+  color: var(--yk-color-secondary-strong);
+}
+.tone-success .icon-chip {
+  background: var(--yk-color-success-soft);
+  color: var(--yk-color-success);
+}
+.tone-warn .icon-chip {
+  background: var(--yk-color-warn-soft);
+  color: var(--yk-color-warn);
+}
+.tone-danger .icon-chip {
+  background: var(--yk-color-danger-soft);
+  color: var(--yk-color-danger);
+}
+.tone-muted .icon-chip {
+  background: var(--yk-color-surface-muted);
+  color: var(--yk-color-ink-faint);
+}
+
+.label {
+  font-size: var(--yk-text-xs);
+  font-weight: 600;
+  color: var(--yk-color-ink-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.extra {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--yk-space-1-5);
+  flex: none;
+}
+
+/* ===== 核心数值与自定义主体槽 ===== */
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yk-space-1-5);
+  min-width: 0;
+}
+
+.value {
+  font-family: var(--yk-font-mono);
+  font-size: var(--yk-text-2xl);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: var(--yk-leading-tight);
+  letter-spacing: -0.02em;
+  color: var(--yk-color-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tone-danger .value {
+  color: var(--yk-color-danger);
+}
+.tone-warn .value {
+  color: var(--yk-color-warn);
+}
+.tone-success .value {
+  color: var(--yk-color-success);
+}
+.tone-muted .value {
+  color: var(--yk-color-ink-muted);
+}
+
+.custom {
+  min-width: 0;
+}
+
+.sub {
+  margin: 0;
+  font-size: var(--yk-text-xs);
+  color: var(--yk-color-ink-faint);
+  line-height: var(--yk-leading-normal);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.foot {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yk-space-1-5);
+  margin-top: auto;
+  padding-top: var(--yk-space-2);
+  border-top: 1px dashed var(--yk-color-border);
+  min-width: 0;
+}
+
+.is-empty {
+  display: none;
+}

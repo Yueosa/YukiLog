@@ -6,9 +6,9 @@
  * - 统一管理「前往评论区 / 回到正文位置」双向平滑跳转（配合编程滚动锁，绝不污染地址栏 URL hash）。
  */
 
-import '../../../shared/components/toggle.js';
-import { paletteFor } from '../../../shared/components/cover.js';
-import { toast } from '../../../shared/components/toast.js';
+import '../../../shared/ui/toggle.js';
+import { paletteFor } from '../../../shared/ui/cover.js';
+import { toast } from '../../../shared/ui/toast.js';
 import { loadStyleSheet } from '../../../shared/core/element.js';
 import { html, renderInto } from '../../../shared/core/html.js';
 import { armBookFlip } from '../../../shared/core/motion.js';

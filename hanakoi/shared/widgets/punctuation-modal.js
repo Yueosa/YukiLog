@@ -16,15 +16,15 @@ import {
 } from '../core/punctuation.js';
 import { ADMIN_COPY } from '../copy/admin.js';
 import { COMMON_COPY } from '../copy/common.js';
-import { toast } from './toast.js';
-import './modal.js';
-import './segmented.js';
-import './toggle.js';
-import './chip.js';
-import './checkbox.js';
-import './button.js';
-import './empty.js';
-import './icon.js';
+import { toast } from '../ui/toast.js';
+import '../ui/modal.js';
+import '../ui/segmented.js';
+import '../ui/toggle.js';
+import '../ui/chip.js';
+import '../ui/checkbox.js';
+import '../ui/button.js';
+import '../ui/empty.js';
+import '../ui/icon.js';
 
 const sheet = await loadStyleSheet(new URL('./punctuation-modal.css', import.meta.url));
 

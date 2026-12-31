@@ -17,9 +17,9 @@ import {
   isSupportedCommentImage,
 } from '../core/comment-media.js';
 import { COMMON_COPY } from '../copy/common.js';
-import './button.js';
-import './icon.js';
-import { toast } from './toast.js';
+import '../ui/button.js';
+import '../ui/icon.js';
+import { toast } from '../ui/toast.js';
 
 const sheet = await loadStyleSheet(new URL('./comment-uploader.css', import.meta.url));
 

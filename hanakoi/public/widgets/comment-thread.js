@@ -7,12 +7,12 @@
  * - 点击「回复」派发 reply 事件并可直接联动绑定的 <yukilog-comment-composer>。
  */
 
-import '../../shared/components/avatar.js';
-import '../../shared/components/badge.js';
-import '../../shared/components/button.js';
-import '../../shared/components/comment-images.js';
-import '../../shared/components/empty.js';
-import '../../shared/components/icon.js';
+import '../../shared/ui/avatar.js';
+import '../../shared/ui/badge.js';
+import '../../shared/ui/button.js';
+import '../../shared/widgets/comment-images.js';
+import '../../shared/ui/empty.js';
+import '../../shared/ui/icon.js';
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { escapeHtml, html, rawHtml } from '../../shared/core/html.js';
 import { buildCommentAvatarChain, hostOfUrl } from '../../shared/core/avatar.js';

@@ -12,7 +12,7 @@ import { formatDate } from '../../shared/core/format.js';
 import { navigateHash } from '../../shared/core/router.js';
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
-import { toast } from '../../shared/components/toast.js';
+import { toast } from '../../shared/ui/toast.js';
 import { adminApi } from '../api/client.js';
 import { adminStore } from '../state/store.js';
 import {

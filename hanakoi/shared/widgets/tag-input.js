@@ -7,7 +7,7 @@
 import { YukilogElement, defineElement, loadStyleSheet } from '../core/element.js';
 import { html, renderInto } from '../core/html.js';
 import { COMMON_COPY } from '../copy/common.js';
-import './icon.js';
+import '../ui/icon.js';
 
 const sheet = await loadStyleSheet(new URL('./tag-input.css', import.meta.url));
 

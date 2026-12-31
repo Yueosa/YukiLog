@@ -7,8 +7,8 @@
 import { YukilogElement, defineElement, loadStyleSheet } from '../core/element.js';
 import { html } from '../core/html.js';
 import { COMMON_COPY } from '../copy/common.js';
-import './modal.js';
-import './button.js';
+import '../ui/modal.js';
+import '../ui/button.js';
 import { cssUrl } from '../core/format.js';
 
 const sheet = await loadStyleSheet(new URL('./focal-picker.css', import.meta.url));

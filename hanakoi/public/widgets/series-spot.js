@@ -9,7 +9,7 @@ import { html } from '../../shared/core/html.js';
 import { formatMonthDay } from '../../shared/core/format.js';
 import { navigatePath } from '../../shared/core/router.js';
 import { PUBLIC_COPY } from '../../shared/copy/public.js';
-import { paletteFor } from '../../shared/components/cover.js';
+import { paletteFor } from '../../shared/ui/cover.js';
 import { publicApi } from '../api/client.js';
 
 const sheet = await loadStyleSheet(new URL('./series-spot.css', import.meta.url));

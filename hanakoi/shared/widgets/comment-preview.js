@@ -10,9 +10,9 @@ import { html } from '../core/html.js';
 import { hostOfUrl } from '../core/avatar.js';
 import { resolveCommentAvatarCandidates } from '../core/comment-avatar.js';
 import { PUBLIC_COPY } from '../copy/public.js';
-import './avatar.js';
-import './badge.js';
-import './icon.js';
+import '../ui/avatar.js';
+import '../ui/badge.js';
+import '../ui/icon.js';
 
 const AVATAR_DEBOUNCE_MS = 240;
 const sheet = await loadStyleSheet(new URL('./comment-preview.css', import.meta.url));
