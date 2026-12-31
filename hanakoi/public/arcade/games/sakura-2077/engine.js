@@ -152,6 +152,7 @@ export class Sakura2077Engine {
     facing: 1,
     moveAngle: 0,
     moving: false,
+    runAnimPhase: 0,
     hp: 100,
     maxHp: 100,
     invulnTimer: 0,
@@ -174,9 +175,11 @@ export class Sakura2077Engine {
     target: null,
     bouncesLeft: 0,
     hitIds: new Set(),
-    speed: 620,
-    dmg: 38,
-    blastR: 68,
+    splashHitIds: new Set(),
+    pendingCd: 2.35,
+    speed: 560,
+    dmg: 26,
+    blastR: 50,
   };
 
   overclockCats = [];
@@ -674,6 +677,7 @@ export class Sakura2077Engine {
     this.player.facing = 1;
     this.player.moveAngle = 0;
     this.player.moving = false;
+    this.player.runAnimPhase = 0;
     this.player.maxHp = 100;
     this.player.hp = 100;
     this.player.invulnTimer = 1.0;
@@ -693,6 +697,8 @@ export class Sakura2077Engine {
     this.cat.target = null;
     this.cat.bouncesLeft = 0;
     this.cat.hitIds.clear();
+    this.cat.splashHitIds.clear();
+    this.cat.pendingCd = 2.35;
   }
 
   #resetDirector() {
@@ -878,6 +884,7 @@ export class Sakura2077Engine {
         p.x += p.vx * dt;
         p.y += p.vy * dt;
         p.moving = true;
+        p.runAnimPhase += dt * (8.4 * Math.min(1.45, (moveSpeed * scale * len) / BASE_MOVE_SPEED));
         p.moveAngle = Math.atan2(dy, dx);
         if (Math.abs(dx) > 0.08) {
           p.facing = dx < 0 ? -1 : 1;
@@ -886,6 +893,7 @@ export class Sakura2077Engine {
         p.vx *= 0.72;
         p.vy *= 0.72;
         p.moving = false;
+        p.runAnimPhase = 0;
       }
     }
 
@@ -1092,6 +1100,7 @@ export class Sakura2077Engine {
       slowTimer: 0,
       slowFactor: 1,
       ringHitCd: 0,
+      pawHitCd: 0,
       aiTimer: 2.4,
       aiCycle: 0,
       telegraphTimer: 0,
@@ -1172,6 +1181,7 @@ export class Sakura2077Engine {
       slowTimer: 0,
       slowFactor: 1,
       ringHitCd: 0,
+      pawHitCd: 0,
       shootCd: kind === 'shooter' ? 1.8 + Math.random() * 1.6 : 0,
       telegraphTimer: 0,
       chargeTimer: 0,
@@ -1209,15 +1219,19 @@ export class Sakura2077Engine {
       if (catLv >= EVOLVED_LEVEL) {
         this.#ensureOverclockCats(spec, mods);
       } else {
-        this.#weaponTimers.hakimi_pounce -= dt;
+        if (this.cat.state === 'follow') {
+          this.#weaponTimers.hakimi_pounce -= dt;
+        }
         if (this.#weaponTimers.hakimi_pounce <= 0 && this.cat.state === 'follow') {
-          const target = this.#findNearestEnemy(this.player.x, this.player.y, 460);
+          const target = this.#findNearestEnemy(this.player.x, this.player.y, 440);
           if (target) {
-            this.#weaponTimers.hakimi_pounce = Math.max(0.45, spec.cd * mods.cdMult);
+            this.cat.pendingCd = Math.max(0.65, spec.cd * mods.cdMult);
+            this.#weaponTimers.hakimi_pounce = this.cat.pendingCd;
             this.cat.state = 'pounce';
             this.cat.target = target;
             this.cat.bouncesLeft = spec.bounces;
             this.cat.hitIds.clear();
+            this.cat.splashHitIds.clear();
             this.cat.speed = spec.speed;
             this.cat.dmg = Math.round(spec.dmg * mods.damageMult);
             this.cat.blastR = Math.round(spec.blastR * mods.areaMult);
@@ -1437,16 +1451,19 @@ export class Sakura2077Engine {
     const desired = spec.clones || 3;
     const dmg = Math.round(spec.dmg * mods.damageMult);
     const blastR = Math.round(spec.blastR * mods.areaMult);
+    const baseCd = Math.max(0.42, spec.cd * mods.cdMult);
 
     while (this.overclockCats.length < desired) {
       const idx = this.overclockCats.length;
       const a = (idx / desired) * TAU;
       this.overclockCats.push({
-        x: this.player.x + Math.cos(a) * 60,
-        y: this.player.y + Math.sin(a) * 60,
+        x: this.player.x + Math.cos(a) * 72,
+        y: this.player.y + Math.sin(a) * 72,
         facing: 1,
         target: null,
-        retargetCd: idx * 0.14,
+        pounceCd: idx * (baseCd / desired),
+        baseCd,
+        audioCd: 0,
         speed: spec.speed,
         dmg,
         blastR,
@@ -1456,6 +1473,7 @@ export class Sakura2077Engine {
       clone.dmg = dmg;
       clone.blastR = blastR;
       clone.speed = spec.speed;
+      clone.baseCd = baseCd;
     }
   }
 
@@ -1497,13 +1515,18 @@ export class Sakura2077Engine {
       if (Math.abs(dx) > 2) cat.facing = dx < 0 ? -1 : 1;
       const step = cat.speed * dt;
       if (dist <= step + cat.target.radius + 10) {
-        cat.x = cat.target.x;
-        cat.y = cat.target.y;
-        cat.hitIds.add(cat.target.id);
-        this.#triggerPawBlast(cat.x, cat.y, cat.blastR, cat.dmg);
+        const hitTarget = cat.target;
+        cat.x = hitTarget.x;
+        cat.y = hitTarget.y;
+        cat.hitIds.add(hitTarget.id);
+        this.#triggerPawBlast(cat.x, cat.y, cat.blastR, cat.dmg, {
+          primaryTarget: hitTarget,
+          splashHitIds: cat.splashHitIds,
+          evolved: false,
+        });
         cat.bouncesLeft -= 1;
         if (cat.bouncesLeft > 0) {
-          cat.target = this.#findNearestEnemy(cat.x, cat.y, 380, cat.hitIds);
+          cat.target = this.#findNearestEnemy(cat.x, cat.y, 340, cat.hitIds);
           if (!cat.target) cat.state = 'return';
         } else {
           cat.state = 'return';
@@ -1516,14 +1539,15 @@ export class Sakura2077Engine {
       return;
     }
 
-    // return to Lya
+    // return to Lya（回身就位后才开始读秒冷却，避免连跳期间白嫖冷却）
     const dx = p.x - p.facing * 38 - cat.x;
     const dy = p.y + 10 - cat.y;
     const dist = Math.hypot(dx, dy);
     if (Math.abs(dx) > 2) cat.facing = dx < 0 ? -1 : 1;
-    const retSpd = cat.speed * 1.1;
+    const retSpd = cat.speed * 1.05;
     if (dist <= retSpd * dt + 16) {
       cat.state = 'follow';
+      this.#weaponTimers.hakimi_pounce = cat.pendingCd;
     } else {
       cat.x += (dx / dist) * retSpd * dt;
       cat.y += (dy / dist) * retSpd * dt;
@@ -1532,25 +1556,38 @@ export class Sakura2077Engine {
 
   #stepOverclockCats(dt) {
     if (this.overclockCats.length === 0) return;
-    const maxRange = Math.max(this.#width, this.#height) * 0.56 + 40;
+    const maxRange = Math.max(this.#width, this.#height) * 0.54 + 40;
     for (let i = 0; i < this.overclockCats.length; i += 1) {
       const c = this.overclockCats[i];
-      if (c.retargetCd > 0) c.retargetCd -= dt;
+      if (c.audioCd > 0) c.audioCd -= dt;
+      if (c.pounceCd > 0) {
+        c.pounceCd -= dt;
+        // 冷却期绕小恋轻快巡航，节奏清晰不无脑鬼畜刷屏
+        const a = this.time * 3.4 + (i * TAU) / this.overclockCats.length;
+        const tx = this.player.x + Math.cos(a) * 86;
+        const ty = this.player.y + Math.sin(a) * 86;
+        const dx = tx - c.x;
+        const dy = ty - c.y;
+        const d = Math.hypot(dx, dy) || 1;
+        c.x += (dx / d) * Math.min(d, c.speed * 0.62 * dt);
+        c.y += (dy / d) * Math.min(d, c.speed * 0.62 * dt);
+        if (Math.abs(dx) > 2) c.facing = dx < 0 ? -1 : 1;
+        continue;
+      }
 
-      if (!c.target || c.target.dead || Math.hypot(c.target.x - this.player.x, c.target.y - this.player.y) > maxRange * 1.25) {
+      if (!c.target || c.target.dead || Math.hypot(c.target.x - this.player.x, c.target.y - this.player.y) > maxRange * 1.2) {
         c.target = this.#findRandomVisibleEnemy() || null;
       }
 
       if (!c.target) {
-        // 无怪时绕小恋欢乐巡航
-        const a = this.time * 3.8 + (i * TAU) / this.overclockCats.length;
-        const tx = this.player.x + Math.cos(a) * 95;
-        const ty = this.player.y + Math.sin(a) * 95;
+        const a = this.time * 3.4 + (i * TAU) / this.overclockCats.length;
+        const tx = this.player.x + Math.cos(a) * 86;
+        const ty = this.player.y + Math.sin(a) * 86;
         const dx = tx - c.x;
         const dy = ty - c.y;
         const d = Math.hypot(dx, dy) || 1;
-        c.x += (dx / d) * Math.min(d, c.speed * 0.65 * dt);
-        c.y += (dy / d) * Math.min(d, c.speed * 0.65 * dt);
+        c.x += (dx / d) * Math.min(d, c.speed * 0.62 * dt);
+        c.y += (dy / d) * Math.min(d, c.speed * 0.62 * dt);
         if (Math.abs(dx) > 2) c.facing = dx < 0 ? -1 : 1;
         continue;
       }
@@ -1560,16 +1597,21 @@ export class Sakura2077Engine {
       const dist = Math.hypot(dx, dy);
       if (Math.abs(dx) > 2) c.facing = dx < 0 ? -1 : 1;
       const step = c.speed * dt;
-      if (dist <= step + c.target.radius + 14) {
-        c.x = c.target.x;
-        c.y = c.target.y;
-        this.#triggerPawBlast(c.x, c.y, c.blastR, c.dmg, true);
-        if (c.retargetCd <= 0) {
+      if (dist <= step + c.target.radius + 12) {
+        const hitTarget = c.target;
+        c.x = hitTarget.x;
+        c.y = hitTarget.y;
+        this.#triggerPawBlast(c.x, c.y, c.blastR, c.dmg, {
+          primaryTarget: hitTarget,
+          splashHitIds: null,
+          evolved: true,
+        });
+        if (c.audioCd <= 0) {
           this.#audio?.playWeapon('hakimi_pounce', true);
-          c.retargetCd = 0.24;
+          c.audioCd = 0.28;
         }
-        const exclude = new Set([c.target.id]);
-        c.target = this.#findNearestEnemy(c.x, c.y, 440, exclude) || this.#findRandomVisibleEnemy();
+        c.target = null;
+        c.pounceCd = c.baseCd;
       } else {
         c.x += (dx / dist) * step;
         c.y += (dy / dist) * step;
@@ -1577,23 +1619,34 @@ export class Sakura2077Engine {
     }
   }
 
-  #triggerPawBlast(x, y, radius, dmg, evolved = false) {
+  #triggerPawBlast(x, y, radius, dmg, { primaryTarget = null, splashHitIds = null, evolved = false } = {}) {
     this.shockwaves.push({
       x,
       y,
-      r0: 14,
+      r0: 12,
       r1: radius,
-      life: 0.34,
-      maxLife: 0.34,
+      life: 0.3,
+      maxLife: 0.3,
       tone: 'secondary',
-      lineWidth: evolved ? 6 : 4.5,
+      lineWidth: evolved ? 5.2 : 4,
       paw: true,
     });
     const hits = this.#grid.queryRadius(x, y, radius, this.#queryBuf);
     for (let i = 0; i < hits.length; i += 1) {
-      this.#damageEnemy(hits[i], dmg, { knockback: 185, sourceX: x, sourceY: y });
+      const e = hits[i];
+      const isPrimary = primaryTarget && e.id === primaryTarget.id;
+      const repeatHit = (splashHitIds && splashHitIds.has(e.id)) || e.pawHitCd > 0;
+      let hitDmg = isPrimary ? dmg : Math.round(dmg * 0.55);
+      let kb = isPrimary ? 108 : 68;
+      if (repeatHit) {
+        hitDmg = Math.max(1, Math.round(hitDmg * 0.32));
+        kb = 0;
+      }
+      if (splashHitIds) splashHitIds.add(e.id);
+      e.pawHitCd = Math.max(e.pawHitCd || 0, evolved ? 0.3 : 0.22);
+      this.#damageEnemy(e, hitDmg, { knockback: kb, sourceX: x, sourceY: y });
     }
-    this.#spawnBurst(x, y, evolved ? 8 : 6, this.#renderer.palette.secondary, 150);
+    this.#spawnBurst(x, y, evolved ? 7 : 5, this.#renderer.palette.secondary, 135);
   }
 
   #fireSkyBolts(spec, evolved, mods) {
@@ -1801,6 +1854,7 @@ export class Sakura2077Engine {
 
       if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - dt);
       if (e.ringHitCd > 0) e.ringHitCd = Math.max(0, e.ringHitCd - dt);
+      if (e.pawHitCd > 0) e.pawHitCd = Math.max(0, e.pawHitCd - dt);
       if (e.slowTimer > 0) {
         e.slowTimer -= dt;
         if (e.slowTimer <= 0) e.slowFactor = 1;

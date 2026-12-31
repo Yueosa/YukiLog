@@ -58,13 +58,13 @@ export const WEAPONS_2077 = Object.freeze([
     tone: 'secondary',
     starter: true,
     levels: Object.freeze([
-      Object.freeze({ bounces: 1, dmg: 38, blastR: 68, cd: 2.25, speed: 620, clones: 1 }),
-      Object.freeze({ bounces: 2, dmg: 48, blastR: 78, cd: 2.02, speed: 670, clones: 1 }),
-      Object.freeze({ bounces: 3, dmg: 59, blastR: 88, cd: 1.82, speed: 720, clones: 1 }),
-      Object.freeze({ bounces: 4, dmg: 73, blastR: 98, cd: 1.62, speed: 780, clones: 1 }),
-      Object.freeze({ bounces: 5, dmg: 90, blastR: 110, cd: 1.42, speed: 840, clones: 1 }),
-      // Lv.6 超武【超频哈基米】：3 只残影猫猫全屏高速折返冲撞
-      Object.freeze({ bounces: 8, dmg: 108, blastR: 124, cd: 0.92, speed: 980, clones: 3, overclock: true }),
+      Object.freeze({ bounces: 1, dmg: 26, blastR: 50, cd: 2.35, speed: 560, clones: 1 }),
+      Object.freeze({ bounces: 2, dmg: 32, blastR: 55, cd: 2.15, speed: 600, clones: 1 }),
+      Object.freeze({ bounces: 3, dmg: 39, blastR: 60, cd: 1.95, speed: 640, clones: 1 }),
+      Object.freeze({ bounces: 4, dmg: 47, blastR: 66, cd: 1.75, speed: 680, clones: 1 }),
+      Object.freeze({ bounces: 5, dmg: 56, blastR: 72, cd: 1.55, speed: 730, clones: 1 }),
+      // Lv.6 超武【超频哈基米】：3 只残影猫猫轮番折返突袭（每只独立扑击冷却，克制不超模）
+      Object.freeze({ bounces: 6, dmg: 64, blastR: 80, cd: 0.95, speed: 760, clones: 3, overclock: true }),
     ]),
   }),
   Object.freeze({

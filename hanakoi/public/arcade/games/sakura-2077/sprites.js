@@ -1,6 +1,6 @@
 /**
  * 《夜樱 2077》纯原生 Canvas 2D 精灵与特效渲染器（零逐帧 ctx.shadowBlur，稳定 60fps）：
- * - 完整复用小恋（lya-2067 / lya-dance-2067 / lya-poses-2067）与哈基米（cat-2067）原画图集；
+ * - 完整复用小恋（lya-2067 跑步与待机 / lya-poses-2067 庆祝动作）与哈基米（cat-2067）原画图集；
  * - 离屏缓存无限星空夜樱庭院地砖纹理，平铺滚动零 GC；
  * - 统一消费 theme-tokens.js 设计色板，清晰区分 6 种武器/超武、敌群、宝石、宝箱与触控摇杆。
  */
@@ -9,7 +9,6 @@ import { mixChannels, readArcadePalette, withAlpha } from '../../theme-tokens.js
 
 const TAU = Math.PI * 2;
 const LYA_BASE_URL = '/static/public/arcade/art/lya-2067.webp';
-const LYA_DANCE_URL = '/static/public/arcade/art/lya-dance-2067.webp';
 const LYA_POSES_URL = '/static/public/arcade/art/lya-poses-2067.webp';
 const CAT_ATLAS_URL = '/static/public/arcade/art/cat-2067.webp';
 
@@ -32,7 +31,6 @@ const SPRITE_ART = Object.freeze({
 });
 
 let imgBase = null;
-let imgDance = null;
 let imgPoses = null;
 let imgCat = null;
 
@@ -46,7 +44,6 @@ function loadImage(url) {
 
 export function ensureSurvivorAtlases() {
   if (!imgBase) imgBase = loadImage(LYA_BASE_URL);
-  if (!imgDance) imgDance = loadImage(LYA_DANCE_URL);
   if (!imgPoses) imgPoses = loadImage(LYA_POSES_URL);
   if (!imgCat) imgCat = loadImage(CAT_ATLAS_URL);
 }
@@ -678,16 +675,19 @@ export class SurvivorRenderer2077 {
   }
 
   #resolveLyaFrame(player, time) {
-    if (player.celebrateTimer > 0 && isLoaded(imgPoses)) {
-      const col = 2 + (Math.floor(time * 4.5) % 2);
-      return { img: imgPoses, col, row: 1 };
-    }
     if (player.hurtTimer > 0.22 && isLoaded(imgBase)) {
       return { img: imgBase, col: 2, row: 1 };
     }
-    if (player.moving && isLoaded(imgDance)) {
-      const col = Math.floor(time * 8.5) % 4;
-      return { img: imgDance, col, row: 0 };
+    if (player.dashTimer > 0 && isLoaded(imgBase)) {
+      return { img: imgBase, col: 0, row: 0 };
+    }
+    if (player.moving && isLoaded(imgBase)) {
+      const col = Math.floor(player.runAnimPhase || 0) % 4;
+      return { img: imgBase, col, row: 0 };
+    }
+    if (player.celebrateTimer > 0 && isLoaded(imgPoses)) {
+      const col = Math.floor(time * 3.5) % 2;
+      return { img: imgPoses, col, row: 0 };
     }
     if (isLoaded(imgBase)) {
       const blink = Math.floor(time * 0.45) !== Math.floor((time + 0.12) * 0.45);
@@ -696,32 +696,30 @@ export class SurvivorRenderer2077 {
     return null;
   }
 
-  #drawDashGhosts(ctx, ghosts, time, pal) {
+  #drawDashGhosts(ctx, ghosts, _time, pal) {
     const drawSize = 68;
     const footFrac = LYA_FOOT_Y / LYA_CELL;
     for (let i = 0; i < ghosts.length; i += 1) {
       const g = ghosts[i];
-      const alpha = Math.max(0, g.life / g.maxLife) * 0.48;
+      const alpha = Math.max(0, g.life / g.maxLife) * 0.46;
       if (alpha <= 0.01) continue;
 
       // 粉色冲刺残影光环
-      ctx.fillStyle = withAlpha(pal.ch.secondary, alpha * 0.45);
+      ctx.fillStyle = withAlpha(pal.ch.secondary, alpha * 0.42);
       ctx.beginPath();
-      ctx.arc(g.x, g.y - drawSize * 0.38, 22, 0, TAU);
+      ctx.arc(g.x, g.y - drawSize * 0.36, 20, 0, TAU);
       ctx.fill();
 
-      if (isLoaded(imgDance) || isLoaded(imgBase)) {
-        const img = isLoaded(imgDance) ? imgDance : imgBase;
-        const col = isLoaded(imgDance) ? Math.floor(time * 8) % 4 : 0;
-        const row = isLoaded(imgDance) ? 0 : 1;
+      if (isLoaded(imgBase)) {
         ctx.save();
         ctx.globalAlpha = alpha;
-        ctx.translate(g.x, g.y + 18);
+        ctx.translate(g.x, g.y + 19);
+        ctx.rotate(g.facing * 0.12);
         ctx.scale(g.facing < 0 ? -1.08 : 1.08, 0.94);
         ctx.drawImage(
-          img,
-          col * LYA_CELL,
-          row * LYA_CELL,
+          imgBase,
+          0,
+          0,
           LYA_CELL,
           LYA_CELL,
           -drawSize * 0.5,
@@ -745,7 +743,7 @@ export class SurvivorRenderer2077 {
     ctx.ellipse(player.x, footY, 18, 6, 0, 0, TAU);
     ctx.fill();
 
-    // 樱闪冲刺或无敌护体光环
+    // 樱闪冲刺护体光环
     if (player.dashTimer > 0) {
       ctx.strokeStyle = withAlpha(pal.ch.secondary, 0.85);
       ctx.lineWidth = 3;
@@ -756,14 +754,23 @@ export class SurvivorRenderer2077 {
 
     const frame = this.#resolveLyaFrame(player, time);
     const blinkHide = player.invulnTimer > 0 && player.dashTimer <= 0 && Math.floor(time * 22) % 2 === 0;
-    const bob = player.moving ? Math.abs(Math.sin(time * 13)) * 5.2 : Math.sin(time * 2.4) * 1.4;
-    const tilt = player.moving ? (player.vx / 260) * 0.08 : 0;
+    const runPhase = player.runAnimPhase || 0;
+    const bob = player.dashTimer > 0
+      ? 2.2
+      : player.moving
+        ? Math.abs(Math.sin(runPhase * Math.PI * 0.5)) * 1.4
+        : Math.sin(time * 2.4) * 0.9;
+    const tilt = player.dashTimer > 0
+      ? player.facing * 0.13
+      : player.moving
+        ? (player.vx / 360) * 0.05
+        : 0;
 
     ctx.save();
     if (blinkHide) ctx.globalAlpha = 0.42;
     ctx.translate(player.x, footY - bob);
     ctx.rotate(tilt);
-    const stretch = player.dashTimer > 0 ? 1.14 : 1;
+    const stretch = player.dashTimer > 0 ? 1.12 : 1;
     ctx.scale((player.facing < 0 ? -1 : 1) * stretch, 1 / Math.sqrt(stretch));
 
     if (frame) {
@@ -810,7 +817,7 @@ export class SurvivorRenderer2077 {
     ctx.fill();
 
     const pouncing = cat.state === 'pounce' || cat.state === 'return';
-    const bob = pouncing ? Math.abs(Math.sin(time * 22)) * 7 : cat.moving ? Math.abs(Math.sin(time * 14)) * 3.8 : 0;
+    const bob = pouncing ? Math.abs(Math.sin(time * 16)) * 4.2 : cat.moving ? Math.abs(Math.sin(time * 11)) * 2.4 : 0;
 
     ctx.save();
     ctx.translate(cat.x, footY - bob);
@@ -839,16 +846,19 @@ export class SurvivorRenderer2077 {
     const footFrac = CAT_FOOT_Y / CAT_CELL;
     for (let i = 0; i < clones.length; i += 1) {
       const c = clones[i];
+      const striking = c.pounceCd <= 0 && Boolean(c.target);
       // 粉色猫猫冲刺残影尾迹
-      ctx.fillStyle = withAlpha(pal.ch.secondary, 0.34);
+      ctx.fillStyle = withAlpha(pal.ch.secondary, striking ? 0.34 : 0.16);
       ctx.beginPath();
-      ctx.arc(c.x, c.y, 19, 0, TAU);
+      ctx.arc(c.x, c.y, striking ? 19 : 14, 0, TAU);
       ctx.fill();
 
       ctx.save();
-      ctx.globalAlpha = 0.86;
-      ctx.translate(c.x, c.y + 14 - Math.abs(Math.sin(time * 24 + i)) * 6);
-      ctx.scale(c.facing < 0 ? -1.1 : 1.1, 1.1);
+      ctx.globalAlpha = striking ? 0.88 : 0.6;
+      const hop = striking ? Math.abs(Math.sin(time * 18 + i)) * 4.5 : Math.abs(Math.sin(time * 9 + i)) * 2;
+      ctx.translate(c.x, c.y + 14 - hop);
+      const scale = striking ? 1.08 : 0.96;
+      ctx.scale(c.facing < 0 ? -scale : scale, scale);
       if (isLoaded(imgCat)) {
         ctx.drawImage(
           imgCat,
