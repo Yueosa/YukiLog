@@ -5,9 +5,18 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use sqlx::postgres::PgListener;
 use tokio::sync::broadcast;
+use uuid::Uuid;
 
 const BUS_CAPACITY: usize = 128;
+const REVOCATION_CAPACITY: usize = 64;
 pub const PG_EVENTS_CHANNEL: &str = "yukilog_admin_events";
+
+/// 进程内会话吊销信号（仅用于即时断开已建立的管理台 SSE 长连接，绝不下发至外部总线）。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SessionRevocation {
+    Session(Uuid),
+    Account(Uuid),
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct AdminEvent {
@@ -127,6 +136,7 @@ fn static_content_scope(raw: &str) -> Option<&'static str> {
         "notifications" => Some("notifications"),
         "subscriptions" => Some("subscriptions"),
         "deliveries" => Some("deliveries"),
+        "mail" => Some("mail"),
         "settings" => Some("settings"),
         "system" => Some("system"),
         "overview" => Some("overview"),
@@ -201,12 +211,14 @@ pub fn spawn_pg_event_bridge(database_url: String, bus: AdminEventBus) {
 #[derive(Clone)]
 pub struct AdminEventBus {
     tx: broadcast::Sender<AdminEvent>,
+    revocations_tx: broadcast::Sender<SessionRevocation>,
 }
 
 impl Default for AdminEventBus {
     fn default() -> Self {
         let (tx, _) = broadcast::channel(BUS_CAPACITY);
-        Self { tx }
+        let (revocations_tx, _) = broadcast::channel(REVOCATION_CAPACITY);
+        Self { tx, revocations_tx }
     }
 }
 
@@ -218,6 +230,18 @@ impl AdminEventBus {
 
     pub fn subscribe(&self) -> broadcast::Receiver<AdminEvent> {
         self.tx.subscribe()
+    }
+
+    pub fn revoke_session(&self, session_id: Uuid) {
+        let _ = self.revocations_tx.send(SessionRevocation::Session(session_id));
+    }
+
+    pub fn revoke_account_sessions(&self, account_id: Uuid) {
+        let _ = self.revocations_tx.send(SessionRevocation::Account(account_id));
+    }
+
+    pub fn subscribe_revocations(&self) -> broadcast::Receiver<SessionRevocation> {
+        self.revocations_tx.subscribe()
     }
 }
 
@@ -264,7 +288,27 @@ mod tests {
             Some(AdminEvent::content_changed("system"))
         );
 
+        let mail_json = serde_json::to_string(&AdminEvent::content_changed("mail")).unwrap();
+        assert_eq!(
+            parse_pg_payload(&mail_json),
+            Some(AdminEvent::content_changed("mail"))
+        );
+
         assert_eq!(parse_pg_payload(r#"{"topic":"unknown"}"#), None);
         assert_eq!(parse_pg_payload("not-json"), None);
+    }
+
+    #[tokio::test]
+    async fn bus_delivers_session_and_account_revocations() {
+        let bus = AdminEventBus::default();
+        let mut rx = bus.subscribe_revocations();
+        let sid = Uuid::from_u128(11);
+        let aid = Uuid::from_u128(22);
+
+        bus.revoke_session(sid);
+        assert_eq!(rx.recv().await.unwrap(), SessionRevocation::Session(sid));
+
+        bus.revoke_account_sessions(aid);
+        assert_eq!(rx.recv().await.unwrap(), SessionRevocation::Account(aid));
     }
 }

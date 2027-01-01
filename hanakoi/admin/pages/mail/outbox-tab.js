@@ -672,6 +672,7 @@ export class MailOutboxTab {
 
     btn.setAttribute('loading', '');
     try {
+      adminStore.markLocal('deliveries');
       await adminStore.runQuiet(
         () => adminApi.retryMailOutbox(id, confirmUncertain),
         c.outboxRetriedToast,
@@ -687,6 +688,7 @@ export class MailOutboxTab {
     const c = ADMIN_COPY.mail;
     btn.setAttribute('loading', '');
     try {
+      adminStore.markLocal('deliveries');
       await adminStore.runQuiet(() => adminApi.cancelMailOutbox(id), c.outboxCancelledToast);
       this.#onMutated?.();
       await this.refresh({ silent: true, animate: false });

@@ -190,6 +190,7 @@ export class MailTemplatesTab {
     this.#saving = true;
     this.#syncActionButtons();
     try {
+      adminStore.markLocal('mail');
       const saved = await adminStore.runQuiet(
         () =>
           adminApi.saveMailTemplate(tpl.template_key, {
@@ -785,6 +786,7 @@ export class MailTemplatesTab {
     this.#resetting = true;
     this.#syncActionButtons();
     try {
+      adminStore.markLocal('mail');
       const reset = await adminStore.runQuiet(
         () => adminApi.resetMailTemplate(tpl.template_key),
         c.tplResetToast(tpl.name),

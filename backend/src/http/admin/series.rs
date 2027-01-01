@@ -18,6 +18,7 @@ use crate::{
         },
         guard,
     },
+    ops::events::AdminEvent,
     service::series,
 };
 
@@ -68,6 +69,7 @@ pub async fn delete_series(
     guard::authorize_write(&state, &headers, &jar).await?;
     series::delete(&state.db, id).await?;
     notify_content(&state, "series");
+    state.events.publish(AdminEvent::mail_delivery_updated());
     Ok(())
 }
 

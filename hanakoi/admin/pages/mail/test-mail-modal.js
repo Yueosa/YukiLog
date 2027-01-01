@@ -146,6 +146,7 @@ export class TestMailModal {
     if (submitBtn) submitBtn.loading = true;
 
     try {
+      adminStore.markLocal('deliveries');
       const draft = this.#getDraft?.();
       const res = await adminStore.runQuiet(() =>
         adminApi.sendTestMail(tpl.template_key, {

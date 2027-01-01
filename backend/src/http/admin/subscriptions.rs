@@ -65,7 +65,7 @@ pub async fn retry_delivery(
 ) -> Result<Json<AdminDeliveryResponse>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
     let updated = sub_service::retry_delivery(&state.db, id).await?;
-    state.events.publish(AdminEvent::subscriber_changed());
+    state.events.publish(AdminEvent::mail_delivery_updated());
     Ok(Json(updated.into()))
 }
 
@@ -77,6 +77,6 @@ pub async fn cancel_delivery(
 ) -> Result<Json<AdminDeliveryResponse>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
     let updated = sub_service::cancel_delivery(&state.db, id).await?;
-    state.events.publish(AdminEvent::subscriber_changed());
+    state.events.publish(AdminEvent::mail_delivery_updated());
     Ok(Json(updated.into()))
 }

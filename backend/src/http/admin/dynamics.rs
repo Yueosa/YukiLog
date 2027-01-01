@@ -79,6 +79,7 @@ pub async fn delete_dynamic(
     guard::authorize_write(&state, &headers, &jar).await?;
     dynamics::delete(&state.db, &state.media, id).await?;
     notify_content(&state, "dynamics");
+    state.events.publish(AdminEvent::mail_delivery_updated());
     Ok(())
 }
 
@@ -92,7 +93,7 @@ pub async fn publish_dynamic(
     guard::authorize_write(&state, &headers, &jar).await?;
     let published = dynamics::publish(&state.db, id, input.map(|Json(v)| v.into())).await?;
     notify_content(&state, "dynamics");
-    state.events.publish(AdminEvent::subscriber_changed());
+    state.events.publish(AdminEvent::mail_delivery_updated());
     Ok(Json(published.into()))
 }
 
@@ -105,6 +106,6 @@ pub async fn withdraw_dynamic(
     guard::authorize_write(&state, &headers, &jar).await?;
     let withdrawn = dynamics::withdraw(&state.db, id).await?;
     notify_content(&state, "dynamics");
-    state.events.publish(AdminEvent::subscriber_changed());
+    state.events.publish(AdminEvent::mail_delivery_updated());
     Ok(Json(withdrawn.into()))
 }

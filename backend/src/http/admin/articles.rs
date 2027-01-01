@@ -69,6 +69,7 @@ pub async fn update_article(
     guard::authorize_write(&state, &headers, &jar).await?;
     let updated = articles::update(&state.db, id, input.into()).await?;
     notify_content(&state, "articles");
+    state.events.publish(AdminEvent::mail_delivery_updated());
     Ok(Json(updated.into()))
 }
 
@@ -81,6 +82,7 @@ pub async fn delete_article(
     guard::authorize_write(&state, &headers, &jar).await?;
     articles::delete(&state.db, &state.media, id).await?;
     notify_content(&state, "articles");
+    state.events.publish(AdminEvent::mail_delivery_updated());
     Ok(())
 }
 
@@ -94,7 +96,7 @@ pub async fn publish_article(
     guard::authorize_write(&state, &headers, &jar).await?;
     let published = articles::publish(&state.db, id, input.map(|Json(v)| v.into())).await?;
     notify_content(&state, "articles");
-    state.events.publish(AdminEvent::subscriber_changed());
+    state.events.publish(AdminEvent::mail_delivery_updated());
     Ok(Json(published.into()))
 }
 
@@ -107,7 +109,7 @@ pub async fn withdraw_article(
     guard::authorize_write(&state, &headers, &jar).await?;
     let withdrawn = articles::withdraw(&state.db, id).await?;
     notify_content(&state, "articles");
-    state.events.publish(AdminEvent::subscriber_changed());
+    state.events.publish(AdminEvent::mail_delivery_updated());
     Ok(Json(withdrawn.into()))
 }
 

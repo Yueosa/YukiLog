@@ -70,6 +70,15 @@ pub async fn update_password_hash(
     Ok(())
 }
 
+pub async fn find_session_by_id(
+    db: &impl Executor,
+    id: Uuid,
+) -> Result<Option<admin_sessions::Model>, RepoError> {
+    Ok(admin_sessions::Entity::find_by_id(id)
+        .one(db.sea_conn())
+        .await?)
+}
+
 pub async fn find_session_by_token_hash(
     db: &impl Executor,
     token_hash: Vec<u8>,

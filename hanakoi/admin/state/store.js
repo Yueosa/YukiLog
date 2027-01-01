@@ -11,6 +11,8 @@ import { COMMON_COPY } from '../../shared/copy/common.js';
 const LOCAL_ECHO_WINDOW_MS = 1800;
 const VISIBILITY_MIN_INTERVAL_MS = 10_000;
 const EVENT_DEBOUNCE_MS = 240;
+const SSE_RECONNECT_INITIAL_MS = 2000;
+const SSE_RECONNECT_MAX_MS = 15_000;
 
 class AdminStore extends EventTarget {
   admin = null;
@@ -33,7 +35,10 @@ class AdminStore extends EventTarget {
   articlesVersion = 0;
 
   #eventSource = null;
-  #hasReceivedReady = false;
+  #everConnected = false;
+  #reconnectTimer = 0;
+  #reconnectDelayMs = SSE_RECONNECT_INITIAL_MS;
+  #checkingAuthOnError = false;
   #pendingScopes = new Set();
   #flushTimer = 0;
   #localMutationAt = new Map();
@@ -299,14 +304,14 @@ class AdminStore extends EventTarget {
 
   patchDelivery(updated) {
     if (!updated?.id) return;
-    this.#markLocal('subscriptions');
+    this.#markLocal('deliveries');
     this.deliveries = this.deliveries.map((d) => (d.id === updated.id ? updated : d));
     this.notify({ kind: 'delivery-patch', delivery: updated });
     void this.refreshOverviewQuiet();
   }
 
   notifyDispatchesChanged(batch = null) {
-    this.#markLocal('subscriptions');
+    this.#markLocal('deliveries');
     this.notify({ kind: 'dispatches-changed', batch });
     void this.refreshOverviewQuiet();
   }
@@ -359,25 +364,37 @@ class AdminStore extends EventTarget {
 
   // ===== SSE 实时事件流 & 切回标签页静默同步 =====
 
-  connectEvents() {
+  connectEvents({ forceResyncOnReady = false } = {}) {
     if (!this.admin || typeof EventSource !== 'function') return;
     this.#bindVisibilitySync();
+    if (this.#reconnectTimer) {
+      clearTimeout(this.#reconnectTimer);
+      this.#reconnectTimer = 0;
+    }
     if (this.#eventSource && this.#eventSource.readyState !== EventSource.CLOSED) return;
 
+    const shouldResyncOnReady = forceResyncOnReady || this.#everConnected;
     const es = new EventSource('/api/admin/events');
     this.#eventSource = es;
-    this.#hasReceivedReady = false;
 
     es.addEventListener('ready', () => {
-      // 首次握手已在 login / restoreSession 完成全量拉取；后续重连（断网或 Nginx 1h 超时）立即补同步防漏事件
-      if (this.#hasReceivedReady) {
+      if (this.#eventSource !== es) return;
+      this.#reconnectDelayMs = SSE_RECONNECT_INITIAL_MS;
+      // 首次握手已在 login / restoreSession 完成全量拉取；后续重连（含 CLOSED 后重建或 Nginx 1h 超时）立即全量补同步防漏事件
+      const needResync = shouldResyncOnReady || this.#everConnected;
+      this.#everConnected = true;
+      if (needResync) {
         this.#queueScopes(['all']);
-        return;
       }
-      this.#hasReceivedReady = true;
+    });
+
+    es.addEventListener('auth_expired', () => {
+      if (this.#eventSource !== es) return;
+      this.#handleAuthExpired();
     });
 
     es.addEventListener('admin_event', (event) => {
+      if (this.#eventSource !== es) return;
       let payload;
       try {
         payload = JSON.parse(event.data || '{}');
@@ -386,6 +403,16 @@ class AdminStore extends EventTarget {
       }
       this.#handleServerEvent(payload);
     });
+
+    es.addEventListener('error', () => {
+      if (this.#eventSource !== es || !this.admin) return;
+      // 浏览器在 401/403/502 或流终止时会将 readyState 置为 CLOSED，不再自动重连：此时核验会话并按退避自愈
+      if (es.readyState === EventSource.CLOSED) {
+        es.close();
+        this.#eventSource = null;
+        void this.#probeSessionOrReconnect();
+      }
+    });
   }
 
   disconnectEvents() {
@@ -393,12 +420,54 @@ class AdminStore extends EventTarget {
       clearTimeout(this.#flushTimer);
       this.#flushTimer = 0;
     }
+    if (this.#reconnectTimer) {
+      clearTimeout(this.#reconnectTimer);
+      this.#reconnectTimer = 0;
+    }
     this.#pendingScopes.clear();
-    this.#hasReceivedReady = false;
+    this.#everConnected = false;
+    this.#reconnectDelayMs = SSE_RECONNECT_INITIAL_MS;
+    this.#checkingAuthOnError = false;
     if (this.#eventSource) {
       this.#eventSource.close();
       this.#eventSource = null;
     }
+  }
+
+  #handleAuthExpired() {
+    this.disconnectEvents();
+    if (!this.admin) return;
+    this.admin = null;
+    this.notify({ kind: 'session' });
+  }
+
+  async #probeSessionOrReconnect() {
+    if (!this.admin || this.#checkingAuthOnError) return;
+    this.#checkingAuthOnError = true;
+    try {
+      await adminApi.session();
+      if (this.admin) this.#scheduleReconnect();
+    } catch (error) {
+      if (error?.status === 401) {
+        this.#handleAuthExpired();
+      } else if (this.admin) {
+        this.#scheduleReconnect();
+      }
+    } finally {
+      this.#checkingAuthOnError = false;
+    }
+  }
+
+  #scheduleReconnect() {
+    if (!this.admin || this.#reconnectTimer) return;
+    const delay = this.#reconnectDelayMs;
+    this.#reconnectDelayMs = Math.min(SSE_RECONNECT_MAX_MS, Math.round(delay * 2));
+    this.#reconnectTimer = setTimeout(() => {
+      this.#reconnectTimer = 0;
+      if (this.admin) {
+        this.connectEvents({ forceResyncOnReady: true });
+      }
+    }, delay);
   }
 
   #bindVisibilitySync() {
@@ -407,7 +476,8 @@ class AdminStore extends EventTarget {
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState !== 'visible' || !this.admin) return;
       if (!this.#eventSource || this.#eventSource.readyState === EventSource.CLOSED) {
-        this.connectEvents();
+        this.connectEvents({ forceResyncOnReady: true });
+        return;
       }
       if (Date.now() - this.#lastSyncAt >= VISIBILITY_MIN_INTERVAL_MS) {
         this.#queueScopes(['overview', 'notifications', 'deliveries', 'mail']);
@@ -431,21 +501,21 @@ class AdminStore extends EventTarget {
 
     if (topic === 'comment_created') {
       if (payload.summary) this.#emitNotice('info', payload.summary);
-      this.#queueScopes(['comments', 'notifications', 'overview', 'system']);
+      this.#queueScopes(['comments', 'notifications', 'mail', 'deliveries', 'overview', 'system']);
       return;
     }
     if (topic === 'friend_applied') {
       if (payload.summary) this.#emitNotice('info', payload.summary);
-      this.#queueScopes(['friends', 'notifications', 'overview']);
+      this.#queueScopes(['friends', 'notifications', 'mail', 'overview', 'system']);
       return;
     }
     if (topic === 'friend_health') {
-      this.#queueScopes(['friends', 'notifications', 'overview']);
+      this.#queueScopes(['friends', 'notifications', 'mail', 'deliveries', 'overview', 'system']);
       return;
     }
     if (topic === 'system_alert') {
       if (payload.summary) this.#emitNotice('info', payload.summary);
-      this.#queueScopes(['notifications', 'overview', 'system']);
+      this.#queueScopes(['notifications', 'mail', 'overview', 'system']);
       return;
     }
     if (topic === 'like_changed') {
@@ -453,18 +523,19 @@ class AdminStore extends EventTarget {
       return;
     }
     if (topic === 'mail_delivery_updated') {
-      // 后台邮件 Worker 投递/展开或邮件中心规则/模板变更：静默实时刷新邮件中心、订阅投递页、仪表盘与系统队列指标
-      this.#queueScopes(['mail', 'subscriptions', 'deliveries', 'overview', 'system']);
+      // 本端刚执行的发件箱/批次写操作已完成局部更新，跳过自激回声
+      if (this.#isRecentLocal('deliveries')) return;
+      this.#queueScopes(['mail', 'deliveries', 'overview', 'system']);
       return;
     }
     if (topic === 'mail_notification_updated') {
-      // 后台站内通知邮件发完/失败：静默实时刷新消息页、邮件中心与系统队列指标
+      if (this.#isRecentLocal('notifications')) return;
       this.#queueScopes(['mail', 'notifications', 'overview', 'system']);
       return;
     }
     if (topic === 'subscriber_changed') {
       if (this.#isRecentLocal('subscriptions')) return;
-      this.#queueScopes(['subscriptions', 'deliveries', 'overview', 'system']);
+      this.#queueScopes(['subscriptions', 'deliveries', 'mail', 'overview', 'system']);
       return;
     }
     if (topic === 'sync') {
@@ -474,15 +545,27 @@ class AdminStore extends EventTarget {
     if (topic === 'content_changed' && scope) {
       // 本标签页自己刚刚提交的写操作已完成原地更新，跳过自激回声
       if (this.#isRecentLocal(scope)) return;
-      if (scope === 'articles') this.#queueScopes(['articles', 'series', 'deliveries', 'overview']);
-      else if (scope === 'series') this.#queueScopes(['series', 'articles', 'deliveries']);
-      else if (scope === 'dynamics') this.#queueScopes(['dynamics', 'overview']);
-      else if (scope === 'comments') this.#queueScopes(['comments', 'overview', 'system']);
-      else if (scope === 'media') this.#queueScopes(['media', 'overview', 'system']);
-      else if (scope === 'notifications') this.#queueScopes(['notifications', 'overview']);
-      else if (scope === 'arcade') this.#queueScopes(['arcade']);
-      else if (scope === 'system') this.#queueScopes(['system']);
-      else this.#queueScopes([scope, 'overview']);
+      if (scope === 'articles') {
+        this.#queueScopes(['articles', 'series', 'categories', 'tags', 'deliveries', 'mail', 'overview', 'system']);
+      } else if (scope === 'series') {
+        this.#queueScopes(['series', 'articles', 'deliveries', 'mail', 'overview']);
+      } else if (scope === 'dynamics') {
+        this.#queueScopes(['dynamics', 'deliveries', 'mail', 'overview']);
+      } else if (scope === 'comments') {
+        this.#queueScopes(['comments', 'overview', 'system']);
+      } else if (scope === 'media') {
+        this.#queueScopes(['media', 'overview', 'system']);
+      } else if (scope === 'notifications') {
+        this.#queueScopes(['notifications', 'overview', 'system']);
+      } else if (scope === 'mail') {
+        this.#queueScopes(['mail']);
+      } else if (scope === 'arcade') {
+        this.#queueScopes(['arcade']);
+      } else if (scope === 'system') {
+        this.#queueScopes(['system']);
+      } else {
+        this.#queueScopes([scope, 'overview']);
+      }
     }
   }
 

@@ -7,9 +7,11 @@ use yukilog_server::{
     database,
     entities::{admin_accounts, media_assets},
     ops::{
+        events::{AdminEvent, PG_EVENTS_CHANNEL},
         media::{self, MediaStorage},
         storage_cleanup::{self, StorageCleanupOptions},
     },
+    repo::{self, Db},
     service::auth::{hash_password, validate_password},
 };
 
@@ -171,6 +173,14 @@ async fn backfill_variants(force: bool) -> Result<(), Box<dyn std::error::Error>
                 failed += 1;
                 eprintln!("[{}/{}] 失败 {label}：{error} ({error:?})", index + 1, total);
             }
+        }
+    }
+    if succeeded > 0
+        && let Some(payload) = AdminEvent::content_changed("media").to_pg_payload()
+    {
+        let db = Db::new(connection.clone());
+        if let Err(error) = repo::events::pg_notify(&db, PG_EVENTS_CHANNEL, &payload).await {
+            eprintln!("提醒：媒体回填 PG NOTIFY 发送失败（不影响落库）：{error}");
         }
     }
     connection.close().await?;

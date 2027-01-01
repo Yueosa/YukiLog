@@ -44,7 +44,7 @@ pub async fn create_dispatch(
 ) -> Result<Json<DispatchBatchResponse>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
     let batch = dispatch_service::enqueue_manual_update(&state.db, input.into()).await?;
-    state.events.publish(AdminEvent::subscriber_changed());
+    state.events.publish(AdminEvent::mail_delivery_updated());
     Ok(Json(batch.into()))
 }
 
@@ -83,7 +83,7 @@ pub async fn send_now(
 ) -> Result<Json<DispatchBatchResponse>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
     let batch = dispatch_service::send_now(&state.db, id).await?;
-    state.events.publish(AdminEvent::subscriber_changed());
+    state.events.publish(AdminEvent::mail_delivery_updated());
     Ok(Json(batch.into()))
 }
 
@@ -95,7 +95,7 @@ pub async fn cancel_dispatch(
 ) -> Result<Json<DispatchBatchResponse>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
     let batch = dispatch_service::cancel_dispatch(&state.db, id).await?;
-    state.events.publish(AdminEvent::subscriber_changed());
+    state.events.publish(AdminEvent::mail_delivery_updated());
     Ok(Json(batch.into()))
 }
 
@@ -107,6 +107,6 @@ pub async fn retry_failed(
 ) -> Result<Json<RetryDispatchBatchResponse>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
     let result = dispatch_service::retry_failed_dispatch(&state.db, id).await?;
-    state.events.publish(AdminEvent::subscriber_changed());
+    state.events.publish(AdminEvent::mail_delivery_updated());
     Ok(Json(result.into()))
 }

@@ -19,6 +19,7 @@ use crate::{
         },
         guard,
     },
+    ops::events::AdminEvent,
     service::notifications,
 };
 
@@ -68,6 +69,7 @@ pub async fn retry_email(
     let account_id = guard::authorize_write(&state, &headers, &jar).await?;
     notifications::retry_email(&state.db, id, account_id).await?;
     notify_content(&state, "notifications");
+    state.events.publish(AdminEvent::mail_notification_updated());
     Ok(())
 }
 
@@ -80,6 +82,7 @@ pub async fn cancel_email(
     let account_id = guard::authorize_write(&state, &headers, &jar).await?;
     notifications::cancel_email(&state.db, id, account_id).await?;
     notify_content(&state, "notifications");
+    state.events.publish(AdminEvent::mail_notification_updated());
     Ok(())
 }
 

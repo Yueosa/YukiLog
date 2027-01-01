@@ -57,6 +57,7 @@ pub async fn update_friend_link(
     guard::authorize_write(&state, &headers, &jar).await?;
     let updated = friend_links::update(&state.db, id, input.into()).await?;
     notify_content(&state, "friends");
+    state.events.publish(AdminEvent::mail_delivery_updated());
     Ok(Json(updated.into()))
 }
 
@@ -99,5 +100,8 @@ pub async fn reject_friend_link(
     )
     .await?;
     notify_content(&state, "friends");
+    if result.email_sent {
+        state.events.publish(AdminEvent::mail_delivery_updated());
+    }
     Ok(Json(result.into()))
 }

@@ -66,6 +66,22 @@ pub async fn authenticate_token(
     })
 }
 
+/// 复检已建立长连接（如管理台 SSE）所绑定的会话是否依然有效且对应账号仍处于激活状态。
+pub async fn is_session_active(db: &Db, session_id: Uuid) -> Result<bool, ServiceError> {
+    let Some(session) = repo::auth::find_session_by_id(db, session_id).await? else {
+        return Ok(false);
+    };
+    let now = Utc::now().fixed_offset();
+    if session.expires_at <= now {
+        repo::auth::delete_session_by_id(db, session.id).await?;
+        return Ok(false);
+    }
+    let active = repo::auth::find_account_by_id(db, session.account_id)
+        .await?
+        .is_some_and(|account| account.is_active);
+    Ok(active)
+}
+
 pub async fn login(
     db: &Db,
     username: &str,

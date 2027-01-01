@@ -46,9 +46,7 @@ pub async fn update_comment_status(
     guard::authorize_write(&state, &headers, &jar).await?;
     let updated = comments::update_status(&state.db, id, &input.status).await?;
     notify_content(&state, "comments");
-    if input.status == "visible" {
-        state.events.publish(AdminEvent::mail_delivery_updated());
-    }
+    state.events.publish(AdminEvent::mail_delivery_updated());
     Ok(Json(updated.into()))
 }
 
@@ -61,6 +59,7 @@ pub async fn delete_comment(
     guard::authorize_write(&state, &headers, &jar).await?;
     comments::delete(&state.db, &state.media, id).await?;
     notify_content(&state, "comments");
+    state.events.publish(AdminEvent::mail_delivery_updated());
     Ok(())
 }
 
@@ -85,11 +84,8 @@ pub async fn batch_comments(
     Json(input): Json<CommentBatchWriteRequest>,
 ) -> Result<Json<CommentBatchResponse>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
-    let action = input.action.clone();
     let result = comments::batch_action(&state.db, &state.media, input.into()).await?;
     notify_content(&state, "comments");
-    if action == "approve" {
-        state.events.publish(AdminEvent::mail_delivery_updated());
-    }
+    state.events.publish(AdminEvent::mail_delivery_updated());
     Ok(Json(result.into()))
 }

@@ -112,7 +112,7 @@
 | `PUT` | `/api/admin/auth/password` | 修改密码（验证旧密码并同事务吊销该账号全部会话） |
 | `GET` | `/api/admin/overview` | 后台仪表盘概览、待办与统计 |
 | `GET` / `PUT` | `/api/admin/settings` | 读取与更新全站站点设置（含头像、刊头、首屏背景与社交链接） |
-| `GET` | `/api/admin/events` | 管理台 SSE 实时事件流（`event: ready` / `event: admin_event`，20s 心跳，禁用代理缓冲） |
+| `GET` | `/api/admin/events` | 管理台 SSE 实时事件流（`event: ready` / `event: admin_event` / `event: auth_expired`，20s 心跳、60s 会话复检与登出/改密即时吊销，禁用代理缓冲） |
 
 ### 2. 内容创作（分类、标签、系列、文章、动态）
 

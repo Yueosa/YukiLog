@@ -72,6 +72,7 @@ pub async fn logout(
     let authenticated = guard::authenticate(&state, &jar).await?;
     guard::verify_csrf(&state.auth, &headers, &jar, &authenticated.session)?;
     auth_service::logout(&state.db, authenticated.session.id).await?;
+    state.events.revoke_session(authenticated.session.id);
 
     let response = AdminResponse::from(authenticated.account);
     let jar = guard::clear_auth_cookies(&state.auth, jar);
@@ -93,5 +94,6 @@ pub async fn change_password(
         request.new_password,
     )
     .await?;
+    state.events.revoke_account_sessions(authenticated.account.id);
     Ok(guard::clear_auth_cookies(&state.auth, jar))
 }

@@ -408,6 +408,7 @@ export class MailOverviewTab {
     toggleEl.setAttribute('disabled', '');
 
     try {
+      adminStore.markLocal('mail');
       const updated = await adminStore.runQuiet(() => adminApi.updateMailRule(eventKey, nextEnabled));
       if (this.#overview && Array.isArray(this.#overview.rules)) {
         this.#overview = {

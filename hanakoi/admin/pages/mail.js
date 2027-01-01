@@ -117,15 +117,26 @@ export class YukilogAdminMail extends YukilogElement {
         const kind = detail.kind;
         if (kind === 'busy' || kind === 'overview' || kind === 'identity') return;
 
-        let shouldRefresh = kind === 'full' || kind === 'dispatches-changed' || kind === 'delivery-patch';
+        let refreshOverview = kind === 'full' || kind === 'dispatches-changed' || kind === 'delivery-patch';
+        let refreshTemplates = kind === 'full';
+        let refreshOutbox = kind === 'full' || kind === 'dispatches-changed' || kind === 'delivery-patch';
         if (kind === 'sse-sync') {
           const scopes = Array.isArray(detail.scopes) ? detail.scopes : [];
-          shouldRefresh = scopes.includes('mail') || scopes.includes('deliveries');
+          const hitMail = scopes.includes('mail');
+          const hitDeliveries = scopes.includes('deliveries');
+          refreshOverview = hitMail || hitDeliveries;
+          refreshTemplates = hitMail;
+          refreshOutbox = hitDeliveries;
         }
-        if (!shouldRefresh) return;
+        if (!refreshOverview && !refreshTemplates && !refreshOutbox) return;
 
-        void this.#loadOverview({ silent: true });
-        if (this.#outboxTab?.loaded || this.#tab === 'outbox') {
+        if (refreshOverview) {
+          void this.#loadOverview({ silent: true });
+        }
+        if (refreshTemplates && (this.#templatesTab?.loaded || this.#tab === 'templates')) {
+          void this.#templatesTab?.loadTemplates({ silent: true });
+        }
+        if (refreshOutbox && (this.#outboxTab?.loaded || this.#tab === 'outbox')) {
           void this.#outboxTab?.refresh({ silent: true, animate: false });
         }
       },

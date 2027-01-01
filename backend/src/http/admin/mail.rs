@@ -12,6 +12,7 @@ use crate::{
     AppState,
     error::AppError,
     http::{
+        admin::notify_content,
         dto::mail::{
             MailEventRuleResponse, MailOverviewResponse, MailPreviewResponse, MailTemplateResponse,
             OutboxItemResponse, OutboxListQueryRequest, OutboxListResponse,
@@ -42,7 +43,7 @@ pub async fn put_rule(
 ) -> Result<Json<MailEventRuleResponse>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
     let updated = rules::set_rule_enabled(&state.db, &event_key, input.enabled).await?;
-    state.events.publish(AdminEvent::mail_delivery_updated());
+    notify_content(&state, "mail");
     Ok(Json(updated.into()))
 }
 
@@ -74,7 +75,7 @@ pub async fn put_template(
         &input.body_template,
     )
     .await?;
-    state.events.publish(AdminEvent::mail_delivery_updated());
+    notify_content(&state, "mail");
     Ok(Json(saved.into()))
 }
 
@@ -86,7 +87,7 @@ pub async fn reset_template(
 ) -> Result<Json<MailTemplateResponse>, AppError> {
     guard::authorize_write(&state, &headers, &jar).await?;
     let reset = templates::reset_template(&state.db, &key).await?;
-    state.events.publish(AdminEvent::mail_delivery_updated());
+    notify_content(&state, "mail");
     Ok(Json(reset.into()))
 }
 

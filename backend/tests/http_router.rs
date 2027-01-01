@@ -70,6 +70,14 @@ async fn admin_session_requires_authentication() {
 }
 
 #[tokio::test]
+async fn admin_sse_events_requires_authentication() {
+    let app = TestApp::disconnected().await;
+    let response = app.get("/api/admin/events").await;
+
+    assert_eq!(response.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
 async fn admin_media_rename_route_is_registered_and_requires_auth() {
     let app = TestApp::disconnected().await;
     let id = "00000000-0000-0000-0000-000000000001";
