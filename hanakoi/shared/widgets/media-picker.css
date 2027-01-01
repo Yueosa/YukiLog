@@ -83,6 +83,12 @@
   color: var(--yk-color-success);
 }
 
+.cat-pill.is-local-draft {
+  border-color: color-mix(in srgb, var(--yk-color-warn) 46%, var(--yk-color-border));
+  background: color-mix(in srgb, var(--yk-color-warn-soft) 76%, var(--yk-color-surface));
+  color: var(--yk-color-warn);
+}
+
 .cat-pill.is-used {
   border-color: color-mix(in srgb, var(--yk-color-primary) 40%, var(--yk-color-border));
   background: color-mix(in srgb, var(--yk-color-primary-soft) 62%, var(--yk-color-surface));
@@ -255,6 +261,11 @@
 
 .usage-chip.is-current {
   background: color-mix(in srgb, var(--yk-color-success) 92%, transparent);
+  color: var(--yk-color-white);
+}
+
+.usage-chip.is-local-draft {
+  background: color-mix(in srgb, var(--yk-color-warn) 92%, transparent);
   color: var(--yk-color-white);
 }
 

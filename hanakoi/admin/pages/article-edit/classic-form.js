@@ -9,6 +9,7 @@ import { ADMIN_COPY } from '../../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../../shared/copy/common.js';
 import { toast } from '../../../shared/ui/toast.js';
 import { adminStore } from '../../state/store.js';
+import { LOCAL_ARTICLE_DRAFT_PREFIX } from '../../state/media-usage.js';
 
 const LOCAL_DRAFT_DEBOUNCE_MS = 1200;
 
@@ -17,7 +18,7 @@ export function countArticleWords(text) {
 }
 
 export function localDraftStorageKey(id) {
-  return `yukilog:article-draft:${id || 'new'}`;
+  return `${LOCAL_ARTICLE_DRAFT_PREFIX}${id || 'new'}`;
 }
 
 function readLocalDraft(key) {
@@ -271,6 +272,23 @@ export function createLocalDraftController({
     if (isMounted()) syncBanner();
   }
 
+  function flushBackupNow() {
+    clearTimeout(timer);
+    timer = 0;
+    if (!isConnected()) return;
+    const key = localDraftStorageKey(getDraft().id);
+    if (hasUnsavedChanges()) {
+      writeLocalDraft(key, pickTrackableDraft(getDraft()));
+    } else if (!pending) {
+      removeLocalDraft(key);
+    }
+  }
+
+  function flushIfPending() {
+    if (!timer) return;
+    flushBackupNow();
+  }
+
   function clearSavedDraft(ids = []) {
     clearTimeout(timer);
     timer = 0;
@@ -287,6 +305,8 @@ export function createLocalDraftController({
   return {
     syncBanner,
     scheduleBackup,
+    flushBackupNow,
+    flushIfPending,
     checkBackup,
     clearSavedDraft,
     clearWhenClean,

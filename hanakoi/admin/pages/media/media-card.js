@@ -117,7 +117,7 @@ export function renderCategoryBar(catHost, { catOpts, category, onSelectCategory
         ${catOpts.map(
           (opt) => html`
             <button
-              class="cat-pill ${category === opt.key ? 'is-active' : ''} ${opt.key === 'unused' ? 'is-unused' : ''} ${opt.key === 'used' ? 'is-used' : ''} ${opt.key === 'similar' ? 'is-similar' : ''} ${opt.key === 'confirmed' ? 'is-confirmed' : ''}"
+              class="cat-pill ${category === opt.key ? 'is-active' : ''} ${opt.key === 'unused' ? 'is-unused' : ''} ${opt.key === 'used' ? 'is-used' : ''} ${opt.key === 'local_draft' ? 'is-local-draft' : ''} ${opt.key === 'similar' ? 'is-similar' : ''} ${opt.key === 'confirmed' ? 'is-confirmed' : ''}"
               type="button"
               data-cat="${opt.key}"
             >
@@ -148,6 +148,7 @@ export function renderMediaCard(item, galleryIdx, { category, selectedUnused, fr
   const src = item.thumb_url || item.card_url || mediaUrl;
   const extraUsageCount = Math.max(0, (item._usages?.length || 1) - 1);
   const isUnused = item._primaryCategory === 'unused';
+  const isLocalDraft = item._primaryCategory === 'local_draft';
   const isUnusedBulkMode = category === 'unused';
   const isSelected = isUnusedBulkMode && selectedUnused.has(item.id);
   const isFresh = freshIds.has(item.id);
@@ -207,7 +208,7 @@ export function renderMediaCard(item, galleryIdx, { category, selectedUnused, fr
             `
           : html`
               <span
-                class="usage-pill ${isUnused ? 'is-unused' : ''}"
+                class="usage-pill ${isUnused ? 'is-unused' : isLocalDraft ? 'is-local-draft' : ''}"
                 ${usageTip ? html`data-tip="${usageTip}" data-tip-pos="bottom"` : ''}
               >
                 ${item._primaryLabel}${extraUsageCount ? ` +${extraUsageCount}` : ''}

@@ -6,7 +6,11 @@
  */
 
 import { ADMIN_COPY } from '../../../shared/copy/admin.js';
-import { matchesMediaCategory } from '../../state/media-usage.js';
+import {
+  matchesMediaCategory,
+  mediaReferenceNeedles,
+  readLocalArticleDrafts,
+} from '../../state/media-usage.js';
 
 export const FIT_STORAGE_KEY = 'yukilog:admin:media-fit';
 
@@ -245,7 +249,7 @@ export function resolveAspectHint(width, height) {
 }
 
 /** 收集媒体被引用的精确来源与可直达解绑入口链接。 */
-export function collectMediaRefLinks(item, store) {
+export function collectMediaRefLinks(item, store, localDrafts = readLocalArticleDrafts()) {
   if (!item?.id) return [];
   const u = ADMIN_COPY.media.usageLabels;
   const cats = ADMIN_COPY.media.categories;
@@ -299,7 +303,7 @@ export function collectMediaRefLinks(item, store) {
     }
   }
 
-  const needles = [item.url, item.card_url, item.thumb_url].filter(Boolean);
+  const needles = mediaReferenceNeedles(item);
   if (needles.length) {
     for (const art of store?.articles || []) {
       if (art.body_markdown && needles.some((n) => art.body_markdown.includes(n))) {
@@ -310,6 +314,30 @@ export function collectMediaRefLinks(item, store) {
       if (dyn.content_markdown && needles.some((n) => dyn.content_markdown.includes(n))) {
         const snippet = dyn.content_markdown.replace(/\s+/g, ' ').slice(0, 18);
         push(u.dynamicBody(snippet || dyn.id.slice(0, 8)), `#/dynamics/${dyn.id}`);
+      }
+    }
+  }
+
+  // 补充本地未保存草稿引用入口，避免删除弹窗与媒体卡片状态不一致
+  if (Array.isArray(localDrafts) && localDrafts.length) {
+    const articles = Array.isArray(store?.articles) ? store.articles : [];
+    const articlesById = new Map(articles.map((art) => [String(art.id), art]));
+    for (const draft of localDrafts) {
+      const draftId = draft?.articleId ? String(draft.articleId) : '';
+      const persistedArt = draftId ? articlesById.get(draftId) || null : null;
+      if (draftId && articles.length > 0 && !persistedArt) continue;
+      const draftTitle = String(draft.title || '').trim() || persistedArt?.title || u.untitledDraft;
+      const href = draftId ? `#/articles/${draftId}` : '#/articles/new';
+      if (draft.cover_media_id === item.id && persistedArt?.cover_media_id !== item.id) {
+        push(u.localDraftCover(draftTitle), href);
+      }
+      const draftBody = String(draft.body_markdown || '');
+      if (draftBody && needles.length && needles.some((n) => draftBody.includes(n))) {
+        const persistedBody = String(persistedArt?.body_markdown || '');
+        const alreadyInPersisted = persistedBody && needles.some((n) => persistedBody.includes(n));
+        if (!alreadyInPersisted) {
+          push(u.localDraftBody(draftTitle), href);
+        }
       }
     }
   }

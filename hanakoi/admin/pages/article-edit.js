@@ -106,6 +106,14 @@ export class YukilogAdminArticleEdit extends YukilogElement {
       this.#metaDrawer.syncCoverStrip();
       this.#previewSync.syncPreviewMasthead();
       this.#notifyDirty();
+      this.#localDraft.flushBackupNow();
+    },
+    onBodyMediaChanged: () => {
+      const liveBody = this.#yukiEditor?.value;
+      if (typeof liveBody === 'string' && liveBody !== this.#draft.body_markdown) {
+        this.#draft.body_markdown = liveBody;
+      }
+      this.#localDraft.flushBackupNow();
     },
   });
 
@@ -309,6 +317,22 @@ export class YukilogAdminArticleEdit extends YukilogElement {
         }
       },
       { capture: true, signal: this.signal },
+    );
+
+    window.addEventListener(
+      'pagehide',
+      () => this.#localDraft.flushIfPending(),
+      { signal: this.signal },
+    );
+
+    document.addEventListener(
+      'visibilitychange',
+      () => {
+        if (document.visibilityState === 'hidden') {
+          this.#localDraft.flushIfPending();
+        }
+      },
+      { signal: this.signal },
     );
 
     void this.#syncArticle();
@@ -566,6 +590,10 @@ export class YukilogAdminArticleEdit extends YukilogElement {
 
   async #save(publishAfter = false) {
     if (this.#saving || this.#withdrawing) return;
+    const liveBody = this.#yukiEditor?.value;
+    if (typeof liveBody === 'string' && liveBody !== this.#draft.body_markdown) {
+      this.#draft.body_markdown = liveBody;
+    }
     await runSaveArticleWorkflow({
       draft: this.#draft,
       savedBaseline: this.#savedBaseline,

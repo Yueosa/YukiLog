@@ -197,6 +197,7 @@ export async function runSaveArticleWorkflow({
   };
 
   onBusyChange?.(true);
+  const releaseArticles = adminStore.holdLocalMutation('articles');
   try {
     await adminStore.runQuiet(async () => {
       let saved;
@@ -270,6 +271,7 @@ export async function runSaveArticleWorkflow({
 
     return true;
   } finally {
+    releaseArticles();
     onBusyChange?.(false);
   }
 }

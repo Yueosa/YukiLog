@@ -442,6 +442,12 @@ input[type='file'] {
   color: var(--yk-color-primary-strong);
 }
 
+.cat-pill.is-local-draft {
+  border-color: color-mix(in srgb, var(--yk-color-warn) 48%, var(--yk-color-border));
+  background: color-mix(in srgb, var(--yk-color-warn-soft) 78%, var(--yk-color-surface));
+  color: var(--yk-color-warn);
+}
+
 .cat-pill.is-similar {
   border-color: color-mix(in srgb, var(--yk-color-warn) 48%, var(--yk-color-border));
   background: color-mix(in srgb, var(--yk-color-warn-soft) 78%, var(--yk-color-surface));
@@ -675,6 +681,12 @@ input[type='file'] {
 .usage-pill.is-unused {
   border-color: color-mix(in srgb, var(--yk-color-white) 35%, transparent);
   background: color-mix(in srgb, var(--yk-color-secondary-strong) 92%, transparent);
+  color: var(--yk-color-white);
+}
+
+.usage-pill.is-local-draft {
+  border-color: color-mix(in srgb, var(--yk-color-white) 35%, transparent);
+  background: color-mix(in srgb, var(--yk-color-warn) 92%, transparent);
   color: var(--yk-color-white);
 }
 

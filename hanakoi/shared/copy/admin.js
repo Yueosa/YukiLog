@@ -846,6 +846,9 @@ export const ADMIN_COPY = Object.freeze({
       friendAvatar: (name) => `友链头像：${name}`,
       articleBody: (title) => `文章正文：${title}`,
       dynamicBody: (snippet) => `动态正文：${snippet}`,
+      untitledDraft: '未命名草稿',
+      localDraftCover: (title) => `本地未保存草稿封面：${title}`,
+      localDraftBody: (title) => `本地未保存草稿正文：${title}`,
     }),
     categories: Object.freeze({
       all: '全部',
@@ -853,6 +856,7 @@ export const ADMIN_COPY = Object.freeze({
       current_doc: '本文引用',
       current_dynamic: '本条引用',
       used: '已使用',
+      local_draft: '本地草稿',
       similar: '疑似重复',
       confirmed: '同图分组',
       hero: '首屏背景',

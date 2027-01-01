@@ -47,6 +47,7 @@ export function createArticleMediaController({
   isConnected,
   getCurrentMediaContext,
   onCoverChanged,
+  onBodyMediaChanged,
 }) {
   let uploadTokenSeq = 0;
 
@@ -126,11 +127,16 @@ export function createArticleMediaController({
             },
           });
           const media = stripUploadMeta(res);
-          adminStore.addMedia(media, { skipOverview: true });
           const snippet = formatMediaLy(media);
           if (isConnected() && epoch === getSessionEpoch()) {
-            editor.replaceFirst(job.placeholder, snippet ? `${snippet}\n` : '');
+            const replacement = snippet ? `${snippet}\n` : '';
+            const replaced = editor.replaceFirst(job.placeholder, replacement);
+            if (!replaced && replacement) {
+              editor.insertAtCursor(replacement);
+            }
+            onBodyMediaChanged?.();
           }
+          adminStore.addMedia(media, { skipOverview: true });
           okCount += 1;
         } catch {
           if (isConnected() && epoch === getSessionEpoch()) {
@@ -175,6 +181,7 @@ export function createArticleMediaController({
           const snippet = list.map(formatMediaLy).filter(Boolean).join('\n\n');
           if (!snippet) return;
           getYukiEditor()?.insertAtCursor?.(snippet);
+          onBodyMediaChanged?.();
           getYukiEditor()?.focus?.();
         },
         opts,

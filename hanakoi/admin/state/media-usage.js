@@ -6,10 +6,13 @@
 
 import { ADMIN_COPY } from '../../shared/copy/admin.js';
 
+export const LOCAL_ARTICLE_DRAFT_PREFIX = 'yukilog:article-draft:';
+
 export const MEDIA_CATEGORY_ORDER = Object.freeze([
   'all',
   'unused',
   'used',
+  'local_draft',
   'similar',
   'confirmed',
   'hero',
@@ -30,6 +33,7 @@ export const MEDIA_GROUP_ORDER = Object.freeze([
   'dynamic',
   'inline',
   'avatar',
+  'local_draft',
 ]);
 
 export function describeMediaRefs(item) {
@@ -72,7 +76,7 @@ function addUsage(usageMap, refMap, mediaId, category, refText) {
   }
 }
 
-function mediaReferenceNeedles(item) {
+export function mediaReferenceNeedles(item) {
   const out = [];
   for (const candidate of [
     item?.url,
@@ -83,6 +87,43 @@ function mediaReferenceNeedles(item) {
     if (candidate && !out.includes(candidate)) out.push(candidate);
   }
   return out;
+}
+
+/**
+ * 读取浏览器 localStorage 中自动暂存的文章未保存草稿（`yukilog:article-draft:*`），
+ * 让媒体库页与所有选择器都能识别「已粘贴进草稿但尚未点击保存」的媒体，消除与编辑器内选择器的判定偏移。
+ */
+export function readLocalArticleDrafts(storage = typeof localStorage !== 'undefined' ? localStorage : null) {
+  if (!storage || typeof storage.length !== 'number') return [];
+  const drafts = [];
+  try {
+    for (let i = 0; i < storage.length; i += 1) {
+      const key = storage.key(i);
+      if (!key || !key.startsWith(LOCAL_ARTICLE_DRAFT_PREFIX)) continue;
+      const raw = storage.getItem(key);
+      if (!raw) continue;
+      try {
+        const parsed = JSON.parse(raw);
+        const draft = parsed?.draft;
+        if (!draft || typeof draft !== 'object') continue;
+        const suffix = key.slice(LOCAL_ARTICLE_DRAFT_PREFIX.length);
+        const articleId = suffix && suffix !== 'new' ? suffix : '';
+        drafts.push({
+          key,
+          articleId,
+          savedAt: Number(parsed.savedAt) || 0,
+          title: typeof draft.title === 'string' ? draft.title : '',
+          body_markdown: typeof draft.body_markdown === 'string' ? draft.body_markdown : '',
+          cover_media_id: draft.cover_media_id || null,
+        });
+      } catch {
+        // 忽略损坏的本地草稿缓存
+      }
+    }
+  } catch {
+    // 忽略隐私模式存储限制
+  }
+  return drafts;
 }
 
 /**
@@ -98,8 +139,9 @@ function mediaReferenceNeedles(item) {
  * @param {Array} mediaList
  * @param {object} store
  * @param {{ kind: 'article' | 'dynamic', id?: string | null, title?: string, body?: string, coverMediaId?: string | null, mediaIds?: string[] } | null} [currentDoc]
+ * @param {{ localDrafts?: Array }} [options]
  */
-export function classifyMediaList(mediaList, store, currentDoc = null) {
+export function classifyMediaList(mediaList, store, currentDoc = null, options = {}) {
   const list = Array.isArray(mediaList) ? mediaList : [];
   const usageMap = new Map();
   const refMap = new Map();
@@ -211,6 +253,44 @@ export function classifyMediaList(mediaList, store, currentDoc = null) {
       for (const entry of inlineCorpus) {
         if (needles.some((needle) => entry.text.includes(needle))) {
           addUsage(usageMap, refMap, item.id, 'inline', entry.label);
+        }
+      }
+    }
+  }
+
+  // 补充扫描 localStorage 中尚未落库的文章草稿：
+  // 跳过已被 currentDoc 实时覆盖的同一篇草稿与已删除文章的残留草稿，
+  // 仅对「新增于本地未保存草稿、尚未写入数据库该篇正文/封面」的媒体补标 local_draft，防止媒体页误判为未使用或误删。
+  const localDrafts = Array.isArray(options?.localDrafts) ? options.localDrafts : readLocalArticleDrafts();
+  if (localDrafts.length) {
+    const articles = Array.isArray(store?.articles) ? store.articles : [];
+    const articlesById = new Map(articles.map((art) => [String(art.id), art]));
+    for (const draft of localDrafts) {
+      const draftId = draft?.articleId ? String(draft.articleId) : '';
+      if (docKind === 'article') {
+        if (currentDocId && draftId === currentDocId) continue;
+        if (!currentDocId && !draftId) continue;
+      }
+      const persistedArt = draftId ? articlesById.get(draftId) || null : null;
+      if (draftId && articles.length > 0 && !persistedArt) continue;
+
+      const draftTitle = String(draft.title || '').trim() || persistedArt?.title || u.untitledDraft;
+      if (draft.cover_media_id && persistedArt?.cover_media_id !== draft.cover_media_id) {
+        addUsage(usageMap, refMap, draft.cover_media_id, 'local_draft', u.localDraftCover(draftTitle));
+      }
+
+      const draftBody = String(draft.body_markdown || '');
+      if (draftBody) {
+        const persistedBody = String(persistedArt?.body_markdown || '');
+        for (const item of list) {
+          const needles = mediaReferenceNeedles(item);
+          if (!needles.length) continue;
+          const inDraft = needles.some((needle) => draftBody.includes(needle));
+          if (!inDraft) continue;
+          const alreadyInPersisted = persistedBody && needles.some((needle) => persistedBody.includes(needle));
+          if (!alreadyInPersisted) {
+            addUsage(usageMap, refMap, item.id, 'local_draft', u.localDraftBody(draftTitle));
+          }
         }
       }
     }

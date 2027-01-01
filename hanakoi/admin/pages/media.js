@@ -14,7 +14,11 @@ import { toast } from '../../shared/ui/toast.js';
 import { observePageFit } from '../widgets/page-fit.js';
 import { readHashParams, writeHashParams } from '../state/hash-query.js';
 import { adminStore } from '../state/store.js';
-import { buildMediaCategoryOptions, classifyMediaList } from '../state/media-usage.js';
+import {
+  LOCAL_ARTICLE_DRAFT_PREFIX,
+  buildMediaCategoryOptions,
+  classifyMediaList,
+} from '../state/media-usage.js';
 import {
   QUERY_DEFAULTS,
   bindMediaShortcuts,
@@ -253,6 +257,28 @@ export class YukilogAdminMedia extends YukilogElement {
       closePreview: () => this.#uploadDock.closePreview(),
       uploadFiles: (files) => this.#uploadDock.uploadFiles(files),
     });
+
+    // 跨标签页在文章编辑器粘贴媒体或丢弃/保存草稿时，实时响应 localStorage 变化刷新占用状态
+    window.addEventListener(
+      'storage',
+      (e) => {
+        if (e.key !== null && !e.key.startsWith(LOCAL_ARTICLE_DRAFT_PREFIX)) return;
+        if (this.#mounted && this.#tab === 'library') {
+          this.#renderLibrary(0, false);
+        }
+      },
+      { signal: this.signal },
+    );
+
+    document.addEventListener(
+      'visibilitychange',
+      () => {
+        if (document.visibilityState === 'visible' && this.#mounted && this.#tab === 'library') {
+          this.#renderLibrary(0, false);
+        }
+      },
+      { signal: this.signal },
+    );
   }
 
   onDisconnect() {
