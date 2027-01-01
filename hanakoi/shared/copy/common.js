@@ -10,6 +10,7 @@ export const COMMON_COPY = Object.freeze({
     edit: '编辑',
     delete: '删除',
     refresh: '刷新',
+    retry: '重试',
     close: '关闭',
     back: '返回',
     clear: '清空',

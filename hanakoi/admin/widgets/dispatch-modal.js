@@ -236,7 +236,7 @@ export class YukilogDispatchModal extends YukilogElement {
         host,
         html`
           <div class="dispatch-loading">
-            <yukilog-skeleton rows="3"></yukilog-skeleton>
+            <yukilog-skeleton lines="3"></yukilog-skeleton>
             <span>${c.loadingPreview}</span>
           </div>
         `,

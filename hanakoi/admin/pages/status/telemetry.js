@@ -394,7 +394,7 @@ export function renderTelemetry({ kpiHost, mainHost, stateHost, bentoWrap, loadi
     stateHost.classList.remove('is-hidden');
     kpiHost.classList.add('is-hidden');
     bentoWrap.classList.add('is-hidden');
-    renderInto(stateHost, html`<div class="status-loading"><yukilog-skeleton lines="6"></yukilog-skeleton></div>`);
+    renderInto(stateHost, html`<div class="status-loading"><yukilog-skeleton variant="bento"></yukilog-skeleton></div>`);
     return;
   }
 

@@ -47,12 +47,49 @@ const ROUTE_LOADERS = Object.freeze({
   settings: () => import('./pages/settings.js'),
 });
 
+const ROUTE_SKELETON = Object.freeze({
+  dashboard: 'bento',
+  status: 'bento',
+  comments: 'split',
+  arcade: 'split',
+  mail: 'split',
+  media: 'media',
+  'article-edit': 'form',
+  'series-edit': 'form',
+  'dynamic-edit': 'form',
+  settings: 'form',
+  articles: 'cards',
+  series: 'cards',
+  dynamics: 'cards',
+  categories: 'cards',
+  tags: 'cards',
+  friends: 'cards',
+  notifications: 'cards',
+  subscriptions: 'cards',
+});
+
+const SELF_FETCH_ROUTES = new Set(['status', 'mail', 'arcade']);
+
 const routeModulePromises = new Map();
+const loadedRouteModules = new Set();
+
+function resolveLoaderKey(routeName) {
+  return ROUTE_LOADERS[routeName] ? routeName : 'dashboard';
+}
 
 function ensureRouteLoaded(routeName) {
-  const key = ROUTE_LOADERS[routeName] ? routeName : 'dashboard';
+  const key = resolveLoaderKey(routeName);
   if (!routeModulePromises.has(key)) {
-    routeModulePromises.set(key, ROUTE_LOADERS[key]());
+    const promise = ROUTE_LOADERS[key]()
+      .then((mod) => {
+        loadedRouteModules.add(key);
+        return mod;
+      })
+      .catch((err) => {
+        routeModulePromises.delete(key);
+        throw err;
+      });
+    routeModulePromises.set(key, promise);
   }
   return routeModulePromises.get(key);
 }
@@ -189,6 +226,9 @@ export class YukilogAdmin extends YukilogElement {
   #renderedMode = '';
   #currentRouteKey = '';
   #routeLoadSeq = 0;
+  #idlePreloadScheduled = false;
+  #idlePreloadTimer = 0;
+  #idlePreloadCallback = 0;
   #mobileOpen = false;
   #immersive = false;
   #guardingNav = false;
@@ -196,6 +236,41 @@ export class YukilogAdmin extends YukilogElement {
   #loginPass = '';
   #loginError = '';
   #bgPickIndex = Math.floor(Math.random() * 12);
+
+  #scheduleIdleRoutePreload() {
+    if (this.#idlePreloadScheduled) return;
+    this.#idlePreloadScheduled = true;
+    const connection = navigator.connection;
+    if (connection?.saveData || /(^|-)2g$/.test(connection?.effectiveType || '')) return;
+    const queue = ['articles', 'comments', 'media', 'friends'].filter(
+      (k) => !loadedRouteModules.has(k),
+    );
+    const schedule = () => {
+      if (!this.isConnected || this.#renderedMode !== 'shell' || !queue.length) return;
+      const run = (deadline) => {
+        if (!this.isConnected || this.#renderedMode !== 'shell') return;
+        if (document.hidden || deadline?.timeRemaining() < 12 || navigator.scheduling?.isInputPending?.()) {
+          this.#idlePreloadTimer = setTimeout(schedule, 1200);
+          return;
+        }
+        const key = queue.shift();
+        if (!key || loadedRouteModules.has(key)) {
+          schedule();
+          return;
+        }
+        void ensureRouteLoaded(key).catch(() => {}).finally(schedule);
+      };
+      if (window.requestIdleCallback) this.#idlePreloadCallback = window.requestIdleCallback(run);
+      else this.#idlePreloadTimer = setTimeout(() => run(), 1600);
+    };
+    this.#idlePreloadTimer = setTimeout(schedule, 1400);
+  }
+
+  onDisconnect() {
+    clearTimeout(this.#idlePreloadTimer);
+    if (this.#idlePreloadCallback) window.cancelIdleCallback?.(this.#idlePreloadCallback);
+    this.#idlePreloadScheduled = false;
+  }
 
   #activePageHasUnsaved() {
     if (this.#renderedMode !== 'shell') return false;
@@ -569,11 +644,55 @@ export class YukilogAdmin extends YukilogElement {
     }
 
     const loadSeq = ++this.#routeLoadSeq;
+    const loaderKey = resolveLoaderKey(routeSnapshot.name);
+    const isInitial = !this.#currentRouteKey;
+    const prevName = this.#currentRouteKey.split(':')[0];
+    const [tag, param] = this.#pageTagForRoute();
+    const existing = stage.firstElementChild;
+    const samePage = Boolean(existing && existing.tagName.toLowerCase() === tag);
+    const needsModule = !loadedRouteModules.has(loaderKey);
+    const needsHydrate = !SELF_FETCH_ROUTES.has(loaderKey) && !adminStore.hydrated;
+
+    let showedSkeleton = false;
+    if ((needsModule || needsHydrate) && !samePage) {
+      const skel = document.createElement('yukilog-skeleton');
+      skel.className = 'route-skeleton';
+      skel.setAttribute('variant', ROUTE_SKELETON[loaderKey] || 'cards');
+      stage.replaceChildren(skel);
+      if (animate && !isInitial && prevName !== routeSnapshot.name) {
+        animatePageEnter(skel, direction);
+      }
+      showedSkeleton = true;
+    }
+
     try {
-      await ensureRouteLoaded(routeSnapshot.name);
+      await Promise.all([
+        ensureRouteLoaded(loaderKey),
+        needsHydrate ? adminStore.waitHydrated() : Promise.resolve(),
+      ]);
     } catch {
       if (this.isConnected && loadSeq === this.#routeLoadSeq) {
         toast.error(COMMON_COPY.status.networkError);
+        if (showedSkeleton) {
+          const liveStage = this.$('#admin-stage');
+          if (liveStage) {
+            renderInto(
+              liveStage,
+              html`
+                <yukilog-empty variant="surface" text="${COMMON_COPY.status.networkError}">
+                  <yukilog-button size="sm" tone="secondary" pill data-act="retry-route">
+                    ${COMMON_COPY.actions.retry}
+                  </yukilog-button>
+                </yukilog-empty>
+              `,
+            );
+            liveStage.querySelector('[data-act="retry-route"]')?.addEventListener(
+              'click',
+              () => void this.#syncRouteView(0, false),
+              { once: true, signal: this.signal },
+            );
+          }
+        }
       }
       return;
     }
@@ -585,16 +704,13 @@ export class YukilogAdmin extends YukilogElement {
     const liveStage = this.$('#admin-stage');
     if (!liveStage) return;
 
-    const isInitial = !this.#currentRouteKey;
-    const prevName = this.#currentRouteKey.split(':')[0];
     this.#currentRouteKey = routeKey;
 
-    const [tag, param] = this.#pageTagForRoute();
-    const existing = liveStage.firstElementChild;
-    const samePage = Boolean(existing && existing.tagName.toLowerCase() === tag);
-    if (samePage) {
-      if (param) existing.setAttribute(param.attr, param.val);
-      existing.onRouteQueryChange?.(new URLSearchParams(routeSnapshot.query || ''));
+    const liveExisting = liveStage.firstElementChild;
+    const stillSamePage = Boolean(liveExisting && liveExisting.tagName.toLowerCase() === tag);
+    if (stillSamePage) {
+      if (param) liveExisting.setAttribute(param.attr, param.val);
+      liveExisting.onRouteQueryChange?.(new URLSearchParams(routeSnapshot.query || ''));
     } else {
       const el = document.createElement(tag);
       if (param) el.setAttribute(param.attr, param.val);
@@ -602,8 +718,12 @@ export class YukilogAdmin extends YukilogElement {
     }
 
     const page = liveStage.firstElementChild;
-    if (animate && !isInitial && !samePage && prevName !== routeSnapshot.name && page) {
-      animatePageEnter(page, direction);
+    if (page && !stillSamePage) {
+      if (showedSkeleton) {
+        animatePageEnter(page, 0);
+      } else if (animate && !isInitial && prevName !== routeSnapshot.name) {
+        animatePageEnter(page, direction);
+      }
     }
     this.#syncDirtyIndicator();
   }
@@ -637,7 +757,7 @@ export class YukilogAdmin extends YukilogElement {
                   <a
                     class="mobile-nav-item ${item.key === active ? 'active' : ''}"
                     href="${item.href}"
-                    data-mobile-nav
+                    data-mobile-nav="${item.key}"
                   >
                     <yukilog-icon name="${item.icon}" size="18"></yukilog-icon>
                     <span>${item.label}</span>
@@ -665,6 +785,14 @@ export class YukilogAdmin extends YukilogElement {
     }
     host.querySelector('[data-stop]')?.addEventListener('click', (e) => e.stopPropagation(), { signal: this.signal });
     for (const a of host.querySelectorAll('a[data-mobile-nav]')) {
+      const navKey = a.dataset.mobileNav || '';
+      if (navKey) {
+        a.addEventListener(
+          'pointerdown',
+          () => void ensureRouteLoaded(navKey).catch(() => {}),
+          { passive: true, signal: this.signal },
+        );
+      }
       a.addEventListener(
         'click',
         () => {
@@ -887,6 +1015,34 @@ export class YukilogAdmin extends YukilogElement {
     if (this.#renderedMode === 'shell') {
       this.#syncShellChrome();
       void this.#syncRouteView(0, false);
+      this.#scheduleIdleRoutePreload();
+
+      for (const a of this.$$('.admin-pill-center a[data-nav-key]')) {
+        const navKey = a.dataset.navKey || '';
+        if (!navKey) continue;
+        let warmTimer = 0;
+        const pOpts = { passive: true, signal: this.signal };
+        a.addEventListener(
+          'pointerenter',
+          () => {
+            if (loadedRouteModules.has(resolveLoaderKey(navKey))) return;
+            clearTimeout(warmTimer);
+            warmTimer = setTimeout(() => void ensureRouteLoaded(navKey).catch(() => {}), 70);
+          },
+          pOpts,
+        );
+        a.addEventListener('pointerleave', () => clearTimeout(warmTimer), pOpts);
+        a.addEventListener(
+          'pointerdown',
+          () => {
+            clearTimeout(warmTimer);
+            if (!loadedRouteModules.has(resolveLoaderKey(navKey))) {
+              void ensureRouteLoaded(navKey).catch(() => {});
+            }
+          },
+          pOpts,
+        );
+      }
 
       this.$('[data-act="logout"]')?.addEventListener(
         'click',

@@ -91,7 +91,7 @@ export class YukilogAdminDashboard extends YukilogElement {
     if (!ov) {
       return html`
         <div class="dash-loading">
-          <yukilog-skeleton lines="6" height="28"></yukilog-skeleton>
+          <yukilog-skeleton variant="bento"></yukilog-skeleton>
         </div>
       `;
     }

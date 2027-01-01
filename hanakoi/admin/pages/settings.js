@@ -482,7 +482,7 @@ export class YukilogAdminSettings extends YukilogElement {
       </header>
 
       <div class="loading-box" id="settings-loading">
-        <yukilog-skeleton lines="6" height="28"></yukilog-skeleton>
+        <yukilog-skeleton variant="form"></yukilog-skeleton>
       </div>
 
       <div class="settings-grid is-hidden" id="settings-grid">

@@ -32,8 +32,10 @@ class AdminStore extends EventTarget {
   deliveries = [];
   settings = null;
   busy = false;
+  hydrated = false;
   articlesVersion = 0;
 
+  #hydratePromise = null;
   #eventSource = null;
   #everConnected = false;
   #reconnectTimer = 0;
@@ -673,23 +675,32 @@ class AdminStore extends EventTarget {
     void this.refreshOverviewQuiet();
   }
 
+  waitHydrated() {
+    if (this.hydrated) return Promise.resolve();
+    return this.#hydratePromise || Promise.resolve();
+  }
+
   async restoreSession() {
     try {
       this.admin = await adminApi.session();
     } catch {
       this.admin = null;
+      this.hydrated = false;
+      this.#hydratePromise = null;
       this.disconnectEvents();
       this.notify({ kind: 'session' });
       return;
     }
-    await this.refreshAll({ partialOk: true });
+    this.hydrated = false;
+    this.#hydratePromise = this.refreshAll({ partialOk: true }).catch(() => {});
     this.connectEvents();
     this.notify({ kind: 'session' });
   }
 
   async login(username, password) {
     this.admin = await adminApi.login(username, password);
-    await this.refreshAll({ partialOk: true });
+    this.hydrated = false;
+    this.#hydratePromise = this.refreshAll({ partialOk: true }).catch(() => {});
     this.connectEvents();
     this.notify({ kind: 'session' });
   }
@@ -700,6 +711,8 @@ class AdminStore extends EventTarget {
       await adminApi.logout();
     } finally {
       this.admin = null;
+      this.hydrated = false;
+      this.#hydratePromise = null;
       this.notify({ kind: 'session' });
     }
   }
@@ -740,6 +753,8 @@ class AdminStore extends EventTarget {
 
     if (firstFatal) {
       this.admin = null;
+      this.hydrated = false;
+      this.#hydratePromise = null;
       this.disconnectEvents();
       this.notify({ kind: 'session' });
       if (!partialOk) throw firstFatal;
@@ -751,6 +766,7 @@ class AdminStore extends EventTarget {
       throw firstErr || new Error(COMMON_COPY.status.networkError);
     }
 
+    this.hydrated = true;
     this.#lastSyncAt = Date.now();
     this.notify({ kind: 'full' });
   }

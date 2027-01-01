@@ -68,7 +68,7 @@ flowchart LR
    - 所有公开路由页面均经 `public/shell/routes.js` 中的 `ROUTE_LOADERS` 动态 `import()` 懒加载，仅在空闲非省流网络下轻量预热热门目的地。
 2. **管理端入口静态闭包（`hanakoi/admin/app.js`）**：
    - 严禁静态导入任何 `hanakoi/admin/pages/*`、`hanakoi/yuki-editor/*` 或 `shared/lianmarkup/editor.js`；
-   - 所有后台路由经 `ROUTE_LOADERS` 动态加载。
+   - 所有后台路由经 `ROUTE_LOADERS` 动态加载；切向未缓存路由或首次拉数期间立即渲染对应页面结构（`cards` / `split` / `media` / `bento` / `form`）的 `<yukilog-skeleton>` 占位骨架，并配套顶栏 Tab 悬停/按下预加载与非省流空闲预热；加载失败允许原地重试。
 3. **重型第三方引擎懒加载**：
    - CodeMirror 6（`vendor/codemirror/lianmarkup-cm6.esm.js`）仅在 `<yukilog-editor>` 实际挂载时经 `import('../lianmarkup/editor.js')` 动态加载；
    - KaTeX 与 Mermaid 仅当正文存在 `.lm-math` / `.lm-mermaid` 节点时由 `shared/lianmarkup/prose-enhance.js` 按需加载。
