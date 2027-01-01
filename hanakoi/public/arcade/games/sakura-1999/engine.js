@@ -352,7 +352,7 @@ export class SpireEngine1999 {
     // 遗物：战斗开始钩子
     if (this.hasRelic('whetstone_charm')) {
       this.strength += 2;
-      events.push({ type: 'relic_proc', relicId: 'whetstone_charm', text: '+2 力量' });
+      events.push({ type: 'relic_proc', relicId: 'whetstone_charm', text: ARCADE_1999_COPY.floats.relicWhetstone });
     }
 
     // 洗入整套牌组
@@ -395,9 +395,9 @@ export class SpireEngine1999 {
 
     const dmg = this.previewEnemyDamage(enemy);
     const debuffParts = [];
-    if (intent.weak) debuffParts.push(`${intent.weak} 层虚弱`);
-    if (intent.vuln) debuffParts.push(`${intent.vuln} 层易伤`);
-    const debuffText = debuffParts.join('与') || '负面状态';
+    if (intent.weak) debuffParts.push(c.debuffWeakLayers(intent.weak));
+    if (intent.vuln) debuffParts.push(c.debuffVulnLayers(intent.vuln));
+    const debuffText = debuffParts.join(c.debuffJoiner) || c.debuffGeneric;
 
     switch (intent.kind) {
       case 'attack':
@@ -445,7 +445,7 @@ export class SpireEngine1999 {
           actionText: c.enemyActions.thorns(intent.block || 0, intent.thorns || 0),
         };
       default:
-        return { kind: 'block', icon: '✦', label: '蓄势', tip: '敌影正在蓄势', actionText: c.enemyActions.fallback() };
+        return { kind: 'block', icon: '✦', ...c.intentFallback, actionText: c.enemyActions.fallback() };
     }
   }
 
@@ -523,14 +523,14 @@ export class SpireEngine1999 {
     // 遗物：夜樱吊坠（首回合 +1 星能）
     if (this.combatTurn === 1 && this.hasRelic('sakura_pendant')) {
       this.energy += 1;
-      events.push({ type: 'relic_proc', relicId: 'sakura_pendant', text: '+1 星能' });
+      events.push({ type: 'relic_proc', relicId: 'sakura_pendant', text: ARCADE_1999_COPY.floats.relicPendant });
     }
 
     // 遗物：月华古镜（每回合 +4 格挡）
     if (this.hasRelic('moon_mirror')) {
       this.block += 4;
       events.push({ type: 'player_block', amount: 4 });
-      events.push({ type: 'relic_proc', relicId: 'moon_mirror', text: '+4 格挡' });
+      events.push({ type: 'relic_proc', relicId: 'moon_mirror', text: ARCADE_1999_COPY.floats.relicMoonMirror });
     }
 
     const drawCount = this.cfg.baseDraw + (this.hasRelic('feather_fan') ? 1 : 0);
@@ -632,7 +632,7 @@ export class SpireEngine1999 {
     ) {
       this.comboCoreUsedThisTurn = true;
       this.energy += 1;
-      events.push({ type: 'relic_proc', relicId: 'combo_core', text: '+1 星能' });
+      events.push({ type: 'relic_proc', relicId: 'combo_core', text: ARCADE_1999_COPY.floats.relicComboCore });
       events.push({ type: 'banner', tone: 'accent', text: ARCADE_1999_COPY.bannerComboCore });
     }
 
@@ -643,7 +643,7 @@ export class SpireEngine1999 {
         const living = this.getLivingEnemies();
         if (living.length > 0) {
           const pick = living[Math.floor(Math.random() * living.length)];
-          events.push({ type: 'relic_proc', relicId: 'hakimi_bell', text: '哈基米 -4' });
+          events.push({ type: 'relic_proc', relicId: 'hakimi_bell', text: ARCADE_1999_COPY.floats.relicHakimiBell });
           events.push({ type: 'banner', tone: 'secondary', text: ARCADE_1999_COPY.bannerHakimiBell });
           this.#dealDamageToEnemy(pick, 4, { source: 'hakimi', events, triggerThorns: false });
         }
@@ -730,21 +730,22 @@ export class SpireEngine1999 {
     }
 
     // 4. 力量 / 反甲 / 回响 / 星能
+    const f = ARCADE_1999_COPY.floats;
     if (spec.strength) {
       this.strength += spec.strength;
-      events.push({ type: 'player_buff', text: `力量 +${spec.strength}` });
+      events.push({ type: 'player_buff', text: f.strengthGain(spec.strength) });
     }
     if (spec.thorns) {
       this.thorns += spec.thorns;
-      events.push({ type: 'player_buff', text: `反甲 +${spec.thorns}` });
+      events.push({ type: 'player_buff', text: f.thornsGain(spec.thorns) });
     }
     if (spec.echo) {
       this.echoNext += spec.echo;
-      events.push({ type: 'player_buff', text: '星轨回响' });
+      events.push({ type: 'player_buff', text: f.echoReady });
     }
     if (spec.energy) {
       this.energy += spec.energy;
-      events.push({ type: 'player_buff', text: `星能 +${spec.energy}` });
+      events.push({ type: 'player_buff', text: f.energyGain(spec.energy) });
     }
 
     // 5. 对敌方施加易伤 / 虚弱 / 灼烧
@@ -760,22 +761,22 @@ export class SpireEngine1999 {
           const extra = canPrism && !prismTriggeredNow ? 1 : 0;
           if (extra) prismTriggeredNow = true;
           enemy.vulnerable += spec.vuln + extra;
-          events.push({ type: 'enemy_debuff', enemyUid: enemy.uid, text: `易伤 +${spec.vuln + extra}` });
+          events.push({ type: 'enemy_debuff', stat: 'vuln', enemyUid: enemy.uid, text: f.vulnGain(spec.vuln + extra) });
         }
         if (spec.weak) {
           const extra = canPrism && !prismTriggeredNow ? 1 : 0;
           if (extra) prismTriggeredNow = true;
           enemy.weak += spec.weak + extra;
-          events.push({ type: 'enemy_debuff', enemyUid: enemy.uid, text: `虚弱 +${spec.weak + extra}` });
+          events.push({ type: 'enemy_debuff', stat: 'weak', enemyUid: enemy.uid, text: f.weakGain(spec.weak + extra) });
         }
         if (spec.burn) {
           enemy.burn += spec.burn;
-          events.push({ type: 'enemy_debuff', enemyUid: enemy.uid, text: `灼烧 +${spec.burn}` });
+          events.push({ type: 'enemy_debuff', stat: 'burn', enemyUid: enemy.uid, text: f.burnGain(spec.burn) });
         }
       }
       if (prismTriggeredNow) {
         this.prismUsedThisTurn = true;
-        events.push({ type: 'relic_proc', relicId: 'star_prism', text: '状态 +1' });
+        events.push({ type: 'relic_proc', relicId: 'star_prism', text: f.relicStarPrism });
       }
     }
 
@@ -865,7 +866,7 @@ export class SpireEngine1999 {
     // 遗物：苍穹龙鳞（单次未格挡伤害 > 10 减免 3 点）
     if (remaining > 10 && this.hasRelic('dragon_scale')) {
       remaining = Math.max(0, remaining - 3);
-      events.push({ type: 'relic_proc', relicId: 'dragon_scale', text: '减伤 -3' });
+      events.push({ type: 'relic_proc', relicId: 'dragon_scale', text: ARCADE_1999_COPY.floats.relicDragonScale });
     }
 
     if (remaining > 0) {
@@ -879,7 +880,7 @@ export class SpireEngine1999 {
     if (this.hp <= 0 && this.hasRelic('phoenix_ember') && !this.phoenixUsed) {
       this.phoenixUsed = true;
       this.hp = Math.min(this.maxHp, 20);
-      events.push({ type: 'relic_proc', relicId: 'phoenix_ember', text: '浴火重生 +20' });
+      events.push({ type: 'relic_proc', relicId: 'phoenix_ember', text: ARCADE_1999_COPY.floats.relicPhoenix });
       events.push({ type: 'player_heal', amount: this.hp, source: 'phoenix' });
       events.push({ type: 'banner', tone: 'warn', text: ARCADE_1999_COPY.bannerPhoenix });
     }
@@ -946,20 +947,21 @@ export class SpireEngine1999 {
     const intent = enemy?.intent;
     if (!enemy || !intent || this.phase !== 'combat') return { ok: false, acted: false, events };
 
+    const f = ARCADE_1999_COPY.floats;
     let acted = false;
     if (intent.block) {
       enemy.block += intent.block;
-      events.push({ type: 'enemy_buff', enemyUid: enemy.uid, stat: 'block', text: `+${intent.block} 盾` });
+      events.push({ type: 'enemy_buff', enemyUid: enemy.uid, stat: 'block', text: f.blockGain(intent.block) });
       acted = true;
     }
     if (intent.strength) {
       enemy.strength += intent.strength;
-      events.push({ type: 'enemy_buff', enemyUid: enemy.uid, stat: 'strength', text: `力量 +${intent.strength}` });
+      events.push({ type: 'enemy_buff', enemyUid: enemy.uid, stat: 'strength', text: f.strengthGain(intent.strength) });
       acted = true;
     }
     if (intent.thorns) {
       enemy.thorns += intent.thorns;
-      events.push({ type: 'enemy_buff', enemyUid: enemy.uid, stat: 'thorns', text: `反甲 +${intent.thorns}` });
+      events.push({ type: 'enemy_buff', enemyUid: enemy.uid, stat: 'thorns', text: f.thornsGain(intent.thorns) });
       acted = true;
     }
     return { ok: true, acted, events };
@@ -1005,15 +1007,16 @@ export class SpireEngine1999 {
       return { ok: false, acted: false, events };
     }
 
+    const f = ARCADE_1999_COPY.floats;
     let acted = false;
     if (intent.weak) {
       this.weak += intent.weak;
-      events.push({ type: 'player_buff', text: `虚弱 +${intent.weak}`, isDebuff: true });
+      events.push({ type: 'player_buff', text: f.weakGain(intent.weak), isDebuff: true });
       acted = true;
     }
     if (intent.vuln) {
       this.vulnerable += intent.vuln;
-      events.push({ type: 'player_buff', text: `易伤 +${intent.vuln}`, isDebuff: true });
+      events.push({ type: 'player_buff', text: f.vulnGain(intent.vuln), isDebuff: true });
       acted = true;
     }
     return { ok: true, acted, events };
@@ -1101,7 +1104,7 @@ export class SpireEngine1999 {
     if (this.hasRelic('blood_petal')) {
       bloodPetalHeal = this.#healPlayer(8);
       if (bloodPetalHeal > 0) {
-        events.push({ type: 'relic_proc', relicId: 'blood_petal', text: `生命 +${bloodPetalHeal}` });
+        events.push({ type: 'relic_proc', relicId: 'blood_petal', text: ARCADE_1999_COPY.floats.relicBloodPetal(bloodPetalHeal) });
       }
     }
 
