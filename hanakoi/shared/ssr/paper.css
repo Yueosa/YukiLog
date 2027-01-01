@@ -1014,6 +1014,7 @@ textarea {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  background: var(--surface);
 }
 
 .comment-avatar img.is-broken {
@@ -1298,6 +1299,7 @@ textarea {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  background: var(--surface);
 }
 
 .friend > div {

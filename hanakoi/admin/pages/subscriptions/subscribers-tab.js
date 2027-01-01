@@ -5,6 +5,7 @@
  */
 
 import { html, renderInto } from '../../../shared/core/html.js';
+import { resolveCommentAvatarCandidates } from '../../../shared/core/comment-avatar.js';
 import { formatDate } from '../../../shared/core/format.js';
 import { animateStagger } from '../../../shared/core/motion.js';
 import { ADMIN_COPY } from '../../../shared/copy/admin.js';
@@ -24,6 +25,8 @@ export function splitEmail(email) {
   return { local: s.slice(0, at), domain: s.slice(at) };
 }
 
+const emailAvatarCache = new Map();
+
 function qqNumberFromEmail(email) {
   const m = String(email || '').trim().match(/^([1-9]\d{4,10})@qq\.com$/i);
   return m ? m[1] : '';
@@ -42,17 +45,36 @@ export function renderEmailAvatar(email, size = 'md') {
   const { thumb, full } = avatarUrlsForEmail(email);
   const { local } = splitEmail(email);
   const px = size === 'sm' ? '32' : '46';
+  const cleanEmail = String(email || '').trim().toLowerCase();
   return html`
     <yukilog-avatar
       class="email-avatar"
+      data-email-avatar="${cleanEmail}"
       name="${local || '?'}"
       src="${thumb}"
       size="${px}"
-      ${thumb ? 'zoomable' : ''}
+      zoomable
       zoom-src="${full}"
       alt="${email || ''}"
     ></yukilog-avatar>
   `;
+}
+
+export function hydrateEmailAvatars(scope) {
+  if (!scope) return;
+  for (const el of scope.querySelectorAll('yukilog-avatar[data-email-avatar]')) {
+    const email = (el.dataset.emailAvatar || '').trim();
+    if (!email || !email.includes('@')) continue;
+    let promise = emailAvatarCache.get(email);
+    if (!promise) {
+      promise = resolveCommentAvatarCandidates({ email }).catch(() => []);
+      emailAvatarCache.set(email, promise);
+    }
+    void promise.then((urls) => {
+      if (!el.isConnected || el.dataset.emailAvatar !== email || !urls.length) return;
+      el.urls = urls;
+    });
+  }
 }
 
 function subStatusLabel(status) {
@@ -308,6 +330,8 @@ export function createSubscribersTabController({
         </div>
       `,
     );
+
+    hydrateEmailAvatars(host);
 
     renderInto(
       footHost,

@@ -11,7 +11,7 @@ import { COMMON_COPY } from '../../../shared/copy/common.js';
 import { confirmModal } from '../../../shared/ui/confirm-modal.js';
 import { adminApi } from '../../api/client.js';
 import { adminStore } from '../../state/store.js';
-import { renderEmailAvatar, splitEmail } from './subscribers-tab.js';
+import { hydrateEmailAvatars, renderEmailAvatar, splitEmail } from './subscribers-tab.js';
 
 function deliveryStatusMeta(status) {
   const c = ADMIN_COPY.subscriptions;
@@ -221,6 +221,7 @@ export function createBatchDrawerController({
     const batch = findBatch(batchKey);
     if (!drawerHost || !batch) return;
     renderInto(drawerHost, renderContent(batch));
+    hydrateEmailAvatars(drawerHost);
     bindEvents(drawerHost, batchKey);
   }
 

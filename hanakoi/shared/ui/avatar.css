@@ -15,6 +15,7 @@
   border: 0;
   border-radius: var(--yk-radius-pill);
   overflow: hidden;
+  background: var(--avatar-bg, var(--yk-color-surface-muted));
   color: var(--yk-color-white);
   font-family: var(--yk-font-serif);
   font-size: var(--avatar-font-size, var(--yk-text-md));
@@ -22,6 +23,10 @@
   line-height: 1;
   user-select: none;
   flex: none;
+}
+
+.avatar.has-image {
+  background: var(--yk-color-surface);
 }
 
 .avatar.size-xs {
@@ -52,6 +57,12 @@
 .avatar-initial {
   line-height: 1;
   pointer-events: none;
+  transition: opacity var(--yk-dur-fast) var(--yk-ease-out);
+}
+
+.avatar.has-image .avatar-initial {
+  opacity: 0;
+  visibility: hidden;
 }
 
 .avatar-img {

@@ -7,6 +7,7 @@
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html, renderInto } from '../../shared/core/html.js';
+import { buildFriendAvatarChain } from '../../shared/core/avatar.js';
 import { isReducedMotion } from '../../shared/core/motion.js';
 import { navigatePath } from '../../shared/core/router.js';
 import { COMMON_COPY } from '../../shared/copy/common.js';
@@ -244,11 +245,12 @@ export class YukilogFriendBond extends YukilogElement {
 
     const f = this.#friend;
     if (f) {
+      const friendChain = buildFriendAvatarChain(f);
       renderInto(
         rightHost,
         html`
           <a class="bond-card is-partner" href="${f.url}" target="_blank" rel="noopener noreferrer">
-            <yukilog-avatar class="bond-avatar" name="${f.name}" src="${f.avatarUrl || ''}" size="60"></yukilog-avatar>
+            <yukilog-avatar class="bond-avatar" name="${f.name}" urls="${JSON.stringify(friendChain)}" size="60"></yukilog-avatar>
             <div class="bond-copy">
               <div class="bond-head">
                 <h3 class="bond-name"><span>${f.name}</span></h3>

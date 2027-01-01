@@ -141,9 +141,9 @@ export class YukilogAvatar extends YukilogElement {
   }
 
   #resolveZoomTarget() {
+    if (this.#exhausted || !this.#loaded) return '';
     const explicit = this.zoomSrc.trim();
-    if (explicit) return explicit;
-    if (this.#exhausted) return '';
+    if (explicit && this.#index === 0) return explicit;
     return this.#chain[this.#index] || '';
   }
 
@@ -181,7 +181,8 @@ export class YukilogAvatar extends YukilogElement {
     const palette = paletteFor(name || activeUrl || 'yukilog');
     const altText = this.alt || name;
     const { presetClass, sizeStyles } = this.#resolveSizeSpec();
-    const runtimeStyles = [`background:${palette}`, ...sizeStyles].join(';');
+    const runtimeStyles = [`--avatar-bg:${palette}`, ...sizeStyles].join(';');
+    const loadedClass = this.#loaded ? 'has-image' : '';
 
     const imgHtml = activeUrl
       ? html`<img
@@ -200,7 +201,7 @@ export class YukilogAvatar extends YukilogElement {
       return html`
         <button
           type="button"
-          class="avatar ${presetClass} is-zoomable"
+          class="avatar ${presetClass} is-zoomable ${loadedClass}"
           style="${runtimeStyles}"
           aria-label="${ariaLabel}"
           ${hasZoomTarget ? '' : 'disabled'}
@@ -213,7 +214,7 @@ export class YukilogAvatar extends YukilogElement {
 
     return html`
       <span
-        class="avatar ${presetClass}"
+        class="avatar ${presetClass} ${loadedClass}"
         style="${runtimeStyles}"
         role="img"
         aria-label="${altText || initial}"
@@ -229,6 +230,7 @@ export class YukilogAvatar extends YukilogElement {
     this.#renderAbort = new AbortController();
     const { signal } = this.#renderAbort;
 
+    const hostEl = this.$('.avatar');
     const img = this.$('.avatar-img');
     const trigger = this.$('button.avatar');
 
@@ -240,6 +242,7 @@ export class YukilogAvatar extends YukilogElement {
 
     const advanceOrExhaust = () => {
       this.#loaded = false;
+      hostEl?.classList.remove('has-image');
       this.#index += 1;
       if (this.#index < this.#chain.length && img) {
         img.classList.remove('is-loaded');
@@ -259,6 +262,7 @@ export class YukilogAvatar extends YukilogElement {
       }
       this.#loaded = true;
       img.classList.add('is-loaded');
+      hostEl?.classList.add('has-image');
       syncZoomDisabled();
     };
 
@@ -267,7 +271,7 @@ export class YukilogAvatar extends YukilogElement {
       img.addEventListener('error', advanceOrExhaust, { signal });
       if (img.complete) {
         if (img.naturalWidth > 0) markLoaded();
-        else advanceOrExhaust();
+        else if (img.currentSrc) advanceOrExhaust();
       }
     }
 

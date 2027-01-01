@@ -19,8 +19,8 @@ use crate::{
     repo::{self, Db},
     service::{
         ServiceError,
+        comments::resolve_comment_avatar,
         dynamics::short_id as dynamic_short_id,
-        interactions::comment_avatar_urls,
         media as media_service,
         settings::{self as settings_service, extract_mailto_email, valid_optional_email},
         subscriptions,
@@ -48,17 +48,18 @@ pub(super) async fn load_site_basics(db: &Db) -> Result<SiteBasics, ServiceError
     let hero_backgrounds =
         media_service::hero_background_urls(db, &settings.hero_background_media_ids).await;
     let avatar_media_url = media_url(db, settings.avatar_media_id).await?;
-    let avatar_external_url = settings.avatar_external_url.clone().unwrap_or_default();
+    let avatar_external_url = settings
+        .avatar_external_url
+        .as_deref()
+        .map(str::trim)
+        .unwrap_or_default()
+        .to_owned();
     let avatar_url = if avatar_media_url.is_empty() {
-        avatar_external_url.clone()
-    } else {
-        avatar_media_url.clone()
-    };
-    let favicon_url = if avatar_external_url.is_empty() {
-        avatar_media_url
-    } else {
         avatar_external_url
+    } else {
+        avatar_media_url
     };
+    let favicon_url = avatar_url.clone();
     Ok(SiteBasics {
         settings,
         hero_backgrounds,
@@ -176,27 +177,51 @@ pub async fn site(db: &Db) -> Result<PublicSiteResponse, ServiceError> {
     })
 }
 
+/// 统一友链头像多级回退链：本地托管媒体 > 外链头像 URL > 站点 favicon（.ico / .png / .svg）。
+fn resolve_friend_avatar_urls(
+    local_media_url: &str,
+    external_avatar_url: Option<&str>,
+    host: &str,
+) -> (String, Vec<String>) {
+    let mut urls: Vec<String> = Vec::new();
+    let mut push = |candidate: &str| {
+        let clean = candidate.trim();
+        if !clean.is_empty() && !urls.iter().any(|u| u == clean) {
+            urls.push(clean.to_owned());
+        }
+    };
+    push(local_media_url);
+    if let Some(ext) = external_avatar_url {
+        push(ext);
+    }
+    let clean_host = host.trim();
+    if !clean_host.is_empty() {
+        push(&format!("https://{clean_host}/favicon.ico"));
+        push(&format!("https://{clean_host}/favicon.png"));
+        push(&format!("https://{clean_host}/favicon.svg"));
+    }
+    let primary = if urls.is_empty() {
+        String::new()
+    } else {
+        urls.remove(0)
+    };
+    (primary, urls)
+}
+
 pub async fn friends(db: &Db) -> Result<FriendListResponse, ServiceError> {
     let models = repo::public_query::list_visible_friends(db).await?;
     let mut items = Vec::with_capacity(models.len());
     for model in models {
         let host = host_of(&model.url);
-        let avatar_url = match model.avatar_url {
-            Some(url) => url,
-            None => {
-                let local = media_url(db, model.avatar_media_id).await?;
-                if local.is_empty() {
-                    format!("https://{host}/favicon.ico")
-                } else {
-                    local
-                }
-            }
-        };
+        let local = media_url(db, model.avatar_media_id).await?;
+        let (avatar_url, avatar_fallbacks) =
+            resolve_friend_avatar_urls(&local, model.avatar_url.as_deref(), &host);
         items.push(FriendItem {
             name: model.name,
             url: model.url,
             description: model.description.unwrap_or_default(),
             avatar_url,
+            avatar_fallbacks,
             host,
             is_special_bond: model.is_special_bond,
         });
@@ -206,6 +231,11 @@ pub async fn friends(db: &Db) -> Result<FriendListResponse, ServiceError> {
 
 pub async fn pulse(db: &Db) -> Result<PulseResponse, ServiceError> {
     let recent_comments = repo::public_query::recent_visible_comments(db, 8).await?;
+    let owner_avatar = if recent_comments.iter().any(|c| c.is_owner) {
+        settings_service::resolve_owner_avatar_url(db).await?
+    } else {
+        None
+    };
     let mut items: Vec<PulseItem> = Vec::new();
     for comment in recent_comments {
         let (title, url) = if let Some(article_id) = comment.article_id {
@@ -218,17 +248,17 @@ pub async fn pulse(db: &Db) -> Result<PulseResponse, ServiceError> {
         } else {
             continue;
         };
-        let mut urls = comment_avatar_urls(comment.website.as_deref(), comment.email.as_deref());
-        let avatar_url = if urls.is_empty() {
-            String::new()
-        } else {
-            urls.remove(0)
-        };
+        let (avatar_url, avatar_fallbacks) = resolve_comment_avatar(
+            comment.is_owner,
+            comment.website.as_deref(),
+            comment.email.as_deref(),
+            owner_avatar.as_deref(),
+        );
         items.push(PulseItem {
             kind: "comment",
             author: comment.display_name,
             avatar_url,
-            avatar_fallbacks: urls,
+            avatar_fallbacks,
             is_owner: comment.is_owner,
             target_title: title,
             target_url: url,
@@ -240,22 +270,14 @@ pub async fn pulse(db: &Db) -> Result<PulseResponse, ServiceError> {
     let recent_friends = repo::public_query::recent_visible_friends(db, 6).await?;
     for friend in recent_friends {
         let host = host_of(&friend.url);
-        let avatar_url = match friend.avatar_url {
-            Some(url) => url,
-            None => {
-                let local = media_url(db, friend.avatar_media_id).await?;
-                if local.is_empty() {
-                    format!("https://{host}/favicon.ico")
-                } else {
-                    local
-                }
-            }
-        };
+        let local = media_url(db, friend.avatar_media_id).await?;
+        let (avatar_url, avatar_fallbacks) =
+            resolve_friend_avatar_urls(&local, friend.avatar_url.as_deref(), &host);
         items.push(PulseItem {
             kind: "friend",
             author: friend.name,
             avatar_url,
-            avatar_fallbacks: Vec::new(),
+            avatar_fallbacks,
             is_owner: false,
             target_title: String::new(),
             target_url: friend.url,
@@ -327,4 +349,55 @@ pub async fn viewer(
         website,
         avatar_url,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn friend_avatar_chain_prefers_local_media_then_external_then_favicons_deduplicated() {
+        let (primary, fallbacks) = resolve_friend_avatar_urls(
+            "/media/ab/local.png",
+            Some("https://cdn.example/avatar.png"),
+            "blog.example.com",
+        );
+        assert_eq!(primary, "/media/ab/local.png");
+        assert_eq!(
+            fallbacks,
+            vec![
+                "https://cdn.example/avatar.png",
+                "https://blog.example.com/favicon.ico",
+                "https://blog.example.com/favicon.png",
+                "https://blog.example.com/favicon.svg",
+            ]
+        );
+
+        // Blank external avatar_url must not shadow local media or favicon fallbacks.
+        let (primary, fallbacks) =
+            resolve_friend_avatar_urls("", Some("   "), "blog.example.com");
+        assert_eq!(primary, "https://blog.example.com/favicon.ico");
+        assert_eq!(
+            fallbacks,
+            vec![
+                "https://blog.example.com/favicon.png",
+                "https://blog.example.com/favicon.svg",
+            ]
+        );
+
+        // External matching favicon.ico is deduplicated.
+        let (primary, fallbacks) = resolve_friend_avatar_urls(
+            "",
+            Some("https://blog.example.com/favicon.ico"),
+            "blog.example.com",
+        );
+        assert_eq!(primary, "https://blog.example.com/favicon.ico");
+        assert_eq!(
+            fallbacks,
+            vec![
+                "https://blog.example.com/favicon.png",
+                "https://blog.example.com/favicon.svg",
+            ]
+        );
+    }
 }

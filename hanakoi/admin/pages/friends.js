@@ -21,7 +21,7 @@ import { adminStore } from '../state/store.js';
 import {
   createFriendModalsController,
   renderFriendModals,
-  resolveAvatarUrl,
+  resolveFriendAvatarChain,
   resolveFullAvatarUrl,
 } from './friends/modals.js';
 
@@ -336,9 +336,9 @@ export class YukilogAdminFriends extends YukilogElement {
 
     const avatarHost = card.querySelector('.avatar-slot');
     if (avatarHost) {
-      const avatarUrl = resolveAvatarUrl(item, mediaMap);
+      const avatarChain = resolveFriendAvatarChain(item, mediaMap);
       const fullUrl = resolveFullAvatarUrl(item, mediaMap);
-      renderInto(avatarHost, this.#renderAvatar(item, avatarUrl, fullUrl));
+      renderInto(avatarHost, this.#renderAvatar(item, avatarChain, fullUrl));
     }
 
     const nameEl = card.querySelector('.friend-name');
@@ -381,15 +381,16 @@ export class YukilogAdminFriends extends YukilogElement {
     }
   }
 
-  #renderAvatar(item, avatarUrl, fullUrl) {
+  #renderAvatar(item, avatarChain, fullUrl) {
+    const hasCandidates = Array.isArray(avatarChain) && avatarChain.length > 0;
     return html`
       <yukilog-avatar
         class="friend-avatar"
         name="${item.name || '?'}"
-        src="${avatarUrl}"
+        urls="${hasCandidates ? JSON.stringify(avatarChain) : ''}"
         size="54"
-        ${avatarUrl ? 'zoomable' : ''}
-        zoom-src="${fullUrl || avatarUrl}"
+        ${hasCandidates ? 'zoomable' : ''}
+        zoom-src="${fullUrl || ''}"
         alt="${item.name || ''}"
       ></yukilog-avatar>
     `;
@@ -609,7 +610,7 @@ export class YukilogAdminFriends extends YukilogElement {
       html`
         <div class="friend-grid">
           ${pageItems.map((item) => {
-            const avatarUrl = resolveAvatarUrl(item, mediaMap);
+            const avatarChain = resolveFriendAvatarChain(item, mediaMap);
             const fullUrl = resolveFullAvatarUrl(item, mediaMap);
             const pending = isPendingApplication(item);
 
@@ -619,7 +620,7 @@ export class YukilogAdminFriends extends YukilogElement {
                 data-friend-id="${item.id}"
               >
                 <div class="friend-top">
-                  <div class="avatar-slot">${this.#renderAvatar(item, avatarUrl, fullUrl)}</div>
+                  <div class="avatar-slot">${this.#renderAvatar(item, avatarChain, fullUrl)}</div>
 
                   <div class="friend-main">
                     <div class="friend-title-row">

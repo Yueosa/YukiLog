@@ -9,6 +9,7 @@ import '../widgets/page-head.js';
 import '../widgets/friend-bond.js';
 import { YukilogElement, defineElement, loadStyleSheet } from '../../shared/core/element.js';
 import { html, renderInto } from '../../shared/core/html.js';
+import { buildFriendAvatarChain } from '../../shared/core/avatar.js';
 import {
   animateEntrance,
   animateStagger,
@@ -307,19 +308,22 @@ export class YukilogPageFriends extends YukilogElement {
       html`
         <div class="friends-grid">
           ${slice.map(
-            (item) => html`
-              <a class="friend-card" href="${item.url}" target="_blank" rel="noopener noreferrer">
-                <yukilog-avatar class="friend-avatar" name="${item.name}" src="${item.avatarUrl || ''}" size="54"></yukilog-avatar>
-                <div class="friend-copy">
-                  <div class="friend-head">
-                    <h3><span>${item.name}</span></h3>
-                    <span class="ext-arrow" aria-hidden="true">↗</span>
+            (item) => {
+              const avatarChain = buildFriendAvatarChain(item);
+              return html`
+                <a class="friend-card" href="${item.url}" target="_blank" rel="noopener noreferrer">
+                  <yukilog-avatar class="friend-avatar" name="${item.name}" urls="${JSON.stringify(avatarChain)}" size="54"></yukilog-avatar>
+                  <div class="friend-copy">
+                    <div class="friend-head">
+                      <h3><span>${item.name}</span></h3>
+                      <span class="ext-arrow" aria-hidden="true">↗</span>
+                    </div>
+                    <span class="furl">${item.host}</span>
+                    ${item.description ? html`<p>${item.description}</p>` : ''}
                   </div>
-                  <span class="furl">${item.host}</span>
-                  ${item.description ? html`<p>${item.description}</p>` : ''}
-                </div>
-              </a>
-            `,
+                </a>
+              `;
+            },
           )}
         </div>
       `,
@@ -401,12 +405,16 @@ export class YukilogPageFriends extends YukilogElement {
     const name = this.#form.name.trim() || c.previewNamePlaceholder;
     const host = hostOf(this.#form.url);
     const avatar = this.#form.avatar_url.trim();
+    const previewChain = buildFriendAvatarChain({
+      avatarUrl: avatar,
+      siteUrl: this.#form.url.trim(),
+    });
     const desc = this.#form.description.trim() || c.previewDescPlaceholder;
 
     renderInto(
       box,
       html`
-        <yukilog-avatar class="friend-avatar" name="${name}" src="${avatar}" size="42"></yukilog-avatar>
+        <yukilog-avatar class="friend-avatar" name="${name}" urls="${JSON.stringify(previewChain)}" size="42"></yukilog-avatar>
         <div class="friend-copy">
           <div class="my-title">${name}</div>
           <span class="my-url">${host}</span>

@@ -5,6 +5,7 @@
  */
 
 import { html, renderInto } from '../../../shared/core/html.js';
+import { buildFriendAvatarChain } from '../../../shared/core/avatar.js';
 import { ADMIN_COPY } from '../../../shared/copy/admin.js';
 import { COMMON_COPY } from '../../../shared/copy/common.js';
 import { toast } from '../../../shared/ui/toast.js';
@@ -26,6 +27,20 @@ export function resolveFullAvatarUrl(item, mediaMap) {
     if (m) return m.url || '';
   }
   return item.avatar_url || '';
+}
+
+export function resolveFriendAvatarChain(item, mediaMap) {
+  const localUrl = item?.avatar_media_id
+    ? (() => {
+        const m = mediaMap.get(item.avatar_media_id);
+        return m ? m.thumb_url || m.card_url || m.url || '' : '';
+      })()
+    : '';
+  return buildFriendAvatarChain({
+    localUrl,
+    avatarUrl: item?.avatar_url || '',
+    siteUrl: item?.url || '',
+  });
 }
 
 export function renderFriendModals() {
@@ -93,7 +108,7 @@ export function createFriendModalsController({ root }) {
     if (!host || !editing) return;
     const c = ADMIN_COPY.friends;
     const mediaMap = new Map(adminStore.media.map((m) => [m.id, m]));
-    const avatarUrl = resolveAvatarUrl(editing, mediaMap);
+    const avatarChain = resolveFriendAvatarChain(editing, mediaMap);
 
     renderInto(
       host,
@@ -102,7 +117,7 @@ export function createFriendModalsController({ root }) {
           <yukilog-avatar
             class="edit-avatar-img"
             name="${editing.name || '?'}"
-            src="${avatarUrl}"
+            urls="${JSON.stringify(avatarChain)}"
             size="54"
           ></yukilog-avatar>
         </div>

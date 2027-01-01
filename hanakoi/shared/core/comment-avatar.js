@@ -7,7 +7,7 @@
  */
 
 const VISITOR_IDENTITY_KEY = 'yukilog:comment-identity';
-const QQ_EMAIL_RE = /^[1-9]\d{4,11}@qq\.com$/;
+const QQ_EMAIL_RE = /^[1-9]\d{4,10}@qq\.com$/;
 
 const GITHUB_RESERVED = new Set([
   'about',
@@ -132,9 +132,9 @@ export async function resolveCommentAvatarCandidates({
     }
     const hash = await sha256Hex(normalizedEmail);
     if (hash) {
-      pushUnique(urls, `https://cravatar.cn/avatar/${hash}?s=96&d=404`);
-      pushUnique(urls, `https://weavatar.com/avatar/${hash}?s=96&d=404`);
-      pushUnique(urls, `https://www.gravatar.com/avatar/${hash}?s=96&d=404`);
+      pushUnique(urls, `https://cravatar.com/avatar/${hash}?d=404&s=128`);
+      pushUnique(urls, `https://weavatar.com/avatar/${hash}?d=404&s=128`);
+      pushUnique(urls, `https://gravatar.com/avatar/${hash}?d=404&s=128`);
     }
   }
 

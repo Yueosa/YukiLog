@@ -239,6 +239,7 @@ pub struct FriendItem {
     pub url: String,
     pub description: String,
     pub avatar_url: String,
+    pub avatar_fallbacks: Vec<String>,
     pub host: String,
     pub is_special_bond: bool,
 }

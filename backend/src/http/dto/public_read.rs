@@ -589,6 +589,8 @@ pub struct FriendItem {
     pub url: String,
     pub description: String,
     pub avatar_url: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub avatar_fallbacks: Vec<String>,
     pub host: String,
     pub is_special_bond: bool,
 }
@@ -600,6 +602,7 @@ impl From<service::FriendItem> for FriendItem {
             url: item.url,
             description: item.description,
             avatar_url: item.avatar_url,
+            avatar_fallbacks: item.avatar_fallbacks,
             host: item.host,
             is_special_bond: item.is_special_bond,
         }
@@ -842,12 +845,17 @@ mod tests {
             url: "https://alice.example".into(),
             description: "示例同行者".into(),
             avatar_url: "https://alice.example/favicon.ico".into(),
+            avatar_fallbacks: vec!["https://alice.example/favicon.png".into()],
             host: "alice.example".into(),
             is_special_bond: true,
         });
         let value = serde_json::to_value(&item).unwrap();
         assert_eq!(value["isSpecialBond"], serde_json::Value::Bool(true));
         assert!(value.get("is_special_bond").is_none());
+        assert_eq!(
+            value["avatarFallbacks"],
+            serde_json::json!(["https://alice.example/favicon.png"])
+        );
     }
 
     #[test]
