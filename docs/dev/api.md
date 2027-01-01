@@ -22,7 +22,7 @@
 | --- | --- | --- |
 | `GET` | `/health/live` | 存活探针（不连库） |
 | `GET` | `/health/ready` | 就绪探针（执行数据库 `ping`） |
-| `GET` | `/`、`/articles`、`/articles/{slug}`、`/dynamics`、`/dynamics/{id}`、`/series`、`/series/{slug}`、`/friends`、`/search`、`/arcade`、`/404` | 页面分流网关：按 `?ssr=`、`yukilog_view` Cookie 与爬虫 UA 返回沉浸版 SPA 壳或 Askama 书简版；未知路径返回真实 HTTP `404` |
+| `GET` | `/`、`/articles`、`/articles/{slug}`、`/dynamics`、`/dynamics/{id}`、`/series`、`/series/{slug}`、`/friends`、`/search`、`/arcade`、`/404` | 页面分流网关：按 `?ssr=`、`yukilog_view` Cookie、`Save-Data: on` 与爬虫/无 JS 浏览器 UA 返回沉浸版 SPA 壳（含 `<noscript>` 自动跳转与脚本失败兜底）或 Askama 书简版；未知路径返回真实 HTTP `404` |
 | `GET` | `/favicon.ico` | 临时重定向至站点头像（本地优先，外链回退） |
 | `GET` | `/admin`、`/admin/` | 管理后台零构建 HTML 入口壳（动态注入站点标题与 favicon） |
 | `GET` | `/static/*` | 纯原生前端静态目录（`YUKILOG_WEB_DIR`） |

@@ -99,5 +99,9 @@ flowchart LR
 书简版由 `backend/src/site/`（Askama 模板）在服务端直出完整语义 HTML：
 
 - **样式共享**：直接外链 `/static/shared/tokens/base.css`、`/static/shared/tokens/article.css`、`/static/shared/lianmarkup/prose.css` 与 `/static/shared/ssr/paper.css`，零大段内联样式；
-- **分流优先级**：URL query（`?ssr=1` / `?ssr=0` / `?render_preference=ssr|spa|auto`）> `yukilog_view` Cookie > 爬虫 User-Agent 识别；SPA 入口内嵌轻量 `compat_gate` 脚本，对不支持关键 Web API 或开启省流模式（`saveData`）的浏览器自动以 `render_preference=ssr` 持久化降级；
+- **分流优先级**：URL query（`?ssr=1` / `?ssr=0` / `?render_preference=ssr|spa|auto`）> `yukilog_view` Cookie > `Save-Data: on` 省流请求头 > 爬虫 / 订阅阅读器 / 纯文本无 JS 浏览器（Lynx/w3m/ELinks/Links/Dillo/NetSurf/Emacs EWW）User-Agent，并输出 `Vary: Cookie, User-Agent, Save-Data`；
+- **智能客户端自动兜底**：
+  - 禁用 JS 浏览器：公开 SPA 入口 `<head>` 嵌入 `<noscript><meta http-equiv="refresh" content="0;url=...?render_preference=ssr&noscript_fallback=1"></noscript>`，零点击自动跳转书简版并持久化 `yukilog_view=ssr` Cookie（后续全站访问直出 SSR 零重定向）；若浏览器同时拦截 Meta 刷新则展示纸面 `<noscript>` 引导卡；管理端 `/admin` 亦提供无脚本提示卡与回公开站书简版入口；
+  - 能力与省流降级：`<head>` 内嵌轻量 `compat_gate` 脚本，在服务端显式透传 `HttpOnly` 的 `yukilog_view=spa` 偏好前提下，对不支持关键 Web API 或开启浏览器省流（`navigator.connection.saveData`）的环境自动以 `render_preference=ssr&compat_fallback=1` 持久化降级；
+  - 入口脚本加载失败与慢网逃生：入口 `<script type="module">` 加载失败时以单次 `?ssr=1&boot_fallback=1` 临时兜底（不覆写长期偏好 Cookie），加载超过 5 秒未就绪时在启幕页露出「加载较慢？进入书简版」入口；所有降级提示横幅均由 Rust 服务端按 query 直接渲染（不依赖 JS）；
 - **渐进增强**：仅当页面包含公式、图表、图带或媒体标签时，在文末注入一行按需调用 `prose-enhance.js` 的轻量模块脚本；完全禁用 JS 时所有浏览、搜索与评论/点赞/订阅/友链申请表单仍可完整工作。

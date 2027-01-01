@@ -6,3 +6,66 @@ html,
 body {
   min-height: 100%;
 }
+
+.yk-admin-noscript {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: var(--yk-space-6);
+  background: var(--yk-color-page);
+  color: var(--yk-color-ink);
+  font-family: var(--yk-font-sans);
+}
+
+.yk-admin-noscript-card {
+  width: min(100%, 480px);
+  padding: var(--yk-space-8);
+  border: 1px solid var(--yk-color-border);
+  border-radius: var(--yk-radius-card);
+  background: var(--yk-color-surface);
+  box-shadow: var(--yk-shadow-sm);
+}
+
+.yk-admin-noscript-kicker {
+  margin: 0 0 var(--yk-space-2);
+  font-family: var(--yk-font-mono);
+  font-size: var(--yk-text-xs);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--yk-color-ink-faint);
+}
+
+.yk-admin-noscript-card h1 {
+  margin: 0 0 var(--yk-space-3);
+  font-family: var(--yk-font-serif);
+  font-size: var(--yk-text-xl);
+  font-weight: 700;
+  line-height: var(--yk-leading-tight);
+  color: var(--yk-color-ink);
+}
+
+.yk-admin-noscript-copy {
+  margin: 0 0 var(--yk-space-5);
+  font-size: var(--yk-text-md);
+  line-height: var(--yk-leading-normal);
+  color: var(--yk-color-ink-muted);
+}
+
+.yk-admin-noscript-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--yk-space-1-5);
+  padding: var(--yk-space-2-5) var(--yk-space-5);
+  border: 1px solid var(--yk-color-primary-strong);
+  border-radius: var(--yk-radius-pill);
+  background: var(--yk-color-primary-strong);
+  color: var(--yk-color-white);
+  font-size: var(--yk-text-md);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.yk-admin-noscript-btn:hover {
+  background: var(--yk-color-ink);
+  border-color: var(--yk-color-ink);
+}

@@ -25,6 +25,42 @@ const BOT_MARKERS: &[&str] = &[
     "sogou",
     "yisouspider",
     "bytespider",
+    "ia_archiver",
+    "feedfetcher",
+    "feedly/",
+    "inoreader",
+    "freshrss",
+    "miniflux",
+    "newsblur",
+    "netnewswire",
+    "reeder/",
+    "instapaper",
+    "wallabag",
+    "omnivore",
+    "pocketparser",
+    "readability/",
+    "anthropic-ai",
+    "claude-web",
+    "meta-externalagent",
+    "perplexity-user",
+    "cohere-ai",
+    "skypeuripreview",
+    "embedly",
+    "vkshare",
+    "quora link preview",
+    "line-poker",
+    "kakaotalk-scrap",
+];
+
+/// 纯文本/无 JS 终端浏览器标识（不执行脚本，直接命中书简版避免多余跳转）。
+const NON_JS_BROWSER_MARKERS: &[&str] = &[
+    "lynx/",
+    "w3m/",
+    "elinks/",
+    "links (",
+    "dillo/",
+    "netsurf/",
+    "url/emacs",
 ];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -116,6 +152,16 @@ pub async fn admin_page(State(state): State<AppState>) -> Result<Response, AppEr
 </head>
 <body>
   <yukilog-admin></yukilog-admin>
+  <noscript>
+    <main class="yk-admin-noscript" role="main">
+      <section class="yk-admin-noscript-card">
+        <p class="yk-admin-noscript-kicker">YUKILOG · ADMIN</p>
+        <h1>管理台需要启用 JavaScript</h1>
+        <p class="yk-admin-noscript-copy">当前浏览器未启用 JavaScript，无法加载后台编辑器与管理工作台。你可以启用脚本后刷新，或先回到公开站书简版阅读。</p>
+        <a class="yk-admin-noscript-btn" href="/?render_preference=ssr">返回公开站书简版 ↗</a>
+      </section>
+    </main>
+  </noscript>
 </body>
 </html>"#,
         escape_html(&site.title),
@@ -129,7 +175,7 @@ pub async fn home_page(
     uri: Uri,
 ) -> Result<Response, AppError> {
     if !wants_ssr(&headers, uri.query()) {
-        if let Some(shell) = spa_shell(&state, &uri).await? {
+        if let Some(shell) = spa_shell(&state, &headers, &uri).await? {
             return Ok(render_cookie_layer(
                 shell.into_response(),
                 &headers,
@@ -154,7 +200,7 @@ pub async fn article_list_page(
     uri: Uri,
 ) -> Result<Response, AppError> {
     if !wants_ssr(&headers, uri.query()) {
-        if let Some(shell) = spa_shell(&state, &uri).await? {
+        if let Some(shell) = spa_shell(&state, &headers, &uri).await? {
             return Ok(render_cookie_layer(
                 shell.into_response(),
                 &headers,
@@ -179,7 +225,7 @@ pub async fn article_detail_page(
     uri: Uri,
 ) -> Result<Response, AppError> {
     if !wants_ssr(&headers, uri.query()) {
-        if let Some(shell) = spa_shell(&state, &uri).await? {
+        if let Some(shell) = spa_shell(&state, &headers, &uri).await? {
             return Ok(render_cookie_layer(
                 shell.into_response(),
                 &headers,
@@ -207,7 +253,7 @@ pub async fn dynamic_list_page(
     uri: Uri,
 ) -> Result<Response, AppError> {
     if !wants_ssr(&headers, uri.query()) {
-        if let Some(shell) = spa_shell(&state, &uri).await? {
+        if let Some(shell) = spa_shell(&state, &headers, &uri).await? {
             return Ok(render_cookie_layer(
                 shell.into_response(),
                 &headers,
@@ -232,7 +278,7 @@ pub async fn dynamic_detail_page(
     uri: Uri,
 ) -> Result<Response, AppError> {
     if !wants_ssr(&headers, uri.query()) {
-        if let Some(shell) = spa_shell(&state, &uri).await? {
+        if let Some(shell) = spa_shell(&state, &headers, &uri).await? {
             return Ok(render_cookie_layer(
                 shell.into_response(),
                 &headers,
@@ -260,7 +306,7 @@ pub async fn series_list_page(
     uri: Uri,
 ) -> Result<Response, AppError> {
     if !wants_ssr(&headers, uri.query()) {
-        if let Some(shell) = spa_shell(&state, &uri).await? {
+        if let Some(shell) = spa_shell(&state, &headers, &uri).await? {
             return Ok(render_cookie_layer(
                 shell.into_response(),
                 &headers,
@@ -283,7 +329,7 @@ pub async fn series_detail_page(
     uri: Uri,
 ) -> Result<Response, AppError> {
     if !wants_ssr(&headers, uri.query()) {
-        if let Some(shell) = spa_shell(&state, &uri).await? {
+        if let Some(shell) = spa_shell(&state, &headers, &uri).await? {
             return Ok(render_cookie_layer(
                 shell.into_response(),
                 &headers,
@@ -311,7 +357,7 @@ pub async fn friend_list_page(
     uri: Uri,
 ) -> Result<Response, AppError> {
     if !wants_ssr(&headers, uri.query()) {
-        if let Some(shell) = spa_shell(&state, &uri).await? {
+        if let Some(shell) = spa_shell(&state, &headers, &uri).await? {
             return Ok(render_cookie_layer(
                 shell.into_response(),
                 &headers,
@@ -334,7 +380,7 @@ pub async fn search_page(
     uri: Uri,
 ) -> Result<Response, AppError> {
     if !wants_ssr(&headers, uri.query()) {
-        if let Some(shell) = spa_shell(&state, &uri).await? {
+        if let Some(shell) = spa_shell(&state, &headers, &uri).await? {
             return Ok(render_cookie_layer(
                 shell.into_response(),
                 &headers,
@@ -367,7 +413,8 @@ pub async fn arcade_page(
                 .path_and_query()
                 .map(|part| part.as_str())
                 .unwrap_or("/arcade");
-            let html = render_shell(&site, assets, current);
+            let explicit_spa = has_explicit_spa_preference(&headers, uri.query());
+            let html = render_shell(&site, assets, current, explicit_spa);
             return Ok(render_cookie_layer(
                 (StatusCode::OK, Html(html)).into_response(),
                 &headers,
@@ -454,7 +501,8 @@ async fn render_not_found_response(
                 .path_and_query()
                 .map(|part| part.as_str())
                 .unwrap_or("/");
-            let html = render_shell(&site, assets, current);
+            let explicit_spa = has_explicit_spa_preference(headers, uri.query());
+            let html = render_shell(&site, assets, current, explicit_spa);
             return Ok(render_cookie_layer(
                 (status, Html(html)).into_response(),
                 headers,
@@ -491,7 +539,7 @@ fn cookie_value<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
         })
 }
 
-/// 渲染版本优先级：单次请求 `?ssr=1/0` > 显式偏好参数/Cookie `yukilog_view` > 爬虫 UA。
+/// 渲染版本优先级：单次请求 `?ssr=1/0` > 显式偏好参数/Cookie `yukilog_view` > `Save-Data: on` 省流请求头 > 爬虫/无 JS 浏览器 UA。
 fn wants_ssr(headers: &HeaderMap, query: Option<&str>) -> bool {
     if let Some(query) = query {
         for pair in query.split('&') {
@@ -507,12 +555,39 @@ fn wants_ssr(headers: &HeaderMap, query: Option<&str>) -> bool {
         Some("spa") => return false,
         _ => {}
     }
-    is_bot_user_agent(
+    if is_save_data_header(headers) {
+        return true;
+    }
+    is_ssr_user_agent(
         headers
             .get(USER_AGENT)
             .and_then(|value| value.to_str().ok())
             .unwrap_or_default(),
     )
+}
+
+/// 判断当前请求是否显式选择了沉浸版（含 `HttpOnly` 的 `yukilog_view=spa` Cookie，供前端 `compat_gate` 跳过省流自动降级）。
+fn has_explicit_spa_preference(headers: &HeaderMap, query: Option<&str>) -> bool {
+    if let Some(query) = query {
+        for pair in query.split('&') {
+            match pair {
+                "ssr=1" => return false,
+                "ssr=0" => return true,
+                _ => {}
+            }
+        }
+    }
+    matches!(
+        render_preference(query).or_else(|| cookie_value(headers, "yukilog_view")),
+        Some("spa")
+    )
+}
+
+fn is_save_data_header(headers: &HeaderMap) -> bool {
+    headers
+        .get("save-data")
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.trim().eq_ignore_ascii_case("on"))
 }
 
 fn render_cookie_layer(
@@ -529,7 +604,7 @@ fn render_cookie_layer(
     };
     let legacy = cookie_value(headers, "yukilog_render").is_some();
     let outgoing = response.headers_mut();
-    outgoing.append(VARY, HeaderValue::from_static("Cookie, User-Agent"));
+    outgoing.append(VARY, HeaderValue::from_static("Cookie, User-Agent, Save-Data"));
     if legacy || preference_cookie.is_some() {
         outgoing.insert(CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
     }
@@ -545,12 +620,19 @@ fn render_cookie_layer(
     response
 }
 
-fn is_bot_user_agent(user_agent: &str) -> bool {
+fn is_ssr_user_agent(user_agent: &str) -> bool {
     let user_agent = user_agent.to_ascii_lowercase();
     BOT_MARKERS.iter().any(|marker| user_agent.contains(marker))
+        || NON_JS_BROWSER_MARKERS
+            .iter()
+            .any(|marker| user_agent.contains(marker))
 }
 
-async fn spa_shell(state: &AppState, uri: &Uri) -> Result<Option<Html<String>>, AppError> {
+async fn spa_shell(
+    state: &AppState,
+    headers: &HeaderMap,
+    uri: &Uri,
+) -> Result<Option<Html<String>>, AppError> {
     let Some(assets) = &state.shell.assets else {
         return Ok(None);
     };
@@ -559,7 +641,8 @@ async fn spa_shell(state: &AppState, uri: &Uri) -> Result<Option<Html<String>>, 
         .path_and_query()
         .map(|part| part.as_str())
         .unwrap_or("/");
-    Ok(Some(Html(render_shell(&site, assets, current))))
+    let explicit_spa = has_explicit_spa_preference(headers, uri.query());
+    Ok(Some(Html(render_shell(&site, assets, current, explicit_spa))))
 }
 
 fn js_string_literal(value: &str) -> String {
@@ -570,10 +653,18 @@ fn js_string_literal(value: &str) -> String {
         .replace('\u{2029}', "\\u2029")
 }
 
-fn render_shell(site: &SiteView, assets: &ShellAssets, current: &str) -> String {
+fn render_shell(
+    site: &SiteView,
+    assets: &ShellAssets,
+    current: &str,
+    explicit_spa: bool,
+) -> String {
     let ssr_link = page::build_render_switch_href(current, "ssr");
+    let ssr_noscript_link =
+        page::build_render_switch_href_with_extra(current, "ssr", &["noscript_fallback=1"]);
     let ssr_compat_link =
         page::build_render_switch_href_with_extra(current, "ssr", &["compat_fallback=1"]);
+    let ssr_boot_link = page::build_one_shot_ssr_href(current, &["boot_fallback=1"]);
     let favicon = if site.favicon_url.is_empty() {
         String::new()
     } else {
@@ -589,13 +680,28 @@ fn render_shell(site: &SiteView, assets: &ShellAssets, current: &str) -> String 
         .collect::<String>();
     let root_tag = assets.root_tag;
     let site_title = escape_html(&site.title);
+    let escaped_ssr_link = escape_html(&ssr_link);
+    let escaped_ssr_noscript_link = escape_html(&ssr_noscript_link);
+    let explicit_flag = if explicit_spa { "true" } else { "false" };
     let compat_gate = if root_tag == "yukilog-app" {
         format!(
-            r#"<script>(function(){{var u={};try{{var ok='customElements' in window&&'attachShadow' in Element.prototype&&'adoptedStyleSheets' in Document.prototype&&typeof CSSStyleSheet==='function'&&'replaceSync' in CSSStyleSheet.prototype&&window.CSS&&typeof CSS.supports==='function'&&CSS.supports('color','color-mix(in srgb,#000 50%,#fff)')&&typeof Element.prototype.animate==='function'&&typeof ResizeObserver==='function'&&typeof IntersectionObserver==='function'&&typeof fetch==='function'&&'noModule' in document.createElement('script');var q=window.location.search||'';var explicit=/[?&](ssr=0|render_preference=spa)(?:&|$)/.test(q)||/(?:^|;\s*)yukilog_view=spa(?:;|$)/.test(document.cookie||'');var saveData=!explicit&&navigator.connection&&navigator.connection.saveData===true;if(!ok||saveData){{window.location.replace(u+(window.location.hash||''));}}}}catch(_){{window.location.replace(u+(window.location.hash||''));}}}})();</script>"#,
+            r#"<script>(function(){{var u={};var bf={};var explicit={explicit_flag};function go(t){{try{{window.location.replace(t+(window.location.hash||''));}}catch(_){{window.location.href=t;}}}}try{{var ok='customElements' in window&&'attachShadow' in Element.prototype&&'adoptedStyleSheets' in Document.prototype&&typeof CSSStyleSheet==='function'&&'replaceSync' in CSSStyleSheet.prototype&&window.CSS&&typeof CSS.supports==='function'&&CSS.supports('color','color-mix(in srgb,#000 50%,#fff)')&&typeof Element.prototype.animate==='function'&&typeof ResizeObserver==='function'&&typeof IntersectionObserver==='function'&&typeof fetch==='function'&&'noModule' in document.createElement('script');var saveData=!explicit&&navigator.connection&&navigator.connection.saveData===true;if(!ok||saveData){{go(u);return;}}}}catch(_){{go(u);return;}}var unloading=false;window.addEventListener('pagehide',function(){{unloading=true;}});window.__ykBootFail=function(){{if(unloading||customElements.get('yukilog-app'))return;go(bf);}};window.setTimeout(function(){{if(unloading||customElements.get('yukilog-app'))return;var el=document.getElementById('yk-bp-ssr');if(el)el.hidden=false;}},5000);}})();</script>"#,
             js_string_literal(&ssr_compat_link),
+            js_string_literal(&ssr_boot_link),
         )
     } else {
         String::new()
+    };
+    let script_tag = if root_tag == "yukilog-app" {
+        format!(
+            r#"<script type="module" crossorigin src="{}" onerror="window.__ykBootFail&&window.__ykBootFail()"></script>"#,
+            escape_html(&assets.script),
+        )
+    } else {
+        format!(
+            r#"<script type="module" crossorigin src="{}"></script>"#,
+            escape_html(&assets.script),
+        )
     };
     let boot_prelude = if root_tag == "yukilog-app" {
         format!(
@@ -615,6 +721,7 @@ fn render_shell(site: &SiteView, assets: &ShellAssets, current: &str) -> String 
       <p class="yk-bp-title">{site_title}</p>
       <p class="yk-bp-sub">NIGHTFLIGHT · HORIZON</p>
       <div class="yk-bp-bar" aria-hidden="true"><i></i></div>
+      <a id="yk-bp-ssr" class="yk-bp-ssr" href="{escaped_ssr_link}" hidden>加载较慢？进入书简版 ↗</a>
     </div>
     <span class="yk-bp-skip">CLICK TO ENTER</span>
   </div>"#
@@ -630,6 +737,7 @@ fn render_shell(site: &SiteView, assets: &ShellAssets, current: &str) -> String 
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="index,follow">
   <meta name="description" content="{}">
+  <noscript><meta http-equiv="refresh" content="0;url={escaped_ssr_noscript_link}"></noscript>
   {favicon}
   <title>{site_title}</title>
   {compat_gate}
@@ -638,17 +746,25 @@ fn render_shell(site: &SiteView, assets: &ShellAssets, current: &str) -> String 
   <link rel="modulepreload" href="/static/shared/core/element.js">
   <link rel="preload" href="/static/shared/tokens/shadow-reset.css" as="fetch" crossorigin>
   <link rel="preload" href="/static/public/app.css" as="fetch" crossorigin>
-  <script type="module" crossorigin src="{}"></script>
+  {script_tag}
 </head>
 <body>
   {boot_prelude}
   <{root_tag}></{root_tag}>
-  <noscript><style>.yk-boot-prelude{{display:none!important}}</style><p>这个页面需要启用 JavaScript 才能完整浏览；也可以打开<a href="{}">无脚本版本</a>。</p></noscript>
+  <noscript>
+    <style>.yk-boot-prelude{{display:none!important}}</style>
+    <main class="yk-noscript-shell" role="main">
+      <section class="yk-noscript-card">
+        <p class="yk-noscript-kicker">{site_title} · 书简版</p>
+        <h1>正在前往无脚本阅读版</h1>
+        <p class="yk-noscript-copy">当前浏览器未启用 JavaScript，页面会自动切换至书简版；阅读文章、搜索、评论、点赞与友链申请均可完整使用。若未自动跳转，请点击下方按钮。</p>
+        <a class="yk-noscript-btn" href="{escaped_ssr_link}">进入书简版 ↗</a>
+      </section>
+    </main>
+  </noscript>
 </body>
 </html>"#,
         escape_html(&site.description),
-        escape_html(&assets.script),
-        escape_html(&ssr_link),
     )
 }
 
@@ -800,6 +916,44 @@ mod tests {
                 .unwrap()
                 .contains("Max-Age=0")
         );
+        assert_eq!(
+            result.headers()[axum::http::header::VARY]
+                .to_str()
+                .unwrap(),
+            "Cookie, User-Agent, Save-Data"
+        );
+    }
+
+    #[test]
+    fn save_data_header_routes_to_ssr_unless_spa_explicitly_requested() {
+        let mut save_data = headers(
+            "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36",
+        );
+        save_data.insert("save-data", HeaderValue::from_static("on"));
+        assert!(wants_ssr(&save_data, None));
+        assert!(!wants_ssr(&save_data, Some("ssr=0")));
+        assert!(!wants_ssr(&save_data, Some("render_preference=spa")));
+
+        let mut upper_save_data = headers("Mozilla/5.0");
+        upper_save_data.insert("save-data", HeaderValue::from_static(" ON "));
+        assert!(wants_ssr(&upper_save_data, None));
+
+        // 显式 yukilog_view=spa Cookie 覆盖 Save-Data: on，直到用户切回 render_preference=auto
+        let mut spa_cookie_and_save_data = save_data.clone();
+        spa_cookie_and_save_data.insert(
+            axum::http::header::COOKIE,
+            HeaderValue::from_static("yukilog_view=spa"),
+        );
+        assert!(!wants_ssr(&spa_cookie_and_save_data, None));
+        assert!(has_explicit_spa_preference(&spa_cookie_and_save_data, None));
+        assert!(wants_ssr(
+            &spa_cookie_and_save_data,
+            Some("render_preference=auto")
+        ));
+        assert!(!has_explicit_spa_preference(
+            &spa_cookie_and_save_data,
+            Some("render_preference=auto")
+        ));
     }
 
     #[test]
@@ -829,6 +983,20 @@ mod tests {
             "Slurp",
             "bingbot/2.0",
             "Applebot/0.1",
+            "GPTBot/1.2",
+            "ClaudeBot/1.0",
+            "Claude-Web/1.0",
+            "ia_archiver",
+            "Feedly/1.0 (+http://www.feedly.com/fetcher.html)",
+            "Miniflux/2.2.0",
+            "PocketParser/2.0",
+            "Lynx/2.9.0 libwww-FM/2.14",
+            "w3m/0.5.3+git20230121",
+            "ELinks/0.15.0 (textmode; Linux)",
+            "Links (2.29; Linux 6.8 x86_64; text)",
+            "Dillo/3.0.5",
+            "NetSurf/3.11 (Linux)",
+            "URL/Emacs Emacs/29.4",
         ] {
             assert!(
                 wants_ssr(&headers(user_agent), None),
@@ -843,6 +1011,7 @@ mod tests {
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36",
             "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 Version/17.5 Mobile/15E148 Safari/604.1",
             "Mozilla/5.0 (X11; Linux x86_64; rv:127.0) Gecko/20100101 Firefox/127.0",
+            "Mozilla/5.0 (Linux; Android 14; HUAWEI Pocket 2) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36 MicroMessenger/8.0.50",
             "curl/8.7.1",
             "",
         ] {
@@ -898,23 +1067,41 @@ mod tests {
             ],
             root_tag: "yukilog-app",
         };
-        let html = render_shell(&site_view(), &assets, "/articles?page=2");
+        let html = render_shell(&site_view(), &assets, "/articles?page=2", false);
         assert!(html.contains(r#"<meta name="robots" content="index,follow">"#));
         assert!(html.contains(r#"<title>YukiLog</title>"#));
         assert!(html.contains(r#"<meta name="description" content="夜航西飞">"#));
         assert!(html.contains(r#"<link rel="icon" href="/media/ab/favicon.png">"#));
         assert!(html.contains(r#"src="/static/public/app.js""#));
+        assert!(html.contains(r#"onerror="window.__ykBootFail&&window.__ykBootFail()""#));
         assert!(html.contains(r#"id="yk-boot-prelude""#));
+        assert!(html.contains(r#"id="yk-bp-ssr""#));
         assert!(html.contains("<yukilog-app></yukilog-app>"));
+        assert!(html.contains(
+            r#"<noscript><meta http-equiv="refresh" content="0;url=/articles?page=2&amp;render_preference=ssr&amp;noscript_fallback=1"></noscript>"#
+        ));
         assert!(html.contains(r#"href="/articles?page=2&amp;render_preference=ssr""#));
         assert!(html.contains(
             r#"var u="/articles?page=2&render_preference=ssr&compat_fallback=1";"#
         ));
+        assert!(html.contains(r#"var bf="/articles?page=2&ssr=1&boot_fallback=1";"#));
+        assert!(html.contains("var explicit=false;"));
         assert!(html.contains("adoptedStyleSheets"));
         assert!(html.contains("color-mix(in srgb,#000 50%,#fff)"));
-        let html = render_shell(&site_view(), &assets, "/friends?compat_fallback=1");
+
+        let html = render_shell(
+            &site_view(),
+            &assets,
+            "/friends?compat_fallback=1&noscript_fallback=1&boot_fallback=1",
+            true,
+        );
         assert!(html.contains(r#"href="/friends?render_preference=ssr""#));
+        assert!(html.contains(
+            r#"<noscript><meta http-equiv="refresh" content="0;url=/friends?render_preference=ssr&amp;noscript_fallback=1"></noscript>"#
+        ));
         assert!(html.contains(r#"var u="/friends?render_preference=ssr&compat_fallback=1";"#));
+        assert!(html.contains(r#"var bf="/friends?ssr=1&boot_fallback=1";"#));
+        assert!(html.contains("var explicit=true;"));
     }
 
     #[test]

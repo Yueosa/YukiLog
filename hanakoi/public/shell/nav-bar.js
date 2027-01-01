@@ -36,6 +36,9 @@ export function getRouteDirection(prevKey, nextKey) {
 export function buildSsrHref() {
   const url = new URL(window.location.href);
   url.searchParams.delete('ssr');
+  url.searchParams.delete('compat_fallback');
+  url.searchParams.delete('noscript_fallback');
+  url.searchParams.delete('boot_fallback');
   url.searchParams.set('render_preference', 'ssr');
   return `${url.pathname}?${url.searchParams}`;
 }

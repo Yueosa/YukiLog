@@ -105,7 +105,7 @@ OpsError      (ops/error.rs)     ─┘
 
 - **背景**：纯原生零构建前端无需 Vite/Webpack 注入构建哈希，但入口 HTML 仍需要动态注入站点标题、描述、真实站点头像 favicon、分域 CSS 样式表清单、浏览器能力探测降级脚本（`compat_gate`）以及防白屏启动幕。
 - **决策**：移除静态手工同步的入口 HTML，统一由 `backend/src/site/gateway.rs` 根据 `YUKILOG_WEB_DIR` 探测实际文件并动态输出公开站 SPA 入口（`<yukilog-app>`）、管理端入口（`<yukilog-admin>`）与 Askama 书简版（`?ssr=1`）。
-- **收益**：单点真相、零构建清单同步漂移；当 `hanakoi/public/app.js` 缺失或浏览器不支持 Shadow DOM / `adoptedStyleSheets` / `color-mix` / 开启省流模式时，无缝持久化降级至 `?ssr=1` 书简版。
+- **收益**：单点真相、零构建清单同步漂移；当 `hanakoi/public/app.js` 缺失、请求携带 `Save-Data: on` 或纯文本无 JS 浏览器 UA、浏览器禁用 JS（经 `<noscript><meta http-equiv="refresh">` 自动跳入）、缺少 Shadow DOM / `adoptedStyleSheets` / `color-mix` 或入口模块加载失败时，均可自动无缝降级至书简版。
 
 ### ADR-4：对象存储（Cloudflare R2 / S3）与独立 CDN 远期暂缓与兼容不变量
 

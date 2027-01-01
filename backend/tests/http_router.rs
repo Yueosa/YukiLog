@@ -467,3 +467,70 @@ async fn arcade_page_and_api_routes_work_for_spa_ssr_and_unknown_games() {
         .await;
     assert_eq!(res.status, StatusCode::METHOD_NOT_ALLOWED);
 }
+
+#[tokio::test]
+async fn smart_ssr_auto_switching_handles_noscript_save_data_text_browsers_and_admin() {
+    let app = TestApp::disconnected_with_shell().await;
+
+    // 1. 普通浏览器 SPA 壳内嵌 <noscript><meta http-equiv="refresh"> 自动跳 SSR + 慢网/失败兜底
+    let res = app
+        .get_with_headers("/arcade", &[("user-agent", "Mozilla/5.0")])
+        .await;
+    assert_eq!(res.status, StatusCode::OK);
+    assert_eq!(res.header("vary"), Some("Cookie, User-Agent, Save-Data"));
+    let shell = res.text();
+    assert!(shell.contains(
+        r#"<noscript><meta http-equiv="refresh" content="0;url=/arcade?render_preference=ssr&amp;noscript_fallback=1"></noscript>"#
+    ));
+    assert!(shell.contains(r#"var bf="/arcade?ssr=1&boot_fallback=1";"#));
+    assert!(shell.contains(r#"id="yk-bp-ssr""#));
+
+    // 2. 无 JS 自动跳转落地：服务端直出可见提示横幅（不依赖 JS）并写入 yukilog_view=ssr Cookie
+    let res = app
+        .get_with_headers(
+            "/arcade?render_preference=ssr&noscript_fallback=1",
+            &[("user-agent", "Mozilla/5.0")],
+        )
+        .await;
+    assert_eq!(res.status, StatusCode::OK);
+    assert!(
+        res.header("set-cookie")
+            .unwrap_or_default()
+            .contains("yukilog_view=ssr")
+    );
+    let body = res.text();
+    assert!(body.contains(r#"<aside id="ssr-compat-notice" class="compat-notice" role="status">"#));
+    assert!(body.contains("当前浏览器未启用 JavaScript"));
+
+    // 3. Save-Data: on 省流请求头服务端一步直出 SSR；显式 yukilog_view=spa Cookie 则覆盖回 SPA 且注入 explicit=true
+    let res = app
+        .get_with_headers(
+            "/arcade",
+            &[("user-agent", "Mozilla/5.0"), ("save-data", "on")],
+        )
+        .await;
+    assert_eq!(res.status, StatusCode::OK);
+    assert!(res.text().contains("书简版主打无脚本轻阅读"));
+
+    let res = app
+        .get_with_headers(
+            "/arcade",
+            &[
+                ("user-agent", "Mozilla/5.0"),
+                ("save-data", "on"),
+                ("cookie", "yukilog_view=spa"),
+            ],
+        )
+        .await;
+    assert_eq!(res.status, StatusCode::OK);
+    let spa_override = res.text();
+    assert!(spa_override.contains("<yukilog-app></yukilog-app>"));
+    assert!(spa_override.contains("var explicit=true;"));
+
+    // 4. 纯文本无 JS 浏览器（Lynx）一步直出 SSR
+    let res = app
+        .get_with_headers("/404", &[("user-agent", "Lynx/2.9.0 libwww-FM/2.14")])
+        .await;
+    assert_eq!(res.status, StatusCode::OK);
+    assert!(res.text().contains("摸摸头"));
+}

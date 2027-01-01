@@ -52,8 +52,7 @@ use crate::error::AppError;
       <a class="mode-switch" href="{{ spa_switch_href }}">沉浸版 ↗</a>
     </div>
   </nav>
-  <aside id="ssr-compat-notice" class="compat-notice" role="status" hidden><div class="compat-notice-inner"><span>当前浏览器环境暂不满足沉浸版要求，已自动切换至书简版阅读。遇到显示或交互异常可查看 <a href="/articles/browsing-issues?ssr=1">《站点浏览帮助手册》</a>。</span></div></aside>
-  <script>(function(){try{if(/[?&]compat_fallback=1(?:&|$)/.test(window.location.search)){var el=document.getElementById('ssr-compat-notice');if(el)el.hidden=false;}}catch(_){}})();</script>
+  <aside id="ssr-compat-notice" class="compat-notice" role="status"{% if notice_text == "" %} hidden{% endif %}><div class="compat-notice-inner"><span>{% if notice_text != "" %}{{ notice_text }}{% else %}当前浏览器环境暂不满足沉浸版要求，已自动切换至书简版阅读。{% endif %}遇到显示或交互异常可查看 <a href="/articles/browsing-issues?ssr=1">《站点浏览帮助手册》</a>。</span></div></aside>
   <main><div class="page">{{ content|safe }}</div></main>
   {% if site.mail_enabled %}<section class="subscribe" id="subscribe"><form method="post" action="/subscriptions"><strong>订阅更新</strong><input type="email" name="email" required maxlength="254" autocomplete="email" placeholder="you@example.com"><label><input type="checkbox" name="articles" checked>文章</label><label><input type="checkbox" name="series" checked>系列</label><label><input type="checkbox" name="dynamics">动态</label><button type="submit">订阅</button></form></section>{% endif %}
   <footer class="site-footer"><span>© {{ site.owner_name }} · YukiLog · CC BY-NC-SA 4.0</span><span><a href="{{ spa_switch_href }}">切换沉浸版</a> · <a href="/articles/browsing-issues?ssr=1">浏览帮助手册</a> · <a href="/feed.xml">RSS</a>{% if site.mail_enabled %} · <a href="#subscribe">邮件订阅</a>{% endif %}</span></footer>
@@ -74,7 +73,47 @@ struct PageTemplate<'a> {
     og_image: &'a str,
     json_ld: &'a str,
     spa_switch_href: &'a str,
+    notice_text: &'a str,
     noindex: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum FallbackNotice {
+    #[default]
+    None,
+    Compat,
+    NoScript,
+    BootFailed,
+}
+
+impl FallbackNotice {
+    fn from_query(query: Option<&str>) -> Self {
+        let Some(query) = query else {
+            return Self::None;
+        };
+        for pair in query.split('&') {
+            match pair {
+                "noscript_fallback=1" => return Self::NoScript,
+                "boot_fallback=1" => return Self::BootFailed,
+                "compat_fallback=1" => return Self::Compat,
+                _ => {}
+            }
+        }
+        Self::None
+    }
+
+    fn message(self) -> &'static str {
+        match self {
+            Self::None => "",
+            Self::Compat => "当前浏览器环境暂不满足沉浸版要求，已自动切换至书简版阅读。",
+            Self::NoScript => {
+                "当前浏览器未启用 JavaScript，已自动切换至书简版阅读；浏览文章、搜索、评论、点赞与友链申请均可正常使用。"
+            }
+            Self::BootFailed => {
+                "沉浸版脚本未能正常加载，已临时切换至书简版阅读；可稍后点击右上角「沉浸版 ↗」重试。"
+            }
+        }
+    }
 }
 
 pub(super) struct PageMeta {
@@ -85,6 +124,7 @@ pub(super) struct PageMeta {
     pub(super) og_image: String,
     pub(super) json_ld: String,
     pub(super) spa_switch_href: String,
+    pub(super) fallback_notice: FallbackNotice,
     pub(super) noindex: bool,
 }
 
@@ -98,6 +138,7 @@ impl PageMeta {
             og_image: absolute_url(&site.origin, &site.avatar_url),
             json_ld: String::new(),
             spa_switch_href: build_render_switch_href(canonical_path, "spa"),
+            fallback_notice: FallbackNotice::None,
             noindex: false,
         }
     }
@@ -108,12 +149,13 @@ impl PageMeta {
             .map(|pq| pq.as_str())
             .unwrap_or(&self.canonical_path);
         self.spa_switch_href = build_render_switch_href(target, "spa");
+        self.fallback_notice = FallbackNotice::from_query(uri.query());
         self
     }
 }
 
 /// 构造保留业务查询参数（`page`/`q`/`category`/`tag`/`year`/`sort` 等）的渲染模式切换链接，
-/// 同时剥离旧的 `ssr` / `render_preference` / `compat_fallback` 控制参数并规范化路径前缀。
+/// 同时剥离旧的 `ssr` / `render_preference` / `*_fallback` 控制参数并规范化路径前缀。
 pub(super) fn build_render_switch_href(path_and_query: &str, preference: &str) -> String {
     build_render_switch_href_with_extra(path_and_query, preference, &[])
 }
@@ -123,6 +165,19 @@ pub(super) fn build_render_switch_href_with_extra(
     preference: &str,
     extra: &[&str],
 ) -> String {
+    build_clean_switch_href(
+        path_and_query,
+        &format!("render_preference={preference}"),
+        extra,
+    )
+}
+
+/// 构造单次书简版兜底链接（`?ssr=1`，不覆写 `yukilog_view` 持久化 Cookie），用于瞬时脚本加载失败回退。
+pub(super) fn build_one_shot_ssr_href(path_and_query: &str, extra: &[&str]) -> String {
+    build_clean_switch_href(path_and_query, "ssr=1", extra)
+}
+
+fn build_clean_switch_href(path_and_query: &str, control_param: &str, extra: &[&str]) -> String {
     let without_fragment = path_and_query.split('#').next().unwrap_or(path_and_query);
     let (raw_path, query) = without_fragment
         .split_once('?')
@@ -146,10 +201,14 @@ pub(super) fn build_render_switch_href_with_extra(
                 && !part.starts_with("render_preference=")
                 && *part != "compat_fallback"
                 && !part.starts_with("compat_fallback=")
+                && *part != "noscript_fallback"
+                && !part.starts_with("noscript_fallback=")
+                && *part != "boot_fallback"
+                && !part.starts_with("boot_fallback=")
         })
         .map(str::to_owned)
         .collect();
-    params.push(format!("render_preference={preference}"));
+    params.push(control_param.to_owned());
     for item in extra {
         if !item.is_empty() {
             params.push((*item).to_owned());
@@ -199,6 +258,7 @@ pub(super) fn page(
         og_image: &meta.og_image,
         json_ld: &meta.json_ld,
         spa_switch_href: &meta.spa_switch_href,
+        notice_text: meta.fallback_notice.message(),
         noindex: meta.noindex,
     }
     .render()
@@ -368,7 +428,7 @@ mod tests {
             "/search?q=linux&render_preference=spa"
         );
         assert_eq!(
-            build_render_switch_href("/friends?compat_fallback=1", "ssr"),
+            build_render_switch_href("/friends?compat_fallback=1&noscript_fallback=1&boot_fallback=1", "ssr"),
             "/friends?render_preference=ssr"
         );
         assert_eq!(
@@ -378,6 +438,10 @@ mod tests {
                 &["compat_fallback=1"]
             ),
             "/articles?page=2&render_preference=ssr&compat_fallback=1"
+        );
+        assert_eq!(
+            build_one_shot_ssr_href("/articles?page=2&render_preference=spa", &["boot_fallback=1"]),
+            "/articles?page=2&ssr=1&boot_fallback=1"
         );
         assert_eq!(build_render_switch_href("/", "spa"), "/?render_preference=spa");
         assert_eq!(
@@ -438,5 +502,55 @@ mod tests {
         );
         assert!(html.contains(r#"href="/""#));
         assert!(html.contains(r#"href="/404""#));
+    }
+
+    #[test]
+    fn fallback_notices_render_server_side_without_javascript() {
+        let site = test_site();
+
+        let plain_uri: Uri = "/articles?ssr=1".parse().unwrap();
+        let Html(plain) = page(
+            &site,
+            &PageMeta::new(&site, "文章", "/articles").with_request_uri(&plain_uri),
+            "<p>list</p>",
+        )
+        .expect("render");
+        assert!(plain.contains(r#"<aside id="ssr-compat-notice" class="compat-notice" role="status" hidden>"#));
+        assert!(!plain.contains("ssr-compat-notice');if(el)el.hidden=false"));
+
+        for (query, expected_copy) in [
+            (
+                "render_preference=ssr&noscript_fallback=1",
+                "当前浏览器未启用 JavaScript，已自动切换至书简版阅读",
+            ),
+            (
+                "render_preference=ssr&compat_fallback=1",
+                "当前浏览器环境暂不满足沉浸版要求，已自动切换至书简版阅读",
+            ),
+            (
+                "ssr=1&boot_fallback=1",
+                "沉浸版脚本未能正常加载，已临时切换至书简版阅读",
+            ),
+        ] {
+            let uri: Uri = format!("/articles?{query}").parse().unwrap();
+            let Html(html) = page(
+                &site,
+                &PageMeta::new(&site, "文章", "/articles").with_request_uri(&uri),
+                "<p>list</p>",
+            )
+            .expect("render");
+            assert!(
+                html.contains(r#"<aside id="ssr-compat-notice" class="compat-notice" role="status">"#),
+                "expected visible notice for {query}: {html}"
+            );
+            assert!(
+                html.contains(expected_copy),
+                "expected copy for {query}: {html}"
+            );
+            assert!(
+                html.contains(r#"href="/articles?render_preference=spa""#),
+                "spa switch link must strip fallback flags for {query}: {html}"
+            );
+        }
     }
 }

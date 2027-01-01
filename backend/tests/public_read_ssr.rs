@@ -566,3 +566,91 @@ async fn search_comments_and_friends_match_between_json_and_ssr_with_privacy_bou
 
     test_db.cleanup().await;
 }
+
+#[tokio::test]
+#[ignore = "requires YUKILOG_TEST_DATABASE_URL"]
+async fn smart_ssr_gateway_routes_noscript_save_data_text_browsers_and_admin_cleanly() {
+    let test_db = TestDb::new().await;
+    let db = test_db.conn();
+    clear_seed_content(db).await;
+
+    let category = seed_category(db, "测试分类", "gateway-cat").await;
+    let mut seed = ArticleSeed::published(category.id, "无脚本阅读测试", "noscript-read-test");
+    seed.body_markdown = "这是一段不依赖 JavaScript 也能完整阅读的正文。".to_owned();
+    seed_article(db, seed).await;
+
+    let app = TestApp::new(test_db.clone_conn()).await;
+
+    // 1. 普通浏览器首访文章 -> SPA 壳携带 <noscript><meta http-equiv="refresh"> 跳往持久 SSR
+    let shell_res = app
+        .get_with_headers(
+            "/articles/noscript-read-test",
+            &[("user-agent", "Mozilla/5.0")],
+        )
+        .await;
+    assert_eq!(shell_res.status, StatusCode::OK);
+    assert_eq!(
+        shell_res.header("vary"),
+        Some("Cookie, User-Agent, Save-Data")
+    );
+    let shell_html = shell_res.text();
+    assert!(shell_html.contains(
+        r#"<noscript><meta http-equiv="refresh" content="0;url=/articles/noscript-read-test?render_preference=ssr&amp;noscript_fallback=1"></noscript>"#
+    ));
+
+    // 2. 模拟无 JS 浏览器跟进 meta-refresh -> 直出完整正文 + 服务端可见横幅 + 写入 yukilog_view=ssr Cookie
+    let landed = app
+        .get_with_headers(
+            "/articles/noscript-read-test?render_preference=ssr&noscript_fallback=1",
+            &[("user-agent", "Mozilla/5.0")],
+        )
+        .await;
+    assert_eq!(landed.status, StatusCode::OK);
+    assert_eq!(landed.cookie_value("yukilog_view").as_deref(), Some("ssr"));
+    let landed_html = landed.text();
+    assert!(landed_html.contains("这是一段不依赖 JavaScript 也能完整阅读的正文"));
+    assert!(
+        landed_html.contains(r#"<aside id="ssr-compat-notice" class="compat-notice" role="status">"#)
+    );
+    assert!(landed_html.contains("当前浏览器未启用 JavaScript"));
+
+    // 3. 后续携带 yukilog_view=ssr Cookie 访问首页 -> 零跳转直出 SSR，不再重复弹出横幅
+    let next_page = app
+        .get_with_headers(
+            "/",
+            &[
+                ("user-agent", "Mozilla/5.0"),
+                ("cookie", "yukilog_view=ssr"),
+            ],
+        )
+        .await;
+    assert_eq!(next_page.status, StatusCode::OK);
+    let next_html = next_page.text();
+    assert!(next_html.contains("无脚本阅读测试"));
+    assert!(next_html.contains(
+        r#"<aside id="ssr-compat-notice" class="compat-notice" role="status" hidden>"#
+    ));
+
+    // 4. Save-Data: on 与 Lynx 纯文本浏览器一步直出文章 SSR
+    for extra in [
+        &[("user-agent", "Mozilla/5.0"), ("save-data", "on")][..],
+        &[("user-agent", "Lynx/2.9.0 libwww-FM/2.14")][..],
+    ] {
+        let direct = app
+            .get_with_headers("/articles/noscript-read-test", extra)
+            .await;
+        assert_eq!(direct.status, StatusCode::OK);
+        assert!(direct.text().contains("这是一段不依赖 JavaScript 也能完整阅读的正文"));
+    }
+
+    // 5. /admin 输出 <noscript> 提示与回公开站书简版入口
+    let admin = app
+        .get_with_headers("/admin", &[("user-agent", "Mozilla/5.0")])
+        .await;
+    assert_eq!(admin.status, StatusCode::OK);
+    let admin_html = admin.text();
+    assert!(admin_html.contains("管理台需要启用 JavaScript"));
+    assert!(admin_html.contains(r#"href="/?render_preference=ssr""#));
+
+    test_db.cleanup().await;
+}

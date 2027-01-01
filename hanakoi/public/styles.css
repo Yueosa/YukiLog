@@ -209,3 +209,96 @@ body::before {
   letter-spacing: 0.18em;
   color: var(--yk-color-ink-faint);
 }
+
+.yk-bp-ssr {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--yk-space-1-5);
+  margin-top: var(--yk-space-2);
+  padding: var(--yk-space-1-5) var(--yk-space-4);
+  border: 1px solid var(--yk-color-border-strong);
+  border-radius: var(--yk-radius-pill);
+  background: var(--yk-color-surface-glass);
+  color: var(--yk-color-primary-strong);
+  font-size: var(--yk-text-sm);
+  font-weight: 600;
+  text-decoration: none;
+  box-shadow: var(--yk-shadow-xs);
+  transition:
+    border-color var(--yk-dur-fast) var(--yk-ease-out),
+    background-color var(--yk-dur-fast) var(--yk-ease-out),
+    color var(--yk-dur-fast) var(--yk-ease-out);
+}
+
+.yk-bp-ssr[hidden] {
+  display: none;
+}
+
+.yk-bp-ssr:hover {
+  border-color: var(--yk-color-primary-strong);
+  background: var(--yk-color-primary-soft);
+}
+
+/* ==================== 无脚本（<noscript>）纸面引导卡片（Meta Refresh 被拦截时兜底展示） ==================== */
+.yk-noscript-shell {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: var(--yk-space-6);
+  background: var(--yk-color-page);
+  color: var(--yk-color-ink);
+  font-family: var(--yk-font-sans);
+}
+
+.yk-noscript-card {
+  width: min(100%, 480px);
+  padding: var(--yk-space-8);
+  border: 1px solid var(--yk-color-border);
+  border-radius: var(--yk-radius-card);
+  background: var(--yk-color-surface);
+  box-shadow: var(--yk-shadow-sm);
+}
+
+.yk-noscript-kicker {
+  margin: 0 0 var(--yk-space-2);
+  font-family: var(--yk-font-mono);
+  font-size: var(--yk-text-xs);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--yk-color-ink-faint);
+}
+
+.yk-noscript-card h1 {
+  margin: 0 0 var(--yk-space-3);
+  font-family: var(--yk-font-serif);
+  font-size: var(--yk-text-xl);
+  font-weight: 700;
+  line-height: var(--yk-leading-tight);
+  color: var(--yk-color-ink);
+}
+
+.yk-noscript-copy {
+  margin: 0 0 var(--yk-space-5);
+  font-size: var(--yk-text-md);
+  line-height: var(--yk-leading-normal);
+  color: var(--yk-color-ink-muted);
+}
+
+.yk-noscript-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--yk-space-1-5);
+  padding: var(--yk-space-2-5) var(--yk-space-5);
+  border: 1px solid var(--yk-color-primary-strong);
+  border-radius: var(--yk-radius-pill);
+  background: var(--yk-color-primary-strong);
+  color: var(--yk-color-white);
+  font-size: var(--yk-text-md);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.yk-noscript-btn:hover {
+  background: var(--yk-color-ink);
+  border-color: var(--yk-color-ink);
+}

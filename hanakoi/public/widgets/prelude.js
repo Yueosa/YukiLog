@@ -40,7 +40,14 @@ export class YukilogPrelude extends YukilogElement {
     const awaitHero = mode === 'home';
 
     if (this.#bootEl) {
-      this.#bootEl.addEventListener('click', () => this.#dismiss(), { signal: this.signal });
+      this.#bootEl.addEventListener(
+        'click',
+        (e) => {
+          if (e.target?.closest?.('a')) return;
+          this.#dismiss();
+        },
+        { signal: this.signal },
+      );
     }
 
     if (awaitHero) {
