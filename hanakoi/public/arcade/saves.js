@@ -16,6 +16,7 @@ import {
 } from './games/sakura-1999/cards.js';
 import {
   BOSS_RELICS,
+  BRANCH_UNLOCK_THRESHOLD,
   EXCLUSIVE_CARDS,
   SYNERGIES_2099,
   UNIVERSAL_CARDS,
@@ -30,7 +31,7 @@ import {
   STARTER_WEAPON_IDS as STARTERS_2077,
   WEAPONS_2077,
 } from './games/sakura-2077/weapons.js';
-import { WEAPONS_2099 } from './games/sakura-2099/weapons.js';
+import { BRANCHES_2099, WEAPONS_2099 } from './games/sakura-2099/weapons.js';
 
 export const STORAGE_KEY = 'yukilog.arcade.save.v1';
 export const SAVE_FORMAT = 'yukilog-arcade-save';
@@ -45,6 +46,7 @@ const PASSIVE_IDS_2077 = new Set(PASSIVES_2077.map((p) => p.id));
 const STARTER_IDS_2077 = new Set(STARTERS_2077);
 
 const WEAPON_IDS_2099 = new Set(WEAPONS_2099.map((w) => w.id));
+const BRANCH_MAP_2099 = new Map(BRANCHES_2099.map((b) => [b.id, b]));
 const CARD_MAP_2099 = new Map([...UNIVERSAL_CARDS, ...EXCLUSIVE_CARDS].map((c) => [c.id, c]));
 const RELIC_MAP_2099 = new Map(BOSS_RELICS.map((r) => [r.id, r]));
 const SYNERGY_IDS_2099 = new Set(Object.keys(SYNERGIES_2099));
@@ -251,6 +253,14 @@ function validate2099Slot(raw) {
   const weaponId = typeof raw.weaponId === 'string' && WEAPON_IDS_2099.has(raw.weaponId) ? raw.weaponId : null;
   if (!weaponId) return null;
 
+  let branchId = null;
+  if (raw.branchId != null && raw.branchId !== '') {
+    if (typeof raw.branchId !== 'string') return null;
+    const branch = BRANCH_MAP_2099.get(raw.branchId);
+    if (!branch || branch.weaponId !== weaponId) return null;
+    branchId = branch.id;
+  }
+
   const phase = raw.phase === 'draft' ? 'draft' : raw.phase === 'playing' ? 'playing' : null;
   if (!phase) return null;
 
@@ -264,21 +274,25 @@ function validate2099Slot(raw) {
   if (kills < 0 || kills > 500_000) return null;
   if (bossesKilled < 0 || bossesKilled > Math.floor(wave / 5) + 1) return null;
 
-  // 校验强化卡归属、单卡叠层上限与总卡数上限（每波最多 1 张）
+  // 校验强化卡归属、单卡叠层上限、派生门槛与总卡数上限
   const cardsObj = {};
   const cardMap = new Map();
   let totalCards = 0;
+  let weaponUpgradeCount = 0;
   if (isPlainObject(raw.cards)) {
     for (const [id, countRaw] of Object.entries(raw.cards)) {
       const card = CARD_MAP_2099.get(id);
       const count = toInt(countRaw, 0);
       if (!card || count < 1 || count > card.maxStack) return null;
-      if (card.scope === 'exclusive' && card.weapon !== weaponId) return null;
+      if (card.scope === 'weapon' && card.weapon !== weaponId) return null;
+      if (card.scope === 'branch' && (!branchId || card.branch !== branchId)) return null;
       cardsObj[id] = count;
       cardMap.set(id, count);
       totalCards += count;
+      if (card.scope === 'weapon') weaponUpgradeCount += count;
     }
   }
+  if (branchId && weaponUpgradeCount < BRANCH_UNLOCK_THRESHOLD) return null;
   if (totalCards > wave + 2) return null;
 
   // 校验 Boss 遗物归属与总阶数上限（每 5 波最多 1 件）
@@ -298,7 +312,7 @@ function validate2099Slot(raw) {
   }
   if (totalRelics > Math.floor(wave / 5) + 1) return null;
 
-  const stats = computeBuildStats(weaponId, cardMap, relicMap);
+  const stats = computeBuildStats(weaponId, branchId, cardMap, relicMap);
   const shield = toFinite(raw.shield, -1);
   if (!Number.isFinite(shield) || shield <= 0) return null;
   const safeShield = clamp(Math.round(shield), 1, stats.maxShield);
@@ -306,8 +320,16 @@ function validate2099Slot(raw) {
   let draft = null;
   if (phase === 'draft') {
     if (!isPlainObject(raw.draft)) return null;
-    const kind = raw.draft.kind === 'boss' ? 'boss' : raw.draft.kind === 'wave' ? 'wave' : null;
+    const kind =
+      raw.draft.kind === 'boss'
+        ? 'boss'
+        : raw.draft.kind === 'branch'
+          ? 'branch'
+          : raw.draft.kind === 'wave'
+            ? 'wave'
+            : null;
     if (!kind || !Array.isArray(raw.draft.optionIds)) return null;
+    if (kind === 'branch' && (branchId || weaponUpgradeCount < BRANCH_UNLOCK_THRESHOLD)) return null;
     const seen = new Set();
     const optionIds = [];
     for (const id of raw.draft.optionIds) {
@@ -315,20 +337,25 @@ function validate2099Slot(raw) {
       if (kind === 'boss') {
         const relic = RELIC_MAP_2099.get(id);
         if (!relic || relic.skipWeapon === weaponId) return null;
+      } else if (kind === 'branch') {
+        const br = BRANCH_MAP_2099.get(id);
+        if (!br || br.weaponId !== weaponId) return null;
       } else {
         const card = CARD_MAP_2099.get(id);
         if (!card) return null;
-        if (card.scope === 'exclusive' && card.weapon !== weaponId) return null;
+        if (card.scope === 'weapon' && card.weapon !== weaponId) return null;
+        if (card.scope === 'branch' && (!branchId || card.branch !== branchId)) return null;
         if ((cardMap.get(id) || 0) >= card.maxStack) return null;
       }
       seen.add(id);
       optionIds.push(id);
     }
-    if (optionIds.length < 1 || optionIds.length > 3) return null;
+    const maxOpts = kind === 'branch' ? 2 : 3;
+    if (optionIds.length < 1 || optionIds.length > maxOpts) return null;
     draft = {
       kind,
       wave: clamp(toInt(raw.draft.wave, wave) || wave, 1, 500),
-      rerollsLeft: clamp(toInt(raw.draft.rerollsLeft, 0) || 0, 0, kind === 'boss' ? 0 : 2),
+      rerollsLeft: clamp(toInt(raw.draft.rerollsLeft, 0) || 0, 0, kind === 'wave' ? 2 : 0),
       optionIds,
     };
   }
@@ -338,7 +365,6 @@ function validate2099Slot(raw) {
     main: Math.max(0, toInt(dmgRaw.main, 0) || 0),
     dot: Math.max(0, toInt(dmgRaw.dot, 0) || 0),
     relic: Math.max(0, toInt(dmgRaw.relic, 0) || 0),
-    patrol: Math.max(0, toInt(dmgRaw.patrol, 0) || 0),
   };
 
   const knownSynergies = Array.isArray(raw.knownSynergies)
@@ -350,6 +376,7 @@ function validate2099Slot(raw) {
     savedAt: normalizeIso(raw.savedAt),
     phase,
     weaponId,
+    branchId,
     wave,
     score,
     kills,

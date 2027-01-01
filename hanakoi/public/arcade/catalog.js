@@ -29,7 +29,9 @@ function maxTileBadgeTone(tile) {
   return 'default';
 }
 
-function weaponLabel2099(weaponId) {
+function weaponLabel2099(weaponId, branchId = null) {
+  const bName = branchId ? copy2099.branches?.[branchId]?.shortName || copy2099.branches?.[branchId]?.name || '' : '';
+  if (bName) return bName;
   return copy2099.weapons?.[weaponId]?.shortName || copy2099.weapons?.[weaponId]?.name || '';
 }
 
@@ -122,7 +124,7 @@ export const ARCADE_GAMES = Object.freeze([
     },
     formatSaveSlot(slot) {
       if (!slot) return '';
-      const wName = weaponLabel2099(slot.weaponId) || copy2099.weapons.bow.shortName;
+      const wName = weaponLabel2099(slot.weaponId, slot.branchId) || copy2099.weapons.bow.shortName;
       return copy2099.runSummary(formatArcadeNumber(slot.score), slot.wave || 1, slot.kills || 0, wName);
     },
     formatRunSummary(state) {
@@ -131,14 +133,15 @@ export const ARCADE_GAMES = Object.freeze([
       }
       const wave = Number(state.meta?.wave || 1);
       const kills = Number(state.meta?.kills || 0);
-      const wName = weaponLabel2099(state.meta?.weapon) || copy2099.weapons.bow.shortName;
+      const wName = weaponLabel2099(state.meta?.weapon, state.meta?.branch) || copy2099.weapons.bow.shortName;
       return copy2099.runSummary(formatArcadeNumber(state.score), wave, kills, wName);
     },
     formatMetrics(entry) {
       const wave = Number(entry?.meta?.wave || 0);
       const kills = Number(entry?.meta?.kills || 0);
       const weaponId = entry?.meta?.weapon || '';
-      const weaponName = weaponLabel2099(weaponId);
+      const branchId = entry?.meta?.branch || null;
+      const weaponName = weaponLabel2099(weaponId, branchId);
       const detailParts = [];
       if (wave > 0) detailParts.push(copy2099.waveUnit(wave));
       if (kills > 0) detailParts.push(copy2099.killsUnit(kills));

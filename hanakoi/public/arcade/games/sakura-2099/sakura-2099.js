@@ -1,9 +1,8 @@
 /**
- * 《夜樱 2099》星轨自动防线游戏插件：<yukilog-game-2099>（v3 审核精修版）。
- * - 选武器卡含三维能力条（单体 / 群清 / 控场）；
- * - 悬停强化卡实时在右栏预览属性 `→` 数值变化，支持快捷键 `1/2/3` 选卡、`R` 刷新、`M` 静音；
- * - 右栏构筑墙置顶展示已激活的金色「星轨共鸣」与可叠加 Boss 遗物；
- * - 战败结算卡含主武器、击破 Boss 数、最高单次暴击与 4 路输出占比条。
+ * 《夜樱 2099》星轨自动防线游戏插件：<yukilog-game-2099>（0.8× 大视野 · 双路线派生构筑版）。
+ * - 5 把主武器选武卡（居中 3+2 网格）+ 三维能力条；
+ * - 右栏内嵌实时派生/终极进化进度条与可选路线悬停预览，悬停抽卡实时预览属性 `→` 变化；
+ * - 支持波次 3 选 1、武器 7 卡解锁双路线派生 2 选 1、派生 4 卡终极进化与通用卡无限叠加进化。
  */
 
 import { YukilogElement, defineElement, loadStyleSheet } from '../../../../shared/core/element.js';
@@ -19,54 +18,21 @@ import {
   validateGameSlot,
 } from '../../saves.js';
 import { SynthAudio2099 } from './audio.js';
-import { computeBuildStats, findCard2099, findRelic2099 } from './cards.js';
+import { computeBuildStats } from './cards.js';
 import { Sakura2099Engine, WORLD_H, WORLD_W } from './engine.js';
-import { WEAPONS_2099, findWeapon2099 } from './weapons.js';
+import { WEAPONS_2099, findBranch2099, findWeapon2099 } from './weapons.js';
+import {
+  formatStatValue,
+  renderBuildListView,
+  renderDraftOverlayView,
+  renderEvoPanelView,
+  renderGameOverView,
+  renderWeaponGridView,
+  weaponBadgeTone,
+} from './views.js';
 
 const arcadeDarkSheet = await loadStyleSheet(new URL('../../../../shared/tokens/game.css', import.meta.url));
 const sheet = await loadStyleSheet(new URL('./sakura-2099.css', import.meta.url));
-
-function formatStatValue(key, stats) {
-  if (!stats) return '—';
-  switch (key) {
-    case 'damage': return String(stats.damage);
-    case 'fireRate': return `${stats.fireRate.toFixed(2)}/s`;
-    case 'critChance': return `${Math.round(stats.critChance * 100)}%`;
-    case 'projectiles': return String(stats.projectiles);
-    case 'pierce': return String(stats.pierce);
-    case 'bounce': return String(stats.bounce);
-    case 'prismForks': return String(stats.prismForks);
-    case 'maxHeat': return `${stats.maxHeat.toFixed(1)}×`;
-    case 'knockback': return String(stats.knockback);
-    case 'waveWidth': return `${stats.waveWidth}°`;
-    case 'blastRadius': return `${stats.blastRadius}px`;
-    case 'burnDps': return `${stats.burnDps}/s`;
-    case 'chainCount': return String(stats.chainCount);
-    case 'shockAmp': return `+${Math.round(stats.shockAmp * 100)}%`;
-    case 'bladeCount': return String(stats.bladeCount);
-    case 'dwellTime': return `${stats.dwellTime.toFixed(1)}s`;
-    default: return '—';
-  }
-}
-
-function rarityTone(rarity) {
-  if (rarity === 'mythic') return 'warn';
-  if (rarity === 'epic') return 'secondary';
-  if (rarity === 'rare') return 'primary';
-  return 'default';
-}
-
-function weaponBadgeTone(tone) {
-  return tone === 'accent' ? 'primary' : tone || 'primary';
-}
-
-function renderRatingDots(score) {
-  return html`
-    <span class="rating-dots" aria-hidden="true">
-      ${[1, 2, 3, 4, 5].map((i) => html`<span class="rating-dot ${i <= score ? 'is-on' : ''}"></span>`)}
-    </span>
-  `;
-}
 
 export class YukilogGame2099 extends YukilogElement {
   static styles = [arcadeDarkSheet, sheet];
@@ -79,6 +45,7 @@ export class YukilogGame2099 extends YukilogElement {
   #lastWeaponId = 'bow';
   #prevStatSig = new Map();
   #renderedBuildSig = '';
+  #renderedEvoSig = '';
   #renderedStatsWeapon = '';
   #renderedSpeedMult = 1;
   #previewStats = null;
@@ -111,6 +78,7 @@ export class YukilogGame2099 extends YukilogElement {
     this.#lastWeaponId = findWeapon2099(slot.weaponId).id;
     this.#prevStatSig.clear();
     this.#renderedBuildSig = '';
+    this.#renderedEvoSig = '';
     this.#renderedStatsWeapon = '';
     this.#previewStats = null;
 
@@ -134,6 +102,8 @@ export class YukilogGame2099 extends YukilogElement {
     clearGameSaveSlot('2099', 'endless');
     this.#engine?.resetToIdle();
     this.#previewStats = null;
+    this.#renderedEvoSig = '';
+    this.#renderedBuildSig = '';
     this.#showWeaponSelect();
     this.$('#arena-canvas-wrap')?.classList.remove('is-overdrive');
     this.#renderDraft(null);
@@ -166,6 +136,7 @@ export class YukilogGame2099 extends YukilogElement {
     this.#audio.unlock();
     this.#prevStatSig.clear();
     this.#renderedBuildSig = '';
+    this.#renderedEvoSig = '';
     this.#renderedStatsWeapon = '';
     this.#previewStats = null;
 
@@ -305,23 +276,51 @@ export class YukilogGame2099 extends YukilogElement {
       }
     }
 
-    this.#syncStatsPanel(snap.weaponId, snap.stats);
-    this.#syncBuildPanel(snap.cardCounts, snap.ownedRelics, snap.stats.synergies || []);
+    this.#syncEvoPanel(snap.weaponId, snap.branchId, snap.stats);
+    this.#syncStatsPanel(snap.weaponId, snap.branchId, snap.stats);
+    this.#syncBuildPanel(snap.cardCounts, snap.ownedRelics, snap.stats);
   }
 
-  #syncStatsPanel(weaponId, stats) {
+  #syncEvoPanel(weaponId, branchId, stats) {
+    const sig = `${weaponId}|${branchId || ''}|${stats.weaponUpgradeCount}|${stats.branchCardCount}|${stats.branchUltimate ? 1 : 0}`;
+    if (sig === this.#renderedEvoSig) return;
+    this.#renderedEvoSig = sig;
+
+    const host = this.$('#rail-evo-box');
+    if (!host) return;
+    const { pct, content } = renderEvoPanelView(weaponId, branchId, stats);
+    renderInto(host, content);
+    const fillEl = host.querySelector('#rail-evo-fill');
+    if (fillEl) fillEl.style.width = `${pct}%`;
+  }
+
+  #syncStatsPanel(weaponId, branchId, stats) {
     const c = ARCADE_2099_COPY;
     const weapon = findWeapon2099(weaponId);
+    const branch = findBranch2099(branchId);
     const keys = ['damage', 'fireRate', 'critChance', 'projectiles', ...weapon.signatureStats];
     const host = this.$('#stats-grid');
     if (!host) return;
 
     const badge = this.$('#rail-weapon-badge');
     const nameEl = this.$('#rail-weapon-name');
-    if (nameEl) nameEl.textContent = weapon.name;
+    if (nameEl) {
+      nameEl.textContent = branch
+        ? stats.branchUltimate
+          ? `✦ ${branch.ultimateName}`
+          : `${weapon.shortName} · ${branch.name}`
+        : weapon.name;
+    }
     if (badge) {
-      badge.textContent = weapon.role;
-      badge.setAttribute('tone', weaponBadgeTone(weapon.tone));
+      badge.textContent = stats.branchUltimate
+        ? c.evoUltimateBadge
+        : branch
+          ? branch.shortName
+          : weapon.role;
+      badge.setAttribute(
+        'tone',
+        stats.branchUltimate ? 'warn' : weaponBadgeTone(branch?.tone || weapon.tone),
+      );
     }
 
     if (this.#renderedStatsWeapon !== weaponId) {
@@ -380,26 +379,31 @@ export class YukilogGame2099 extends YukilogElement {
     }
   }
 
-  #setDraftPreview(optionId, isBoss) {
+  #setDraftPreview(optionId, draftKind) {
     if (!optionId || !this.#engine) {
       this.#previewStats = null;
     } else {
       const nextCards = new Map(this.#engine.cardCounts);
       const nextRelics = new Map(this.#engine.ownedRelics);
-      if (isBoss) {
+      let nextBranchId = this.#engine.branchId;
+      if (draftKind === 'boss') {
         nextRelics.set(optionId, (nextRelics.get(optionId) || 0) + 1);
+      } else if (draftKind === 'branch') {
+        nextBranchId = optionId;
       } else {
         nextCards.set(optionId, (nextCards.get(optionId) || 0) + 1);
       }
-      this.#previewStats = computeBuildStats(this.#engine.weaponId, nextCards, nextRelics);
+      this.#previewStats = computeBuildStats(this.#engine.weaponId, nextBranchId, nextCards, nextRelics);
     }
     if (this.#engine?.stats) {
-      this.#syncStatsPanel(this.#engine.weaponId, this.#engine.stats);
+      this.#syncStatsPanel(this.#engine.weaponId, this.#engine.branchId, this.#engine.stats);
     }
   }
 
-  #syncBuildPanel(cardCounts, ownedRelics, synergies) {
-    const sig = `${synergies.map((s) => s.id).join(',')}|${[...ownedRelics.entries()].map(([k, v]) => `${k}:${v}`).join(',')}|${[...cardCounts.entries()].map(([k, v]) => `${k}:${v}`).join(',')}`;
+  #syncBuildPanel(cardCounts, ownedRelics, stats) {
+    const synergies = stats?.synergies || [];
+    const evos = stats?.evolvedUniversals || [];
+    const sig = `${synergies.map((s) => s.id).join(',')}|${evos.join(',')}|${[...ownedRelics.entries()].map(([k, v]) => `${k}:${v}`).join(',')}|${[...cardCounts.entries()].map(([k, v]) => `${k}:${v}`).join(',')}`;
     if (sig === this.#renderedBuildSig) return;
     this.#renderedBuildSig = sig;
 
@@ -412,65 +416,9 @@ export class YukilogGame2099 extends YukilogElement {
     }
 
     const host = this.$('#build-list');
-    if (!host) return;
-    if (totalCards === 0 && totalRelics === 0 && synergies.length === 0) {
-      renderInto(host, html`<p class="build-empty">${c.buildEmpty}</p>`);
-      return;
+    if (host) {
+      renderInto(host, renderBuildListView(cardCounts, ownedRelics, stats));
     }
-
-    const relics = [...ownedRelics.entries()]
-      .map(([id, lv]) => ({ relic: findRelic2099(id), lv }))
-      .filter((item) => item.relic);
-    const cards = [...cardCounts.entries()]
-      .map(([id, count]) => ({ card: findCard2099(id), count }))
-      .filter((item) => item.card);
-
-    renderInto(
-      host,
-      html`
-        ${synergies.map(
-          (syn) => html`
-            <div class="build-item is-synergy" data-tip="${syn.desc}" data-tip-pos="left">
-              <span class="build-icon" aria-hidden="true">
-                <yukilog-icon name="trophy" size="14"></yukilog-icon>
-              </span>
-              <span class="build-name">${syn.name}</span>
-              <yukilog-badge size="xs" tone="secondary">${c.synergyTag}</yukilog-badge>
-            </div>
-          `,
-        )}
-        ${relics.map(
-          ({ relic, lv }) => html`
-            <div class="build-item is-mythic" data-tip="${relic.desc}" data-tip-pos="left">
-              <span class="build-icon" aria-hidden="true">
-                <yukilog-icon name="${relic.icon}" size="14"></yukilog-icon>
-              </span>
-              <span class="build-name">${relic.name}</span>
-              <yukilog-badge size="xs" tone="warn">
-                ${lv > 1 ? `Lv.${lv}` : c.relicTag}
-              </yukilog-badge>
-            </div>
-          `,
-        )}
-        ${cards.map(
-          ({ card, count }) => html`
-            <div
-              class="build-item is-${card.rarity}"
-              data-tip="${card.desc}"
-              data-tip-pos="left"
-            >
-              <span class="build-icon" aria-hidden="true">
-                <yukilog-icon name="${card.icon}" size="14"></yukilog-icon>
-              </span>
-              <span class="build-name">${card.name}</span>
-              <yukilog-badge size="xs" tone="${rarityTone(card.rarity)}">
-                ${c.stackBadge(count)}
-              </yukilog-badge>
-            </div>
-          `,
-        )}
-      `,
-    );
   }
 
   #renderDraft(draft) {
@@ -483,97 +431,33 @@ export class YukilogGame2099 extends YukilogElement {
       return;
     }
 
-    const c = ARCADE_2099_COPY;
-    const isBoss = draft.kind === 'boss';
-    const cardCounts = this.#engine?.cardCounts || new Map();
-    const ownedRelics = this.#engine?.ownedRelics || new Map();
-
+    const kind = draft.kind;
     host.hidden = false;
     renderInto(
       host,
-      html`
-        <div class="draft-panel ${isBoss ? 'is-boss' : ''}">
-          <header class="draft-head">
-            <yukilog-badge size="sm" tone="${isBoss ? 'warn' : 'secondary'}">
-              ${isBoss ? c.draftMythicTag : c.waveUnit(draft.wave)}
-            </yukilog-badge>
-            <h3 class="draft-title">
-              ${isBoss ? c.draftBossTitle(draft.bossName) : c.draftWaveTitle(draft.wave)}
-            </h3>
-            <p class="draft-lead">${isBoss ? c.draftBossLead : c.draftWaveLead}</p>
-          </header>
-
-          <div class="draft-cards">
-            ${draft.options.map((opt, idx) => {
-              const owned = isBoss ? ownedRelics.get(opt.id) || 0 : cardCounts.get(opt.id) || 0;
-              const scopeLabel = isBoss
-                ? c.draftMythicTag
-                : opt.scope === 'exclusive'
-                  ? c.draftExclusiveTag
-                  : c.draftUniversalTag;
-              return html`
-                <button
-                  type="button"
-                  class="draft-card is-${opt.rarity}"
-                  data-draft-id="${opt.id}"
-                >
-                  <div class="draft-card-top">
-                    <span class="draft-card-icon" aria-hidden="true">
-                      <yukilog-icon name="${opt.icon}" size="18"></yukilog-icon>
-                    </span>
-                    <div class="draft-card-tags">
-                      <yukilog-badge size="xs" tone="${rarityTone(opt.rarity)}">
-                        ${c.rarityLabels[opt.rarity] || opt.rarity}
-                      </yukilog-badge>
-                      <yukilog-badge size="xs" tone="${opt.scope === 'exclusive' ? 'secondary' : 'default'}">
-                        ${scopeLabel}
-                      </yukilog-badge>
-                    </div>
-                  </div>
-                  <strong class="draft-card-name">${opt.name}</strong>
-                  <p class="draft-card-desc">${opt.desc}</p>
-                  <div class="draft-card-foot">
-                    <span class="draft-card-lv">${c.draftLevelNext(owned, owned + 1)}</span>
-                    <span class="draft-key-hint" aria-hidden="true">${idx + 1}</span>
-                  </div>
-                </button>
-              `;
-            })}
-          </div>
-
-          ${!isBoss
-            ? html`
-                <footer class="draft-foot">
-                  <yukilog-button
-                    id="btn-draft-reroll"
-                    size="sm"
-                    tone="secondary"
-                    pill
-                    ?disabled="${draft.rerollsLeft <= 0}"
-                  >
-                    <yukilog-icon name="refresh" size="13"></yukilog-icon>
-                    <span>
-                      ${draft.rerollsLeft > 0
-                        ? c.draftRerollBtn(draft.rerollsLeft)
-                        : c.draftRerollUsed}
-                    </span>
-                  </yukilog-button>
-                </footer>
-              `
-            : ''}
-        </div>
-      `,
+      renderDraftOverlayView({
+        draft,
+        weaponId: this.#engine?.weaponId || this.#lastWeaponId,
+        branchId: this.#engine?.branchId || null,
+        curStats: this.#engine?.stats || null,
+        cardCounts: this.#engine?.cardCounts || new Map(),
+        ownedRelics: this.#engine?.ownedRelics || new Map(),
+      }),
     );
+
+    for (const bar of host.querySelectorAll('[data-bar-pct]')) {
+      bar.style.width = `${bar.dataset.barPct || 0}%`;
+    }
 
     for (const btn of host.querySelectorAll('[data-draft-id]')) {
       btn.addEventListener(
         'pointerenter',
-        () => this.#setDraftPreview(btn.dataset.draftId, isBoss),
+        () => this.#setDraftPreview(btn.dataset.draftId, kind),
         { signal: this.signal },
       );
       btn.addEventListener(
         'pointerleave',
-        () => this.#setDraftPreview(null, isBoss),
+        () => this.#setDraftPreview(null, kind),
         { signal: this.signal },
       );
       btn.addEventListener(
@@ -604,71 +488,11 @@ export class YukilogGame2099 extends YukilogElement {
       return;
     }
 
-    const c = ARCADE_2099_COPY;
-    const wave = state.meta?.wave || 1;
-    const kills = state.meta?.kills || 0;
-    const scoreText = Number(state.score || 0).toLocaleString('en-US');
-    const weapon = findWeapon2099(recap?.weaponId || state.meta?.weapon || this.#lastWeaponId);
-    const dmg = recap?.dmgBreakdown || { main: 1, dot: 0, relic: 0, patrol: 0 };
-    const totalDmg = Math.max(1, dmg.main + dmg.dot + dmg.relic + dmg.patrol);
-    const pct = (v) => Math.round((v / totalDmg) * 100);
-
     host.hidden = false;
-    renderInto(
-      host,
-      html`
-        <div class="gameover-card">
-          <h3 class="gameover-title">${c.gameOverTitle}</h3>
-          <p class="gameover-desc">${c.gameOverDesc(wave, kills, scoreText)}</p>
-
-          <div class="recap-grid">
-            <div class="recap-pill">
-              <span class="recap-k">${c.recapWeapon}</span>
-              <strong class="recap-v">${weapon.name}</strong>
-            </div>
-            <div class="recap-pill">
-              <span class="recap-k">${c.recapBosses}</span>
-              <strong class="recap-v">${recap?.bossesKilled || 0}</strong>
-            </div>
-            <div class="recap-pill">
-              <span class="recap-k">${c.recapMaxCrit}</span>
-              <strong class="recap-v">${(recap?.maxCrit || 0).toLocaleString('en-US')}</strong>
-            </div>
-          </div>
-
-          <div class="recap-split">
-            <span class="recap-k">${c.recapDamageSplit}</span>
-            <div class="recap-bar">
-              <span class="recap-seg is-main" style="width:${pct(dmg.main)}%"></span>
-              <span class="recap-seg is-dot" style="width:${pct(dmg.dot)}%"></span>
-              <span class="recap-seg is-relic" style="width:${pct(dmg.relic)}%"></span>
-              <span class="recap-seg is-patrol" style="width:${pct(dmg.patrol)}%"></span>
-            </div>
-            <div class="recap-legend">
-              <span>${c.recapDmgMain} ${pct(dmg.main)}%</span>
-              ${dmg.dot > 0 ? html`<span>${c.recapDmgDot} ${pct(dmg.dot)}%</span>` : ''}
-              ${dmg.relic > 0 ? html`<span>${c.recapDmgRelic} ${pct(dmg.relic)}%</span>` : ''}
-              ${dmg.patrol > 0 ? html`<span>${c.recapDmgPatrol} ${pct(dmg.patrol)}%</span>` : ''}
-            </div>
-          </div>
-
-          <div class="gameover-actions">
-            <yukilog-button id="btn-go-submit" tone="primary" size="md" pill>
-              <yukilog-icon name="trophy" size="14"></yukilog-icon>
-              <span>${c.gameOverSubmitBtn}</span>
-            </yukilog-button>
-            <yukilog-button id="btn-go-quick" tone="ink" size="md" pill>
-              <yukilog-icon name="refresh" size="14"></yukilog-icon>
-              <span>${c.gameOverQuickRetryBtn}</span>
-            </yukilog-button>
-            <yukilog-button id="btn-go-switch" tone="secondary" size="md" pill>
-              <yukilog-icon name="gamepad" size="14"></yukilog-icon>
-              <span>${c.gameOverRestartBtn}</span>
-            </yukilog-button>
-          </div>
-        </div>
-      `,
-    );
+    renderInto(host, renderGameOverView(state, recap, this.#lastWeaponId));
+    for (const seg of host.querySelectorAll('[data-bar-pct]')) {
+      seg.style.width = `${seg.dataset.barPct || 0}%`;
+    }
 
     host.querySelector('#btn-go-submit')?.addEventListener(
       'click',
@@ -708,33 +532,7 @@ export class YukilogGame2099 extends YukilogElement {
                   <p class="select-lead">${c.selectLead}</p>
                 </header>
                 <div class="weapon-grid">
-                  ${WEAPONS_2099.map(
-                    (w) => html`
-                      <button
-                        type="button"
-                        class="weapon-card tone-${w.tone}"
-                        data-pick-weapon="${w.id}"
-                      >
-                        <div class="weapon-card-head">
-                          <span class="weapon-glyph" aria-hidden="true">${w.glyph}</span>
-                          <div class="weapon-name-col">
-                            <strong class="weapon-name">${w.name}</strong>
-                            <yukilog-badge size="xs" tone="${weaponBadgeTone(w.tone)}">${w.role}</yukilog-badge>
-                          </div>
-                        </div>
-                        <p class="weapon-desc">${w.desc}</p>
-                        <div class="weapon-ratings">
-                          <span class="rating-row"><em>${c.ratingSingle}</em>${renderRatingDots(w.ratings.single)}</span>
-                          <span class="rating-row"><em>${c.ratingCrowd}</em>${renderRatingDots(w.ratings.crowd)}</span>
-                          <span class="rating-row"><em>${c.ratingControl}</em>${renderRatingDots(w.ratings.control)}</span>
-                        </div>
-                        <div class="weapon-meta">
-                          <span>${c.selectBranchesPrefix}${w.branches}</span>
-                          <span>${c.selectOverdrivePrefix}${w.overdrive}</span>
-                        </div>
-                      </button>
-                    `,
-                  )}
+                  ${renderWeaponGridView()}
                 </div>
               </div>
             </div>
@@ -807,6 +605,7 @@ export class YukilogGame2099 extends YukilogElement {
                 ${WEAPONS_2099[0].role}
               </yukilog-badge>
             </div>
+            <div class="rail-evo-box" id="rail-evo-box"></div>
             <div class="stats-grid" id="stats-grid"></div>
           </section>
 
@@ -923,7 +722,6 @@ export class YukilogGame2099 extends YukilogElement {
     );
 
     this.$('#btn-overdrive')?.addEventListener('click', () => this.#engine?.triggerOverdrive(), opts);
-
     this.$('#btn-audio')?.addEventListener('click', () => this.#toggleMute(), opts);
 
     const saved = getGameSaveSlot('2099', 'endless');

@@ -8,6 +8,18 @@ pub const GAME_2099: &str = "2099";
 
 const VARIANTS: &[&str] = &["endless"];
 const WEAPONS: &[&str] = &["bow", "laser", "wave", "fireball", "arc", "blade"];
+const BRANCHES: &[(&str, &str)] = &[
+    ("bow_ricochet", "bow"),
+    ("bow_mark", "bow"),
+    ("laser_prism", "laser"),
+    ("laser_bomb", "laser"),
+    ("wave_quake", "wave"),
+    ("wave_kame", "wave"),
+    ("fire_inferno", "fireball"),
+    ("fire_phoenix", "fireball"),
+    ("arc_chain", "arc"),
+    ("arc_storm", "arc"),
+];
 
 const MAX_SCORE: i32 = 5_000_000;
 const MIN_WAVE: i32 = 1;
@@ -61,7 +73,7 @@ impl ArcadeGamePlugin for Sakura2099Plugin {
     }
 
     fn subtitle(&self) -> &'static str {
-        "选一把武器自动迎敌，每波抽卡升级、打败 Boss 装上副武装"
+        "选一把主武器自动迎敌，叠卡解锁双路线派生与终极进化"
     }
 
     fn tag(&self) -> &'static str {
@@ -125,6 +137,18 @@ impl ArcadeGamePlugin for Sakura2099Plugin {
             .filter(|id| WEAPONS.contains(id))
             .ok_or(ServiceError::BadRequest("无效的主武器类型"))?;
 
+        let branch = match map.get("branch") {
+            None | Some(serde_json::Value::Null) => None,
+            Some(raw) => {
+                let id = raw
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|b| BRANCHES.iter().any(|(bid, wid)| *bid == *b && *wid == weapon))
+                    .ok_or(ServiceError::BadRequest("无效的武器派生路线"))?;
+                Some(id)
+            }
+        };
+
         let relics = read_optional_i32_field(map, "relics", 0, "遗物数量异常")?;
         let max_relics = (wave / 5).saturating_add(2).min(64);
         if relics < 0 || relics > max_relics {
@@ -146,16 +170,21 @@ impl ArcadeGamePlugin for Sakura2099Plugin {
             return Err(ServiceError::BadRequest("战绩分与波次/击杀不匹配"));
         }
 
+        let mut meta_out = serde_json::json!({
+            "wave": wave,
+            "kills": kills,
+            "weapon": weapon,
+            "relics": relics,
+            "cards": cards,
+        });
+        if let (Some(branch_id), Some(obj)) = (branch, meta_out.as_object_mut()) {
+            obj.insert("branch".to_owned(), serde_json::Value::String(branch_id.to_owned()));
+        }
+
         Ok(ValidatedPluginPayload {
             score: input.score,
             duration_ms: input.duration_ms,
-            meta: serde_json::json!({
-                "wave": wave,
-                "kills": kills,
-                "weapon": weapon,
-                "relics": relics,
-                "cards": cards,
-            }),
+            meta: meta_out,
             legacy_max_tile: None,
             legacy_moves: None,
             legacy_board_size: None,
@@ -232,5 +261,34 @@ mod tests {
             None,
         );
         assert!(validate_submission(GAME_2099, &bad_relics).is_err());
+
+        let with_branch = sample_input(
+            24_000,
+            serde_json::json!({
+                "wave": 12,
+                "kills": 280,
+                "weapon": "wave",
+                "branch": "wave_kame",
+                "relics": 2,
+                "cards": 12
+            }),
+            Some(540_000),
+        );
+        let validated = validate_submission(GAME_2099, &with_branch).expect("valid 2099 branch");
+        assert_eq!(validated.meta["branch"], "wave_kame");
+
+        let mismatched_branch = sample_input(
+            24_000,
+            serde_json::json!({
+                "wave": 12,
+                "kills": 280,
+                "weapon": "bow",
+                "branch": "wave_kame",
+                "relics": 2,
+                "cards": 12
+            }),
+            None,
+        );
+        assert!(validate_submission(GAME_2099, &mismatched_branch).is_err());
     }
 }

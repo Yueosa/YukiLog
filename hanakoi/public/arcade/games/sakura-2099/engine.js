@@ -9,29 +9,31 @@
 
 import { ARCADE_2099_COPY } from '../../copy/arcade-2099.js';
 import {
+  BRANCH_UNLOCK_THRESHOLD,
   computeBuildStats,
   findCard2099,
   findRelic2099,
   rollBossRelicDraft,
+  rollBranchDraft,
   rollWaveDraft,
 } from './cards.js';
-import { findWeapon2099 } from './weapons.js';
+import { findBranch2099, findWeapon2099 } from './weapons.js';
 import { readArcadePalette, withAlpha } from '../../theme-tokens.js';
 
-export const WORLD_W = 720;
-export const WORLD_H = 620;
+export const WORLD_W = 1152;
+export const WORLD_H = 992;
 
 const TAU = Math.PI * 2;
 const MAX_STEP = 0.016;
 const MAX_SUBSTEPS = 12;
-const MAX_PARTICLES = 320;
-const MAX_FLOATERS = 75;
-const MAX_RINGS = 48;
+const MAX_PARTICLES = 360;
+const MAX_FLOATERS = 85;
+const MAX_RINGS = 56;
 const KB_DR_TABLE = Object.freeze([1.0, 0.45, 0.18, 0]);
 const KB_DECAY_SEC = 2.6;
 const KB_IMMUNE_SEC = 1.8;
 const OVERDRIVE_AUTO_DELAY = 2.5;
-const SHIELDER_AURA_RADIUS = 128;
+const SHIELDER_AURA_RADIUS = 195;
 
 function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
@@ -97,9 +99,12 @@ export class Sakura2099Engine {
   #targetMode = 'nearest';
 
   #weaponId = 'bow';
+  #branchId = null;
   #cardCounts = new Map();
   #ownedRelics = new Map(); // Map<id, level>：支持 Boss 遗物升阶，绝无空点废遗物
   #knownSynergies = new Set();
+  #knownUniversalEvos = new Set();
+  #branchUltimateAnnounced = false;
   #stats = null;
 
   #wave = 1;
@@ -113,9 +118,11 @@ export class Sakura2099Engine {
   #kills = 0;
   #bossesKilled = 0;
   #maxCrit = 0;
-  #dmgBreakdown = { main: 0, dot: 0, relic: 0, patrol: 0 };
+  #dmgBreakdown = { main: 0, dot: 0, relic: 0 };
 
   #vampCounter = 0;
+  #shotCounter = 0;
+  #stormStrikeCounter = 0;
   #shield = 100;
   #shieldFlash = 0;
   #shake = 0;
@@ -154,8 +161,8 @@ export class Sakura2099Engine {
   #scorchZones = [];
   #vortexZones = [];
   #clouds = [];
-  #blades = [];
-  #patrolBlades = [];
+  #kameBeams = []; // 压缩气功炮贯穿光柱 + 多段持续轰击
+  #skyPillars = []; // 天基落雷柱 / 星陨猎杀天降星矢
   #beams = [];
   #subLaserBeam = null;
   #arcEffects = [];
@@ -172,6 +179,7 @@ export class Sakura2099Engine {
   #fireCooldown = 0;
   #subWaveCooldown = 1.6;
   #subArcCooldown = 1.1;
+  #subMortarCooldown = 2.0;
   #twinDroneCooldown = 0.5;
 
   #draft = null;
@@ -201,6 +209,7 @@ export class Sakura2099Engine {
 
   get phase() { return this.#phase; }
   get weaponId() { return this.#weaponId; }
+  get branchId() { return this.#branchId; }
   get stats() { return this.#stats; }
   get cardCounts() { return this.#cardCounts; }
   get ownedRelics() { return this.#ownedRelics; }
@@ -333,7 +342,7 @@ export class Sakura2099Engine {
 
     const tPos = this.#turretPos();
     bctx.strokeStyle = `${p.primary}14`;
-    for (const r of [165, 320, 475]) {
+    for (const r of [240, 480, 720]) {
       bctx.beginPath();
       bctx.arc(tPos.x, tPos.y, r, Math.PI * 1.12, Math.PI * 1.88);
       bctx.stroke();
@@ -343,21 +352,21 @@ export class Sakura2099Engine {
   }
 
   #turretPos() {
-    return { x: this.#w * 0.5, y: this.#h - 62 };
+    return { x: this.#w * 0.5, y: this.#h - 76 };
   }
 
   #shieldLineY() {
-    return this.#h - 102;
+    return this.#h - 126;
   }
 
   #shieldYAt(x) {
     const t = clamp(x / Math.max(1, this.#w), 0, 1);
     const arc = 4 * t * (1 - t);
-    return this.#shieldLineY() - arc * 14;
+    return this.#shieldLineY() - arc * 16;
   }
 
   #laneBounds() {
-    const margin = Math.max(44, this.#w * 0.1);
+    const margin = Math.max(52, this.#w * 0.085);
     return { left: margin, right: this.#w - margin };
   }
 
@@ -390,10 +399,13 @@ export class Sakura2099Engine {
     this.#palette = readArcadePalette(this.#canvas);
     this.#rebuildBgCache();
     this.#weaponId = findWeapon2099(weaponId).id;
+    this.#branchId = null;
     this.#cardCounts = new Map();
     this.#ownedRelics = new Map();
     this.#knownSynergies = new Set();
-    this.#stats = computeBuildStats(this.#weaponId, this.#cardCounts, this.#ownedRelics);
+    this.#knownUniversalEvos = new Set();
+    this.#branchUltimateAnnounced = false;
+    this.#stats = computeBuildStats(this.#weaponId, this.#branchId, this.#cardCounts, this.#ownedRelics);
 
     this.#wave = 1;
     this.#waveEvent = null;
@@ -407,8 +419,10 @@ export class Sakura2099Engine {
     this.#kills = 0;
     this.#bossesKilled = 0;
     this.#maxCrit = 0;
-    this.#dmgBreakdown = { main: 0, dot: 0, relic: 0, patrol: 0 };
+    this.#dmgBreakdown = { main: 0, dot: 0, relic: 0 };
     this.#vampCounter = 0;
+    this.#shotCounter = 0;
+    this.#stormStrikeCounter = 0;
     this.#shield = this.#stats.maxShield;
     this.#shieldFlash = 0;
     this.#shake = 0;
@@ -432,8 +446,8 @@ export class Sakura2099Engine {
     this.#scorchZones = [];
     this.#vortexZones = [];
     this.#clouds = [];
-    this.#blades = [];
-    this.#patrolBlades = [];
+    this.#kameBeams = [];
+    this.#skyPillars = [];
     this.#beams = [];
     this.#subLaserBeam = null;
     this.#arcEffects = [];
@@ -449,6 +463,7 @@ export class Sakura2099Engine {
     this.#fireCooldown = 0.16;
     this.#subWaveCooldown = 1.5;
     this.#subArcCooldown = 1.2;
+    this.#subMortarCooldown = 2.0;
     this.#twinDroneCooldown = 0.45;
     this.#draft = null;
     this.#phase = 'playing';
@@ -488,6 +503,7 @@ export class Sakura2099Engine {
       variant: 'endless',
       phase: this.#phase,
       weaponId: this.#weaponId,
+      branchId: this.#branchId,
       wave: this.#wave,
       score: this.#score,
       kills: this.#kills,
@@ -523,10 +539,14 @@ export class Sakura2099Engine {
     this.#rebuildBgCache();
 
     this.#weaponId = findWeapon2099(slot.weaponId).id;
+    const restoredBranch = findBranch2099(slot.branchId);
+    this.#branchId = restoredBranch && restoredBranch.weaponId === this.#weaponId ? restoredBranch.id : null;
     this.#cardCounts = new Map(Object.entries(slot.cards || {}));
     this.#ownedRelics = new Map(Object.entries(slot.relics || {}));
     this.#knownSynergies = new Set(slot.knownSynergies || []);
-    this.#stats = computeBuildStats(this.#weaponId, this.#cardCounts, this.#ownedRelics);
+    this.#stats = computeBuildStats(this.#weaponId, this.#branchId, this.#cardCounts, this.#ownedRelics);
+    this.#knownUniversalEvos = new Set(this.#stats.evolvedUniversals || []);
+    this.#branchUltimateAnnounced = Boolean(this.#stats.branchUltimate);
 
     this.#wave = slot.wave || 1;
     this.#waveEvent = null;
@@ -545,9 +565,10 @@ export class Sakura2099Engine {
       main: slot.dmgBreakdown?.main || 0,
       dot: slot.dmgBreakdown?.dot || 0,
       relic: slot.dmgBreakdown?.relic || 0,
-      patrol: slot.dmgBreakdown?.patrol || 0,
     };
     this.#vampCounter = slot.vampCounter || 0;
+    this.#shotCounter = 0;
+    this.#stormStrikeCounter = 0;
     this.#shield = clamp(slot.shield || this.#stats.maxShield, 1, this.#stats.maxShield);
     this.#shieldFlash = 0;
     this.#shake = 0;
@@ -573,8 +594,8 @@ export class Sakura2099Engine {
     this.#scorchZones = [];
     this.#vortexZones = [];
     this.#clouds = [];
-    this.#blades = [];
-    this.#patrolBlades = [];
+    this.#kameBeams = [];
+    this.#skyPillars = [];
     this.#beams = [];
     this.#subLaserBeam = null;
     this.#arcEffects = [];
@@ -590,19 +611,22 @@ export class Sakura2099Engine {
     this.#fireCooldown = 0.16;
     this.#subWaveCooldown = 1.5;
     this.#subArcCooldown = 1.2;
+    this.#subMortarCooldown = 2.0;
     this.#twinDroneCooldown = 0.45;
-    this.#syncPatrolBladeCount();
 
     if (slot.phase === 'draft' && slot.draft) {
-      const isBoss = slot.draft.kind === 'boss';
-      const options = (slot.draft.optionIds || [])
-        .map((id) => (isBoss ? findRelic2099(id) : findCard2099(id)))
-        .filter(Boolean);
+      const kind = slot.draft.kind;
+      const options =
+        kind === 'boss'
+          ? (slot.draft.optionIds || []).map((id) => findRelic2099(id)).filter(Boolean)
+          : kind === 'branch'
+            ? (slot.draft.optionIds || []).map((id) => findBranch2099(id)).filter(Boolean)
+            : (slot.draft.optionIds || []).map((id) => findCard2099(id)).filter(Boolean);
       if (options.length > 0) {
         this.#draft = {
-          kind: slot.draft.kind,
+          kind,
           wave: slot.draft.wave || this.#wave,
-          bossName: isBoss ? this.#bossName : '',
+          bossName: kind === 'boss' ? this.#bossName : '',
           rerollsLeft: slot.draft.rerollsLeft || 0,
           options,
         };
@@ -630,6 +654,7 @@ export class Sakura2099Engine {
   /** 重开回到选武界面（保留生命周期监听，不清 bgCache）。 */
   resetToIdle() {
     this.#phase = 'idle';
+    this.#branchId = null;
     this.#waveCheckpoint = null;
     this.#draft = null;
     this.#focusActive = false;
@@ -645,8 +670,8 @@ export class Sakura2099Engine {
     this.#scorchZones = [];
     this.#vortexZones = [];
     this.#clouds = [];
-    this.#blades = [];
-    this.#patrolBlades = [];
+    this.#kameBeams = [];
+    this.#skyPillars = [];
     this.#beams = [];
     this.#subLaserBeam = null;
     this.#arcEffects = [];
@@ -693,21 +718,47 @@ export class Sakura2099Engine {
 
   selectDraftOption(optionId) {
     if (this.#phase !== 'draft' || !this.#draft) return;
-    const isBossDraft = this.#draft.kind === 'boss';
+    const draftKind = this.#draft.kind;
+    const isBossDraft = draftKind === 'boss';
+    const isBranchDraft = draftKind === 'branch';
 
     if (isBossDraft) {
       this.#ownedRelics.set(optionId, (this.#ownedRelics.get(optionId) || 0) + 1);
       if (optionId === 'perpetual_core') {
         this.#addOverdriveCharge(35);
       }
+    } else if (isBranchDraft) {
+      const br = findBranch2099(optionId);
+      if (!br || br.weaponId !== this.#weaponId) return;
+      this.#branchId = br.id;
+      this.#callbacks.onNotice?.(ARCADE_2099_COPY.branchUnlockToast(br.name));
     } else {
       this.#cardCounts.set(optionId, (this.#cardCounts.get(optionId) || 0) + 1);
     }
 
     const prevMaxShield = this.#stats.maxShield;
-    this.#stats = computeBuildStats(this.#weaponId, this.#cardCounts, this.#ownedRelics);
+    this.#stats = computeBuildStats(this.#weaponId, this.#branchId, this.#cardCounts, this.#ownedRelics);
     this.#overdriveMax = this.#stats.overdriveDuration;
-    this.#syncPatrolBladeCount();
+
+    // 检测新解锁的通用卡进化！
+    for (const evoId of this.#stats.evolvedUniversals) {
+      if (!this.#knownUniversalEvos.has(evoId)) {
+        this.#knownUniversalEvos.add(evoId);
+        const card = findCard2099(evoId);
+        if (card?.evoName) {
+          this.#callbacks.onNotice?.(ARCADE_2099_COPY.universalEvoToast(card.evoName));
+        }
+      }
+    }
+
+    // 检测新解锁的派生终极进化！
+    if (this.#stats.branchUltimate && !this.#branchUltimateAnnounced) {
+      this.#branchUltimateAnnounced = true;
+      const br = findBranch2099(this.#branchId);
+      if (br?.ultimateName) {
+        this.#callbacks.onNotice?.(ARCADE_2099_COPY.branchUltimateToast(br.ultimateName));
+      }
+    }
 
     // 检测是否刚解锁新的星轨共鸣！
     for (const syn of this.#stats.synergies) {
@@ -719,17 +770,42 @@ export class Sakura2099Engine {
 
     // 选卡装配视觉脉冲环
     const t = this.#turretPos();
-    this.#spawnRing(t.x, t.y, 92, isBossDraft ? this.#palette.highlight : this.#palette.secondaryStrong);
-    this.#spawnBurst(t.x, t.y, isBossDraft ? this.#palette.highlight : this.#palette.primary, 16, 150);
+    const ringCol =
+      isBossDraft || isBranchDraft || this.#stats.branchUltimate
+        ? this.#palette.highlight
+        : this.#palette.secondaryStrong;
+    this.#spawnRing(t.x, t.y, isBranchDraft ? 140 : 96, ringCol);
+    this.#spawnBurst(t.x, t.y, isBranchDraft ? this.#palette.highlight : this.#palette.primary, isBranchDraft ? 28 : 16, 180);
 
     if (optionId === 'u_shield') {
       const deltaMax = Math.max(0, this.#stats.maxShield - prevMaxShield);
       this.#shield = Math.min(this.#stats.maxShield, this.#shield + deltaMax + 45);
-    } else if (isBossDraft) {
-      this.#shield = Math.min(this.#stats.maxShield, this.#shield + 25);
+    } else if (isBossDraft || isBranchDraft) {
+      this.#shield = Math.min(this.#stats.maxShield, this.#shield + 30);
     }
 
     this.#audio?.playDraft?.();
+
+    // 武器基础提升卡刚攒满 7 张 → 立刻进入「双路线派生二选一」！
+    if (
+      !isBranchDraft &&
+      !this.#branchId &&
+      this.#stats.weaponUpgradeCount >= BRANCH_UNLOCK_THRESHOLD
+    ) {
+      this.#draft = {
+        kind: 'branch',
+        wave: this.#wave,
+        rerollsLeft: 0,
+        options: rollBranchDraft(this.#weaponId),
+      };
+      this.#phase = 'draft';
+      this.#callbacks.onDraftChange?.(this.#draft);
+      this.#commitCheckpoint();
+      this.#emitUiSnapshot(true);
+      this.#emitHubState();
+      return;
+    }
+
     this.#draft = null;
     this.#callbacks.onDraftChange?.(null);
 
@@ -748,7 +824,7 @@ export class Sakura2099Engine {
     this.#draft = {
       ...this.#draft,
       rerollsLeft: this.#draft.rerollsLeft - 1,
-      options: rollWaveDraft(this.#weaponId, this.#cardCounts, this.#wave, prevIds),
+      options: rollWaveDraft(this.#weaponId, this.#branchId, this.#cardCounts, this.#wave, prevIds),
     };
     this.#audio?.playDraft?.();
     this.#callbacks.onDraftChange?.(this.#draft);
@@ -758,6 +834,8 @@ export class Sakura2099Engine {
   getRecap() {
     return {
       weaponId: this.#weaponId,
+      branchId: this.#branchId,
+      branchUltimate: Boolean(this.#stats?.branchUltimate),
       wave: this.#wave,
       kills: this.#kills,
       score: this.#score,
@@ -781,6 +859,7 @@ export class Sakura2099Engine {
         wave: this.#wave,
         kills: this.#kills,
         weapon: this.#weaponId,
+        ...(this.#branchId ? { branch: this.#branchId } : {}),
         relics: totalRelics,
         cards: totalCards,
       },
@@ -803,6 +882,7 @@ export class Sakura2099Engine {
     this.#callbacks.onUiTick?.({
       phase: this.#phase,
       weaponId: this.#weaponId,
+      branchId: this.#branchId,
       wave: this.#wave,
       waveEvent: this.#waveEvent,
       score: this.#score,
@@ -883,18 +963,18 @@ export class Sakura2099Engine {
   /* ==================== 成阵波次编排（前期平滑梯度 + 狙击/冲锋/护盾限额引入） ==================== */
   #hpScaleForWave(w = this.#wave) {
     if (w <= 5) {
-      return Math.pow(1.14, w - 1);
+      return Math.pow(1.18, w - 1);
     }
-    const w5 = Math.pow(1.14, 4);
+    const w5 = Math.pow(1.18, 4);
     if (w <= 10) {
-      return w5 * Math.pow(1.17, w - 5);
+      return w5 * Math.pow(1.21, w - 5);
     }
-    const w10 = w5 * Math.pow(1.17, 5);
+    const w10 = w5 * Math.pow(1.21, 5);
     if (w <= 15) {
-      return w10 * Math.pow(1.19, w - 10);
+      return w10 * Math.pow(1.23, w - 10);
     }
-    const w15 = w10 * Math.pow(1.19, 5);
-    return w15 * Math.pow(1.2, w - 15);
+    const w15 = w10 * Math.pow(1.23, 5);
+    return w15 * Math.pow(1.24, w - 15);
   }
 
   /** 极温和的波次底座保底：仅在非酋/纯防构筑显著落后波次基准时生效，绝不放大高配神装。 */
@@ -908,8 +988,8 @@ export class Sakura2099Engine {
       (this.#stats.subLaserLv +
         this.#stats.subWaveLv +
         this.#stats.subArcLv +
-        this.#stats.twinDronesLv +
-        (this.#stats.orbitBladeCount > 0 ? 1 : 0)) *
+        this.#stats.subMortarLv +
+        this.#stats.twinDronesLv) *
         0.22;
     const rawPower =
       (this.#stats.damage / Math.max(1, base.damage)) *
@@ -955,184 +1035,257 @@ export class Sakura2099Engine {
       this.#waveBannerTimer = 3.2;
 
       if (wave === 5) {
-        pushSquad(0.24, [
-          { kind: 'normal', x: laneX(0.32), y: 36 },
-          { kind: 'dart', x: laneX(0.5), y: 30, gap: 0.14 },
-          { kind: 'sniper', x: laneX(0.72), y: 40, gap: 0.14 },
+        pushSquad(0.3, [
+          { kind: 'normal', x: laneX(0.28), y: 36 },
+          { kind: 'dart', x: laneX(0.5), y: 30, gap: 0.2 },
+          { kind: 'sniper', x: laneX(0.74), y: 40, gap: 0.2 },
         ]);
-        pushSquad(0.75, [{ kind: 'boss', x: laneX(0.5), y: 66 }]);
+        pushSquad(1.6, [{ kind: 'boss', x: laneX(0.5), y: 72 }]);
 
         const escortConfigs = [
           [
             { kind: 'armored', x: laneX(0.24), y: 44 },
-            { kind: 'normal', x: laneX(0.74), y: 36, gap: 0.16 },
-            { kind: 'dart', x: laneX(0.32), y: 30, gap: 0.16 },
+            { kind: 'normal', x: laneX(0.74), y: 36, gap: 0.24 },
+            { kind: 'dart', x: laneX(0.34), y: 30, gap: 0.24 },
           ],
           [
             { kind: 'charger', x: laneX(0.76), y: 38 },
-            { kind: 'normal', x: laneX(0.28), y: 34, gap: 0.16 },
-            { kind: 'dart', x: laneX(0.66), y: 30, gap: 0.16 },
+            { kind: 'normal', x: laneX(0.28), y: 34, gap: 0.24 },
+            { kind: 'dart', x: laneX(0.64), y: 30, gap: 0.24 },
           ],
           [
             { kind: 'armored', x: laneX(0.74), y: 44 },
-            { kind: 'sniper', x: laneX(0.24), y: 38, gap: 0.18 },
-            { kind: 'normal', x: laneX(0.52), y: 32, gap: 0.16 },
+            { kind: 'sniper', x: laneX(0.22), y: 38, gap: 0.28 },
+            { kind: 'normal', x: laneX(0.5), y: 32, gap: 0.24 },
           ],
           [
             { kind: 'charger', x: laneX(0.24), y: 38 },
-            { kind: 'splitter', x: laneX(0.72), y: 36, gap: 0.16 },
-            { kind: 'dart', x: laneX(0.42), y: 30, gap: 0.16 },
+            { kind: 'splitter', x: laneX(0.72), y: 36, gap: 0.24 },
+            { kind: 'dart', x: laneX(0.42), y: 30, gap: 0.24 },
+          ],
+          [
+            { kind: 'armored', x: laneX(0.32), y: 44 },
+            { kind: 'normal', x: laneX(0.68), y: 34, gap: 0.24 },
+            { kind: 'dart', x: laneX(0.5), y: 30, gap: 0.24 },
+          ],
+          [
+            { kind: 'splitter', x: laneX(0.28), y: 40 },
+            { kind: 'sniper', x: laneX(0.76), y: 38, gap: 0.26 },
+            { kind: 'normal', x: laneX(0.52), y: 32, gap: 0.24 },
           ],
         ];
         for (const entries of escortConfigs) {
-          pushSquad(2.65, entries);
+          pushSquad(4.6, entries);
         }
       } else {
-        pushSquad(0.22, [
-          { kind: 'sniper', x: laneX(0.24), y: 40 },
-          { kind: 'dart', x: laneX(0.5), y: 30, gap: 0.12 },
-          { kind: 'sniper', x: laneX(0.76), y: 40, gap: 0.12 },
+        pushSquad(0.3, [
+          { kind: 'sniper', x: laneX(0.22), y: 40 },
+          { kind: 'dart', x: laneX(0.5), y: 30, gap: 0.2 },
+          { kind: 'sniper', x: laneX(0.78), y: 40, gap: 0.2 },
         ]);
-        pushSquad(0.75, [{ kind: 'boss', x: laneX(0.5), y: 66 }]);
+        pushSquad(1.6, [{ kind: 'boss', x: laneX(0.5), y: 72 }]);
 
-        const escortSquads = 4 + Math.min(4, Math.floor(wave / 5));
-        const escortGap = Math.max(2.05, 2.55 - Math.floor(wave / 5) * 0.12);
+        const escortSquads = 6 + Math.min(5, Math.floor(wave / 5));
+        const escortGap = Math.max(3.1, 4.4 - Math.floor(wave / 5) * 0.22);
         for (let s = 0; s < escortSquads; s += 1) {
           const side = s % 2 === 0 ? 0.2 : 0.8;
           const opp = 1 - side;
           const leadKind = s % 2 === 1 ? 'shielder' : 'armored';
           pushSquad(escortGap, [
             { kind: leadKind, x: laneX(side), y: 44 },
-            { kind: 'charger', x: laneX(opp), y: 36, gap: 0.15 },
-            { kind: 'dart', x: laneX(side + (side < 0.5 ? 0.08 : -0.08)), y: 30, gap: 0.15 },
-            ...(s % 2 === 0 ? [{ kind: 'sniper', x: laneX(opp), y: 34, gap: 0.2 }] : []),
+            { kind: 'charger', x: laneX(opp), y: 36, gap: 0.22 },
+            { kind: 'dart', x: laneX(side + (side < 0.5 ? 0.09 : -0.09)), y: 30, gap: 0.22 },
+            ...(s % 2 === 0 ? [{ kind: 'sniper', x: laneX(opp), y: 34, gap: 0.26 }] : []),
           ]);
         }
       }
     } else if (wave === 1) {
-      // Wave 1：3 支编队共 11 只基础怪，留出清晰起步节奏与零必吃伤体验
+      // Wave 1：5 支舒缓推进编队（约 36 秒节奏，充裕反应时间与起步手感）
       this.#waveBannerText = ARCADE_2099_COPY.waveBanner(wave);
-      this.#waveBannerTimer = 2.4;
-      pushSquad(0.2, [
+      this.#waveBannerTimer = 2.6;
+      pushSquad(0.3, [
         { kind: 'normal', x: laneX(0.32), y: 36 },
-        { kind: 'normal', x: laneX(0.5), y: 32, gap: 0.18 },
-        { kind: 'normal', x: laneX(0.68), y: 36, gap: 0.18 },
+        { kind: 'normal', x: laneX(0.5), y: 32, gap: 0.26 },
+        { kind: 'normal', x: laneX(0.68), y: 36, gap: 0.26 },
       ]);
-      pushSquad(1.15, [
+      pushSquad(4.1, [
         { kind: 'normal', x: laneX(0.24), y: 38 },
-        { kind: 'normal', x: laneX(0.42), y: 32, gap: 0.16 },
-        { kind: 'normal', x: laneX(0.58), y: 32, gap: 0.16 },
-        { kind: 'normal', x: laneX(0.76), y: 38, gap: 0.16 },
+        { kind: 'normal', x: laneX(0.42), y: 32, gap: 0.24 },
+        { kind: 'normal', x: laneX(0.58), y: 32, gap: 0.24 },
+        { kind: 'normal', x: laneX(0.76), y: 38, gap: 0.24 },
       ]);
-      pushSquad(1.15, [
+      pushSquad(4.1, [
         { kind: 'normal', x: laneX(0.2), y: 36 },
-        { kind: 'normal', x: laneX(0.36), y: 30, gap: 0.16 },
-        { kind: 'normal', x: laneX(0.64), y: 30, gap: 0.16 },
-        { kind: 'normal', x: laneX(0.8), y: 36, gap: 0.16 },
+        { kind: 'normal', x: laneX(0.38), y: 30, gap: 0.24 },
+        { kind: 'normal', x: laneX(0.62), y: 30, gap: 0.24 },
+        { kind: 'normal', x: laneX(0.8), y: 36, gap: 0.24 },
+      ]);
+      pushSquad(4.2, [
+        { kind: 'normal', x: laneX(0.28), y: 38 },
+        { kind: 'normal', x: laneX(0.46), y: 32, gap: 0.24 },
+        { kind: 'normal', x: laneX(0.54), y: 32, gap: 0.24 },
+        { kind: 'normal', x: laneX(0.72), y: 38, gap: 0.24 },
+      ]);
+      pushSquad(4.2, [
+        { kind: 'normal', x: laneX(0.18), y: 36 },
+        { kind: 'normal', x: laneX(0.36), y: 32, gap: 0.22 },
+        { kind: 'normal', x: laneX(0.5), y: 30, gap: 0.22 },
+        { kind: 'normal', x: laneX(0.64), y: 32, gap: 0.22 },
+        { kind: 'normal', x: laneX(0.82), y: 36, gap: 0.22 },
       ]);
     } else if (wave === 2) {
-      // Wave 2：4 支编队，干净引入疾行怪（dart）与分裂怪（splitter）
+      // Wave 2：6 支编队（约 42 秒），引入疾行怪（dart）与分裂怪（splitter）
       this.#waveBannerText = ARCADE_2099_COPY.waveBanner(wave);
-      this.#waveBannerTimer = 2.4;
-      pushSquad(0.2, [
-        { kind: 'normal', x: laneX(0.28), y: 38 },
-        { kind: 'dart', x: laneX(0.5), y: 34, gap: 0.14 },
-        { kind: 'normal', x: laneX(0.72), y: 38, gap: 0.14 },
-      ]);
-      pushSquad(1.05, [
-        { kind: 'splitter', x: laneX(0.46), y: 42 },
-        { kind: 'normal', x: laneX(0.24), y: 34, gap: 0.14 },
-        { kind: 'normal', x: laneX(0.68), y: 34, gap: 0.14 },
-        { kind: 'dart', x: laneX(0.8), y: 30, gap: 0.16 },
-      ]);
-      pushSquad(1.05, [
-        { kind: 'dart', x: laneX(0.2), y: 36 },
-        { kind: 'dart', x: laneX(0.8), y: 36, gap: 0.12 },
-        { kind: 'normal', x: laneX(0.4), y: 32, gap: 0.15 },
-        { kind: 'normal', x: laneX(0.6), y: 32, gap: 0.15 },
-      ]);
-      pushSquad(1.05, [
-        { kind: 'splitter', x: laneX(0.54), y: 42 },
-        { kind: 'normal', x: laneX(0.3), y: 34, gap: 0.14 },
-        { kind: 'normal', x: laneX(0.74), y: 34, gap: 0.14 },
-        { kind: 'dart', x: laneX(0.22), y: 30, gap: 0.16 },
-      ]);
+      this.#waveBannerTimer = 2.6;
+      const w2 = [
+        [
+          { kind: 'normal', x: laneX(0.26), y: 38 },
+          { kind: 'dart', x: laneX(0.5), y: 34, gap: 0.22 },
+          { kind: 'normal', x: laneX(0.74), y: 38, gap: 0.22 },
+          { kind: 'normal', x: laneX(0.4), y: 32, gap: 0.22 },
+        ],
+        [
+          { kind: 'splitter', x: laneX(0.46), y: 42 },
+          { kind: 'normal', x: laneX(0.24), y: 34, gap: 0.22 },
+          { kind: 'normal', x: laneX(0.68), y: 34, gap: 0.22 },
+          { kind: 'dart', x: laneX(0.82), y: 30, gap: 0.24 },
+        ],
+        [
+          { kind: 'dart', x: laneX(0.2), y: 36 },
+          { kind: 'dart', x: laneX(0.8), y: 36, gap: 0.2 },
+          { kind: 'normal', x: laneX(0.4), y: 32, gap: 0.22 },
+          { kind: 'normal', x: laneX(0.6), y: 32, gap: 0.22 },
+        ],
+        [
+          { kind: 'splitter', x: laneX(0.54), y: 42 },
+          { kind: 'normal', x: laneX(0.3), y: 34, gap: 0.22 },
+          { kind: 'normal', x: laneX(0.74), y: 34, gap: 0.22 },
+          { kind: 'dart', x: laneX(0.22), y: 30, gap: 0.24 },
+        ],
+        [
+          { kind: 'normal', x: laneX(0.24), y: 36 },
+          { kind: 'splitter', x: laneX(0.5), y: 40, gap: 0.22 },
+          { kind: 'normal', x: laneX(0.76), y: 36, gap: 0.22 },
+          { kind: 'dart', x: laneX(0.36), y: 30, gap: 0.22 },
+          { kind: 'dart', x: laneX(0.64), y: 30, gap: 0.22 },
+        ],
+        [
+          { kind: 'splitter', x: laneX(0.32), y: 40 },
+          { kind: 'splitter', x: laneX(0.68), y: 40, gap: 0.22 },
+          { kind: 'normal', x: laneX(0.5), y: 34, gap: 0.24 },
+          { kind: 'dart', x: laneX(0.18), y: 30, gap: 0.22 },
+          { kind: 'dart', x: laneX(0.82), y: 30, gap: 0.22 },
+        ],
+      ];
+      w2.forEach((sq, idx) => pushSquad(idx === 0 ? 0.3 : 3.9, sq));
     } else if (wave === 3) {
-      // Wave 3：5 支编队，首次引入星轨狙击艇（全波封顶 2 架）与首台重甲单位
+      // Wave 3：7 支编队（约 46 秒），引入星轨狙击艇与重甲单位
       this.#waveBannerText = ARCADE_2099_COPY.waveBannerSniper(wave);
       this.#waveBannerTimer = 3.4;
-      pushSquad(0.2, [
-        { kind: 'normal', x: laneX(0.26), y: 38 },
-        { kind: 'normal', x: laneX(0.5), y: 36, gap: 0.14 },
-        { kind: 'dart', x: laneX(0.74), y: 32, gap: 0.14 },
-        { kind: 'normal', x: laneX(0.38), y: 30, gap: 0.14 },
-      ]);
-      pushSquad(0.96, [
-        { kind: 'sniper', x: laneX(0.24), y: 42 },
-        { kind: 'normal', x: laneX(0.56), y: 36, gap: 0.14 },
-        { kind: 'dart', x: laneX(0.78), y: 32, gap: 0.14 },
-        { kind: 'normal', x: laneX(0.42), y: 30, gap: 0.14 },
-      ]);
-      pushSquad(0.96, [
-        { kind: 'armored', x: laneX(0.5), y: 46 },
-        { kind: 'splitter', x: laneX(0.28), y: 36, gap: 0.14 },
-        { kind: 'normal', x: laneX(0.72), y: 36, gap: 0.14 },
-        { kind: 'dart', x: laneX(0.5), y: 28, gap: 0.16 },
-      ]);
-      pushSquad(0.96, [
-        { kind: 'sniper', x: laneX(0.76), y: 42 },
-        { kind: 'splitter', x: laneX(0.34), y: 36, gap: 0.14 },
-        { kind: 'dart', x: laneX(0.2), y: 32, gap: 0.14 },
-        { kind: 'normal', x: laneX(0.6), y: 30, gap: 0.14 },
-      ]);
-      pushSquad(0.96, [
-        { kind: 'armored', x: laneX(0.44), y: 46 },
-        { kind: 'normal', x: laneX(0.24), y: 36, gap: 0.14 },
-        { kind: 'dart', x: laneX(0.76), y: 34, gap: 0.14 },
-        { kind: 'normal', x: laneX(0.62), y: 30, gap: 0.14 },
-      ]);
+      const w3 = [
+        [
+          { kind: 'normal', x: laneX(0.24), y: 38 },
+          { kind: 'normal', x: laneX(0.5), y: 36, gap: 0.22 },
+          { kind: 'dart', x: laneX(0.76), y: 32, gap: 0.22 },
+          { kind: 'normal', x: laneX(0.38), y: 30, gap: 0.22 },
+        ],
+        [
+          { kind: 'sniper', x: laneX(0.22), y: 42 },
+          { kind: 'normal', x: laneX(0.56), y: 36, gap: 0.22 },
+          { kind: 'dart', x: laneX(0.78), y: 32, gap: 0.22 },
+          { kind: 'normal', x: laneX(0.42), y: 30, gap: 0.22 },
+        ],
+        [
+          { kind: 'armored', x: laneX(0.5), y: 46 },
+          { kind: 'splitter', x: laneX(0.28), y: 36, gap: 0.22 },
+          { kind: 'normal', x: laneX(0.72), y: 36, gap: 0.22 },
+          { kind: 'dart', x: laneX(0.5), y: 28, gap: 0.24 },
+        ],
+        [
+          { kind: 'sniper', x: laneX(0.78), y: 42 },
+          { kind: 'splitter', x: laneX(0.34), y: 36, gap: 0.22 },
+          { kind: 'dart', x: laneX(0.2), y: 32, gap: 0.22 },
+          { kind: 'normal', x: laneX(0.6), y: 30, gap: 0.22 },
+        ],
+        [
+          { kind: 'armored', x: laneX(0.4), y: 46 },
+          { kind: 'normal', x: laneX(0.24), y: 36, gap: 0.22 },
+          { kind: 'dart', x: laneX(0.76), y: 34, gap: 0.22 },
+          { kind: 'normal', x: laneX(0.62), y: 30, gap: 0.22 },
+        ],
+        [
+          { kind: 'splitter', x: laneX(0.3), y: 40 },
+          { kind: 'armored', x: laneX(0.66), y: 46, gap: 0.22 },
+          { kind: 'dart', x: laneX(0.48), y: 32, gap: 0.22 },
+          { kind: 'normal', x: laneX(0.82), y: 34, gap: 0.22 },
+        ],
+        [
+          { kind: 'armored', x: laneX(0.5), y: 46 },
+          { kind: 'splitter', x: laneX(0.24), y: 38, gap: 0.22 },
+          { kind: 'splitter', x: laneX(0.76), y: 38, gap: 0.22 },
+          { kind: 'dart', x: laneX(0.38), y: 30, gap: 0.22 },
+          { kind: 'dart', x: laneX(0.62), y: 30, gap: 0.22 },
+        ],
+      ];
+      w3.forEach((sq, idx) => pushSquad(idx === 0 ? 0.3 : 3.6, sq));
     } else if (wave === 4) {
-      // Wave 4：6 支编队，首次引入突袭冲锋机（全波封顶 2 架，狙击封顶 2 架，尚无护盾机）
+      // Wave 4：8 支编队（约 48 秒），首次引入突袭冲锋机
       this.#waveBannerText = ARCADE_2099_COPY.waveBannerCharger(wave);
       this.#waveBannerTimer = 3.4;
-      pushSquad(0.2, [
-        { kind: 'normal', x: laneX(0.26), y: 38 },
-        { kind: 'splitter', x: laneX(0.5), y: 38, gap: 0.14 },
-        { kind: 'dart', x: laneX(0.74), y: 32, gap: 0.14 },
-        { kind: 'normal', x: laneX(0.62), y: 30, gap: 0.14 },
-      ]);
-      pushSquad(0.9, [
-        { kind: 'charger', x: laneX(0.3), y: 42 },
-        { kind: 'normal', x: laneX(0.62), y: 36, gap: 0.14 },
-        { kind: 'dart', x: laneX(0.78), y: 32, gap: 0.14 },
-        { kind: 'normal', x: laneX(0.44), y: 30, gap: 0.14 },
-      ]);
-      pushSquad(0.9, [
-        { kind: 'sniper', x: laneX(0.74), y: 42 },
-        { kind: 'armored', x: laneX(0.42), y: 46, gap: 0.14 },
-        { kind: 'normal', x: laneX(0.22), y: 34, gap: 0.14 },
-        { kind: 'dart', x: laneX(0.6), y: 30, gap: 0.14 },
-      ]);
-      pushSquad(0.9, [
-        { kind: 'splitter', x: laneX(0.32), y: 40 },
-        { kind: 'splitter', x: laneX(0.68), y: 40, gap: 0.14 },
-        { kind: 'normal', x: laneX(0.5), y: 32, gap: 0.14 },
-        { kind: 'dart', x: laneX(0.2), y: 30, gap: 0.14 },
-      ]);
-      pushSquad(0.9, [
-        { kind: 'charger', x: laneX(0.72), y: 42 },
-        { kind: 'sniper', x: laneX(0.24), y: 42, gap: 0.16 },
-        { kind: 'normal', x: laneX(0.48), y: 34, gap: 0.14 },
-        { kind: 'dart', x: laneX(0.82), y: 30, gap: 0.14 },
-      ]);
-      pushSquad(0.9, [
-        { kind: 'armored', x: laneX(0.54), y: 46 },
-        { kind: 'normal', x: laneX(0.28), y: 36, gap: 0.14 },
-        { kind: 'normal', x: laneX(0.76), y: 36, gap: 0.14 },
-        { kind: 'dart', x: laneX(0.42), y: 30, gap: 0.14 },
-      ]);
+      const w4 = [
+        [
+          { kind: 'normal', x: laneX(0.26), y: 38 },
+          { kind: 'splitter', x: laneX(0.5), y: 38, gap: 0.2 },
+          { kind: 'dart', x: laneX(0.74), y: 32, gap: 0.2 },
+          { kind: 'normal', x: laneX(0.62), y: 30, gap: 0.2 },
+        ],
+        [
+          { kind: 'charger', x: laneX(0.3), y: 42 },
+          { kind: 'normal', x: laneX(0.62), y: 36, gap: 0.2 },
+          { kind: 'dart', x: laneX(0.78), y: 32, gap: 0.2 },
+          { kind: 'normal', x: laneX(0.44), y: 30, gap: 0.2 },
+        ],
+        [
+          { kind: 'sniper', x: laneX(0.76), y: 42 },
+          { kind: 'armored', x: laneX(0.42), y: 46, gap: 0.2 },
+          { kind: 'normal', x: laneX(0.22), y: 34, gap: 0.2 },
+          { kind: 'dart', x: laneX(0.6), y: 30, gap: 0.2 },
+        ],
+        [
+          { kind: 'splitter', x: laneX(0.32), y: 40 },
+          { kind: 'splitter', x: laneX(0.68), y: 40, gap: 0.2 },
+          { kind: 'normal', x: laneX(0.5), y: 32, gap: 0.2 },
+          { kind: 'dart', x: laneX(0.2), y: 30, gap: 0.2 },
+        ],
+        [
+          { kind: 'charger', x: laneX(0.72), y: 42 },
+          { kind: 'sniper', x: laneX(0.22), y: 42, gap: 0.22 },
+          { kind: 'normal', x: laneX(0.48), y: 34, gap: 0.2 },
+          { kind: 'dart', x: laneX(0.82), y: 30, gap: 0.2 },
+        ],
+        [
+          { kind: 'armored', x: laneX(0.54), y: 46 },
+          { kind: 'normal', x: laneX(0.28), y: 36, gap: 0.2 },
+          { kind: 'normal', x: laneX(0.76), y: 36, gap: 0.2 },
+          { kind: 'dart', x: laneX(0.42), y: 30, gap: 0.2 },
+        ],
+        [
+          { kind: 'splitter', x: laneX(0.26), y: 40 },
+          { kind: 'armored', x: laneX(0.5), y: 46, gap: 0.2 },
+          { kind: 'splitter', x: laneX(0.74), y: 40, gap: 0.2 },
+          { kind: 'dart', x: laneX(0.38), y: 30, gap: 0.2 },
+        ],
+        [
+          { kind: 'armored', x: laneX(0.34), y: 46 },
+          { kind: 'armored', x: laneX(0.66), y: 46, gap: 0.22 },
+          { kind: 'normal', x: laneX(0.5), y: 34, gap: 0.2 },
+          { kind: 'dart', x: laneX(0.2), y: 30, gap: 0.2 },
+          { kind: 'dart', x: laneX(0.8), y: 30, gap: 0.2 },
+        ],
+      ];
+      w4.forEach((sq, idx) => pushSquad(idx === 0 ? 0.3 : 3.4, sq));
     } else {
-      // Wave 6+：护盾支援机在第 6 波起正式入场；第 7 波起解锁特殊事件波
+      // Wave 6+：节奏舒缓渐进，6–9 波每波约 46–56 秒（到第 9/10 波恰好 ~8 分钟解锁派生！）
       if (wave === 6) {
         this.#waveBannerText = ARCADE_2099_COPY.waveBannerShielder(wave);
         this.#waveBannerTimer = 3.4;
@@ -1143,11 +1296,11 @@ export class Sakura2099Engine {
         this.#waveBannerTimer = 3.4;
       } else {
         this.#waveBannerText = ARCADE_2099_COPY.waveBanner(wave);
-        this.#waveBannerTimer = 2.4;
+        this.#waveBannerTimer = 2.6;
       }
 
-      const squadCount = Math.min(14, Math.round(4.5 + wave * 0.55));
-      const squadGap = Math.max(0.42, 0.94 - (wave - 1) * 0.028) * (this.#waveEvent === 'rush' ? 0.76 : 1);
+      const squadCount = Math.min(18, Math.round(7.5 + wave * 0.52));
+      const squadGap = Math.max(1.45, 3.55 - (wave - 6) * 0.14) * (this.#waveEvent === 'rush' ? 0.8 : 1);
 
       const quota = {
         sniper: Math.min(6, 1 + Math.floor(wave / 3)),
@@ -1263,15 +1416,15 @@ export class Sakura2099Engine {
     const y = customPos ? Math.max(22, customPos.y) : kind === 'boss' ? 58 : 30;
 
     const templates = {
-      normal: { hp: 40, speed: 64, radius: 13.5, dmg: 8, score: 35, isElite: false, kbResist: 0.0 },
-      dart: { hp: 26, speed: 108, radius: 11.5, dmg: 7, score: 42, isElite: false, kbResist: 0.25 },
-      armored: { hp: 105, speed: 46, radius: 17.5, dmg: 14, score: 78, isElite: true, kbResist: 0.75 },
-      splitter: { hp: 62, speed: 56, radius: 15.5, dmg: 9, score: 62, isElite: false, kbResist: 0.25 },
-      mini: { hp: 18, speed: 94, radius: 9, dmg: 5, score: 18, isElite: false, kbResist: 0.15 },
-      sniper: { hp: 50, speed: 60, radius: 14.5, dmg: 8, score: 82, isElite: false, kbResist: 0.6 },
-      charger: { hp: 58, speed: 70, radius: 14, dmg: 11, score: 85, isElite: false, kbResist: 0.35 },
-      shielder: { hp: 84, speed: 46, radius: 16, dmg: 9, score: 96, isElite: true, kbResist: 0.55 },
-      boss: { hp: 880, speed: 22, radius: 36, dmg: 26, score: 750, isElite: true, isBoss: true, kbResist: 0.92 },
+      normal: { hp: 76, speed: 56, radius: 15, dmg: 8, score: 35, isElite: false, kbResist: 0.0 },
+      dart: { hp: 46, speed: 96, radius: 13, dmg: 7, score: 42, isElite: false, kbResist: 0.25 },
+      armored: { hp: 210, speed: 40, radius: 20, dmg: 14, score: 78, isElite: true, kbResist: 0.78 },
+      splitter: { hp: 116, speed: 50, radius: 17.5, dmg: 9, score: 62, isElite: false, kbResist: 0.25 },
+      mini: { hp: 34, speed: 84, radius: 10.5, dmg: 5, score: 18, isElite: false, kbResist: 0.15 },
+      sniper: { hp: 94, speed: 54, radius: 16, dmg: 8, score: 82, isElite: false, kbResist: 0.6 },
+      charger: { hp: 108, speed: 64, radius: 15.5, dmg: 11, score: 85, isElite: false, kbResist: 0.35 },
+      shielder: { hp: 160, speed: 42, radius: 18, dmg: 9, score: 96, isElite: true, kbResist: 0.55 },
+      boss: { hp: 1850, speed: 20, radius: 44, dmg: 26, score: 750, isElite: true, isBoss: true, kbResist: 0.94 },
     };
 
     const t = templates[kind] || templates.normal;
@@ -1325,18 +1478,28 @@ export class Sakura2099Engine {
       burnDps: 0,
       burnTick: 0,
       shockTimer: 0,
+      markStacks: 0,
+      markTimer: 0,
+      bombActive: false,
+      bombTimer: 0,
+      bombMax: 2.0,
+      bombDmg: 0,
+      shatterVuln: 0,
+      shatterTimer: 0,
+      bossShred: 0,
+      freezeTimer: 0,
       dominoCd: 0,
       bossSlamCd: 2.0,
-      // 星轨狙击艇状态机
-      sniperStopY: kind === 'sniper' ? randRange(135, 230) : 0,
+      // 星轨狙击艇状态机（适配 1152×992 超大视野纵深）
+      sniperStopY: kind === 'sniper' ? randRange(200, 370) : 0,
       sniperState: kind === 'sniper' ? 'approach' : 'none',
       sniperTimer: 0,
       sniperWarned: false,
       // 突袭冲锋机状态机
       dashState: kind === 'charger' ? 'approach' : 'none',
-      dashTriggerY: kind === 'charger' ? randRange(130, 215) : 0,
+      dashTriggerY: kind === 'charger' ? randRange(230, 400) : 0,
       dashTimer: 0,
-      dashSpeed: kind === 'charger' ? 205 * (1 + Math.min(0.22, Math.max(0, w - 4) * 0.018)) : 0,
+      dashSpeed: kind === 'charger' ? 245 * (1 + Math.min(0.22, Math.max(0, w - 4) * 0.018)) : 0,
       dashTrail: kind === 'charger' ? [] : null,
       // 护盾支援机光环态
       shielded: false,
@@ -1501,10 +1664,10 @@ export class Sakura2099Engine {
     // 6. 实体物理与 Boss 能量球
     this.#updateProjectiles(dt);
     this.#updateShockwaves(dt);
+    this.#updateKameBeams(dt);
+    this.#updateSkyPillars(dt);
     this.#updateZones(dt);
     this.#updateClouds(dt);
-    this.#updateBlades(dt);
-    this.#updatePatrolBlades(dt);
     this.#updateBossOrbs(dt);
     this.#updateEnemies(dt);
     this.#updateEffectsOnly(dt);
@@ -1563,7 +1726,17 @@ export class Sakura2099Engine {
     this.#focusTargetId = null;
     this.#beams = [];
     this.#subLaserBeam = null;
+    this.#kameBeams = [];
     this.#score += 120 + this.#wave * 55;
+
+    // 通用进化「星穹壁垒」：每波清空自动再生 25% 最大护盾
+    if (this.#stats?.evoShieldRegen && this.#shield < this.#stats.maxShield) {
+      const heal = Math.min(this.#stats.maxShield - this.#shield, Math.round(this.#stats.maxShield * 0.25));
+      this.#shield += heal;
+      const t = this.#turretPos();
+      this.#spawnFloater(t.x, t.y - 40, ARCADE_2099_COPY.floaterShield(heal), this.#palette.healBright, false);
+    }
+
     this.#emitHubState();
 
     const isBossReward = this.#isBossWave && this.#bossDefeatedThisWave;
@@ -1579,7 +1752,7 @@ export class Sakura2099Engine {
           kind: 'wave',
           wave: this.#wave,
           rerollsLeft: 1,
-          options: rollWaveDraft(this.#weaponId, this.#cardCounts, this.#wave),
+          options: rollWaveDraft(this.#weaponId, this.#branchId, this.#cardCounts, this.#wave),
         };
 
     this.#phase = 'draft';
@@ -1758,7 +1931,7 @@ export class Sakura2099Engine {
     if (!this.#bossOrbs.length) return null;
     const t = this.#turretPos();
     const hasEnemies = this.#targetableEnemies().length > 0;
-    const dangerY = this.#shieldLineY() - 185;
+    const dangerY = this.#shieldLineY() - 240;
     let best = null;
     for (const orb of this.#bossOrbs) {
       if (hasEnemies && orb.y < dangerY) continue;
@@ -1785,7 +1958,7 @@ export class Sakura2099Engine {
   #updateMainWeapon(dt) {
     const t = this.#turretPos();
     const overdrive = this.#overdriveLeft > 0;
-    const rateScale = overdrive ? 1.55 : 1;
+    const rateScale = overdrive ? (this.#stats.evoOverdriveApex ? 1.75 : 1.55) : 1;
 
     if (this.#weaponId === 'laser') {
       this.#updateLaserWeapon(dt, overdrive);
@@ -1796,47 +1969,52 @@ export class Sakura2099Engine {
     if (this.#fireCooldown > 0) return;
 
     const visibleTargets = this.#pickTargets(8);
-    const maxOrbRange = this.#weaponId === 'wave' ? this.#stats.waveRange + 24 : Infinity;
+    const maxOrbRange = this.#weaponId === 'wave' && !this.#stats.waveKameActive ? this.#stats.waveRange + 28 : Infinity;
     const urgentOrb = !this.#focusActive ? this.#findUrgentOrb(maxOrbRange) : null;
-    // 严格不向空地盲射打空气（但保留对迫近防线或残余狙击弹/Boss 球的主动拦截）
     if (!visibleTargets.length && !urgentOrb) return;
 
-    // 冲击波射程守卫：确保至少 1 个目标或迫近能量弹进入有效射程才释放
-    if (this.#weaponId === 'wave') {
+    if (this.#weaponId === 'wave' && !this.#stats.waveKameActive) {
       const effRange = this.#stats.waveRange;
       const inRange =
         Boolean(urgentOrb) ||
-        visibleTargets.some((e) => Math.hypot(e.x - t.x, e.y - t.y) <= effRange + 28);
+        visibleTargets.some((e) => Math.hypot(e.x - t.x, e.y - t.y) <= effRange + 32);
       if (!inRange) return;
     }
 
     const primary = urgentOrb || visibleTargets[0];
     const baseAngle = computeLeadAngle(t.x, t.y - 12, primary, this.#stats.projSpeed);
     this.#turretAngle = baseAngle;
-    this.#turretRecoil = 6.5;
+    this.#turretRecoil = this.#stats.waveKameActive ? 11 : 6.5;
     this.#muzzleFlash = 1;
 
     this.#fireCooldown = 1 / Math.max(0.2, this.#stats.fireRate * rateScale);
     this.#audio?.playShot?.(this.#weaponId);
 
-    switch (this.#weaponId) {
-      case 'bow':
-        this.#fireBow(visibleTargets, baseAngle, overdrive, urgentOrb);
-        break;
-      case 'wave':
-        this.#fireWave(visibleTargets, baseAngle, overdrive, urgentOrb);
-        break;
-      case 'fireball':
-        this.#fireFireball(visibleTargets, baseAngle, overdrive, urgentOrb);
-        break;
-      case 'arc':
-        this.#fireArc(visibleTargets, overdrive, urgentOrb);
-        break;
-      case 'blade':
-        this.#fireBlade(visibleTargets, baseAngle, overdrive, urgentOrb);
-        break;
-      default:
-        break;
+    this.#shotCounter += 1;
+    const echoShots = this.#stats.evoDoubleEcho && this.#shotCounter % 4 === 0 ? 2 : 1;
+
+    for (let s = 0; s < echoShots; s += 1) {
+      const spreadShift = s === 0 ? 0 : 0.05;
+      switch (this.#weaponId) {
+        case 'bow':
+          this.#fireBow(visibleTargets, baseAngle + spreadShift, overdrive, s === 0 ? urgentOrb : null);
+          break;
+        case 'wave':
+          if (this.#stats.waveKameActive) {
+            this.#fireKameBeam(visibleTargets, baseAngle + spreadShift, overdrive, s === 0 ? urgentOrb : null);
+          } else {
+            this.#fireWave(visibleTargets, baseAngle + spreadShift, overdrive, s === 0 ? urgentOrb : null);
+          }
+          break;
+        case 'fireball':
+          this.#fireFireball(visibleTargets, baseAngle + spreadShift, overdrive, s === 0 ? urgentOrb : null);
+          break;
+        case 'arc':
+          this.#fireArc(visibleTargets, overdrive, s === 0 ? urgentOrb : null);
+          break;
+        default:
+          break;
+      }
     }
   }
 
@@ -1845,12 +2023,13 @@ export class Sakura2099Engine {
     const count = this.#stats.projectiles + (overdrive ? 1 : 0);
     const bounce = this.#stats.bounce + (overdrive ? 2 : 0);
     const speed = this.#stats.projSpeed * (overdrive ? 1.12 : 1);
+    const spreadStep = this.#stats.evoMultiHoming ? 0.022 : 0.036;
 
     for (let i = 0; i < count; i += 1) {
       const aimOrb = i === 0 && urgentOrb;
       const assigned = aimOrb ? null : targets.length ? targets[i % targets.length] : null;
       const dupIndex = targets.length ? Math.floor(i / targets.length) : i;
-      const microOffset = dupIndex === 0 ? 0 : (dupIndex % 2 === 1 ? 1 : -1) * Math.ceil(dupIndex / 2) * 0.032;
+      const microOffset = dupIndex === 0 ? 0 : (dupIndex % 2 === 1 ? 1 : -1) * Math.ceil(dupIndex / 2) * spreadStep;
       const angle = aimOrb
         ? computeLeadAngle(t.x, t.y - 12, urgentOrb, speed)
         : assigned
@@ -1870,10 +2049,12 @@ export class Sakura2099Engine {
         pierceLeft: this.#stats.pierce + (overdrive ? 2 : 0),
         pierceCount: 0,
         bouncesLeft: bounce,
+        bounceCount: 0,
+        isPhantom: false,
         hitIds: new Set(),
         trail: [],
         overdrive,
-        life: 2.8,
+        life: 4.4,
       });
     }
   }
@@ -1888,10 +2069,11 @@ export class Sakura2099Engine {
         grace: 0,
         tickCd: 0,
         endX: t.x,
-        endY: t.y - 200,
+        endY: t.y - 240,
         forkOriginX: t.x,
-        forkOriginY: t.y - 200,
+        forkOriginY: t.y - 240,
         forks: [],
+        subForks: [],
         tier: 1,
       });
     }
@@ -1908,7 +2090,6 @@ export class Sakura2099Engine {
       let target = interceptOrb ? null : lockedFocus || visible.find((e) => e.id === beam.targetId) || null;
       if (!interceptOrb && !lockedFocus && (!target || usedIds.has(target.id))) {
         target = this.#pickTargets(1, usedIds)[0] || null;
-        // 仅在场上确实只剩 1 只怪（如单 Boss）时允许副光束合流（但副光束伤害系数 65% 防止瞬秒）
         if (!target && visible.length === 1) target = visible[0];
       }
 
@@ -1920,11 +2101,12 @@ export class Sakura2099Engine {
         beam.endX = urgentOrb.x;
         beam.endY = urgentOrb.y;
         beam.forks = [];
+        beam.subForks = [];
         this.#turretAngle = Math.atan2(urgentOrb.y - (t.y - 12), urgentOrb.x - t.x);
         beam.heatTime = overdrive ? 4.5 : Math.min(4.5, beam.heatTime + dt);
-        const heatProgress = clamp(beam.heatTime / 3.6, 0, 1);
+        const heatProgress = clamp(beam.heatTime / 3.4, 0, 1);
         const heatMult = 1 + (this.#stats.maxHeat - 1) * heatProgress;
-        beam.tier = overdrive || beam.heatTime >= 2.8 ? 3 : beam.heatTime >= 1.2 ? 2 : 1;
+        beam.tier = overdrive || beam.heatTime >= 2.6 ? 3 : beam.heatTime >= 1.1 ? 2 : 1;
 
         const tickInterval = 1 / Math.max(2, this.#stats.fireRate * (overdrive ? 1.55 : 1));
         beam.tickCd -= dt;
@@ -1942,6 +2124,7 @@ export class Sakura2099Engine {
       if (!target) {
         beam.targetId = null;
         beam.forks = [];
+        beam.subForks = [];
         beam.grace = Math.max(0, beam.grace - dt);
         if (beam.grace <= 0) beam.heatTime = Math.max(0, beam.heatTime - dt * 1.8);
         continue;
@@ -1960,22 +2143,40 @@ export class Sakura2099Engine {
       }
 
       beam.heatTime = overdrive ? 4.5 : Math.min(4.5, beam.heatTime + dt);
-      const heatProgress = clamp(beam.heatTime / 3.6, 0, 1);
+      const heatProgress = clamp(beam.heatTime / 3.4, 0, 1);
       const heatMult = 1 + (this.#stats.maxHeat - 1) * heatProgress;
-      beam.tier = overdrive || beam.heatTime >= 2.8 ? 3 : beam.heatTime >= 1.2 ? 2 : 1;
+      beam.tier = overdrive || beam.heatTime >= 2.6 ? 3 : beam.heatTime >= 1.1 ? 2 : 1;
 
       const forkCount = this.#stats.prismForks + (overdrive ? 2 : 0);
+      const forkRange = this.#branchId === 'laser_prism' ? 280 : 220;
       const forkTargets = [];
+      const subForkEdges = [];
+      const subForkTargets = [];
       if (forkCount > 0) {
         const nearby = visible
-          .filter((e) => e.id !== target.id && distSq(e.x, e.y, target.x, target.y) <= 200 * 200)
+          .filter((e) => e.id !== target.id && distSq(e.x, e.y, target.x, target.y) <= forkRange * forkRange)
           .sort((a, b) => distSq(a.x, a.y, target.x, target.y) - distSq(b.x, b.y, target.x, target.y))
           .slice(0, forkCount);
         for (const nb of nearby) forkTargets.push(nb);
+
+        // 熔核折射终极形态「日冕光网」：每个副折射节点继续二次再折射形成激光网格！
+        if (this.#branchId === 'laser_prism' && this.#stats.branchUltimate) {
+          const pickedWeb = new Set([target.id, ...forkTargets.map((x) => x.id)]);
+          for (const nb of forkTargets) {
+            const hop2 = visible
+              .filter((e) => !pickedWeb.has(e.id) && distSq(e.x, e.y, nb.x, nb.y) <= 230 * 230)
+              .sort((a, b) => distSq(a.x, a.y, nb.x, nb.y) - distSq(b.x, b.y, nb.x, nb.y))[0];
+            if (hop2) {
+              pickedWeb.add(hop2.id);
+              subForkEdges.push({ x1: nb.x, y1: nb.y, x2: hop2.x, y2: hop2.y });
+              subForkTargets.push(hop2);
+            }
+          }
+        }
       }
       beam.forks = forkTargets.map((nb) => ({ x: nb.x, y: nb.y }));
+      beam.subForks = subForkEdges;
 
-      // 过载超新星计算终点（但折射原点保持在锁定目标 forkOrigin，彻底消灭穿帮！）
       const startX = t.x;
       const startY = t.y - 12;
       if (overdrive) {
@@ -1985,28 +2186,42 @@ export class Sakura2099Engine {
         beam.endY = startY + Math.sin(ang) * span;
       }
 
-      const tickInterval = 1 / Math.max(2, this.#stats.fireRate * (overdrive ? 1.55 : 1));
+      const tickInterval = 1 / Math.max(2, this.#stats.fireRate * (overdrive ? (this.#stats.evoOverdriveApex ? 1.75 : 1.55) : 1));
       beam.tickCd -= dt;
       if (beam.tickCd <= 0) {
         beam.tickCd = tickInterval;
         if (i === 0) this.#audio?.playShot?.('laser', beam.tier);
         const hitDmg = this.#stats.damage * heatMult * (isSharedStack ? 0.65 : 1);
+        const burnDpsVal = Math.round(this.#stats.damage * 0.85 * this.#stats.laserBurnMult);
+
+        const plantCore = (enemy) => {
+          if (!this.#stats.laserBombActive || enemy.hp <= 0) return;
+          if (!enemy.bombActive) {
+            enemy.bombActive = true;
+            enemy.bombMax = this.#stats.laserBombFuse;
+            enemy.bombTimer = this.#stats.laserBombFuse;
+            enemy.bombDmg = Math.round(this.#stats.damage * heatMult * this.#stats.laserBombDmgMult);
+          } else {
+            enemy.bombDmg = Math.max(enemy.bombDmg, Math.round(this.#stats.damage * heatMult * this.#stats.laserBombDmgMult));
+          }
+        };
 
         if (overdrive) {
           for (const enemy of visible) {
-            if (pointToSegDistSq(enemy.x, enemy.y, startX, startY, beam.endX, beam.endY) <= (enemy.radius + 16) ** 2) {
-              enemy.burnTimer = Math.max(enemy.burnTimer, 1.8);
-              enemy.burnDps = Math.max(enemy.burnDps, Math.round(this.#stats.damage * 0.9));
+            if (pointToSegDistSq(enemy.x, enemy.y, startX, startY, beam.endX, beam.endY) <= (enemy.radius + 18) ** 2) {
+              enemy.burnTimer = Math.max(enemy.burnTimer, 2.2);
+              enemy.burnDps = Math.max(enemy.burnDps, burnDpsVal);
+              plantCore(enemy);
               this.#damageEnemy(enemy, hitDmg, { source: 'laser', cat: 'main', chargeGain: 0.14 });
             }
           }
         } else {
-          target.burnTimer = Math.max(target.burnTimer, 1.5);
-          target.burnDps = Math.max(target.burnDps, Math.round(this.#stats.damage * 0.7));
+          target.burnTimer = Math.max(target.burnTimer, 2.0);
+          target.burnDps = Math.max(target.burnDps, burnDpsVal);
+          plantCore(target);
           this.#damageEnemy(target, hitDmg, { source: 'laser', cat: 'main', chargeGain: 0.28 });
         }
 
-        // 光束穿过的敌方能量球/狙击弹也可顺带熔毁拦截
         for (let oi = this.#bossOrbs.length - 1; oi >= 0; oi -= 1) {
           const orb = this.#bossOrbs[oi];
           if (pointToSegDistSq(orb.x, orb.y, startX, startY, beam.endX, beam.endY) <= (orb.r + 12) ** 2) {
@@ -2016,9 +2231,130 @@ export class Sakura2099Engine {
 
         for (const nb of forkTargets) {
           if (nb.hp > 0) {
-            this.#damageEnemy(nb, hitDmg * 0.6, { source: 'laser', cat: 'main', chargeGain: 0.1 });
+            nb.burnTimer = Math.max(nb.burnTimer, 2.0);
+            nb.burnDps = Math.max(nb.burnDps, Math.round(burnDpsVal * 0.75));
+            this.#damageEnemy(nb, hitDmg * 0.65, { source: 'laser', cat: 'main', chargeGain: 0.1 });
           }
         }
+        for (const hop2 of subForkTargets) {
+          if (hop2.hp > 0) {
+            hop2.burnTimer = Math.max(hop2.burnTimer, 2.2);
+            hop2.burnDps = Math.max(hop2.burnDps, Math.round(burnDpsVal * 0.7));
+            this.#damageEnemy(hop2, hitDmg * 0.52, { source: 'laser', cat: 'dot', chargeGain: 0.08 });
+          }
+        }
+      }
+    }
+  }
+
+  /** 冲击波派生 B · 压缩气功炮（极限直线贯通能量柱，终极形态「四倍界王星波」三段持续轰击 + 末端巨爆）。 */
+  #fireKameBeam(targets, fallbackAngle, overdrive, urgentOrb = null) {
+    const t = this.#turretPos();
+    const count = this.#stats.projectiles;
+    const span = Math.hypot(this.#w, this.#h);
+    const isUlt = Boolean(this.#stats.branchUltimate);
+    const halfW = (this.#stats.waveKameWidth + (overdrive ? 12 : 0)) * 0.5;
+
+    for (let i = 0; i < count; i += 1) {
+      const aimOrb = i === 0 && urgentOrb;
+      const assigned = aimOrb ? null : targets.length ? targets[i % targets.length] : null;
+      const ang = aimOrb
+        ? Math.atan2(urgentOrb.y - (t.y - 12), urgentOrb.x - t.x)
+        : assigned
+          ? Math.atan2(assigned.y - (t.y - 12), assigned.x - t.x)
+          : fallbackAngle;
+      const x1 = t.x + Math.cos(ang) * 20;
+      const y1 = t.y - 12 + Math.sin(ang) * 20;
+      const x2 = x1 + Math.cos(ang) * span;
+      const y2 = y1 + Math.sin(ang) * span;
+
+      this.#kameBeams.push({
+        x1,
+        y1,
+        x2,
+        y2,
+        ang,
+        halfW,
+        life: isUlt ? 0.48 : 0.3,
+        maxLife: isUlt ? 0.48 : 0.3,
+        ticksLeft: isUlt ? 3 : 1,
+        tickCd: 0,
+        damage: Math.round(this.#stats.damage * (overdrive ? 1.25 : 1) * (isUlt ? 0.62 : 1)),
+        isUlt,
+        overdrive,
+        trailDone: false,
+      });
+    }
+    this.#shake = Math.max(this.#shake, isUlt ? 7.5 : 4.2);
+  }
+
+  #updateKameBeams(dt) {
+    const visible = this.#targetableEnemies();
+    for (let i = this.#kameBeams.length - 1; i >= 0; i -= 1) {
+      const kb = this.#kameBeams[i];
+      kb.life -= dt;
+      kb.tickCd -= dt;
+
+      if (kb.ticksLeft > 0 && kb.tickCd <= 0) {
+        kb.ticksLeft -= 1;
+        kb.tickCd = 0.14;
+
+        // 沿射线从近到远排序，越穿透后面敌人伤害越高！
+        const hits = visible
+          .filter((e) => e.hp > 0 && pointToSegDistSq(e.x, e.y, kb.x1, kb.y1, kb.x2, kb.y2) <= (kb.halfW + e.radius) ** 2)
+          .sort((a, b) => distSq(a.x, a.y, kb.x1, kb.y1) - distSq(b.x, b.y, kb.x1, kb.y1));
+
+        hits.forEach((enemy, idx) => {
+          const ramp = 1 + idx * this.#stats.waveKamePierceRamp;
+          this.#damageEnemy(enemy, kb.damage * ramp, { source: 'wave', cat: 'main', chargeGain: 0.7 });
+          this.#spawnBurst(enemy.x, enemy.y, kb.isUlt ? this.#palette.secondaryStrong : this.#palette.primary, 5, 130);
+        });
+
+        // 瞬间蒸发路径上的敌方能量球与狙击弹
+        for (let oi = this.#bossOrbs.length - 1; oi >= 0; oi -= 1) {
+          const orb = this.#bossOrbs[oi];
+          if (pointToSegDistSq(orb.x, orb.y, kb.x1, kb.y1, kb.x2, kb.y2) <= (kb.halfW + orb.r + 6) ** 2) {
+            this.#damageOrb(oi, kb.damage * 1.5, this.#palette.highlight);
+          }
+        }
+
+        // 撕裂尾震 / 终极末端巨爆
+        if (!kb.trailDone && (this.#stats.waveKameTrailLv > 0 || kb.isUlt)) {
+          kb.trailDone = true;
+          const nodes = this.#stats.waveKameTrailLv > 0 ? Math.min(4, 2 + this.#stats.waveKameTrailLv) : 1;
+          for (let n = 1; n <= nodes; n += 1) {
+            const dist = 160 + n * 135;
+            const nx = kb.x1 + Math.cos(kb.ang) * dist;
+            const ny = kb.y1 + Math.sin(kb.ang) * dist;
+            if (nx < 30 || nx > this.#w - 30 || ny < 30 || ny > this.#shieldLineY() - 20) break;
+            if (this.#scorchZones.length >= 14) this.#scorchZones.shift();
+            this.#scorchZones.push({
+              kind: 'scorch',
+              x: nx,
+              y: ny,
+              radius: 46 + this.#stats.waveKameTrailLv * 10,
+              life: 2.2 + this.#stats.waveKameTrailLv * 0.6,
+              maxLife: 2.2 + this.#stats.waveKameTrailLv * 0.6,
+              tickCd: 0.25,
+              dps: Math.round(this.#stats.damage * (0.42 + this.#stats.waveKameTrailLv * 0.16)),
+              isPlasma: true,
+            });
+          }
+          if (kb.isUlt && hits.length > 0) {
+            const last = hits[hits.length - 1];
+            this.#spawnRing(last.x, last.y, 128, this.#palette.secondaryStrong);
+            this.#spawnBurst(last.x, last.y, this.#palette.highlight, 18, 220);
+            for (const nb of visible) {
+              if (nb.hp > 0 && distSq(nb.x, nb.y, last.x, last.y) <= 128 * 128) {
+                this.#damageEnemy(nb, kb.damage * 0.85, { source: 'wave', cat: 'dot', chargeGain: 0.2 });
+              }
+            }
+          }
+        }
+      }
+
+      if (kb.life <= 0) {
+        this.#kameBeams.splice(i, 1);
       }
     }
   }
@@ -2026,21 +2362,24 @@ export class Sakura2099Engine {
   #fireWave(targets, fallbackAngle, overdrive, urgentOrb = null) {
     const t = this.#turretPos();
     const count = this.#stats.projectiles;
+    const isQuake = this.#stats.waveQuakeActive;
     for (let i = 0; i < count; i += 1) {
       const aimOrb = i === 0 && urgentOrb;
       const assigned = aimOrb ? null : targets.length ? targets[i % targets.length] : null;
-      const ang = aimOrb
-        ? Math.atan2(urgentOrb.y - t.y, urgentOrb.x - t.x)
-        : assigned
-          ? Math.atan2(assigned.y - t.y, assigned.x - t.x)
-          : fallbackAngle;
-      this.#spawnShockwave(ang, overdrive, overdrive ? 1.18 : 1);
-      if (this.#stats.waveAftershockLv > 0 || overdrive) {
+      const ang = isQuake
+        ? -Math.PI / 2
+        : aimOrb
+          ? Math.atan2(urgentOrb.y - t.y, urgentOrb.x - t.x)
+          : assigned
+            ? Math.atan2(assigned.y - t.y, assigned.x - t.x)
+            : fallbackAngle;
+      this.#spawnShockwave(ang, overdrive || isQuake, overdrive ? 1.18 : 1);
+      if (this.#stats.waveAftershockLv > 0 || overdrive || (isQuake && this.#stats.branchUltimate)) {
         this.#aftershockQueue.push({
-          delay: 0.22,
+          delay: 0.24,
           angle: ang,
           isSakura: true,
-          powerMult: 0.74 + this.#stats.waveAftershockLv * 0.14,
+          powerMult: (isQuake && this.#stats.branchUltimate ? 0.88 : 0.65) + this.#stats.waveAftershockLv * 0.14,
         });
       }
     }
@@ -2055,14 +2394,16 @@ export class Sakura2099Engine {
       y: t.y,
       angle,
       halfArc: Math.min(Math.PI, halfArc),
-      radius: 26,
+      radius: 28,
       maxRadius: effRange,
       speed: this.#stats.projSpeed,
       damage: Math.round(this.#stats.damage * powerMult),
       knockback: this.#stats.knockback * powerMult,
       isSakura,
+      isQuake: this.#stats.waveQuakeActive,
       sourceCat: 'main',
       hitIds: new Set(),
+      hitCount: 0,
       spawnedVortex: false,
     });
   }
@@ -2071,12 +2412,14 @@ export class Sakura2099Engine {
     const t = this.#turretPos();
     const count = this.#stats.projectiles + (overdrive ? 1 : 0);
     const speed = this.#stats.projSpeed * (overdrive ? 1.14 : 1);
+    const isInferno = this.#stats.fireInfernoActive;
+    const isPhoenix = this.#stats.firePhoenixActive;
 
     for (let i = 0; i < count; i += 1) {
       const aimOrb = i === 0 && urgentOrb;
       const assigned = aimOrb ? null : targets.length ? targets[i % targets.length] : null;
       const dupIndex = targets.length ? Math.floor(i / targets.length) : i;
-      const microOffset = dupIndex === 0 ? 0 : (dupIndex % 2 === 1 ? 1 : -1) * Math.ceil(dupIndex / 2) * 0.048;
+      const microOffset = dupIndex === 0 ? 0 : (dupIndex % 2 === 1 ? 1 : -1) * Math.ceil(dupIndex / 2) * (isPhoenix ? 0.08 : 0.048);
       const ang = aimOrb
         ? computeLeadAngle(t.x, t.y - 12, urgentOrb, speed)
         : assigned
@@ -2091,13 +2434,17 @@ export class Sakura2099Engine {
         vy: Math.sin(ang) * speed,
         speed,
         targetId: assigned?.id || null,
-        radius: this.#stats.awakened ? 13 : 10.5,
+        radius: isInferno ? 15 : isPhoenix ? 9 : 11,
+        maxRadius: isInferno ? (this.#stats.branchUltimate ? 28 : 22) : 13,
         damage: this.#stats.damage,
         blastRadius: this.#stats.blastRadius,
         clusterCount: this.#stats.clusterCount + (overdrive ? 2 : 0),
         isSub: false,
+        subDepth: 0,
+        homing: isPhoenix,
+        isInferno,
         trail: [],
-        life: 2.2,
+        life: 3.5,
       });
     }
   }
@@ -2112,11 +2459,10 @@ export class Sakura2099Engine {
       if (orbIdx >= 0) {
         this.#damageOrb(orbIdx, this.#stats.damage * 1.15, this.#palette.accent);
       }
-      // 顺带串联摧毁邻近 180px 内其他能量弹
       let extraZaps = 0;
       for (let oi = this.#bossOrbs.length - 1; oi >= 0 && extraZaps < 2; oi -= 1) {
         const other = this.#bossOrbs[oi];
-        if (distSq(other.x, other.y, ox, oy) <= 180 * 180) {
+        if (distSq(other.x, other.y, ox, oy) <= 200 * 200) {
           pts.push({ x: other.x, y: other.y });
           this.#damageOrb(oi, this.#stats.damage * 1.05, this.#palette.accent);
           extraZaps += 1;
@@ -2134,6 +2480,17 @@ export class Sakura2099Engine {
 
     if (!targets.length) return;
     const casts = this.#stats.projectiles;
+
+    // 雷电派生 B · 轨道落雷：主打击直接从天降下高压落雷柱 + 维持多朵雷暴云 + 每 4 击降下天基灭世雷柱！
+    if (this.#stats.arcStormActive) {
+      for (let c = 0; c < casts; c += 1) {
+        const target = targets[c % targets.length];
+        if (!target) continue;
+        this.#castStormStrike(target, overdrive);
+      }
+      return;
+    }
+
     for (let c = 0; c < casts; c += 1) {
       const startTarget = targets[c % targets.length];
       const jumps = this.#stats.chainCount + (overdrive ? 4 : 0);
@@ -2141,7 +2498,7 @@ export class Sakura2099Engine {
     }
 
     if (overdrive) {
-      const shocked = this.#targetableEnemies().filter((e) => e.shockTimer > 0).slice(0, 8);
+      const shocked = this.#targetableEnemies().filter((e) => e.shockTimer > 0).slice(0, 10);
       for (const e of shocked) {
         this.#damageEnemy(e, this.#stats.damage * 0.55, { source: 'arc', cat: 'main', chargeGain: 0 });
         this.#spawnBurst(e.x, e.y, this.#palette.accent, 5, 110);
@@ -2149,10 +2506,99 @@ export class Sakura2099Engine {
     }
   }
 
+  #castStormStrike(target, overdrive) {
+    this.#stormStrikeCounter += 1;
+    const isMega = Boolean(this.#stats.branchUltimate && this.#stormStrikeCounter % 4 === 0);
+    const radius = Math.round((78 + this.#stats.arcPillarLv * 18) * (isMega ? 1.65 : 1) * (overdrive ? 1.2 : 1));
+    const dmg = Math.round(
+      this.#stats.damage * (1.28 + this.#stats.arcPillarLv * 0.28 + this.#stats.arcFocusLv * 0.16) * (isMega ? 1.85 : 1),
+    );
+    this.#spawnSkyPillar(target.x, target.y, {
+      radius,
+      damage: dmg,
+      tone: isMega ? 'mega' : 'thunder',
+      slow: 0.35 + this.#stats.arcPillarLv * 0.06,
+      shock: true,
+    });
+
+    // 召唤/维持持续劈雷的高压雷暴云
+    const maxClouds = Math.max(1, this.#stats.arcCloudMax);
+    if (this.#clouds.length >= maxClouds) this.#clouds.shift();
+    this.#clouds.push({
+      x: target.x,
+      y: target.y,
+      radius: this.#stats.arcCloudRadius,
+      life: 5.8,
+      tickCd: 0.32,
+      boltDmg: Math.round(this.#stats.damage * (0.55 + this.#stats.arcPillarLv * 0.18)),
+    });
+
+    // 引雷避雷针：感电目标额外吸引天雷补劈
+    if (this.#stats.arcFocusLv > 0 || overdrive) {
+      const rods = this.#targetableEnemies()
+        .filter((e) => e.id !== target.id && e.shockTimer > 0)
+        .slice(0, this.#stats.arcFocusLv + (overdrive ? 2 : 0));
+      for (const rod of rods) {
+        this.#spawnSkyPillar(rod.x, rod.y, {
+          radius: Math.round(radius * 0.72),
+          damage: Math.round(dmg * 0.65),
+          tone: 'thunder',
+          slow: 0.25,
+          shock: true,
+        });
+      }
+    }
+  }
+
+  #spawnSkyPillar(x, y, { radius, damage, tone = 'thunder', slow = 0, shock = false } = {}) {
+    this.#skyPillars.push({
+      x,
+      y,
+      radius,
+      tone,
+      life: tone === 'mega' ? 0.45 : 0.32,
+      maxLife: tone === 'mega' ? 0.45 : 0.32,
+    });
+    const color = tone === 'star' ? this.#palette.secondaryStrong : tone === 'mega' ? this.#palette.highlight : this.#palette.accent;
+    this.#spawnRing(x, y, radius, color);
+    this.#spawnBurst(x, y, color, tone === 'mega' ? 24 : 12, tone === 'mega' ? 220 : 155);
+    if (tone === 'mega') this.#shake = Math.max(this.#shake, 6.5);
+
+    const visible = this.#targetableEnemies();
+    for (const enemy of visible) {
+      if (enemy.hp <= 0) continue;
+      if (distSq(enemy.x, enemy.y, x, y) <= (radius + enemy.radius) ** 2) {
+        if (shock) enemy.shockTimer = Math.max(enemy.shockTimer, 4.5);
+        if (slow > 0) {
+          enemy.slowTimer = Math.max(enemy.slowTimer, 1.4);
+          enemy.slowRatio = Math.max(enemy.slowRatio, clamp(slow, 0, 0.6));
+        }
+        this.#damageEnemy(enemy, damage, {
+          source: tone === 'star' ? 'bow_mark' : 'arc',
+          cat: tone === 'star' ? 'dot' : 'main',
+          chargeGain: 0.45,
+        });
+      }
+    }
+    for (let oi = this.#bossOrbs.length - 1; oi >= 0; oi -= 1) {
+      const orb = this.#bossOrbs[oi];
+      if (distSq(orb.x, orb.y, x, y) <= (radius + orb.r) ** 2) {
+        this.#damageOrb(oi, damage, color);
+      }
+    }
+  }
+
+  #updateSkyPillars(dt) {
+    for (let i = this.#skyPillars.length - 1; i >= 0; i -= 1) {
+      this.#skyPillars[i].life -= dt;
+      if (this.#skyPillars[i].life <= 0) this.#skyPillars.splice(i, 1);
+    }
+  }
+
   #castChainLightning(startX, startY, firstTarget, maxJumps, baseDmg, overdrive, cat) {
     const points = [{ x: startX, y: startY }];
     const visited = new Set();
-    const jumpRange = this.#stats.hasStormTide ? 310 : 220;
+    const jumpRange = (this.#stats.hasStormTide ? 410 : 320) + (this.#branchId === 'arc_chain' ? 60 : 0);
     const maxRebounds = this.#stats.arcReboundLv > 0 ? 1 + this.#stats.arcReboundLv * 2 : 0;
     let reboundsUsed = 0;
     let current = firstTarget;
@@ -2163,18 +2609,17 @@ export class Sakura2099Engine {
     for (let j = 0; j < maxJumps && current; j += 1) {
       points.push({ x: current.x, y: current.y });
       visited.add(current.id);
-      current.shockTimer = Math.max(current.shockTimer, 4.5);
-      const wasCrit = this.#damageEnemy(current, curDmg, {
+      current.shockTimer = Math.max(current.shockTimer, 5.0);
+      this.#damageEnemy(current, curDmg, {
         source: 'arc',
         cat,
-        chargeGain: j === 0 ? 1.5 : 0.35,
+        chargeGain: (j === 0 ? 1.4 : 0.35) + this.#stats.arcChainChargeBonus,
       });
 
-      // 电弧跳跃路径与落点顺带劈毁邻近狙击弹与 Boss 能量球
       let zappedOrbs = 0;
       for (let oi = this.#bossOrbs.length - 1; oi >= 0 && zappedOrbs < 2; oi -= 1) {
         const orb = this.#bossOrbs[oi];
-        const nearNode = distSq(orb.x, orb.y, current.x, current.y) <= 130 * 130;
+        const nearNode = distSq(orb.x, orb.y, current.x, current.y) <= 150 * 150;
         const nearSeg = pointToSegDistSq(orb.x, orb.y, prevX, prevY, current.x, current.y) <= (orb.r + 22) ** 2;
         if (nearNode || nearSeg) {
           this.#arcEffects.push({
@@ -2189,22 +2634,6 @@ export class Sakura2099Engine {
         }
       }
 
-      if (
-        cat === 'main' &&
-        this.#stats.arcCloudLv > 0 &&
-        (wasCrit || j === 1) &&
-        this.#clouds.length < 3 + this.#stats.arcCloudLv
-      ) {
-        this.#clouds.push({
-          x: current.x,
-          y: current.y,
-          radius: 78 + this.#stats.arcCloudLv * 12,
-          life: 4.5,
-          tickCd: 0.25,
-          boltDmg: Math.round(this.#stats.damage * (0.45 + this.#stats.arcCloudLv * 0.22)),
-        });
-      }
-
       prevX = current.x;
       prevY = current.y;
       curDmg *= this.#stats.arcChainDecay;
@@ -2214,22 +2643,20 @@ export class Sakura2099Engine {
         .filter((e) => !visited.has(e.id) && distSq(e.x, e.y, prevX, prevY) <= jumpRange * jumpRange)
         .sort((a, b) => distSq(a.x, a.y, prevX, prevY) - distSq(b.x, b.y, prevX, prevY))[0] || null;
 
-      // 超导折返：支持双精英折返 AND 单 Boss 隔空折返电击（Lv.2/3 提高折返次数与保伤）！
       if (!next && reboundsUsed < maxRebounds) {
         reboundsUsed += 1;
         next = alive
-          .filter((e) => e.id !== current.id && distSq(e.x, e.y, prevX, prevY) <= (jumpRange + 25) ** 2)
+          .filter((e) => e.id !== current.id && distSq(e.x, e.y, prevX, prevY) <= (jumpRange + 30) ** 2)
           .sort((a, b) => distSq(a.x, a.y, prevX, prevY) - distSq(b.x, b.y, prevX, prevY))[0] || null;
 
         if (!next && current.hp > 0) {
-          // 单 Boss 折返环雷：先向外跳一个折返虚点再劈回 Boss 自身！
           const loopAng = (j * 2.1) % TAU;
           points.push({
-            x: current.x + Math.cos(loopAng) * (current.radius + 26),
-            y: current.y + Math.sin(loopAng) * (current.radius + 26),
+            x: current.x + Math.cos(loopAng) * (current.radius + 28),
+            y: current.y + Math.sin(loopAng) * (current.radius + 28),
           });
           next = current;
-          curDmg *= 0.8 + this.#stats.arcReboundLv * 0.05;
+          curDmg *= this.#stats.branchUltimate ? 0.94 : 0.84;
         }
       }
       current = next;
@@ -2238,136 +2665,22 @@ export class Sakura2099Engine {
     if (points.length >= 2) {
       this.#arcEffects.push({
         points,
-        life: 0.2,
-        maxLife: 0.2,
+        life: 0.22,
+        maxLife: 0.22,
         color: overdrive ? this.#palette.glow : this.#palette.accent,
-        width: overdrive ? 3.2 : 2.2,
+        width: overdrive || (this.#branchId === 'arc_chain' && this.#stats.branchUltimate) ? 3.4 : 2.3,
       });
     }
   }
 
-  #fireBlade(targets, fallbackAngle, overdrive, urgentOrb = null) {
-    const t = this.#turretPos();
-    const count = this.#stats.bladeCount + (overdrive ? 1 : 0);
-    const speed = this.#stats.projSpeed * (overdrive ? 1.15 : 1);
-
-    for (let i = 0; i < count; i += 1) {
-      const aimOrb = i === 0 && urgentOrb;
-      const assigned = aimOrb ? null : targets.length ? targets[i % targets.length] : null;
-      const aimX = aimOrb ? urgentOrb.x : assigned ? assigned.x : t.x + Math.cos(fallbackAngle) * 280;
-      const aimY = aimOrb ? urgentOrb.y : assigned ? assigned.y : t.y + Math.sin(fallbackAngle) * 280;
-
-      this.#blades.push({
-        x: t.x,
-        y: t.y - 12,
-        speed,
-        targetId: assigned?.id || null,
-        apexX: aimX,
-        apexY: aimY,
-        returnTargetId: null,
-        stage: 'out',
-        hoverLeft: this.#stats.dwellTime,
-        idleHoverTime: 0,
-        radius: this.#stats.bladeRadius * (overdrive ? 1.24 : 1),
-        damage: this.#stats.damage,
-        rot: 0,
-        isPhantom: false,
-        trail: [],
-        hitCds: new Map(),
-      });
-    }
-  }
-
-  /* ==================== 跨流派遗物（统一消费归一化 relicPowerBase） ==================== */
-  #syncPatrolBladeCount() {
-    const targetCount = this.#stats?.orbitBladeCount || 0;
-    const { left, right } = this.#laneBounds();
-    while (this.#patrolBlades.length < targetCount) {
-      const idx = this.#patrolBlades.length;
-      const frac = targetCount > 1 ? idx / Math.max(1, targetCount - 1) : 0.5;
-      const x = left + (right - left) * frac;
-      this.#patrolBlades.push({
-        x,
-        y: this.#shieldYAt(x) - 10,
-        dir: idx % 2 === 0 ? 1 : -1,
-        rot: idx * 1.2,
-        hitCds: new Map(),
-      });
-    }
-    if (this.#patrolBlades.length > targetCount) {
-      this.#patrolBlades.length = targetCount;
-    }
-  }
-
-  #updatePatrolBlades(dt) {
-    if (!this.#patrolBlades.length) return;
-    const { left, right } = this.#laneBounds();
-    const dangerTopY = this.#shieldLineY() - Math.min(210, this.#h * 0.35);
-    const visible = this.#targetableEnemies();
-    const threats = visible.filter((e) => e.y >= dangerTopY).sort((a, b) => b.y - a.y);
-
-    for (let i = 0; i < this.#patrolBlades.length; i += 1) {
-      const pb = this.#patrolBlades[i];
-      pb.rot -= dt * 16;
-      for (const [eid, cd] of pb.hitCds.entries()) {
-        if (cd - dt <= 0) pb.hitCds.delete(eid);
-        else pb.hitCds.set(eid, cd - dt);
-      }
-
-      const assignedThreat = threats.length > 0 ? threats[i % threats.length] : null;
-      if (assignedThreat) {
-        const dx = assignedThreat.x - pb.x;
-        const dy = assignedThreat.y - pb.y;
-        const d = Math.hypot(dx, dy);
-        if (d > 2) {
-          const step = Math.min(d, 480 * dt);
-          pb.x += (dx / d) * step;
-          pb.y += (dy / d) * step;
-        }
-      } else {
-        pb.x += pb.dir * 350 * dt;
-        if (pb.x <= left - 18) {
-          pb.x = left - 18;
-          pb.dir = 1;
-        } else if (pb.x >= right + 18) {
-          pb.x = right + 18;
-          pb.dir = -1;
-        }
-        const targetY = this.#shieldYAt(pb.x) - 10;
-        pb.y += (targetY - pb.y) * (1 - Math.exp(-10 * dt));
-      }
-
-      const hitR = this.#stats.patrolBladeRadius + 2;
-      for (let oi = this.#bossOrbs.length - 1; oi >= 0; oi -= 1) {
-        const orb = this.#bossOrbs[oi];
-        if (distSq(pb.x, pb.y, orb.x, orb.y) <= (orb.r + hitR + 3) ** 2) {
-          this.#bossOrbs.splice(oi, 1);
-          this.#score += orb.kind === 'sniper_bolt' ? 35 : 60;
-          this.#spawnBurst(orb.x, orb.y, this.#palette.secondary, 8, 125);
-        }
-      }
-      for (const enemy of visible) {
-        if (pb.hitCds.has(enemy.id)) continue;
-        if (distSq(pb.x, pb.y, enemy.x, enemy.y) <= (enemy.radius + hitR) ** 2) {
-          pb.hitCds.set(enemy.id, 0.28);
-          this.#damageEnemy(enemy, this.#stats.patrolBladeDmg, {
-            source: 'patrol',
-            cat: 'patrol',
-            chargeGain: 0.4,
-          });
-          this.#applyKnockback(enemy, 0, -32, { countStack: false });
-        }
-      }
-    }
-  }
-
+  /* ==================== 跨流派 Boss 副武装（统一消费归一化 relicPowerBase） ==================== */
   #updateRelicModules(dt) {
     const t = this.#turretPos();
     const visible = this.#targetableEnemies();
     const base = this.#stats.relicPowerBase;
 
     if (this.#stats.subLaserLv > 0) {
-      const sx = t.x - 58;
+      const sx = t.x - 62;
       const sy = t.y + 4;
       const strongest = [...visible].sort((a, b) => b.hp - a.hp)[0] || null;
       if (strongest) {
@@ -2381,9 +2694,9 @@ export class Sakura2099Engine {
         this.#subLaserBeam.tickCd -= dt;
         if (this.#subLaserBeam.tickCd <= 0) {
           this.#subLaserBeam.tickCd = 0.16;
-          const dmg = base * (0.36 + (this.#stats.subLaserLv - 1) * 0.16);
-          strongest.burnTimer = Math.max(strongest.burnTimer, 1.5);
-          strongest.burnDps = Math.max(strongest.burnDps, Math.round(base * 0.35));
+          const dmg = base * (0.38 + (this.#stats.subLaserLv - 1) * 0.18);
+          strongest.burnTimer = Math.max(strongest.burnTimer, 1.8);
+          strongest.burnDps = Math.max(strongest.burnDps, Math.round(base * 0.38));
           this.#damageEnemy(strongest, dmg, { source: 'laser', cat: 'relic', chargeGain: 0.16 });
         }
       } else {
@@ -2402,14 +2715,16 @@ export class Sakura2099Engine {
           y: t.y,
           angle: -Math.PI / 2,
           halfArc: Math.PI * 0.65,
-          radius: 26,
-          maxRadius: Math.max(300, this.#h * 0.45),
-          speed: 460,
-          damage: Math.round(base * (1.18 + (this.#stats.subWaveLv - 1) * 0.38)),
-          knockback: 48,
+          radius: 28,
+          maxRadius: Math.max(380, this.#h * 0.5),
+          speed: 520,
+          damage: Math.round(base * (1.2 + (this.#stats.subWaveLv - 1) * 0.4)),
+          knockback: 46,
           isSakura: true,
+          isQuake: false,
           sourceCat: 'relic',
           hitIds: new Set(),
+          hitCount: 0,
           spawnedVortex: true,
         });
       }
@@ -2421,9 +2736,51 @@ export class Sakura2099Engine {
         this.#subArcCooldown = Math.max(1.0, 1.6 - (this.#stats.subArcLv - 1) * 0.2);
         const target = this.#pickTargets(1)[0];
         if (target) {
-          const dmg = Math.round(base * (0.78 + (this.#stats.subArcLv - 1) * 0.28));
-          this.#castChainLightning(t.x + 58, t.y + 4, target, 4 + this.#stats.subArcLv - 1, dmg, false, 'relic');
+          const dmg = Math.round(base * (0.82 + (this.#stats.subArcLv - 1) * 0.3));
+          this.#castChainLightning(t.x + 62, t.y + 4, target, 4 + this.#stats.subArcLv - 1, dmg, false, 'relic');
         }
+      }
+    }
+
+    // 绯炎迫击炮：寻找场上敌人最密集坐标轰落高爆燃烧迫击炮弹
+    if (this.#stats.subMortarLv > 0 && visible.length > 0) {
+      this.#subMortarCooldown -= dt;
+      if (this.#subMortarCooldown <= 0) {
+        this.#subMortarCooldown = Math.max(1.3, 2.5 - (this.#stats.subMortarLv - 1) * 0.25);
+        let best = visible[0];
+        let bestScore = -1;
+        for (const e of visible) {
+          let near = 0;
+          for (const other of visible) {
+            if (distSq(e.x, e.y, other.x, other.y) <= 130 * 130) near += 1;
+          }
+          if (near > bestScore) {
+            bestScore = near;
+            best = e;
+          }
+        }
+        const ang = computeLeadAngle(t.x, t.y - 14, best, 520);
+        this.#projectiles.push({
+          kind: 'fireball',
+          x: t.x,
+          y: t.y - 16,
+          vx: Math.cos(ang) * 520,
+          vy: Math.sin(ang) * 520,
+          speed: 520,
+          targetId: best.id,
+          radius: 10.5,
+          maxRadius: 12,
+          damage: Math.round(base * (1.35 + (this.#stats.subMortarLv - 1) * 0.45)),
+          blastRadius: 96 + (this.#stats.subMortarLv - 1) * 14,
+          clusterCount: 0,
+          isSub: false,
+          isRelicMortar: true,
+          subDepth: 0,
+          homing: true,
+          isInferno: false,
+          trail: [],
+          life: 2.6,
+        });
       }
     }
 
@@ -2435,25 +2792,26 @@ export class Sakura2099Engine {
         if (picks.length) {
           [-1, 1].forEach((side, idx) => {
             const target = picks[idx % picks.length];
-            const dx = t.x + side * 42;
+            const dx = t.x + side * 46;
             const dy = t.y - 12;
-            const ang = computeLeadAngle(dx, dy, target, 760);
+            const ang = computeLeadAngle(dx, dy, target, 840);
             this.#projectiles.push({
               kind: 'drone_bolt',
               x: dx,
               y: dy,
-              vx: Math.cos(ang) * 760,
-              vy: Math.sin(ang) * 760,
-              speed: 760,
+              vx: Math.cos(ang) * 840,
+              vy: Math.sin(ang) * 840,
+              speed: 840,
               targetId: target.id,
               radius: 5.5,
-              damage: Math.round(base * (0.48 + (this.#stats.twinDronesLv - 1) * 0.2)),
+              damage: Math.round(base * (0.5 + (this.#stats.twinDronesLv - 1) * 0.22)),
               pierceLeft: 0,
               pierceCount: 0,
               bouncesLeft: 0,
+              bounceCount: 0,
               hitIds: new Set(),
               trail: [],
-              life: 1.8,
+              life: 2.2,
             });
           });
         }
@@ -2478,15 +2836,25 @@ export class Sakura2099Engine {
         if (p.trail.length > (p.kind === 'fireball' ? 8 : 6)) p.trail.shift();
       }
 
-      if (p.targetId && (p.kind === 'arrow' || p.kind === 'fireball' || p.kind === 'drone_bolt')) {
-        const tgt = visible.find((e) => e.id === p.targetId && !p.hitIds?.has(e.id));
+      if (p.kind === 'fireball' && p.isInferno && p.maxRadius && p.radius < p.maxRadius) {
+        p.radius = Math.min(p.maxRadius, p.radius + dt * 16);
+      }
+
+      if (p.kind === 'arrow' || p.kind === 'fireball' || p.kind === 'drone_bolt') {
+        let tgt = p.targetId ? visible.find((e) => e.id === p.targetId && !p.hitIds?.has(e.id)) : null;
+        if (!tgt && p.homing && visible.length > 0) {
+          tgt = visible
+            .filter((e) => !p.hitIds?.has(e.id))
+            .sort((a, b) => distSq(a.x, a.y, p.x, p.y) - distSq(b.x, b.y, p.x, p.y))[0] || null;
+          if (tgt) p.targetId = tgt.id;
+        }
         if (tgt) {
           const desired = Math.atan2(tgt.y - p.y, tgt.x - p.x);
           const cur = Math.atan2(p.vy, p.vx);
           let diff = desired - cur;
           while (diff > Math.PI) diff -= TAU;
           while (diff < -Math.PI) diff += TAU;
-          const turnRate = p.kind === 'fireball' ? 3.8 : 2.6;
+          const turnRate = p.homing ? 7.2 : p.kind === 'fireball' ? 3.8 : this.#stats.evoMultiHoming ? 4.4 : 2.6;
           const nextAng = cur + clamp(diff, -turnRate * dt, turnRate * dt);
           const spd = p.speed || Math.hypot(p.vx, p.vy);
           p.vx = Math.cos(nextAng) * spd;
@@ -2498,7 +2866,7 @@ export class Sakura2099Engine {
       p.y += p.vy * dt;
       p.life -= dt;
 
-      // 三面星壁（左 / 右 / 顶）智能反弹折锁活敌，彻底激活弹壁星箭与共鸣！
+      // 三面星壁（左 / 右 / 顶）智能反弹折锁活敌（弹壁穿云终极形态「万箭星牢」弹壁分裂追踪幻影箭！）
       if (p.kind === 'arrow' && p.bouncesLeft > 0) {
         let bounced = false;
         if (p.x < wallLeft && p.vx < 0) {
@@ -2516,12 +2884,14 @@ export class Sakura2099Engine {
         }
         if (bounced) {
           p.bouncesLeft -= 1;
+          p.bounceCount = (p.bounceCount || 0) + 1;
           p.hitIds.clear();
-          if (this.#stats.hasRicochetMaster) {
-            p.pierceLeft += 1;
+          const isRicochetUlt = this.#branchId === 'bow_ricochet' && this.#stats.branchUltimate;
+          if (this.#branchId === 'bow_ricochet') {
+            p.pierceLeft += isRicochetUlt ? 2 : 1;
           }
-          const nearest = visible
-            .sort((a, b) => distSq(a.x, a.y, p.x, p.y) - distSq(b.x, b.y, p.x, p.y))[0];
+          const sorted = [...visible].sort((a, b) => distSq(a.x, a.y, p.x, p.y) - distSq(b.x, b.y, p.x, p.y));
+          const nearest = sorted[0];
           if (nearest) {
             const spd = p.speed || Math.hypot(p.vx, p.vy);
             const ang = computeLeadAngle(p.x, p.y, nearest, spd);
@@ -2529,8 +2899,42 @@ export class Sakura2099Engine {
             p.vy = Math.sin(ang) * spd;
             p.targetId = nearest.id;
           }
-          this.#spawnBurst(p.x, p.y, this.#palette.primary, 6, 120);
-          this.#spawnRing(p.x, p.y, 24, this.#palette.primary);
+
+          // 星网折影 / 万箭星牢：弹壁分裂额外追踪星箭！
+          if (!p.isPhantom && (isRicochetUlt || this.#stats.bowWallPrismLv > 0) && this.#projectiles.length < 75) {
+            const extraCount = (isRicochetUlt ? 1 : 0) + Math.min(2, this.#stats.bowWallPrismLv);
+            for (let k = 0; k < extraCount; k += 1) {
+              const altTarget = sorted[(k + 1) % Math.max(1, sorted.length)] || nearest;
+              const spd = (p.speed || 980) * 0.96;
+              const ang = altTarget
+                ? computeLeadAngle(p.x, p.y, altTarget, spd)
+                : Math.atan2(p.vy, p.vx) + (k % 2 === 0 ? 0.35 : -0.35);
+              this.#projectiles.push({
+                kind: 'arrow',
+                x: p.x,
+                y: p.y,
+                vx: Math.cos(ang) * spd,
+                vy: Math.sin(ang) * spd,
+                speed: spd,
+                targetId: altTarget?.id || null,
+                radius: 6,
+                damage: Math.round(p.damage * (isRicochetUlt ? 0.72 : 0.48 + this.#stats.bowWallPrismLv * 0.1)),
+                pierceLeft: isRicochetUlt ? 2 : 1,
+                pierceCount: 0,
+                bouncesLeft: 0,
+                bounceCount: 0,
+                isPhantom: true,
+                homing: true,
+                hitIds: new Set(),
+                trail: [],
+                overdrive: p.overdrive,
+                life: 1.8,
+              });
+            }
+          }
+
+          this.#spawnBurst(p.x, p.y, this.#palette.primary, 6, 125);
+          this.#spawnRing(p.x, p.y, 26, this.#palette.primary);
         }
       }
 
@@ -2581,16 +2985,29 @@ export class Sakura2099Engine {
         }
 
         p.hitIds.add(enemy.id);
-        const rampMult = p.kind === 'arrow' ? 1 + p.pierceCount * this.#stats.pierceRamp : 1;
+        const bounceBoost = p.kind === 'arrow' ? 1 + (p.bounceCount || 0) * (this.#stats.bounceDmgRamp || 0) : 1;
+        const rampMult = p.kind === 'arrow' ? (1 + p.pierceCount * this.#stats.pierceRamp) * bounceBoost : 1;
+        const extraCritMult = p.kind === 'arrow' && enemy.markStacks > 0 ? this.#stats.bowMarkCritBonus : 0;
         const wasCrit = this.#damageEnemy(enemy, p.damage * rampMult, {
           source: p.kind,
-          cat: p.kind === 'drone_bolt' ? 'relic' : 'main',
+          cat: p.kind === 'drone_bolt' ? 'relic' : p.isPhantom ? 'dot' : 'main',
           chargeGain: p.kind === 'drone_bolt' ? 0.25 : 1.0,
+          extraCritMult,
         });
         this.#spawnBurst(enemy.x, enemy.y, this.#palette.primary, 4, 95);
 
+        // 弓箭派生 B · 狩猎印记：命中叠加星狩印记，叠满立即触发星爆并向四周传染！
+        if (p.kind === 'arrow' && this.#stats.bowMarkActive && enemy.hp > 0) {
+          const add = Math.random() < this.#stats.bowMarkDoubleChance ? 2 : 1;
+          enemy.markStacks += add;
+          enemy.markTimer = 6.5;
+          if (enemy.markStacks >= this.#stats.bowMarkThreshold) {
+            this.#detonateBowMark(enemy, 0);
+          }
+        }
+
         if (p.kind === 'arrow' && wasCrit && this.#stats.bowBurstLv > 0) {
-          const r = 64 + this.#stats.bowBurstLv * 14;
+          const r = 68 + this.#stats.bowBurstLv * 14;
           this.#spawnBurst(enemy.x, enemy.y, this.#palette.primary, 12, 155);
           this.#spawnRing(enemy.x, enemy.y, r, this.#palette.primary);
           for (const nb of visible) {
@@ -2618,17 +3035,114 @@ export class Sakura2099Engine {
     }
   }
 
+  #detonateBowMark(enemy, chainDepth = 0) {
+    if (!enemy || chainDepth > 3) return;
+    enemy.markStacks = 0;
+    enemy.markTimer = 0;
+    const r = this.#stats.bowMarkRadius;
+    const dmg = Math.round(this.#stats.damage * this.#stats.bowMarkDmgMult);
+    this.#audio?.playExplosion?.();
+    this.#spawnRing(enemy.x, enemy.y, r, this.#palette.secondaryStrong);
+    this.#spawnBurst(enemy.x, enemy.y, this.#palette.highlight, 16, 185);
+    this.#spawnFloater(enemy.x, enemy.y - enemy.radius - 10, ARCADE_2099_COPY.floaterMarkBoom, this.#palette.secondaryStrong, true);
+
+    const visible = this.#targetableEnemies();
+    const spreadTargets = [];
+    for (const nb of visible) {
+      if (nb.hp <= 0) continue;
+      if (distSq(nb.x, nb.y, enemy.x, enemy.y) <= (r + nb.radius) ** 2) {
+        if (nb.id !== enemy.id) spreadTargets.push(nb);
+        this.#damageEnemy(nb, dmg, {
+          source: 'bow_mark',
+          cat: 'dot',
+          chargeGain: 0.35,
+          chainDepth: chainDepth + 1,
+        });
+      }
+    }
+
+    // 传染印记给附近存活敌人
+    const spreadMax = this.#stats.bowMarkSpread;
+    spreadTargets
+      .filter((nb) => nb.hp > 0)
+      .sort((a, b) => distSq(a.x, a.y, enemy.x, enemy.y) - distSq(b.x, b.y, enemy.x, enemy.y))
+      .slice(0, spreadMax)
+      .forEach((nb) => {
+        nb.markStacks += 1;
+        nb.markTimer = 6.5;
+        nb.shatterVuln = Math.max(nb.shatterVuln, 0.16);
+        nb.shatterTimer = Math.max(nb.shatterTimer, 4.0);
+        if (nb.markStacks >= this.#stats.bowMarkThreshold && chainDepth < 2) {
+          this.#detonateBowMark(nb, chainDepth + 1);
+        }
+      });
+
+    // 终极形态「星陨猎杀」：每次引爆召唤天降星矢补刀！
+    if (this.#stats.branchUltimate && chainDepth === 0) {
+      this.#spawnSkyPillar(enemy.x, enemy.y, {
+        radius: Math.round(r * 0.9),
+        damage: Math.round(dmg * 0.72),
+        tone: 'star',
+      });
+    }
+  }
+
+  #detonateLaserBomb(enemy, chainDepth = 0) {
+    if (!enemy || chainDepth > 3) return;
+    const baseDmg = Math.max(enemy.bombDmg || 0, Math.round(this.#stats.damage * this.#stats.laserBombDmgMult));
+    enemy.bombActive = false;
+    enemy.bombTimer = 0;
+    const r = this.#stats.laserBombRadius;
+    this.#audio?.playExplosion?.();
+    this.#spawnRing(enemy.x, enemy.y, r, this.#palette.warn);
+    this.#spawnBurst(enemy.x, enemy.y, this.#palette.highlight, 20, 210);
+    this.#spawnFloater(enemy.x, enemy.y - enemy.radius - 10, ARCADE_2099_COPY.floaterCoreBoom, this.#palette.warn, true);
+    this.#shake = Math.max(this.#shake, 4.5);
+
+    const visible = this.#targetableEnemies();
+    const isUlt = Boolean(this.#branchId === 'laser_bomb' && this.#stats.branchUltimate);
+    for (const nb of visible) {
+      if (nb.hp <= 0) continue;
+      if (distSq(nb.x, nb.y, enemy.x, enemy.y) <= (r + nb.radius) ** 2) {
+        // 终极形态「超新星裂变」：爆发瞬间引力坍缩拉扯敌群向爆心聚拢！
+        if (isUlt && nb.id !== enemy.id && !nb.isBoss) {
+          const dx = enemy.x - nb.x;
+          const dy = enemy.y - nb.y;
+          const d = Math.hypot(dx, dy);
+          if (d > 8) {
+            nb.x += (dx / d) * Math.min(34, d * 0.45);
+            nb.y += (dy / d) * Math.min(34, d * 0.45);
+          }
+        }
+        this.#damageEnemy(nb, baseDmg * (isUlt ? 1.25 : 1), {
+          source: 'laser_boom',
+          cat: 'dot',
+          chargeGain: 0.35,
+          chainDepth: chainDepth + 1,
+        });
+        if (nb.id !== enemy.id && nb.hp > 0 && (this.#stats.laserBombChainLv > 0 || isUlt) && !nb.bombActive) {
+          nb.bombActive = true;
+          nb.bombMax = this.#stats.laserBombFuse;
+          nb.bombTimer = this.#stats.laserBombFuse * 0.5;
+          nb.bombDmg = Math.round(baseDmg * 0.78);
+        }
+      }
+    }
+    if (isUlt && chainDepth === 0) {
+      this.#spawnRing(enemy.x, enemy.y, Math.round(r * 1.25), this.#palette.secondaryStrong);
+    }
+  }
+
   #detonateFireball(p) {
     this.#audio?.playExplosion?.();
-    this.#spawnBurst(p.x, p.y, this.#palette.warn, p.isSub ? 9 : 16, p.isSub ? 125 : 195);
-    this.#spawnBurst(p.x, p.y, this.#palette.secondaryStrong, p.isSub ? 5 : 10, 145);
+    this.#spawnBurst(p.x, p.y, this.#palette.warn, p.isSub ? 9 : 18, p.isSub ? 130 : 210);
+    this.#spawnBurst(p.x, p.y, this.#palette.secondaryStrong, p.isSub ? 5 : 11, 155);
     this.#spawnRing(p.x, p.y, p.blastRadius, this.#palette.warn);
-    if (!p.isSub && this.#stats.blastRadius >= 85) {
-      this.#shake = Math.max(this.#shake, 3.0);
+    if (!p.isSub && p.blastRadius >= 95) {
+      this.#shake = Math.max(this.#shake, 3.6);
     }
 
     const rSq = p.blastRadius * p.blastRadius;
-    // 火球爆破冲击波同步清理半径内的狙击弹与 Boss 能量球
     for (let oi = this.#bossOrbs.length - 1; oi >= 0; oi -= 1) {
       const orb = this.#bossOrbs[oi];
       if (distSq(p.x, p.y, orb.x, orb.y) <= (p.blastRadius + orb.r + 6) ** 2) {
@@ -2637,36 +3151,47 @@ export class Sakura2099Engine {
     }
     for (const enemy of this.#targetableEnemies()) {
       if (distSq(p.x, p.y, enemy.x, enemy.y) <= (p.blastRadius + enemy.radius) ** 2) {
-        const distFactor = distSq(p.x, p.y, enemy.x, enemy.y) <= rSq * 0.38 ? 1.0 : 0.82;
-        enemy.burnTimer = Math.max(enemy.burnTimer, 3.4);
+        const distFactor = distSq(p.x, p.y, enemy.x, enemy.y) <= rSq * 0.38 ? 1.0 : 0.84;
+        enemy.burnTimer = Math.max(enemy.burnTimer, 3.8);
         enemy.burnDps = Math.max(enemy.burnDps, this.#stats.burnDps);
         this.#damageEnemy(enemy, p.damage * distFactor, {
           source: 'fireball',
-          cat: p.isSub ? 'dot' : 'main',
-          chargeGain: p.isSub ? 0.22 : 1.0,
+          cat: p.isRelicMortar ? 'relic' : p.isSub ? 'dot' : 'main',
+          chargeGain: p.isSub ? 0.2 : 1.0,
         });
       }
     }
 
-    // 焦土独立队列，满 12 块淘汰最旧，绝不被涡旋挤占！
     if (!p.isSub) {
-      if (this.#scorchZones.length >= 12) this.#scorchZones.shift();
+      if (this.#scorchZones.length >= 14) this.#scorchZones.shift();
       this.#scorchZones.push({
         kind: 'scorch',
         x: p.x,
         y: p.y,
-        radius: this.#stats.scorchRadius,
-        life: this.#stats.scorchDuration,
-        maxLife: this.#stats.scorchDuration,
+        radius: p.isRelicMortar ? Math.round(p.blastRadius * 0.85) : this.#stats.scorchRadius,
+        life: p.isRelicMortar ? 3.5 : this.#stats.scorchDuration,
+        maxLife: p.isRelicMortar ? 3.5 : this.#stats.scorchDuration,
         tickCd: 0.25,
-        dps: this.#stats.burnDps,
+        dps: p.isRelicMortar ? Math.round(this.#stats.relicPowerBase * 0.65) : this.#stats.burnDps,
+        slow: p.isRelicMortar ? 0 : this.#stats.scorchSlow,
       });
     }
 
-    if (!p.isSub && p.clusterCount > 0) {
-      for (let k = 0; k < p.clusterCount; k += 1) {
-        const ang = (TAU * k) / p.clusterCount + randRange(-0.22, 0.22);
-        const speed = randRange(190, 250);
+    // 凤仙花雨分裂追踪小火球（终极形态「百鸟凤仙暴」允许子火球命中后再二次分裂火星！）
+    const canSecondarySplit =
+      p.isSub && p.subDepth === 1 && this.#stats.firePhoenixActive && this.#stats.branchUltimate && this.#projectiles.length < 75;
+    const splitCount = !p.isSub ? p.clusterCount : canSecondarySplit ? 2 : 0;
+    if (splitCount > 0 && this.#projectiles.length < 80) {
+      const visible = this.#targetableEnemies();
+      const nearestList = visible
+        .filter((e) => distSq(e.x, e.y, p.x, p.y) > 100)
+        .sort((a, b) => distSq(a.x, a.y, p.x, p.y) - distSq(b.x, b.y, p.x, p.y));
+      for (let k = 0; k < splitCount; k += 1) {
+        const tgt = this.#stats.firePhoenixActive ? nearestList[k % Math.max(1, nearestList.length)] : null;
+        const speed = this.#stats.firePhoenixActive ? randRange(300, 380) : randRange(210, 270);
+        const ang = tgt
+          ? Math.atan2(tgt.y - p.y, tgt.x - p.x) + randRange(-0.28, 0.28)
+          : (TAU * k) / splitCount + randRange(-0.22, 0.22);
         this.#projectiles.push({
           kind: 'fireball',
           x: p.x,
@@ -2674,14 +3199,18 @@ export class Sakura2099Engine {
           vx: Math.cos(ang) * speed,
           vy: Math.sin(ang) * speed,
           speed,
-          targetId: null,
-          radius: 7,
-          damage: Math.round(p.damage * 0.58),
-          blastRadius: Math.round(p.blastRadius * 0.68),
+          targetId: tgt?.id || null,
+          radius: canSecondarySplit ? 5.5 : 7,
+          maxRadius: 7,
+          damage: Math.round(p.damage * (canSecondarySplit ? 0.55 : this.#stats.fireSubDmgMult)),
+          blastRadius: Math.round(p.blastRadius * (canSecondarySplit ? 0.55 : 0.68)),
           clusterCount: 0,
           isSub: true,
+          subDepth: (p.subDepth || 0) + 1,
+          homing: Boolean(this.#stats.firePhoenixActive),
+          isInferno: false,
           trail: [],
-          life: 0.36,
+          life: this.#stats.firePhoenixActive ? 1.1 : 0.42,
         });
       }
     }
@@ -2744,14 +3273,25 @@ export class Sakura2099Engine {
         if (Math.abs(diff) > wv.halfArc) continue;
 
         wv.hitIds.add(enemy.id);
-        this.#damageEnemy(enemy, wv.damage, {
+        wv.hitCount = (wv.hitCount || 0) + 1;
+
+        // 全场星震：命中附加碎甲易伤 + 强减速 + 密集地壳震爆
+        if (wv.isQuake && this.#stats.waveQuakeVuln > 0) {
+          enemy.shatterVuln = Math.max(enemy.shatterVuln, this.#stats.waveQuakeVuln);
+          enemy.shatterTimer = Math.max(enemy.shatterTimer, 4.5);
+          enemy.slowTimer = Math.max(enemy.slowTimer, 1.8);
+          enemy.slowRatio = Math.max(enemy.slowRatio, 0.26);
+        }
+
+        const stormQuakeBoost = this.#stats.hasStormTide && enemy.shockTimer > 0 ? 1.25 : 1.0;
+        this.#damageEnemy(enemy, wv.damage * stormQuakeBoost, {
           source: 'wave',
           cat: wv.sourceCat || 'main',
-          chargeGain: 1.0,
+          chargeGain: 0.9,
         });
 
         const stormBoost = this.#stats.hasStormTide && enemy.shockTimer > 0 ? 1.3 : 1.0;
-        const push = wv.knockback * stormBoost * 2.0;
+        const push = wv.knockback * stormBoost * 1.85;
         const nx = dist > 1 ? dx / dist : 0;
         const ny = dist > 1 ? dy / dist : -1;
         const pushed = this.#applyKnockback(enemy, nx * push, ny * push, { countStack: true });
@@ -2760,7 +3300,21 @@ export class Sakura2099Engine {
           enemy.slowRatio = Math.max(enemy.slowRatio, 0.18);
         }
 
-        // 对 Boss 附带多米诺钝击震伤（解决冲击波打 Boss 无碰撞触发的短板）
+        // 地壳共鸣 / 终极震荡裂隙
+        if (wv.isQuake && (this.#stats.waveEpicenterLv > 0 || this.#stats.branchUltimate) && wv.hitCount % 3 === 0) {
+          const er = 86 + this.#stats.waveEpicenterLv * 14;
+          this.#spawnRing(enemy.x, enemy.y, er, this.#palette.primary);
+          for (const nb of visible) {
+            if (nb.hp > 0 && distSq(nb.x, nb.y, enemy.x, enemy.y) <= er * er) {
+              this.#damageEnemy(nb, Math.round(wv.damage * (0.45 + this.#stats.waveEpicenterLv * 0.2)), {
+                source: 'domino',
+                cat: 'dot',
+                chargeGain: 0.15,
+              });
+            }
+          }
+        }
+
         if (enemy.isBoss && this.#stats.dominoMult > 1) {
           this.#damageEnemy(enemy, Math.round(this.#stats.damage * 0.35 * (this.#stats.dominoMult - 1)), {
             source: 'domino',
@@ -2790,6 +3344,10 @@ export class Sakura2099Engine {
           if (distSq(z.x, z.y, enemy.x, enemy.y) <= (z.radius + enemy.radius) ** 2) {
             enemy.burnTimer = Math.max(enemy.burnTimer, 2.2);
             enemy.burnDps = Math.max(enemy.burnDps, z.dps);
+            if (z.slow > 0) {
+              enemy.slowTimer = Math.max(enemy.slowTimer, 0.9);
+              enemy.slowRatio = Math.max(enemy.slowRatio, z.slow);
+            }
             this.#damageEnemy(enemy, z.dps * 0.35, { source: 'scorch', cat: 'dot', chargeGain: 0.1 });
           }
         }
@@ -2841,140 +3399,26 @@ export class Sakura2099Engine {
       }
       cl.tickCd -= dt;
       if (cl.tickCd <= 0) {
-        cl.tickCd = 0.42;
+        cl.tickCd = this.#stats.arcStormActive && this.#stats.branchUltimate ? 0.3 : 0.42;
         const targets = visible
           .filter((e) => e.hp > 0 && distSq(cl.x, cl.y, e.x, e.y) <= (cl.radius + e.radius) ** 2)
-          .slice(0, 2);
+          .slice(0, this.#stats.arcStormActive ? 3 : 2);
         for (const e of targets) {
-          e.shockTimer = Math.max(e.shockTimer, 3.0);
+          e.shockTimer = Math.max(e.shockTimer, 3.5);
+          if (this.#stats.arcPillarLv > 0) {
+            e.slowTimer = Math.max(e.slowTimer, 0.75);
+            e.slowRatio = Math.max(e.slowRatio, 0.24);
+          }
           this.#damageEnemy(e, cl.boltDmg, { source: 'arc_cloud', cat: 'dot', chargeGain: 0.22 });
           this.#arcEffects.push({
             points: [{ x: cl.x, y: cl.y }, { x: e.x, y: e.y }],
-            life: 0.14,
-            maxLife: 0.14,
+            life: 0.15,
+            maxLife: 0.15,
             color: this.#palette.primary,
-            width: 1.8,
+            width: 2.0,
           });
         }
       }
-    }
-  }
-
-  #updateBlades(dt) {
-    const t = this.#turretPos();
-    const visible = this.#targetableEnemies();
-
-    for (let i = this.#blades.length - 1; i >= 0; i -= 1) {
-      const b = this.#blades[i];
-      b.rot += dt * (b.stage === 'hover' ? 28 : 18);
-      b.trail.push({ x: b.x, y: b.y });
-      if (b.trail.length > 6) b.trail.shift();
-
-      for (const [eid, cd] of b.hitCds.entries()) {
-        if (cd - dt <= 0) b.hitCds.delete(eid);
-        else b.hitCds.set(eid, cd - dt);
-      }
-
-      if (b.stage === 'out') {
-        const tgt = visible.find((e) => e.id === b.targetId) || null;
-        if (tgt) {
-          b.apexX = tgt.x;
-          b.apexY = tgt.y;
-        }
-        const dx = b.apexX - b.x;
-        const dy = b.apexY - b.y;
-        const d = Math.hypot(dx, dy);
-        const step = Math.min(d, b.speed * dt);
-        if (d <= step + 8) {
-          b.x = b.apexX;
-          b.y = b.apexY;
-          b.stage = 'hover';
-        } else {
-          b.x += (dx / d) * step;
-          b.y += (dy / d) * step;
-        }
-      } else if (b.stage === 'hover') {
-        const nearby = visible
-          .filter((e) => distSq(e.x, e.y, b.x, b.y) <= 95 * 95)
-          .sort((a, b2) => distSq(a.x, a.y, b.x, b.y) - distSq(b2.x, b2.y, b.x, b.y))[0];
-        if (nearby) {
-          b.idleHoverTime = 0;
-          b.x += (nearby.x - b.x) * (1 - Math.exp(-8 * dt));
-          b.y += (nearby.y - b.y) * (1 - Math.exp(-8 * dt));
-        } else {
-          // 周围无敌时 0.16s 自动提前返航，不再傻停半空空转！
-          b.idleHoverTime += dt;
-        }
-        b.hoverLeft -= dt;
-        if (b.hoverLeft <= 0 || b.idleHoverTime >= 0.16) {
-          b.stage = 'return';
-          const detour = visible
-            .filter((e) => e.id !== b.targetId && e.y > b.y - 20)
-            .sort((a, b2) => distSq(a.x, a.y, b.x, b.y) - distSq(b2.x, b2.y, b.x, b.y))[0];
-          b.returnTargetId = detour?.id || null;
-          this.#maybeSplitBlade(b);
-        }
-      } else {
-        const detour = b.returnTargetId ? visible.find((e) => e.id === b.returnTargetId) : null;
-        const destX = detour ? detour.x : t.x;
-        const destY = detour ? detour.y : t.y - 12;
-        const dx = destX - b.x;
-        const dy = destY - b.y;
-        const d = Math.hypot(dx, dy);
-        const step = Math.min(d, 680 * dt);
-        if (detour && d <= step + 10) {
-          b.returnTargetId = null;
-        } else if (!detour && d <= step + 12) {
-          this.#blades.splice(i, 1);
-          continue;
-        }
-        if (d > 1) {
-          b.x += (dx / d) * step;
-          b.y += (dy / d) * step;
-        }
-      }
-
-      for (let oi = this.#bossOrbs.length - 1; oi >= 0; oi -= 1) {
-        const orb = this.#bossOrbs[oi];
-        if (distSq(b.x, b.y, orb.x, orb.y) <= (b.radius + orb.r + 3) ** 2) {
-          this.#bossOrbs.splice(oi, 1);
-          this.#score += orb.kind === 'sniper_bolt' ? 35 : 60;
-          this.#spawnBurst(orb.x, orb.y, this.#palette.secondaryStrong, 7, 120);
-        }
-      }
-      for (const enemy of visible) {
-        if (enemy.hp <= 0 || b.hitCds.has(enemy.id)) continue;
-        if (distSq(b.x, b.y, enemy.x, enemy.y) <= (b.radius + enemy.radius) ** 2) {
-          b.hitCds.set(enemy.id, b.stage === 'hover' ? 0.2 : 0.26);
-          const forceCrit = b.stage === 'return' && this.#stats.bladeGiantLv > 0;
-          const phantomMult = b.isPhantom ? 0.65 + Math.min(3, this.#stats.bladeSplitLv) * 0.08 : 1;
-          this.#damageEnemy(enemy, b.damage * phantomMult, {
-            source: 'blade',
-            cat: 'main',
-            chargeGain: 0.55,
-            forceCrit,
-          });
-          this.#spawnBurst(enemy.x, enemy.y, this.#palette.secondaryStrong, 4, 100);
-        }
-      }
-    }
-  }
-
-  #maybeSplitBlade(blade) {
-    if (blade.isPhantom || this.#stats.bladeSplitLv <= 0) return;
-    const count = Math.min(3, this.#stats.bladeSplitLv);
-    for (let k = 0; k < count; k += 1) {
-      if (this.#blades.length >= 28) break;
-      const offsetX = (k % 2 === 0 ? 1 : -1) * (28 + Math.floor(k / 2) * 24);
-      this.#blades.push({
-        ...blade,
-        x: clamp(blade.x + offsetX, 24, this.#w - 24),
-        stage: 'return',
-        isPhantom: true,
-        radius: blade.radius * 0.85,
-        trail: [],
-        hitCds: new Map(),
-      });
     }
   }
 
@@ -3096,9 +3540,32 @@ export class Sakura2099Engine {
       if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - dt * 5);
       if (e.dominoCd > 0) e.dominoCd = Math.max(0, e.dominoCd - dt);
       if (e.shockTimer > 0) e.shockTimer = Math.max(0, e.shockTimer - dt);
+      if (e.markTimer > 0) {
+        e.markTimer = Math.max(0, e.markTimer - dt);
+        if (e.markTimer === 0) e.markStacks = 0;
+      }
+      if (e.shatterTimer > 0) {
+        e.shatterTimer = Math.max(0, e.shatterTimer - dt);
+        if (e.shatterTimer === 0) e.shatterVuln = 0;
+      }
+      if (e.freezeTimer > 0) {
+        e.freezeTimer = Math.max(0, e.freezeTimer - dt);
+      }
       if (e.slowTimer > 0) {
         e.slowTimer = Math.max(0, e.slowTimer - dt);
         if (e.slowTimer === 0) e.slowRatio = 0;
+      }
+
+      // 激光派生 B · 定时晶核倒计时引爆！
+      if (e.bombActive) {
+        e.bombTimer -= dt;
+        if (e.bombTimer <= 0) {
+          this.#detonateLaserBomb(e, 0);
+          if (e.hp <= 0) {
+            this.#enemies.splice(i, 1);
+            continue;
+          }
+        }
       }
 
       if (e.burnTimer > 0) {
@@ -3107,6 +3574,19 @@ export class Sakura2099Engine {
         if (e.burnTick <= 0) {
           e.burnTick = 0.45;
           this.#damageEnemy(e, e.burnDps * 0.45, { source: 'burn', cat: 'dot', chargeGain: 0.08 });
+          if (this.#stats.laserFlareLv > 0 && e.hp > 0 && Math.random() < 0.36) {
+            const fr = 66 + this.#stats.laserFlareLv * 12;
+            this.#spawnRing(e.x, e.y, fr, this.#palette.warn);
+            for (const nb of this.#targetableEnemies()) {
+              if (nb.id !== e.id && nb.hp > 0 && distSq(nb.x, nb.y, e.x, e.y) <= fr * fr) {
+                this.#damageEnemy(nb, Math.round(e.burnDps * (0.32 + this.#stats.laserFlareLv * 0.14)), {
+                  source: 'burn',
+                  cat: 'dot',
+                  chargeGain: 0.05,
+                });
+              }
+            }
+          }
           if (e.hp <= 0) {
             this.#enemies.splice(i, 1);
             continue;
@@ -3114,13 +3594,13 @@ export class Sakura2099Engine {
         }
       }
 
-      // 乘性叠加减速（寒霜卡 × 零度星域不再互斥浪费！）
+      // 乘性叠加减速（寒霜卡 × 零度星域不再互斥浪费！冻结态直接停止推进！）
       let effSlow = e.slowRatio;
       if (this.#stats.cryoSlow > 0 && e.y >= cryoTopY) {
         effSlow = 1 - (1 - effSlow) * (1 - this.#stats.cryoSlow);
       }
-      let moveY = e.speed * (1 - clamp(effSlow, 0, 0.7));
-      let swayVx = Math.sin(this.#time * (e.isBoss ? 1.1 : 2.0) + e.swayPhase) * e.swayAmp;
+      let moveY = e.freezeTimer > 0 ? 0 : e.speed * (1 - clamp(effSlow, 0, 0.72));
+      let swayVx = e.freezeTimer > 0 ? 0 : Math.sin(this.#time * (e.isBoss ? 1.1 : 2.0) + e.swayPhase) * e.swayAmp;
 
       // 星轨狙击艇：中场悬停（y=135..230），2.1s 激光瞄准预警后发射可拦截等离子弹（按波次血量缩放）
       if (e.kind === 'sniper') {
@@ -3255,12 +3735,23 @@ export class Sakura2099Engine {
     this.#audio?.playHitShield?.(heavy);
     this.#spawnFloater(x, y - 8, `-${amount}`, this.#palette.dangerBright, true);
 
+    // 通用进化「星穹壁垒」：护盾受击时震开防线附近敌人！
+    if (this.#shield > 0 && this.#stats?.evoShieldRegen) {
+      this.#spawnRing(x, y, 180, this.#palette.primary);
+      for (const e of this.#targetableEnemies()) {
+        if (distSq(e.x, e.y, x, y) <= 185 * 185) {
+          this.#applyKnockback(e, 0, -140, { countStack: false });
+        }
+      }
+    }
+
     if (this.#shield <= 0 && this.#phase !== 'gameover') {
       this.#phase = 'gameover';
       this.#waveCheckpoint = null;
       this.#focusActive = false;
       this.#beams = [];
       this.#subLaserBeam = null;
+      this.#kameBeams = [];
       this.#emitUiSnapshot(true);
       this.#emitHubState();
       this.#callbacks.onGameOver?.(this.getHubState(), this.getRecap());
@@ -3275,19 +3766,30 @@ export class Sakura2099Engine {
     if (this.#focusActive && this.#focusTargetId === enemy.id && (opts.cat === 'main' || !opts.cat)) {
       dmg *= 1.25;
     }
-    if (enemy.shielded) dmg *= 0.75;
+    if (enemy.shielded && !this.#stats.evoIgnoreShielder) dmg *= 0.75;
     if (enemy.shockTimer > 0) dmg *= 1 + this.#stats.shockAmp;
+    if (enemy.shatterVuln > 0) dmg *= 1 + enemy.shatterVuln;
+    if (enemy.bossShred > 0) dmg *= 1 + enemy.bossShred;
+    if (enemy.freezeTimer > 0) dmg *= 1.3;
     if (this.#stats.hasMeltVapor && enemy.burnTimer > 0 && (enemy.slowTimer > 0 || (this.#stats.cryoSlow > 0 && enemy.y >= this.#h * 0.62))) {
       dmg *= 1.25;
     }
-    if (this.#stats.executeBonus > 0 && enemy.hp / enemy.maxHp <= 0.45) dmg *= 1 + this.#stats.executeBonus;
-    if (this.#stats.bossBonus > 0 && (enemy.isElite || enemy.isBoss)) dmg *= 1 + this.#stats.bossBonus;
+    const execThresh = this.#stats.evoExecInstant && (enemy.isElite || enemy.isBoss) ? 0.55 : 0.45;
+    if (this.#stats.executeBonus > 0 && enemy.hp / enemy.maxHp <= execThresh) {
+      dmg *= 1 + this.#stats.executeBonus;
+    }
+    if (this.#stats.bossBonus > 0 && (enemy.isElite || enemy.isBoss)) {
+      dmg *= 1 + this.#stats.bossBonus;
+      if (this.#stats.evoBossShred) {
+        enemy.bossShred = Math.min(0.36, (enemy.bossShred || 0) + 0.03);
+      }
+    }
 
-    const critRate = this.#stats.critChance + (overdrive ? 0.15 : 0);
+    const critRate = this.#stats.critChance + (overdrive ? (this.#stats.evoOverdriveApex ? 0.25 : 0.15) : 0);
     const isCrit = Boolean(opts.forceCrit) || Math.random() < critRate;
-    if (isCrit) dmg *= this.#stats.critMult;
+    if (isCrit) dmg *= this.#stats.critMult + (opts.extraCritMult || 0);
 
-    // Boss 温和单发与每秒爆发软上限（12% maxHp/s 以内全额，超出部分衰减 45%，防极限构筑 2 秒融化 Boss）
+    // Boss 温和单发与每秒爆发软上限
     if (enemy.isBoss) {
       const singleCap = enemy.maxHp * 0.08;
       if (dmg > singleCap) {
@@ -3298,11 +3800,8 @@ export class Sakura2099Engine {
       const hardSecCap = enemy.maxHp * 0.22;
       const prevAccum = enemy.secDmgAccum || 0;
       const nextAccum = prevAccum + dmg;
-      // 区间 1：[0, 12% maxHp] 全额伤害
       const seg1 = Math.max(0, Math.min(nextAccum, secCap) - prevAccum);
-      // 区间 2：(12%, 24% maxHp] 超出部分衰减 45%（保留 55%）
       const seg2 = Math.max(0, Math.min(nextAccum, tier2Cap) - Math.max(prevAccum, secCap));
-      // 区间 3：(>24% maxHp] 极限爆发柔衰减，每秒总有效掉血平滑封顶于 ~22% maxHp
       const seg3 = Math.max(0, nextAccum - Math.max(prevAccum, tier2Cap));
       const prevEff = enemy.secEffDmg || 0;
       const rawEff = seg1 + seg2 * 0.55 + seg3 * 0.08;
@@ -3317,26 +3816,43 @@ export class Sakura2099Engine {
     enemy.hp -= finalDmg;
     enemy.hitFlash = 1;
 
+    // 通用进化「星渊处决」：低于 16% 血的普通怪直接秒杀！
+    if (this.#stats.evoExecInstant && !enemy.isElite && !enemy.isBoss && enemy.hp > 0 && enemy.hp / enemy.maxHp <= 0.16) {
+      enemy.hp = 0;
+      this.#spawnFloater(enemy.x, enemy.y - enemy.radius - 12, ARCADE_2099_COPY.floaterExec, this.#palette.dangerBright, true);
+    }
+
     // 统计输出占比与最高暴击
     const cat = opts.cat || 'main';
     if (cat in this.#dmgBreakdown) this.#dmgBreakdown[cat] += finalDmg;
     if (isCrit && finalDmg > this.#maxCrit) this.#maxCrit = finalDmg;
 
     if (this.#stats.slowFactor > 0) {
-      enemy.slowTimer = Math.max(enemy.slowTimer, 1.6);
+      const wasSlowed = enemy.slowTimer > 0;
+      enemy.slowTimer = Math.max(enemy.slowTimer, 1.8);
       enemy.slowRatio = Math.max(enemy.slowRatio, this.#stats.slowFactor);
+      // 通用进化「绝对零度」：攻击减速非 Boss 敌人有概率将其彻底冻结 1.2s！
+      if (this.#stats.evoFrostFreeze && wasSlowed && !enemy.isBoss && enemy.freezeTimer <= 0 && Math.random() < 0.18) {
+        enemy.freezeTimer = 1.2;
+        this.#spawnFloater(enemy.x, enemy.y - enemy.radius - 10, ARCADE_2099_COPY.floaterFreeze, this.#palette.primary, false);
+      }
+    }
+
+    // 通用进化「碎星暴击」：暴击时迸发星辉冲击波（防递归）
+    if (isCrit && this.#stats.evoCritNova && opts.source !== 'crit_nova' && (opts.cat === 'main' || !opts.cat)) {
+      const nr = 72;
+      this.#spawnRing(enemy.x, enemy.y, nr, this.#palette.highlight);
+      for (const nb of this.#targetableEnemies()) {
+        if (nb.id !== enemy.id && nb.hp > 0 && distSq(nb.x, nb.y, enemy.x, enemy.y) <= nr * nr) {
+          this.#damageEnemy(nb, Math.round(finalDmg * 0.35), { source: 'crit_nova', cat: 'dot', chargeGain: 0 });
+        }
+      }
     }
 
     if (opts.chargeGain) {
-      let extraCrit = 0;
-      if (isCrit && this.#stats.critChargeBonus > 0 && this.#critChargeCd <= 0) {
-        extraCrit = this.#stats.critChargeBonus;
-        this.#critChargeCd = 0.15; // 全局内置冷却，防高射速激光无限永动
-      }
-      this.#addOverdriveCharge(opts.chargeGain + extraCrit);
+      this.#addOverdriveCharge(opts.chargeGain);
     }
 
-    // 激光走 0.22s 合并飘字，其他武器直接抛物线飘字
     if (opts.source === 'laser') {
       const prev = this.#laserDmgAccum.get(enemy.id);
       if (prev) {
@@ -3377,20 +3893,23 @@ export class Sakura2099Engine {
   #handleEnemyDeath(enemy, source, chainDepth) {
     this.#kills += 1;
     this.#score += enemy.scoreVal;
-    this.#addOverdriveCharge(enemy.isBoss ? 50 : enemy.isElite ? 12 : 6.2);
+    this.#addOverdriveCharge(enemy.isBoss ? 50 : enemy.isElite ? 12 : 5.4);
 
-    // 能量虹吸：满血时保留进度至 11 直到掉血，回血时弹绿色飘字
-    if (this.#stats.vampPer12Kills > 0) {
+    // 击杀回盾 & 通用进化「星魂虹吸」（满盾溢出治疗转过载充能）
+    if (this.#stats.vampPerKills > 0) {
       this.#vampCounter += 1;
-      if (this.#vampCounter >= 12) {
+      if (this.#vampCounter >= this.#stats.vampKillsNeeded) {
         if (this.#shield < this.#stats.maxShield) {
           this.#vampCounter = 0;
-          const heal = Math.min(this.#stats.maxShield - this.#shield, this.#stats.vampPer12Kills);
+          const heal = Math.min(this.#stats.maxShield - this.#shield, this.#stats.vampPerKills);
           this.#shield += heal;
           const t = this.#turretPos();
           this.#spawnFloater(t.x, t.y - 36, ARCADE_2099_COPY.floaterShield(Math.round(heal)), this.#palette.healBright, false);
+        } else if (this.#stats.evoVampOverflow) {
+          this.#vampCounter = 0;
+          this.#addOverdriveCharge(12);
         } else {
-          this.#vampCounter = 11;
+          this.#vampCounter = this.#stats.vampKillsNeeded - 1;
         }
       }
     }
@@ -3405,10 +3924,9 @@ export class Sakura2099Engine {
           : enemy.kind === 'splitter'
             ? this.#palette.secondaryStrong
             : this.#palette.primary;
-    this.#spawnBurst(enemy.x, enemy.y, deathColor, enemy.isBoss ? 44 : 13, enemy.isBoss ? 280 : 165);
-    this.#spawnRing(enemy.x, enemy.y, enemy.isBoss ? 140 : enemy.radius * 2.1, deathColor);
+    this.#spawnBurst(enemy.x, enemy.y, deathColor, enemy.isBoss ? 48 : 13, enemy.isBoss ? 290 : 170);
+    this.#spawnRing(enemy.x, enemy.y, enemy.isBoss ? 160 : enemy.radius * 2.1, deathColor);
 
-    // Boss 死亡：75ms 爽感微顿帧 + 星渊坍缩波清掉残余小怪与护卫队列，高潮无缝进入金色遗物三选一！
     if (enemy.isBoss) {
       this.#bossDefeatedThisWave = true;
       this.#bossesKilled += 1;
@@ -3426,26 +3944,35 @@ export class Sakura2099Engine {
       }
     }
 
-    // 分裂花瓣怪安全防线钳制（绝不在防线上瞬爆秒杀护盾）
     if (enemy.kind === 'splitter') {
-      for (const offset of [-22, 22]) {
+      for (const offset of [-24, 24]) {
         const mx = clamp(enemy.x + offset, 26, this.#w - 26);
-        const safeY = Math.min(enemy.y, this.#shieldYAt(mx) - 38);
+        const safeY = Math.min(enemy.y, this.#shieldYAt(mx) - 42);
         this.#spawnEnemy('mini', { x: mx, y: safeY, instant: true });
       }
     }
 
+    // 弓箭派生 B · 狩猎印记死亡立即引爆并传染！
+    if (enemy.markStacks > 0 && this.#stats.bowMarkActive && chainDepth < 3) {
+      this.#detonateBowMark(enemy, chainDepth);
+    }
+
+    // 激光派生 B · 定时晶核死亡立即核爆！
+    if (enemy.bombActive && chainDepth < 3) {
+      this.#detonateLaserBomb(enemy, chainDepth);
+    }
+
     const visible = this.#targetableEnemies();
 
-    if (enemy.burnTimer > 0 && this.#stats.corpseBlastLv > 0 && chainDepth < 4) {
-      const r = 74 + this.#stats.corpseBlastLv * 14;
-      this.#spawnBurst(enemy.x, enemy.y, this.#palette.secondaryStrong, 12, 165);
+    if (enemy.burnTimer > 0 && this.#stats.corpseBlastLv > 0 && chainDepth < (this.#stats.branchUltimate ? 6 : 4)) {
+      const r = 82 + this.#stats.corpseBlastLv * 16;
+      this.#spawnBurst(enemy.x, enemy.y, this.#palette.secondaryStrong, 12, 175);
       this.#spawnRing(enemy.x, enemy.y, r, this.#palette.secondaryStrong);
       for (const nb of visible) {
         if (nb.id !== enemy.id && nb.hp > 0 && distSq(nb.x, nb.y, enemy.x, enemy.y) <= r * r) {
-          nb.burnTimer = Math.max(nb.burnTimer, 2.5);
+          nb.burnTimer = Math.max(nb.burnTimer, 2.8);
           nb.burnDps = Math.max(nb.burnDps, this.#stats.burnDps);
-          this.#damageEnemy(nb, this.#stats.damage * (0.78 + this.#stats.corpseBlastLv * 0.22), {
+          this.#damageEnemy(nb, this.#stats.damage * (0.8 + this.#stats.corpseBlastLv * 0.24), {
             source: 'corpse',
             cat: 'dot',
             chargeGain: 0.16,
@@ -3455,28 +3982,14 @@ export class Sakura2099Engine {
       }
     }
 
-    if ((source === 'laser' || source === 'laser_boom') && this.#stats.laserDetonateLv > 0 && chainDepth < 3) {
-      const r = 70 + this.#stats.laserDetonateLv * 14;
-      this.#spawnBurst(enemy.x, enemy.y, this.#palette.glow, 11, 155);
-      this.#spawnRing(enemy.x, enemy.y, r, this.#palette.glow);
-      for (const nb of visible) {
-        if (nb.id !== enemy.id && nb.hp > 0 && distSq(nb.x, nb.y, enemy.x, enemy.y) <= r * r) {
-          this.#damageEnemy(nb, this.#stats.relicPowerBase * (1.25 + this.#stats.laserDetonateLv * 0.45), {
-            source: 'laser_boom',
-            cat: 'dot',
-            chargeGain: 0.16,
-            chainDepth: chainDepth + 1,
-          });
-        }
-      }
-    }
-
     if (enemy.shockTimer > 0 && this.#stats.arcShockBurstLv > 0 && chainDepth < 3) {
+      const isChainUlt = this.#branchId === 'arc_chain' && this.#stats.branchUltimate;
       const nearby = visible
-        .filter((e) => e.id !== enemy.id && e.hp > 0 && distSq(e.x, e.y, enemy.x, enemy.y) <= 155 * 155)
-        .slice(0, 2);
+        .filter((e) => e.id !== enemy.id && e.hp > 0 && distSq(e.x, e.y, enemy.x, enemy.y) <= (isChainUlt ? 260 : 170) ** 2)
+        .slice(0, isChainUlt ? 5 : 2);
       for (const nb of nearby) {
-        this.#damageEnemy(nb, this.#stats.damage * 0.68, {
+        nb.shockTimer = Math.max(nb.shockTimer, 4.0);
+        this.#damageEnemy(nb, this.#stats.damage * (isChainUlt ? 0.85 : 0.68), {
           source: 'arc_burst',
           cat: 'dot',
           chargeGain: 0.15,
@@ -3484,10 +3997,10 @@ export class Sakura2099Engine {
         });
         this.#arcEffects.push({
           points: [{ x: enemy.x, y: enemy.y }, { x: nb.x, y: nb.y }],
-          life: 0.16,
-          maxLife: 0.16,
+          life: 0.18,
+          maxLife: 0.18,
           color: this.#palette.accent,
-          width: 1.8,
+          width: isChainUlt ? 2.4 : 1.8,
         });
       }
     }
@@ -3866,6 +4379,60 @@ export class Sakura2099Engine {
 
     this.#drawBeams(ctx, p);
 
+    // 压缩气功炮贯穿光柱（四倍界王星波：绯红×蔚蓝双层炽烈巨炮！）
+    for (const kb of this.#kameBeams) {
+      const alpha = clamp(kb.life / kb.maxLife, 0, 1);
+      const wOuter = kb.halfW * 2.15 * (0.65 + alpha * 0.45);
+      const wMid = kb.halfW * 1.25 * (0.7 + alpha * 0.35);
+      const wCore = Math.max(4, kb.halfW * 0.52 * alpha);
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.globalAlpha = alpha * 0.36;
+      ctx.strokeStyle = kb.isUlt ? p.secondaryStrong : p.primary;
+      ctx.lineWidth = wOuter;
+      ctx.beginPath();
+      ctx.moveTo(kb.x1, kb.y1);
+      ctx.lineTo(kb.x2, kb.y2);
+      ctx.stroke();
+
+      ctx.globalAlpha = alpha * 0.88;
+      ctx.strokeStyle = kb.isUlt ? p.highlight : p.primary;
+      ctx.lineWidth = wMid;
+      ctx.beginPath();
+      ctx.moveTo(kb.x1, kb.y1);
+      ctx.lineTo(kb.x2, kb.y2);
+      ctx.stroke();
+
+      ctx.globalAlpha = alpha;
+      ctx.strokeStyle = p.white;
+      ctx.lineWidth = wCore;
+      ctx.beginPath();
+      ctx.moveTo(kb.x1, kb.y1);
+      ctx.lineTo(kb.x2, kb.y2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 天基落雷柱 & 星陨猎杀天降星矢
+    for (const pl of this.#skyPillars) {
+      const alpha = clamp(pl.life / pl.maxLife, 0, 1);
+      const col = pl.tone === 'star' ? p.secondaryStrong : pl.tone === 'mega' ? p.highlight : p.accent;
+      const bw = pl.tone === 'mega' ? 46 : pl.tone === 'star' ? 20 : 24;
+      ctx.save();
+      ctx.globalAlpha = alpha * 0.4;
+      ctx.fillStyle = col;
+      ctx.fillRect(pl.x - bw * 0.85, 0, bw * 1.7, pl.y);
+      ctx.globalAlpha = alpha * 0.92;
+      ctx.fillStyle = p.white;
+      ctx.fillRect(pl.x - bw * 0.25, 0, bw * 0.5, pl.y);
+      ctx.globalAlpha = alpha * 0.65;
+      ctx.beginPath();
+      ctx.arc(pl.x, pl.y, pl.radius * (0.45 + (1 - alpha) * 0.55), 0, TAU);
+      ctx.fillStyle = col;
+      ctx.fill();
+      ctx.restore();
+    }
+
     for (const arc of this.#arcEffects) {
       ctx.globalAlpha = clamp(arc.life / arc.maxLife, 0, 1);
       ctx.strokeStyle = arc.color;
@@ -3926,25 +4493,6 @@ export class Sakura2099Engine {
         ctx.fill();
       }
       ctx.restore();
-    }
-
-    // 回旋星刃（带樱粉残影拖尾）& 全幅巡逻护体星刃
-    for (const b of this.#blades) {
-      if (b.trail?.length > 1) {
-        ctx.globalAlpha = 0.35;
-        ctx.strokeStyle = b.isPhantom ? p.primary : p.secondaryStrong;
-        ctx.lineWidth = b.radius * 0.65;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(b.trail[0].x, b.trail[0].y);
-        for (let ti = 1; ti < b.trail.length; ti += 1) ctx.lineTo(b.trail[ti].x, b.trail[ti].y);
-        ctx.stroke();
-        ctx.globalAlpha = 1;
-      }
-      this.#drawStarBlade(ctx, b.x, b.y, b.radius, b.rot, b.isPhantom ? p.primary : p.secondaryStrong, p.white);
-    }
-    for (const pb of this.#patrolBlades) {
-      this.#drawStarBlade(ctx, pb.x, pb.y, this.#stats.patrolBladeRadius, pb.rot, p.secondary, p.highlight);
     }
 
     // 爆发星尘粒子
@@ -4123,6 +4671,15 @@ export class Sakura2099Engine {
         ctx.lineTo(fk.x, fk.y);
         ctx.stroke();
       }
+      // 日冕光网：二次再折射副网线
+      for (const sf of beam.subForks || []) {
+        ctx.strokeStyle = `${p.highlight}aa`;
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(sf.x1, sf.y1);
+        ctx.lineTo(sf.x2, sf.y2);
+        ctx.stroke();
+      }
       ctx.restore();
     }
 
@@ -4157,27 +4714,6 @@ export class Sakura2099Engine {
       ctx.lineTo(b.x, b.y);
     }
     ctx.stroke();
-  }
-
-  #drawStarBlade(ctx, x, y, r, rot, fillColor, coreColor) {
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.rotate(rot);
-    ctx.fillStyle = fillColor;
-    ctx.beginPath();
-    for (let k = 0; k < 8; k += 1) {
-      const rad = k % 2 === 0 ? r : r * 0.34;
-      const a = (k * Math.PI) / 4;
-      if (k === 0) ctx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
-      else ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
-    }
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = coreColor;
-    ctx.beginPath();
-    ctx.arc(0, 0, r * 0.3, 0, TAU);
-    ctx.fill();
-    ctx.restore();
   }
 
   #drawFourPointStar(ctx, r) {
@@ -4228,6 +4764,35 @@ export class Sakura2099Engine {
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(0, 0, e.radius + 2.2, 0, TAU);
+      ctx.stroke();
+    }
+    // 绝对零度冰封晶壳
+    if (e.freezeTimer > 0) {
+      ctx.fillStyle = withAlpha(p.ch.primary, 0.38);
+      ctx.strokeStyle = p.white;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(0, 0, e.radius + 5, 0, TAU);
+      ctx.fill();
+      ctx.stroke();
+    }
+    // 全场星震碎甲裂环
+    if (e.shatterTimer > 0) {
+      ctx.strokeStyle = p.warn;
+      ctx.setLineDash([3, 3]);
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(0, 0, e.radius + 8, 0, TAU);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    // 激光派生 B · 定时晶核倒计时充能环
+    if (e.bombActive) {
+      const ratio = clamp(1 - e.bombTimer / Math.max(0.1, e.bombMax), 0, 1);
+      ctx.strokeStyle = ratio > 0.72 ? p.danger : p.warn;
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.arc(0, 0, e.radius + 8.5, -Math.PI / 2, -Math.PI / 2 + TAU * ratio);
       ctx.stroke();
     }
     // 护盾支援减伤态：青蓝护盾外壳环
@@ -4441,7 +5006,30 @@ export class Sakura2099Engine {
     }
     ctx.restore();
 
-    // 血条 + 45% 斩杀芯片刻度线
+    // 弓箭派生 B · 星狩印记头顶发光菱标（叠满前清晰可见）
+    if (e.markStacks > 0 && e.warpLeft <= 0) {
+      const count = Math.min(3, e.markStacks);
+      const startX = e.x - (count - 1) * 6;
+      const my = e.y - e.radius - 16;
+      ctx.save();
+      for (let m = 0; m < count; m += 1) {
+        ctx.fillStyle = p.secondaryStrong;
+        ctx.strokeStyle = p.highlight;
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        const mx = startX + m * 12;
+        ctx.moveTo(mx, my - 4.5);
+        ctx.lineTo(mx + 4, my);
+        ctx.lineTo(mx, my + 4.5);
+        ctx.lineTo(mx - 4, my);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // 血条 + 45%/55% 斩杀芯片刻度线
     if (!e.isBoss && e.warpLeft <= 0 && e.hp < e.maxHp) {
       const bw = e.radius * 2.2;
       const bx = e.x - bw * 0.5;
@@ -4506,13 +5094,13 @@ export class Sakura2099Engine {
       ctx.restore();
     }
 
-    // 跨流派副武装节点
+    // 跨流派 Boss 副武装节点
     if (this.#stats?.subLaserLv > 0) {
       ctx.fillStyle = p.accent;
       ctx.strokeStyle = p.white;
       ctx.lineWidth = 1.2;
       ctx.beginPath();
-      ctx.arc(-58, 4, 8, 0, TAU);
+      ctx.arc(-62, 4, 8, 0, TAU);
       ctx.fill();
       ctx.stroke();
     }
@@ -4521,7 +5109,16 @@ export class Sakura2099Engine {
       ctx.strokeStyle = p.white;
       ctx.lineWidth = 1.2;
       ctx.beginPath();
-      ctx.arc(58, 4, 8, 0, TAU);
+      ctx.arc(62, 4, 8, 0, TAU);
+      ctx.fill();
+      ctx.stroke();
+    }
+    if (this.#stats?.subMortarLv > 0) {
+      ctx.fillStyle = p.warn;
+      ctx.strokeStyle = p.highlight;
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.arc(0, 26, 7.5, 0, TAU);
       ctx.fill();
       ctx.stroke();
     }
@@ -4531,21 +5128,20 @@ export class Sakura2099Engine {
         ctx.strokeStyle = p.white;
         ctx.lineWidth = 1.1;
         ctx.beginPath();
-        ctx.arc(side * 42, -12, 6, 0, TAU);
+        ctx.arc(side * 46, -12, 6, 0, TAU);
         ctx.fill();
         ctx.stroke();
       }
     }
 
-    // 6 套武器专属炮管剪影
+    // 5 套武器专属炮管剪影（进入压缩气功炮等派生后炮口同步升级变形！）
     ctx.save();
     ctx.rotate(this.#turretAngle);
     const kick = -this.#turretRecoil;
-    const accent = overdrive ? p.highlight : p.primary;
+    const accent = overdrive || this.#stats?.branchUltimate ? p.highlight : p.primary;
 
     if (this.#weaponId === 'bow') {
-      // 双翼星光弧弓 + 拉弦发光箭矢
-      ctx.strokeStyle = accent;
+      ctx.strokeStyle = this.#branchId === 'bow_mark' ? p.secondaryStrong : accent;
       ctx.lineWidth = 3;
       ctx.beginPath();
       ctx.arc(6 + kick, 0, 20, -1.15, 1.15);
@@ -4564,10 +5160,9 @@ export class Sakura2099Engine {
       ctx.lineTo(29 + kick, 0);
       ctx.stroke();
     } else if (this.#weaponId === 'laser') {
-      // 三棱聚能激光塔尖
-      ctx.fillStyle = p.accent;
+      ctx.fillStyle = this.#branchId === 'laser_bomb' ? p.warn : p.accent;
       ctx.beginPath();
-      ctx.moveTo(30 + kick, 0);
+      ctx.moveTo(31 + kick, 0);
       ctx.lineTo(8 + kick, -9);
       ctx.lineTo(12 + kick, 0);
       ctx.lineTo(8 + kick, 9);
@@ -4577,28 +5172,36 @@ export class Sakura2099Engine {
       ctx.lineWidth = 1.4;
       ctx.stroke();
     } else if (this.#weaponId === 'wave') {
-      // 新月共振波纹发射盘
-      ctx.strokeStyle = accent;
-      ctx.lineWidth = 3.5;
-      ctx.beginPath();
-      ctx.arc(10 + kick, 0, 17, -0.95, 0.95);
-      ctx.stroke();
-      ctx.strokeStyle = p.secondary;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(15 + kick, 0, 11, -0.85, 0.85);
-      ctx.stroke();
+      if (this.#branchId === 'wave_kame') {
+        // 压缩气功炮：聚能双轨直线重炮口
+        ctx.fillStyle = this.#stats?.branchUltimate ? p.secondaryStrong : p.primary;
+        ctx.fillRect(6 + kick, -8, 25, 4.5);
+        ctx.fillRect(6 + kick, 3.5, 25, 4.5);
+        ctx.fillStyle = p.highlight;
+        ctx.beginPath();
+        ctx.arc(28 + kick, 0, 5.5, 0, TAU);
+        ctx.fill();
+      } else {
+        ctx.strokeStyle = accent;
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.arc(10 + kick, 0, 17, -0.95, 0.95);
+        ctx.stroke();
+        ctx.strokeStyle = p.secondary;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(15 + kick, 0, 11, -0.85, 0.85);
+        ctx.stroke();
+      }
     } else if (this.#weaponId === 'fireball') {
-      // 双膛熔火重炮
-      ctx.fillStyle = p.warn;
+      ctx.fillStyle = this.#branchId === 'fire_phoenix' ? p.secondaryStrong : p.warn;
       ctx.fillRect(6 + kick, -9, 21, 6);
       ctx.fillRect(6 + kick, 3, 21, 6);
       ctx.fillStyle = p.highlight;
       ctx.fillRect(22 + kick, -8, 6, 4);
       ctx.fillRect(22 + kick, 4, 6, 4);
-    } else if (this.#weaponId === 'arc') {
-      // 双极高压特斯拉线圈
-      ctx.strokeStyle = p.accent;
+    } else {
+      ctx.strokeStyle = this.#branchId === 'arc_storm' ? p.primary : p.accent;
       ctx.lineWidth = 2.6;
       ctx.beginPath();
       ctx.moveTo(8 + kick, -8);
@@ -4610,20 +5213,6 @@ export class Sakura2099Engine {
       ctx.beginPath();
       ctx.arc(27 + kick, -5, 3, 0, TAU);
       ctx.arc(27 + kick, 5, 3, 0, TAU);
-      ctx.fill();
-    } else {
-      // 悬浮樱刃回旋发射器
-      ctx.strokeStyle = p.secondaryStrong;
-      ctx.lineWidth = 2.6;
-      ctx.beginPath();
-      ctx.arc(12 + kick, 0, 13, 0, TAU);
-      ctx.stroke();
-      ctx.fillStyle = p.white;
-      ctx.beginPath();
-      ctx.moveTo(28 + kick, 0);
-      ctx.lineTo(14 + kick, -5);
-      ctx.lineTo(14 + kick, 5);
-      ctx.closePath();
       ctx.fill();
     }
 

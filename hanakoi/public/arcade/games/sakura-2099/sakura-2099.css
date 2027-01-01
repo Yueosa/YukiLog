@@ -136,16 +136,21 @@
   padding: var(--yk-space-4);
   background:
     radial-gradient(
-      ellipse 64% 52% at 50% 18%,
-      color-mix(in srgb, var(--yk-color-primary) 20%, transparent) 0%,
+      ellipse 68% 48% at 18% 16%,
+      color-mix(in srgb, var(--yk-color-secondary) 28%, transparent) 0%,
       transparent 72%
     ),
     radial-gradient(
-      ellipse 56% 52% at 80% 88%,
-      color-mix(in srgb, var(--yk-color-secondary) 20%, transparent) 0%,
+      ellipse 62% 52% at 84% 22%,
+      color-mix(in srgb, var(--yk-game-milky-mid) 26%, transparent) 0%,
       transparent 72%
     ),
-    color-mix(in srgb, var(--yk-color-hero-bg-bottom) 92%, transparent);
+    radial-gradient(
+      ellipse 56% 48% at 50% 92%,
+      color-mix(in srgb, var(--yk-color-warn) 22%, transparent) 0%,
+      transparent 72%
+    ),
+    color-mix(in srgb, var(--yk-color-night-bottom) 88%, transparent);
   overflow-y: auto;
 }
 
@@ -157,6 +162,8 @@
 
 .select-panel,
 .draft-panel {
+  position: relative;
+  overflow: hidden;
   margin: auto;
   width: min(880px, 100%);
   display: flex;
@@ -164,19 +171,52 @@
   gap: var(--yk-space-4);
   padding: var(--yk-space-5);
   border-radius: var(--yk-radius-lg);
-  border: 1px solid color-mix(in srgb, var(--yk-color-primary) 34%, var(--yk-color-hero-glass-border));
+  border: 1px solid color-mix(in srgb, var(--yk-color-secondary) 44%, var(--yk-color-hero-glass-border));
   background:
+    radial-gradient(
+      ellipse 80% 42% at 50% 0%,
+      color-mix(in srgb, var(--yk-color-secondary) 16%, transparent) 0%,
+      transparent 70%
+    ),
     linear-gradient(
       160deg,
-      color-mix(in srgb, var(--yk-color-hero-bg-top) 92%, transparent) 0%,
-      color-mix(in srgb, var(--yk-color-hero-bg-bottom) 94%, transparent) 100%
+      color-mix(in srgb, var(--yk-game-milky-mid) 16%, var(--yk-color-night-top)) 0%,
+      color-mix(in srgb, var(--yk-color-night-bottom) 96%, transparent) 100%
     );
   box-shadow:
     var(--yk-game-shadow-panel-lg);
 }
 
-.draft-panel.is-boss {
-  border-color: color-mix(in srgb, var(--yk-color-highlight) 58%, var(--yk-color-warn));
+.select-panel::before,
+.draft-panel::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  background: linear-gradient(
+    90deg,
+    var(--yk-game-tape-x-top) 0%,
+    var(--yk-game-spark-sakura) 38%,
+    var(--yk-game-spark-gold) 68%,
+    var(--yk-game-tape-hash-top) 100%
+  );
+  opacity: 0.92;
+}
+
+.draft-panel.is-boss,
+.draft-panel.is-branch {
+  border-color: color-mix(in srgb, var(--yk-game-spark-gold) 68%, var(--yk-color-warn));
+  background:
+    radial-gradient(
+      ellipse 85% 44% at 50% 0%,
+      color-mix(in srgb, var(--yk-color-warn) 26%, transparent) 0%,
+      transparent 72%
+    ),
+    linear-gradient(
+      160deg,
+      color-mix(in srgb, var(--yk-color-warn) 16%, var(--yk-color-night-top)) 0%,
+      color-mix(in srgb, var(--yk-color-night-bottom) 96%, transparent) 100%
+    );
   box-shadow:
     var(--yk-game-shadow-panel-warn);
 }
@@ -215,12 +255,25 @@
 
 .weapon-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: var(--yk-space-3);
+}
+
+.weapon-grid > .weapon-card {
+  grid-column: span 2;
+}
+
+.weapon-grid > .weapon-card:nth-child(4) {
+  grid-column: 2 / span 2;
+}
+
+.weapon-grid > .weapon-card:nth-child(5) {
+  grid-column: 4 / span 2;
 }
 
 .weapon-card {
   position: relative;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   gap: var(--yk-space-2-5);
@@ -237,6 +290,108 @@
     border-color var(--yk-dur-fast) var(--yk-ease-out),
     background var(--yk-dur-fast) var(--yk-ease-out),
     box-shadow var(--yk-dur-normal) var(--yk-ease-out);
+}
+
+.weapon-card::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  background: var(--yk-color-primary);
+  opacity: 0.9;
+}
+
+/* 5 把武器专属五色元素卡面（翡翠长弓 / 紫晶激光 / 冰青冲击波 / 炽炎火球 / 绯樱雷电） */
+.weapon-card[data-weapon-id='bow'] {
+  border-color: color-mix(in srgb, var(--yk-game-tape-x-top) 48%, var(--yk-color-success));
+  background: linear-gradient(
+    158deg,
+    color-mix(in srgb, var(--yk-color-success) 30%, var(--yk-color-night-top)) 0%,
+    color-mix(in srgb, var(--yk-game-tape-x-bot) 12%, var(--yk-color-night-bottom)) 100%
+  );
+}
+.weapon-card[data-weapon-id='bow']::before {
+  background: linear-gradient(90deg, var(--yk-game-tape-x-bot), var(--yk-game-tape-x-top));
+}
+.weapon-card[data-weapon-id='bow'] .weapon-glyph {
+  border-color: color-mix(in srgb, var(--yk-game-tape-x-top) 52%, transparent);
+  background: color-mix(in srgb, var(--yk-color-success) 32%, transparent);
+  color: var(--yk-game-tape-x-top);
+}
+.weapon-card[data-weapon-id='bow'] .rating-dot.is-on {
+  background: var(--yk-game-tape-x-top);
+  box-shadow: var(--yk-game-glow-primary);
+}
+
+.weapon-card[data-weapon-id='laser'] {
+  border-color: color-mix(in srgb, var(--yk-game-tape-hash-top) 52%, var(--yk-game-milky-mid));
+  background: linear-gradient(
+    158deg,
+    color-mix(in srgb, var(--yk-game-milky-mid) 34%, var(--yk-color-night-top)) 0%,
+    color-mix(in srgb, var(--yk-color-accent) 14%, var(--yk-color-night-bottom)) 100%
+  );
+}
+.weapon-card[data-weapon-id='laser']::before {
+  background: linear-gradient(90deg, var(--yk-game-milky-mid), var(--yk-game-tape-hash-top));
+}
+.weapon-card[data-weapon-id='laser'] .weapon-glyph {
+  border-color: color-mix(in srgb, var(--yk-game-tape-hash-top) 56%, transparent);
+  background: color-mix(in srgb, var(--yk-game-milky-mid) 34%, transparent);
+  color: var(--yk-game-tape-hash-top);
+}
+.weapon-card[data-weapon-id='laser'] .rating-dot.is-on {
+  background: var(--yk-game-tape-hash-top);
+  box-shadow: var(--yk-game-glow-dot-accent);
+}
+
+.weapon-card[data-weapon-id='wave'] {
+  border-color: color-mix(in srgb, var(--yk-game-spark-ice) 50%, var(--yk-color-primary));
+  background: linear-gradient(
+    158deg,
+    color-mix(in srgb, var(--yk-color-primary-strong) 30%, var(--yk-color-night-top)) 0%,
+    color-mix(in srgb, var(--yk-color-primary) 12%, var(--yk-color-night-bottom)) 100%
+  );
+}
+.weapon-card[data-weapon-id='wave']::before {
+  background: linear-gradient(90deg, var(--yk-color-primary), var(--yk-game-spark-ice));
+}
+
+.weapon-card[data-weapon-id='fireball'] {
+  border-color: color-mix(in srgb, var(--yk-game-spark-gold) 52%, var(--yk-color-warn));
+  background: linear-gradient(
+    158deg,
+    color-mix(in srgb, var(--yk-color-danger) 28%, var(--yk-color-night-top)) 0%,
+    color-mix(in srgb, var(--yk-color-warn) 22%, var(--yk-color-night-bottom)) 100%
+  );
+}
+.weapon-card[data-weapon-id='fireball']::before {
+  background: linear-gradient(90deg, var(--yk-color-danger), var(--yk-color-warn), var(--yk-game-spark-gold));
+}
+.weapon-card[data-weapon-id='fireball'] .weapon-glyph {
+  border-color: color-mix(in srgb, var(--yk-game-spark-gold) 56%, transparent);
+  background: color-mix(in srgb, var(--yk-color-warn) 36%, transparent);
+  color: var(--yk-game-spark-gold);
+}
+
+.weapon-card[data-weapon-id='arc'] {
+  border-color: color-mix(in srgb, var(--yk-game-spark-sakura) 54%, var(--yk-color-secondary-strong));
+  background: linear-gradient(
+    158deg,
+    color-mix(in srgb, var(--yk-color-secondary-strong) 32%, var(--yk-color-night-top)) 0%,
+    color-mix(in srgb, var(--yk-color-secondary) 14%, var(--yk-color-night-bottom)) 100%
+  );
+}
+.weapon-card[data-weapon-id='arc']::before {
+  background: linear-gradient(90deg, var(--yk-color-secondary-strong), var(--yk-game-spark-sakura));
+}
+.weapon-card[data-weapon-id='arc'] .weapon-glyph {
+  border-color: color-mix(in srgb, var(--yk-game-spark-sakura) 56%, transparent);
+  background: color-mix(in srgb, var(--yk-color-secondary-strong) 34%, transparent);
+  color: var(--yk-game-spark-sakura);
+}
+.weapon-card[data-weapon-id='arc'] .rating-dot.is-on {
+  background: var(--yk-game-spark-sakura);
+  box-shadow: var(--yk-game-glow-dot-secondary);
 }
 
 .weapon-card:hover {
@@ -398,14 +553,79 @@
   line-height: var(--yk-leading-normal);
 }
 
-/* ===== 波次三选一 & Boss 金色遗物 ===== */
+/* ===== 抽卡头部实时派生进度条 ===== */
+.draft-progress-strip {
+  margin-top: var(--yk-space-1);
+  width: min(560px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: var(--yk-space-1-5);
+  padding: var(--yk-space-2) var(--yk-space-3);
+  border-radius: var(--yk-radius-md);
+  border: 1px solid color-mix(in srgb, var(--yk-game-spark-sakura) 42%, transparent);
+  background: color-mix(in srgb, var(--yk-color-secondary-strong) 18%, var(--yk-color-night-bottom));
+}
+
+.draft-progress-strip.is-branch {
+  border-color: color-mix(in srgb, var(--yk-game-tape-hash-top) 48%, transparent);
+  background: color-mix(in srgb, var(--yk-game-milky-mid) 22%, var(--yk-color-night-bottom));
+}
+
+.draft-progress-strip.is-ultimate {
+  border-color: color-mix(in srgb, var(--yk-game-spark-gold) 56%, transparent);
+  background: color-mix(in srgb, var(--yk-color-warn) 22%, var(--yk-color-night-bottom));
+}
+
+.draft-progress-text {
+  font-size: var(--yk-text-xs);
+  font-weight: 700;
+  color: var(--yk-color-ink-inverse);
+}
+
+.draft-progress-bar {
+  height: 6px;
+  border-radius: var(--yk-radius-pill);
+  background: color-mix(in srgb, var(--yk-color-white) 14%, var(--yk-color-night-bottom));
+  overflow: hidden;
+}
+
+.draft-progress-fill {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: var(--yk-radius-pill);
+  transition: width var(--yk-dur-normal) var(--yk-ease-out);
+}
+
+.draft-progress-fill.is-base {
+  background: linear-gradient(90deg, var(--yk-color-secondary-strong), var(--yk-game-spark-sakura));
+  box-shadow: var(--yk-game-glow-secondary);
+}
+
+.draft-progress-fill.is-branch {
+  background: linear-gradient(90deg, var(--yk-game-milky-mid), var(--yk-game-tape-hash-top));
+  box-shadow: var(--yk-game-glow-primary);
+}
+
+.draft-progress-fill.is-ultimate {
+  background: linear-gradient(90deg, var(--yk-color-warn), var(--yk-game-spark-gold));
+  box-shadow: var(--yk-game-glow-highlight);
+}
+
+/* ===== 波次三选一 & 派生二选一 & Boss 金色遗物（四色语义分明，彻底告别单调深蓝） ===== */
 .draft-cards {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--yk-space-3-5);
 }
 
+.draft-cards.is-branch {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
 .draft-card {
+  position: relative;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   gap: var(--yk-space-2-5);
@@ -422,39 +642,235 @@
     box-shadow var(--yk-dur-normal) var(--yk-ease-out);
 }
 
+.draft-card::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3.5px;
+  background: var(--yk-color-primary);
+}
+
 .draft-card:hover {
   transform: translateY(-4px);
   box-shadow: var(--yk-game-card-lift-primary);
 }
 
-.draft-card.is-rare {
-  border-color: color-mix(in srgb, var(--yk-color-primary) 54%, var(--yk-color-hero-glass-border));
-}
-
-.draft-card.is-epic {
-  border-color: color-mix(in srgb, var(--yk-color-secondary) 60%, var(--yk-color-hero-glass-border));
+/* ① 通用无限卡：翡翠薄荷绿（清新通透，一眼区分通用叠层） */
+.draft-card.is-scope-universal {
+  border-color: color-mix(in srgb, var(--yk-game-tape-x-top) 54%, var(--yk-color-success));
   background: linear-gradient(
-    160deg,
-    color-mix(in srgb, var(--yk-color-secondary) 18%, var(--yk-color-hero-bg-top)) 0%,
-    color-mix(in srgb, var(--yk-color-hero-bg-bottom) 92%, transparent) 100%
+    158deg,
+    color-mix(in srgb, var(--yk-color-success) 32%, var(--yk-color-night-top)) 0%,
+    color-mix(in srgb, var(--yk-game-tape-x-bot) 14%, var(--yk-color-night-bottom)) 100%
   );
 }
+.draft-card.is-scope-universal::before {
+  background: linear-gradient(90deg, var(--yk-game-tape-x-bot), var(--yk-game-tape-x-top));
+}
+.draft-card.is-scope-universal .draft-card-icon {
+  border-color: color-mix(in srgb, var(--yk-game-tape-x-top) 56%, transparent);
+  background: color-mix(in srgb, var(--yk-color-success) 34%, transparent);
+  color: var(--yk-game-tape-x-top);
+}
+.draft-card.is-scope-universal .draft-card-lv {
+  color: var(--yk-game-tape-x-top);
+}
 
-.draft-card.is-epic:hover {
+/* ② 武器提升卡：绯樱玫瑰粉（高辨识度点亮派生解锁进度！） */
+.draft-card.is-scope-weapon {
+  border-color: color-mix(in srgb, var(--yk-game-spark-sakura) 62%, var(--yk-color-secondary-strong));
+  background: linear-gradient(
+    158deg,
+    color-mix(in srgb, var(--yk-color-secondary-strong) 34%, var(--yk-color-night-top)) 0%,
+    color-mix(in srgb, var(--yk-color-secondary) 16%, var(--yk-color-night-bottom)) 100%
+  );
+}
+.draft-card.is-scope-weapon::before {
+  background: linear-gradient(90deg, var(--yk-color-secondary-strong), var(--yk-game-spark-sakura));
+}
+.draft-card.is-scope-weapon:hover {
   box-shadow: var(--yk-game-card-lift-secondary);
 }
-
-.draft-card.is-mythic {
-  border-color: color-mix(in srgb, var(--yk-color-highlight) 58%, var(--yk-color-warn));
-  background: linear-gradient(
-    160deg,
-    color-mix(in srgb, var(--yk-color-warn) 24%, var(--yk-color-hero-bg-top)) 0%,
-    color-mix(in srgb, var(--yk-color-hero-bg-bottom) 92%, transparent) 100%
-  );
+.draft-card.is-scope-weapon .draft-card-icon {
+  border-color: color-mix(in srgb, var(--yk-game-spark-sakura) 58%, transparent);
+  background: color-mix(in srgb, var(--yk-color-secondary-strong) 36%, transparent);
+  color: var(--yk-game-spark-sakura);
+}
+.draft-card.is-scope-weapon .draft-card-lv {
+  color: var(--yk-game-spark-sakura);
 }
 
-.draft-card.is-mythic:hover {
+/* ③ 派生专属卡：星穹紫罗兰（华丽紫晶质感，推进终极进化！） */
+.draft-card.is-scope-branch {
+  border-color: color-mix(in srgb, var(--yk-game-tape-hash-top) 64%, var(--yk-game-milky-mid));
+  background: linear-gradient(
+    158deg,
+    color-mix(in srgb, var(--yk-game-milky-mid) 36%, var(--yk-color-night-top)) 0%,
+    color-mix(in srgb, var(--yk-color-accent) 18%, var(--yk-color-night-bottom)) 100%
+  );
+}
+.draft-card.is-scope-branch::before {
+  background: linear-gradient(90deg, var(--yk-game-milky-mid), var(--yk-game-tape-hash-top));
+}
+.draft-card.is-scope-branch:hover {
+  box-shadow: var(--yk-game-card-accent);
+}
+.draft-card.is-scope-branch .draft-card-icon {
+  border-color: color-mix(in srgb, var(--yk-game-tape-hash-top) 60%, transparent);
+  background: color-mix(in srgb, var(--yk-game-milky-mid) 38%, transparent);
+  color: var(--yk-game-tape-hash-top);
+}
+.draft-card.is-scope-branch .draft-card-lv {
+  color: var(--yk-game-tape-hash-top);
+}
+
+/* ④ Boss 奖励 & 临门进化/觉醒卡：耀金琥珀 */
+.draft-card.is-mythic,
+.draft-card.is-evolve-next {
+  border-color: color-mix(in srgb, var(--yk-game-spark-gold) 74%, var(--yk-color-warn));
+  background: linear-gradient(
+    158deg,
+    color-mix(in srgb, var(--yk-color-warn) 36%, var(--yk-color-night-top)) 0%,
+    color-mix(in srgb, var(--yk-color-danger) 14%, var(--yk-color-night-bottom)) 100%
+  );
+  box-shadow: var(--yk-game-ring-highlight);
+}
+.draft-card.is-mythic::before,
+.draft-card.is-evolve-next::before {
+  background: linear-gradient(90deg, var(--yk-color-warn), var(--yk-game-spark-gold), var(--yk-color-highlight));
+}
+.draft-card.is-mythic:hover,
+.draft-card.is-evolve-next:hover {
   box-shadow: var(--yk-game-card-lift-warn);
+}
+.draft-card.is-mythic .draft-card-icon,
+.draft-card.is-evolve-next .draft-card-icon {
+  border-color: color-mix(in srgb, var(--yk-game-spark-gold) 64%, transparent);
+  background: color-mix(in srgb, var(--yk-color-warn) 38%, transparent);
+  color: var(--yk-game-spark-gold);
+}
+.draft-card.is-mythic .draft-card-lv,
+.draft-card.is-evolve-next .draft-card-lv {
+  color: var(--yk-game-spark-gold);
+}
+
+/* 派生路线二选一大卡：双色对立视觉张力 */
+.draft-card.is-branch-card {
+  padding: var(--yk-space-5);
+  border-color: color-mix(in srgb, var(--yk-game-tape-x-top) 56%, var(--yk-color-primary));
+  background: linear-gradient(
+    158deg,
+    color-mix(in srgb, var(--yk-color-success) 26%, var(--yk-color-night-top)) 0%,
+    color-mix(in srgb, var(--yk-color-primary-strong) 18%, var(--yk-color-night-bottom)) 100%
+  );
+}
+.draft-card.is-branch-card::before {
+  background: linear-gradient(90deg, var(--yk-game-tape-x-top), var(--yk-game-spark-ice));
+}
+.draft-card.is-branch-card.tone-accent {
+  border-color: color-mix(in srgb, var(--yk-game-tape-hash-top) 60%, var(--yk-game-milky-mid));
+  background: linear-gradient(
+    158deg,
+    color-mix(in srgb, var(--yk-game-milky-mid) 34%, var(--yk-color-night-top)) 0%,
+    color-mix(in srgb, var(--yk-color-accent) 16%, var(--yk-color-night-bottom)) 100%
+  );
+}
+.draft-card.is-branch-card.tone-accent::before {
+  background: linear-gradient(90deg, var(--yk-game-milky-mid), var(--yk-game-tape-hash-top));
+}
+.draft-card.is-branch-card.tone-secondary {
+  border-color: color-mix(in srgb, var(--yk-game-spark-sakura) 64%, var(--yk-color-secondary-strong));
+  background: linear-gradient(
+    158deg,
+    color-mix(in srgb, var(--yk-color-secondary-strong) 34%, var(--yk-color-night-top)) 0%,
+    color-mix(in srgb, var(--yk-color-danger) 16%, var(--yk-color-night-bottom)) 100%
+  );
+}
+.draft-card.is-branch-card.tone-secondary::before {
+  background: linear-gradient(90deg, var(--yk-color-secondary-strong), var(--yk-game-spark-sakura));
+}
+.draft-card.is-branch-card.tone-warn {
+  border-color: color-mix(in srgb, var(--yk-game-spark-gold) 68%, var(--yk-color-warn));
+  background: linear-gradient(
+    158deg,
+    color-mix(in srgb, var(--yk-color-danger) 28%, var(--yk-color-night-top)) 0%,
+    color-mix(in srgb, var(--yk-color-warn) 26%, var(--yk-color-night-bottom)) 100%
+  );
+}
+.draft-card.is-branch-card.tone-warn::before {
+  background: linear-gradient(90deg, var(--yk-color-danger), var(--yk-color-warn), var(--yk-game-spark-gold));
+}
+.draft-card.is-branch-card:hover {
+  box-shadow: var(--yk-game-card-lift-warn);
+}
+
+.draft-branch-tagline {
+  font-size: var(--yk-text-xs);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--yk-game-spark-gold);
+}
+
+/* 每张抽卡底部的清晰进度/觉醒提示条 */
+.draft-card-prog {
+  padding: var(--yk-space-1-5) var(--yk-space-2-5);
+  border-radius: var(--yk-radius-sm);
+  border: 1px solid var(--yk-color-border);
+  font-size: var(--yk-text-xs);
+  font-weight: 700;
+  line-height: var(--yk-leading-tight);
+}
+
+.draft-card-prog.is-weapon {
+  border-color: color-mix(in srgb, var(--yk-game-spark-sakura) 58%, transparent);
+  background: color-mix(in srgb, var(--yk-color-secondary-strong) 30%, var(--yk-color-night-bottom));
+  color: var(--yk-game-spark-sakura);
+}
+
+.draft-card-prog.is-branch {
+  border-color: color-mix(in srgb, var(--yk-game-tape-hash-top) 58%, transparent);
+  background: color-mix(in srgb, var(--yk-game-milky-mid) 30%, var(--yk-color-night-bottom));
+  color: var(--yk-game-tape-hash-top);
+}
+
+.draft-card-prog.is-universal {
+  border-color: color-mix(in srgb, var(--yk-game-tape-x-top) 48%, transparent);
+  background: color-mix(in srgb, var(--yk-color-success) 26%, var(--yk-color-night-bottom));
+  color: var(--yk-game-tape-x-top);
+}
+
+.draft-card-prog.is-gold {
+  border-color: color-mix(in srgb, var(--yk-game-spark-gold) 68%, transparent);
+  background: color-mix(in srgb, var(--yk-color-warn) 34%, var(--yk-color-night-bottom));
+  color: var(--yk-game-spark-gold);
+}
+
+.draft-card-prog.is-subtle {
+  border-color: color-mix(in srgb, var(--yk-color-white) 16%, transparent);
+  background: color-mix(in srgb, var(--yk-color-night-bottom) 60%, transparent);
+  color: var(--yk-color-ink-muted);
+}
+
+.draft-ult-preview {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--yk-space-1) / 2);
+  padding: var(--yk-space-2) var(--yk-space-2-5);
+  border-radius: var(--yk-radius-sm);
+  border: 1px solid color-mix(in srgb, var(--yk-game-spark-gold) 50%, transparent);
+  background: color-mix(in srgb, var(--yk-color-warn) 22%, var(--yk-color-night-bottom));
+  font-size: var(--yk-text-xs);
+  line-height: var(--yk-leading-normal);
+  color: var(--yk-game-spark-gold);
+}
+
+.draft-ult-preview strong {
+  font-weight: 700;
+  color: var(--yk-game-spark-gold);
+}
+
+.draft-ult-preview span {
+  color: var(--yk-color-ink-inverse);
 }
 
 .draft-card-top {
@@ -613,7 +1029,6 @@
 .recap-seg.is-main { background: var(--yk-color-primary); }
 .recap-seg.is-dot { background: var(--yk-color-warn); }
 .recap-seg.is-relic { background: var(--yk-color-accent); }
-.recap-seg.is-patrol { background: var(--yk-color-secondary); }
 
 .recap-legend {
   display: flex;
@@ -812,6 +1227,104 @@
   color: var(--yk-color-ink-inverse);
 }
 
+.rail-evo-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yk-space-1-5);
+  padding: var(--yk-space-2) var(--yk-space-2-5);
+  border-radius: var(--yk-radius-sm);
+  border: 1px solid color-mix(in srgb, var(--yk-color-primary) 26%, var(--yk-color-border));
+  background: var(--yk-color-surface-subtle);
+}
+
+.rail-evo-box:empty {
+  display: none;
+}
+
+.rail-evo-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--yk-space-2);
+  font-size: var(--yk-text-xs);
+}
+
+.rail-evo-phase {
+  font-weight: 700;
+  color: var(--yk-color-ink-inverse);
+}
+
+.rail-evo-pct {
+  font-family: var(--yk-font-mono);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--yk-color-primary);
+}
+
+.rail-evo-track {
+  height: 5px;
+  border-radius: var(--yk-radius-pill);
+  background: var(--yk-color-surface-muted);
+  overflow: hidden;
+}
+
+.rail-evo-fill {
+  height: 100%;
+  width: 0;
+  border-radius: var(--yk-radius-pill);
+  transition: width var(--yk-dur-normal) var(--yk-ease-out);
+}
+
+.rail-evo-fill.is-base {
+  background: linear-gradient(90deg, var(--yk-color-primary-strong), var(--yk-color-primary));
+}
+
+.rail-evo-fill.is-branch {
+  background: linear-gradient(90deg, var(--yk-color-secondary-strong), var(--yk-color-secondary));
+}
+
+.rail-evo-fill.is-ultimate {
+  background: linear-gradient(90deg, var(--yk-color-warn), var(--yk-color-highlight));
+  box-shadow: var(--yk-game-glow-highlight);
+}
+
+.rail-evo-routes {
+  display: flex;
+  align-items: center;
+  gap: var(--yk-space-1-5);
+  flex-wrap: wrap;
+}
+
+.rail-evo-chip {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: calc(var(--yk-space-1) / 2) var(--yk-space-2);
+  border-radius: var(--yk-radius-xs);
+  border: 1px dashed color-mix(in srgb, var(--yk-color-primary) 34%, transparent);
+  background: color-mix(in srgb, var(--yk-color-hero-bg-bottom) 60%, transparent);
+  font-size: var(--yk-text-2xs);
+  font-weight: 600;
+  color: var(--yk-color-ink-muted);
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: help;
+}
+
+.rail-evo-chip.is-next-ult {
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--yk-color-secondary) 46%, transparent);
+  color: var(--yk-color-secondary);
+}
+
+.rail-evo-chip.is-awakened {
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--yk-color-highlight) 62%, var(--yk-color-warn));
+  background: color-mix(in srgb, var(--yk-color-warn) 22%, var(--yk-color-hero-bg-bottom));
+  color: var(--yk-color-highlight);
+}
+
 .stats-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -894,18 +1407,51 @@
   font-size: var(--yk-text-sm);
 }
 
-.build-item.is-rare {
-  border-left: 3px solid var(--yk-color-primary);
+.build-item.is-scope-universal {
+  border-left: 3px solid var(--yk-game-tape-x-top);
+  background: color-mix(in srgb, var(--yk-color-success) 16%, var(--yk-color-night-top));
 }
 
-.build-item.is-epic {
-  border-left: 3px solid var(--yk-color-secondary);
+.build-item.is-scope-universal .build-icon {
+  color: var(--yk-game-tape-x-top);
+}
+
+.build-item.is-scope-weapon {
+  border-left: 3px solid var(--yk-game-spark-sakura);
+  background: color-mix(in srgb, var(--yk-color-secondary-strong) 18%, var(--yk-color-night-top));
+}
+
+.build-item.is-scope-weapon .build-icon {
+  color: var(--yk-game-spark-sakura);
+}
+
+.build-item.is-scope-branch {
+  border-left: 3px solid var(--yk-game-tape-hash-top);
+  background: color-mix(in srgb, var(--yk-game-milky-mid) 22%, var(--yk-color-night-top));
+}
+
+.build-item.is-scope-branch .build-icon {
+  color: var(--yk-game-tape-hash-top);
 }
 
 .build-item.is-mythic {
   border-color: color-mix(in srgb, var(--yk-color-highlight) 42%, var(--yk-color-hero-glass-border));
   border-left: 3px solid var(--yk-color-highlight);
   background: color-mix(in srgb, var(--yk-color-warn) 22%, var(--yk-color-hero-bg-top));
+}
+
+.build-item.is-evolved {
+  border-color: color-mix(in srgb, var(--yk-color-highlight) 52%, var(--yk-color-hero-glass-border));
+  border-left: 3px solid var(--yk-color-highlight);
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--yk-color-warn) 20%, var(--yk-color-hero-bg-top)),
+    color-mix(in srgb, var(--yk-color-secondary) 16%, var(--yk-color-hero-bg-top))
+  );
+}
+
+.build-item.is-evolved .build-icon {
+  color: var(--yk-color-highlight);
 }
 
 .build-item.is-synergy {
@@ -970,8 +1516,15 @@
   }
 
   .weapon-grid,
-  .draft-cards {
+  .draft-cards,
+  .draft-cards.is-branch {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .weapon-grid > .weapon-card,
+  .weapon-grid > .weapon-card:nth-child(4),
+  .weapon-grid > .weapon-card:nth-child(5) {
+    grid-column: auto;
   }
 }
 
@@ -989,7 +1542,8 @@
   }
 
   .weapon-grid,
-  .draft-cards {
+  .draft-cards,
+  .draft-cards.is-branch {
     grid-template-columns: 1fr;
   }
 
